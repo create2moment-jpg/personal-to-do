@@ -307,6 +307,10 @@ def install(app: FastAPI, settings: Settings) -> None:
         if not path.startswith("/api/") and not path.startswith(PROTECTED_PAGES):
             response.headers.setdefault("Content-Security-Policy", CSP)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        # the microphone for the app's own pages only (speaking); no camera, no location
+        response.headers.setdefault(
+            "Permissions-Policy", "microphone=(self), camera=(), geolocation=()"
+        )
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         return response

@@ -1,4 +1,5 @@
 import { Minus, Plus } from "lucide-react";
+import { tryUndo } from "../lib/tryUndo";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -61,7 +62,7 @@ export function useEstimateAdjust(task: Task) {
               return;
             }
             patchWeeks(task, s.before, fallback);
-            api.updateTask(task.id, { estimate_minutes: s.before }).then(() => invalidateTasks(), (e) => toast.error(errorText(e)));
+            tryUndo(() => api.updateTask(task.id, { estimate_minutes: s.before }).then(() => invalidateTasks()));
           },
         },
       });

@@ -163,7 +163,7 @@ test("AI capture: plain language becomes a capture line you confirm (and can und
   await page.getByRole("button", { name: "Understand" }).click();
   await expect(input).toHaveValue("Send the deck to Priya @tomorrow ~30m");
   await expect(page.locator(".capture-preview")).toContainText("30m");
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(input).toHaveValue(/^remind me to send the deck/);
   await page.keyboard.press("Control+i");
   await expect(input).toHaveValue("Send the deck to Priya @tomorrow ~30m");

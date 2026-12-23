@@ -16,10 +16,14 @@ from ppos.application.note_content import (
     Outline,
     Step,
 )
+from ppos.application.vault import MAX_IMPORT, TOO_LARGE_TO_IMPORT
+from ppos.domain.boards import MAX_IMAGE
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
-from ppos.domain.pictures import FOLDERS, Picture
-from ppos_api.deps import ContainerDep
+from ppos.domain.pictures import FOLDERS, MAX_FILE_BYTES, Picture
+from ppos.infrastructure.backup import staging
+from ppos.shared.errors import ValidationError
+from ppos_api.deps import ContainerDep, WorkspaceDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
 from ppos_api.schemas import (
@@ -78,14 +82,15 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
 @router.get("/api/notes/export.zip")
 def export_vault(c: ContainerDep) -> Response:
     """All notes as an Obsidian-compatible Markdown vault (zip)."""
-    data, locked = c.vault.export_zip_counted()
+    data, locked, trouble = c.vault.export_zip_checked()
     return Response(
         content=data,
         media_type="application/zip",
         headers={
             "Content-Disposition": 'attachment; filename="personal-os-notes.zip"',
             "X-Locked-Notes-Skipped": str(locked),  # locked notes stay encrypted: not in the zip
-            "Access-Control-Expose-Headers": "X-Locked-Notes-Skipped",
+            "Access-Control-Expose-Headers": "X-Locked-Notes-Skipped, X-Import-Limit",
+            **({"X-Import-Limit": trouble} if trouble else {}),
         },
     )
 
@@ -94,6 +99,7 @@ def export_vault(c: ContainerDep) -> Response:
 async def import_vault(
     request: Request,
     c: ContainerDep,
+    ws: WorkspaceDep,
     filename: str = "notes.zip",
     dry_run: bool = False,
     newer: str = "keep",
@@ -104,10 +110,20 @@ async def import_vault(
     edited here after the file was exported (``newer``: keep / copy / overwrite); identical notes
     are skipped; a title that is taken gets a numeric suffix. ``dry_run`` only reports.
     """
-    data = await request.body()
-    r = await run_in_threadpool(
-        lambda: c.vault.import_files(filename, data, dry_run=dry_run, newer=newer)
-    )  # keep the server responsive
+    if int(request.headers.get("content-length") or 0) > MAX_IMPORT:
+        raise ValidationError(TOO_LARGE_TO_IMPORT)
+    with staging(ws.settings, "upload") as tmp:  # to disk as it comes: an export can be large
+        path = tmp / "import.bin"
+        size = 0
+        with path.open("wb") as fh:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_IMPORT:
+                    raise ValidationError(TOO_LARGE_TO_IMPORT)
+                fh.write(chunk)
+        r = await run_in_threadpool(
+            lambda: c.vault.import_files(filename, path, dry_run=dry_run, newer=newer)
+        )  # keep the server responsive
     return {
         "created": r.created,
         "updated": r.updated,
@@ -123,25 +139,46 @@ async def import_vault(
     }
 
 
+async def _body(request: Request, limit: int, too_large: str) -> bytes:
+    """The body, stopped as soon as it passes ``limit``: it need not say its length."""
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise ValidationError(too_large)
+    parts, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise ValidationError(too_large)
+        parts.append(chunk)
+    return b"".join(parts)
+
+
 @router.post("/api/notes/attachments")
 async def upload_attachment(
     request: Request,
     c: ContainerDep,
     note_id: str | None = None,
+    filename: str | None = Query(default=None, min_length=1, max_length=255),
     upload: str = Query(default="", max_length=64),
 ) -> dict[str, str]:
-    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes).
+    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes),
+    or, with ``filename``, any file to keep with it (50 MB at most; only the name's ending counts).
 
     ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
     the lock is closed)."""
-    data = await request.body()
-    name = await run_in_threadpool(c.notes.save_attachment, data, note_id, upload)
+    if filename is None:
+        data = await _body(request, MAX_IMAGE, "images up to 10 MB are supported")
+    else:
+        data = await _body(request, MAX_FILE_BYTES, "files up to 50 MB can be kept with a note")
+    if filename is None:
+        name = await run_in_threadpool(c.notes.save_attachment, data, note_id, upload)
+    else:
+        name = await run_in_threadpool(c.notes.save_file, filename, data, note_id)
     return {"name": name, "url": f"/api/notes/files/{name}"}
 
 
 @router.get("/api/notes/files/{name}")
 def note_file(name: str, request: Request, c: ContainerDep) -> Response:
-    """A picture in a note (content-addressed, served as an image only)."""
+    """A picture in a note (served as an image) or a file kept with it (served to be saved)."""
     return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 

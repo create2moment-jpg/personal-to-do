@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle } from "lucide-react";
+import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle, Printer } from "lucide-react";
+import { printPage } from "../lib/printPage";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
@@ -196,6 +197,26 @@ function ReviewDoc({ id }: { id: string }) {
             }}
           >
             <ClipboardCopy /> Copy
+          </button>
+          <button
+            className="btn sm ghost"
+            title="Print this review, or save it as PDF"
+            onClick={async () => {
+              try {
+                await Promise.all([...savers.current.values()].map((e) => e.saver.flush()));
+                const now = await api.review(id);
+                printPage(now.label, `${KIND_LABEL[now.kind]} review · ${s.start} to ${s.end} · ${s.tasks.completed} tasks completed`, [
+                  { heading: "Highlights", text: now.highlights },
+                  { heading: "Challenges", text: now.challenges },
+                  { heading: "Learnings", text: now.learnings },
+                  { heading: "Next focus", text: now.next_focus },
+                ]);
+              } catch (e) {
+                toast.error((e as Error).message);
+              }
+            }}
+          >
+            <Printer /> Print
           </button>
           <button
             className={cx("btn sm", !final && "primary")}

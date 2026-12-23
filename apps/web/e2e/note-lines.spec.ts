@@ -34,7 +34,7 @@ test("note lines: log goes under today's heading with the time, and Undo takes i
     return bodyOf(request, hits.find((n) => n.kind === "journal")!.id);
   };
   await expect.poll(journal).toMatch(new RegExp(`## Log\\n\\n(.*\\n)*- \\d\\d:\\d\\d booked the ${word}`));
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText("Line taken out again")).toBeVisible();
   await expect.poll(journal).not.toContain(word);
 });
@@ -268,7 +268,7 @@ test("note lines: Undo right after typing in the note takes the line out and kee
   await editor.getByText("start").click();
   await page.keyboard.press("End");
   await page.keyboard.type(" and typed after");
-  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click(); // not saved yet
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true }).click(); // not saved yet
   await expect(page.getByText("Line taken out again")).toBeVisible();
   await expect.poll(() => bodyOf(request, note.id)).toContain("typed after");
   expect(await bodyOf(request, note.id)).not.toContain("undo me");
@@ -348,7 +348,7 @@ test("note lines: a key pressed just before Undo is saved", async ({ page, reque
   await expect(editor).toContainText("take me back");
   await editor.getByText("start").click();
   await page.keyboard.press("End");
-  const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" });
+  const undo = page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true });
   await expect(undo).toBeVisible();
   // the typing and the click in the same instant
   await undo.evaluate((button: HTMLElement) => {

@@ -8,8 +8,8 @@ afterEach(() => vi.restoreAllMocks());
 it("says how many pictures stay readable, and nothing when there are none", () => {
   expect(lockedPicturesNote(0)).toBeUndefined();
   expect(lockedPicturesNote(undefined)).toBeUndefined();
-  expect(lockedPicturesNote(1)).toBe("1 picture is also used in things that are not locked and stays readable.");
-  expect(lockedPicturesNote(2)).toBe("2 pictures are also used in things that are not locked and stay readable.");
+  expect(lockedPicturesNote(1)).toBe("1 picture or file is also used in things that are not locked and stays readable.");
+  expect(lockedPicturesNote(2)).toBe("2 pictures or files are also used in things that are not locked and stay readable.");
 });
 
 it("waits for the background work, and tells each result once", async () => {

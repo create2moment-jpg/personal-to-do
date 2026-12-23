@@ -250,6 +250,24 @@ def test_a_sync_that_fails_changes_neither_the_notice_nor_the_file(
     works(one, ways[0], code)
 
 
+@pytest.mark.parametrize("older", [False, True])
+def test_a_new_set_up_settles_the_notice(
+    one: Computer, two: Computer, ways: tuple[VaultRecovery, VaultRecovery], older: bool
+) -> None:
+    turn_on(one.vault, ways[0])
+    sync(one)
+    sync(two)
+    ways[1].off(two.vault.me, PASS)
+    sync(two)
+    assert sync(one) == "way_back_aside"
+    if older:
+        one.sync._on_news(True, "")
+    code = turn_on(one.vault, ways[0])
+    assert one.sync.status().notice == ("older_copy" if older else None)
+    assert len(aside(one)) == 1, "the file set aside stays"
+    works(one, ways[0], code)
+
+
 def test_a_notice_that_was_not_seen_is_added_to() -> None:
     assert add_notice(None, older=False, way_back="") is None
     assert add_notice("way_back_aside", older=True, way_back="") == "older_copy_way_back_aside"

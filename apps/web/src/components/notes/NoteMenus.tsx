@@ -97,6 +97,8 @@ export function VaultMenu() {
                 a.download = "personal-os-notes.zip";
                 a.click();
                 setTimeout(() => URL.revokeObjectURL(url), 10_000);
+                const limit = r.headers.get("X-Import-Limit");
+                if (limit) toast.warning("Not all of this export can be imported in one go", { description: limit, duration: Infinity, closeButton: true });
                 if (skipped > 0)
                   toast.warning(`${skipped} locked note${skipped === 1 ? " was" : "s were"} left out of the export`, { description: "Locked notes stay encrypted here. Remove their lock first to include them.", duration: 12_000 });
               } catch (err) {

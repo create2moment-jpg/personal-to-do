@@ -1,6 +1,6 @@
 import { useDndMonitor, useDraggable, type DragEndEvent, type DragMoveEvent, type DragStartEvent } from "@dnd-kit/core";
 import { layoutDrag } from "../lib/layoutEdit";
-import { EyeOff, GripVertical, Maximize2, Minimize2 } from "lucide-react";
+import { GripVertical, Maximize2, Minimize2, X } from "lucide-react";
 import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEventHandler, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type Placement, arrangeForCols, COLS, compact, drawn, hideWidget, placeAt, ROW_SNAP, showWidget, type HeightOf, type Layout } from "../lib/layoutModel";
 import { editDraft, useEditing, useLayout } from "../lib/layoutStore";
@@ -404,7 +404,7 @@ function Frame({ p, def, h, cell, editing, dragging, lift, onMeasure, onHide, on
             {p.fit ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
           </button>
           <button type="button" className="lw-btn" onClick={onHide} title="Hide this widget" aria-label={`Hide ${def.title}`}>
-            <EyeOff aria-hidden />
+            <X aria-hidden />
           </button>
         </div>
       )}

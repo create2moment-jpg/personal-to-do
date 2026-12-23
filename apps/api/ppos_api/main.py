@@ -24,6 +24,7 @@ from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.document_store import sweep_parts
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.ocr import sweep_leftovers
 from ppos.infrastructure.updater import Updater
@@ -38,7 +39,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import picture_reader, security
+from ppos_api import ending, picture_reader, security
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
@@ -54,10 +55,12 @@ from ppos_api.routes import (
     checklists,
     diagram,
     documents,
+    export_all,
     goals,
     habits,
     lock,
     markup,
+    minutes,
     note_homes,
     note_lines,
     note_tidy,
@@ -70,6 +73,7 @@ from ppos_api.routes import (
     secrets_vault,
     skills,
     snippets,
+    speech,
     sprints,
     tasks,
     timebox,
@@ -133,7 +137,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     workspace = open_workspace(settings, clock)
 
     security.log_paths_only()
-    app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
+    app = FastAPI(
+        title="Personal Productivity & AI OS", version=__version__, lifespan=ending.lifespan
+    )
     app.state.workspace = workspace  # read by deps.current_workspace only
     # shortcuts for tests and scripts; the app itself asks current_workspace
     app.state.container = workspace.container
@@ -145,7 +151,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     if secrets_vault.switched_off(settings) is None:
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
     sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
+    sweep_parts(settings.local_data_dir)  # of an upload the app was killed in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
+    workspace.container.speech.should_stop = lambda: workspace.maintenance.restoring
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -332,13 +340,16 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(brainstorm.router)
     app.include_router(boards.router)
     app.include_router(diagram.router)
+    app.include_router(export_all.router)
     app.include_router(people.router)
     app.include_router(picture_text.router)
+    app.include_router(speech.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
     app.include_router(note_lines.router)
     app.include_router(markup.router)
+    app.include_router(minutes.router)
     app.include_router(note_tidy.router)  # before notes: /api/notes/tidy is not a note id
     app.include_router(note_homes.router)  # before notes: /api/notes/homes is not a note id
     app.include_router(notes.router)

@@ -132,7 +132,7 @@ export async function render(source: ImageBitmap, edit: Edit, jpeg: boolean): Pr
 const WORDS: Record<string, string> = {
   "this note": "this note still shows it",
   "this board": "this board still shows it",
-  "was just added again": "the same picture was just added again and may not be saved yet (try again in ten minutes)",
+  "was just added again": "the same picture was just added again and may not be saved yet (try again in an hour)",
 };
 /** Why the original stays, in words. */
 export const usedByWords = (used: string[]) => used.map((u) => WORDS[u] ?? u).join("; ");

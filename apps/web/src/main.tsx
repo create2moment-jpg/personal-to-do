@@ -18,6 +18,7 @@ import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
 import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
 import { applyZoom, loadZoom } from "./lib/zoom";
+import "./lib/noteFiles"; // a click on a kept file asks what to do with it, wherever a note is shown
 import "./styles.css";
 import "./styles/text-format.css";
 import "./styles/boards-fixes.css";

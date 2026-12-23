@@ -56,7 +56,7 @@ initialised automatically.
 | Canonical relational store | SQLite (WAL, foreign keys, CHECK constraints) | Source of truth for all state. |
 | Version history | `note_versions` (one immutable row per editing window) | Append-only; restore creates a new version. |
 | Audit trail | `audit_log` with `actor ∈ {user, system, ai}` | Append-only (DB trigger blocks UPDATE). |
-| Full-text index | FTS5 `search_index`, maintained by triggers | Derived; rebuildable; points to `(entity_type, entity_id)`. |
+| Full-text index | FTS5 `search_index`, maintained by triggers | Derived; rebuildable; points to `(entity_type, entity_id)`. Written only through the view `search_index_entries`, which keeps the row numbers in `search_index_rows`. |
 | Original documents | `LOCAL_DATA_DIR/documents` (Phase 4) | Content-hashed, never modified. |
 | Vector index | Phase 6, behind a `VectorStore` port (sqlite-vec or pgvector) | Derived; every embedding references chunk → document → hash. |
 | Extracted facts | Phase 4/7 table with provenance columns | Every fact: doc id, page/section/chunk, extractor + model + prompt version, timestamp, confidence. |

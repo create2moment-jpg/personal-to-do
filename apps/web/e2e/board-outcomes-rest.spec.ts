@@ -43,7 +43,7 @@ test("new tasks are filed under an epic that is searched for, or a new story; on
   await dialog.getByRole("button", { name: "Make 2 tasks" }).click();
   await expect(page.getByText("filed under “Narwhal house › Narwhal kitchen”")).toBeVisible();
   expect(await (await request.get(`/api/tasks?parent_id=${epic.id}`)).json()).toHaveLength(2);
-  await page.locator("[data-sonner-toast]", { hasText: "2 tasks made" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "2 tasks made" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(at(page, "a")).toHaveClass(/b-sticky/);
   expect(await (await request.get(`/api/tasks?parent_id=${epic.id}`)).json()).toHaveLength(0);
 
@@ -64,7 +64,7 @@ test("new tasks are filed under an epic that is searched for, or a new story; on
   const stories = async () => (await (await request.get("/api/tasks?kind=story&q=narwhal")).json()) as { id: string }[];
   const [story] = await stories();
   expect(await (await request.get(`/api/tasks?parent_id=${story!.id}`)).json()).toHaveLength(1);
-  await page.locator("[data-sonner-toast]", { hasText: "Narwhal garden" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Narwhal garden" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(at(page, "a")).toHaveClass(/b-sticky/);
   expect(await stories()).toHaveLength(0);
   expect((await (await request.get("/api/projects")).json()).some((p: { name: string }) => p.name === "Narwhal garden")).toBe(false);
@@ -100,7 +100,7 @@ test("a note becomes a mind map from its own menu: looked at first, long points 
   await shot(page, "mindmap-on-board");
   expect(((await (await request.get(`/api/notes/${note.id}`)).json()) as { body: string }).body).toBe(note.body);
 
-  await page.locator("[data-sonner-toast]", { hasText: "Mind map made" }).getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]", { hasText: "Mind map made" }).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".b-sticky")).toHaveCount(0);
 });
 

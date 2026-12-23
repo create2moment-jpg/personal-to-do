@@ -5,6 +5,7 @@ import { api, type TaskListParams } from "./api";
 import { errorText } from "./errors";
 import { onLockSignal } from "./lockSignal";
 import type { AiStatus, Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
+import { snapshot, undoMoves } from "./bulk";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -134,7 +135,7 @@ export function useToggleDone() {
         if (next === "done")
           toast.success("Completed", {
             description: t.title,
-            action: { label: "Undo", onClick: () => void api.moveTask(t.id, { status: prev }).then(() => invalidateTasks(qc)).catch((e: Error) => toast.error(e.message)) },
+            action: { label: "Undo", onClick: () => undoMoves([snapshot(t)]) },
           });
       })
       .catch((e: Error) => toast.error(e.message));

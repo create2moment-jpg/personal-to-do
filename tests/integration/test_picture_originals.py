@@ -10,7 +10,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
-from ppos.application.pictures import JUST_ADDED, RECENT
+from ppos.application.pictures import ARRIVING_FOR, JUST_ADDED
 from ppos.bootstrap import Container
 from ppos.domain.pictures import Picture
 from ppos.infrastructure.config import Settings
@@ -121,7 +121,7 @@ def test_the_endpoint(client: TestClient) -> None:
     assert bad.status_code == 422
 
 
-def aged(c: Container, p: Picture, by: float = RECENT + 1) -> None:
+def aged(c: Container, p: Picture, by: float = ARRIVING_FOR + 1) -> None:
     for path in (c.settings.local_data_dir / p.folder).rglob("*"):
         if path.is_file():
             when = path.stat().st_mtime - by
@@ -150,12 +150,12 @@ def test_pasted_again_and_not_saved_yet_is_a_use(container: Container) -> None:
 def test_after_a_restart_a_fresh_file_is_a_use(container: Container) -> None:
     c = container
     mine = marked_up(c)
-    c.pictures._uploads.clear()  # as after a restart
+    c.pictures._arriving.clear()  # as after a restart
     assert c.pictures.remove(IN_NOTE, mine) == [JUST_ADDED]
     c.notes.save_attachment(ORIGINAL, mine)  # one's own paste does not hide the earlier one
     assert c.pictures.remove(IN_NOTE, mine) == [JUST_ADDED]
     aged(c, IN_NOTE)
-    c.pictures._uploads.clear()
+    c.pictures._arriving.clear()
     assert c.pictures.remove(IN_NOTE, mine) == []
 
 
@@ -189,7 +189,7 @@ def test_upload_and_removal_at_once_lose_nothing(container: Container, first: st
     mine = marked_up(c)
     other = c.notes.create(title="Other", body="x").id
     aged(c, IN_NOTE)
-    c.pictures._uploads.clear()
+    c.pictures._arriving.clear()
     store = c.pictures._stores["note-files"]
     inside, go = threading.Event(), threading.Event()
     step = "set_modified" if first == "upload" else "delete"
@@ -228,7 +228,7 @@ def test_words_read_from_it_are_no_use_and_go_with_it(container: Container) -> N
     assert reader.read(IN_NOTE) == 2
     assert [h.entity_id for h in reader.find("secret")] == [mine]
     aged(c, IN_NOTE)
-    c.pictures._uploads.clear()
+    c.pictures._arriving.clear()
     c.notes.update(mine, {"body": "marked up"}, force_snapshot=True)
     assert c.pictures.remove(IN_NOTE, mine) == []
     with c.uow.read() as uow:
@@ -249,3 +249,30 @@ def test_only_the_owner_that_had_it_may_remove_it(container: Container) -> None:
     for owner in (stranger, "nothing-here"):
         with pytest.raises(NotFoundError):
             c.pictures.remove(IN_NOTE, owner)
+
+
+def test_a_chip_to_it_is_a_use_and_files_that_are_no_pictures_are_not_removed(
+    client: TestClient,
+) -> None:
+    note = client.post("/api/notes", json={"title": "N", "body": "x"}).json()["id"]
+    client.post(f"/api/notes/attachments?note_id={note}", content=ORIGINAL)
+    chip = {"title": "Chips", "body": f'[shot.png](/api/notes/files/{NAME} "1 KB")'}
+    client.post("/api/notes", json=chip)
+    body = {"where": "notes", "name": NAME, "owner_id": note}
+    r = client.post("/api/pictures/remove-original", json=body)
+    used = ["an earlier version of the note “Chips”", "the note “Chips”"]
+    assert r.json() == {"removed": False, "used_by": used}
+    file = {**body, "name": "0" * 64 + ".pdf"}
+    assert client.post("/api/pictures/remove-original", json=file).status_code == 422
+
+
+def test_an_upload_for_a_locked_note_is_never_written_in_the_open(container: Container) -> None:
+    c = container
+    c.locks.setup(PW)
+    mine = c.notes.create(title="Mine", body="x", locked=True).id
+    store = c.pictures._stores["note-files"]
+    real, wrote = store.write_checked, []
+    store.write_checked = lambda rel, data: (wrote.append(rel), real(rel, data))  # type: ignore[method-assign]
+    c.notes.save_attachment(ORIGINAL, mine)
+    c.notes.save_file("shot.png", ORIGINAL, mine)
+    assert wrote and all(rel.endswith(".enc") for rel in wrote)

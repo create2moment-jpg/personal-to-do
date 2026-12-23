@@ -3,8 +3,43 @@
 from __future__ import annotations
 
 import os
+import re
 from contextlib import suppress
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows: a file that is open cannot be removed anyway
+    fcntl = None  # type: ignore[assignment]
+
+# an unfinished write of a picture or file: <hash>.<ending>.part
+_PART = re.compile(r"[0-9a-f]{64}\.[a-z0-9]{1,10}\.part")
+
+
+def _own(fd: int) -> None:
+    """Say that this unfinished file is being written, until it is closed."""
+    if fcntl is not None:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+def sweep_parts(data_dir: Path) -> int:
+    """Remove what a killed upload left behind in the folders of pictures and files: readable half
+    files. Only names of exactly that shape, only there, and none that somebody is writing."""
+    removed = 0
+    for folder in ("note-files", "boards"):
+        base = data_dir / folder
+        for path in [*base.glob("??/*.part"), *base.glob("locked/??/*.part")]:
+            if not _PART.fullmatch(path.name) or path.is_symlink() or not path.is_file():
+                continue
+            with suppress(OSError):  # owned, or gone meanwhile
+                if fcntl is None:
+                    path.unlink()
+                else:
+                    with path.open("rb") as f:
+                        fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        path.unlink()
+                removed += 1
+    return removed
 
 
 class DocumentStore:
@@ -19,10 +54,16 @@ class DocumentStore:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         if not path.exists():
             tmp = path.with_suffix(path.suffix + ".part")
-            tmp.write_bytes(data)
-            if os.name == "posix":
-                tmp.chmod(0o600)
-            tmp.replace(path)  # atomic
+            with tmp.open("wb") as f:
+                _own(f.fileno())
+                if os.name == "posix":
+                    tmp.chmod(0o600)
+                f.write(data)
+                f.flush()
+                if os.name == "posix":
+                    tmp.replace(path)  # atomic, while it is still ours
+            if os.name != "posix":
+                tmp.replace(path)
         return rel.as_posix()
 
     def write_checked(self, rel: str, data: bytes) -> None:
@@ -36,12 +77,16 @@ class DocumentStore:
                 tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600
             )
             with os.fdopen(fd, "wb") as f:
+                _own(f.fileno())
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
-            if tmp.read_bytes() != data:
-                raise OSError(f"{path.name} could not be read back as it was written")
-            tmp.replace(path)
+                if tmp.read_bytes() != data:
+                    raise OSError(f"{path.name} could not be read back as it was written")
+                if os.name == "posix":
+                    tmp.replace(path)
+            if os.name != "posix":
+                tmp.replace(path)
         except BaseException:
             with suppress(OSError):
                 tmp.unlink(missing_ok=True)

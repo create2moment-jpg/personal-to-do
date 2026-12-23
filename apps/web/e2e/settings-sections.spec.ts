@@ -73,7 +73,7 @@ test("Reset all asks to confirm, resets everything, and Undo brings it back", as
   await expect(minimap(page)).not.toBeChecked(); // the first click only asks
   await side(page).getByRole("button", { name: "Click again to confirm" }).click();
   await expect(minimap(page)).toBeChecked();
-  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click();
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(minimap(page)).not.toBeChecked();
 });
 

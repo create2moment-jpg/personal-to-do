@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { tryUndo } from "../../lib/tryUndo";
 import { CalendarDays, ChevronRight, Clock, Files, Filter, Folder, FolderKanban, Hash, type LucideIcon, MoreHorizontal, Plus, Users } from "lucide-react";
 import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -441,7 +442,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
     void attempt(async () => {
       await homesApi.deleteView(v.id);
       if (place === `own:${v.id}`) onPlace("all");
-      toast(`View “${v.name}” removed`, { description: "Your notes are not touched.", duration: 10_000, action: { label: "Undo", onClick: () => void attempt(() => homesApi.addView(v.name, v.filter)) } });
+      toast(`View “${v.name}” removed`, { description: "Your notes are not touched.", duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => homesApi.addView(v.name, v.filter).then(() => refreshHomes(qc))) } });
     });
 
   const common = { place, onPick: onPlace, onDropNotes: (ids: string[], to: Placement, where: string) => void moveNotes(ids, to, where) };

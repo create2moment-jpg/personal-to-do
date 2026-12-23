@@ -173,6 +173,7 @@ class SecretsVaultService:
         # Something the owner has to know (``domain/vault_sync.py``), told right before it happens:
         # a crash after it could not lose it then. Returns how to take it back.
         self.on_news: Callable[[bool, str], Callable[[], None]] = lambda _older, _way: lambda: None
+        self.on_new_way_back: Callable[[], None] = lambda: None  # set up anew on this computer
         self.way_back: WayBack | None = None
         self._timed_out = False  # locked by the clock, and not noted yet
         self._note = note  # "unlocked", "locked", "changed", "recovered"; must not raise

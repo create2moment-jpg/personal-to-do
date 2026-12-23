@@ -38,7 +38,7 @@ import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
-import { explainUnsupported, imageFiles, insertImages, unsupportedImages, wordsWithPicture } from "../lib/noteImages";
+import { insertImages, isPicture, wordsWithPicture } from "../lib/noteImages";
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
@@ -67,7 +67,9 @@ import {
   FolderSync,
   GitFork,
   PictureInPicture2,
+  Printer,
 } from "lucide-react";
+import { printNotesInLight } from "../lib/printPage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
@@ -77,6 +79,7 @@ import { keys } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
+import { tryUndo } from "../lib/tryUndo";
 
 const GRAPH = "~graph";
 const POINTS = "~points";
@@ -86,6 +89,7 @@ const MARKS = "~marks";
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
+  useEffect(() => printNotesInLight(), []);
   const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId === "marks" ? MARKS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
@@ -449,15 +453,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       editorProps: {
         attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
         handleDOMEvents: { mousedown: focusBeforeClick }, // keys typed right after the click go where it was
-        // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
+        // a screenshot on the clipboard or a file dropped in: stored on the server, a picture shown, any other file linked
         handlePaste: (_view, event) => {
-          const files = imageFiles(event.clipboardData);
-          const odd = unsupportedImages(event.clipboardData);
-          if (!files.length && odd.length) {
-            event.preventDefault();
-            explainUnsupported(odd);
-            return true;
-          }
+          const files = [...(event.clipboardData?.files ?? [])];
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           if (wordsWithPicture(event.clipboardData, files)) {
@@ -465,20 +463,15 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             if (html) _view.pasteHTML(html);
             else _view.pasteText(event.clipboardData!.getData("text/plain"));
             const ed = editorRef.current;
-            toast("A picture of it was copied too", { action: { label: "Add the picture", onClick: () => void (ed.isDestroyed || insertImages(ed, files)) } });
+            const picture = files.every(isPicture);
+            toast(picture ? "A picture of it was copied too" : "A file was copied too", { action: { label: picture ? "Add the picture" : "Add the file", onClick: () => void (ed.isDestroyed || insertImages(ed, files)) } });
             return true;
           }
           void insertImages(editorRef.current, files);
           return true;
         },
         handleDrop: (view, event) => {
-          const files = imageFiles((event as DragEvent).dataTransfer);
-          const odd = unsupportedImages((event as DragEvent).dataTransfer);
-          if (!files.length && odd.length) {
-            event.preventDefault();
-            explainUnsupported(odd);
-            return true;
-          }
+          const files = [...((event as DragEvent).dataTransfer?.files ?? [])];
           if (!files.length || !editorRef.current) return false;
           event.preventDefault();
           const at = view.posAtCoords({ left: (event as DragEvent).clientX, top: (event as DragEvent).clientY })?.pos;
@@ -937,15 +930,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         duration: 12_000,
         action: {
           label: "Undo",
-          onClick: () =>
-            void api
+          onClick: () => tryUndo(() => api
               .restoreDeletedNote(noteId)
               .then(async (back) => {
                 if (late.body !== undefined && late.body.trimEnd() !== back.body.trimEnd()) await api.updateNote(back.id, { ...(late as Partial<Note>), base_rev: back.rev });
                 for (const k of ["notes", "note-titles", "note-graph", "note-connections", "note"]) void qc.invalidateQueries({ queryKey: [k] });
                 ui.navigate("notes", back.id);
-              })
-              .catch((e: Error) => toast.error(e.message)),
+              })),
         },
       });
       if (pane.onDeleted) pane.onDeleted();
@@ -1013,6 +1004,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
+          </button>
+          <button className="btn sm ghost" disabled={held} onClick={() => window.print()} title="Print this note, or save it as PDF">
+            <Printer /> Print
           </button>
           <button
             className="btn sm ghost"
@@ -1168,7 +1162,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
-        <MeetingPanel key={noteId} noteId={noteId} />
+        <MeetingPanel key={noteId} noteId={noteId} note={note} />
         <NoteBody
           editor={editor}
           note={note}

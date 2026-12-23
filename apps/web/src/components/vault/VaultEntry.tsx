@@ -1,4 +1,5 @@
 import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
+import { tryUndo } from "../../lib/tryUndo";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
@@ -169,7 +170,7 @@ function EntryView({ entry: e, fields, detail }: { entry: EntrySummary; fields: 
   const remove = () =>
     void vault
       .remove(e.id)
-      .then(() => toast("Moved to Recently deleted", { action: { label: "Undo", onClick: () => void vault.restore(e.id).catch(failed) } }))
+      .then(() => toast("Moved to Recently deleted", { action: { label: "Undo", onClick: () => tryUndo(() => vault.restore(e.id).catch((err: unknown) => (err instanceof VaultLocked ? undefined : Promise.reject(err)))) } }))
       .catch(failed);
   return (
     <article className="vt-entry" aria-label={e.title}>

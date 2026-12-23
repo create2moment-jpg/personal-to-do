@@ -12,6 +12,7 @@ import { EditMeetingDialog } from "./MeetingDialogs";
 import { MeetingNoteButton } from "./notes/MeetingNoteButton";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/work-growth.css";
+import { tryUndo } from "../lib/tryUndo";
 
 const ATTENDANCE: { value: Attendance; label: string }[] = [
   { value: "attended", label: "Attend" },
@@ -87,11 +88,9 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
         // the same record comes back, with its notes, people, rating and attendance
         action: {
           label: "Undo",
-          onClick: () =>
-            void api
+          onClick: () => tryUndo(() => api
               .restoreMeeting(m.id)
-              .then(() => invalidateTime(qc))
-              .catch((e: Error) => toast.error(e.message)),
+              .then(() => invalidateTime(qc))),
         },
       });
     } catch (e) {

@@ -235,7 +235,7 @@ function Original({ target, onClose }: { target: MarkupTarget; onClose: () => vo
       )}
       {asked && !gone && (
         <p>
-          Remove it for good? Undo cannot bring it back, earlier versions of this {thing} will show a gap, and backups made before still hold it.
+          Remove it for good? Undo or an older version of this {thing} cannot bring the unmarked picture back: they will show a gap. Backups made before still hold it.
         </p>
       )}
       {stays && <p role="alert">Not removed: {stays}.</p>}

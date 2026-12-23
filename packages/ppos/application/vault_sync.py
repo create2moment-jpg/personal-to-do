@@ -84,6 +84,7 @@ class VaultSyncService:
         self._both: tuple[str, ...] = ()
         vault.on_file = self._on_file
         vault.on_news = self._on_news
+        vault.on_new_way_back = self._way_back_is_new
         vault.on_own_passphrase = self._own_passphrase_is_fine
         vault.needs_strong = lambda: notes.read().on
 
@@ -398,6 +399,12 @@ class VaultSyncService:
 
     def _undo_news(self, notice: str | None) -> None:
         self._notes.change(notice=notice)
+
+    def _way_back_is_new(self) -> None:
+        unseen = self._notes.read().notice
+        settled = rules.without_way_back(unseen)
+        if settled != unseen:
+            self._notes.change(notice=settled)
 
     def _own_passphrase_is_fine(self) -> None:
         self._notes.change(own_ok=True)

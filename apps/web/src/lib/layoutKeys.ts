@@ -51,6 +51,7 @@ const RESERVED = new Map<string, string>([
   // the app and its editors
   ...table(APP, "Ctrl+Alt+Digit0 Ctrl+Alt+Digit1 Ctrl+Alt+Digit2 Ctrl+Alt+Digit3 Ctrl+Alt+Digit4 Ctrl+Alt+Digit5 Ctrl+Alt+Digit6 Ctrl+Alt+KeyC Ctrl+Alt+KeyV"),
   ...table(APP, "Alt+Shift+KeyM Alt+Shift+KeyF Ctrl+Shift+KeyH Ctrl+Shift+KeyX Ctrl+Shift+KeyL Ctrl+Shift+KeyE Ctrl+Shift+KeyZ Ctrl+Shift+KeyV Ctrl+Shift+KeyS Ctrl+Shift+Digit7 Ctrl+Shift+Digit8 Ctrl+Shift+Digit9"),
+  ...table("it marks a line in a note", "Alt+Shift+KeyQ Alt+Shift+KeyD Alt+Shift+KeyU"),
   [SHARE_COMBO, "it opens the Share view"],
   [SMALL_COMBO, "it opens the small window"],
   // Chrome and Firefox

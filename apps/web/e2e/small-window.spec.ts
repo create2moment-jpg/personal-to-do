@@ -153,7 +153,7 @@ test("an ordinary pop-up where the browser cannot keep a window on top, and noth
   await page.goto("/#/today");
   await expect(page.locator(".rail-label, nav").first()).toBeVisible();
   await page.keyboard.press("Control+k");
-  await page.getByRole("combobox").first().fill("small window");
+  await page.getByRole("dialog").getByRole("combobox").fill("small window");
   const small = await openSmall(page, () => page.getByRole("option", { name: "Scratchpad in a small window" }).click());
   await expect(small.locator(".small-foot")).toContainText("can’t keep it on top");
   await small.getByRole("textbox").press("Control+End");

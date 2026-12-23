@@ -23,6 +23,7 @@ from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
 from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
+from ppos.application.export_all import ExportAllService
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
@@ -31,6 +32,7 @@ from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.meetings import MeetingService
+from ppos.application.minutes import MinutesService
 from ppos.application.note_content import NoteContentService
 from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_lines import NoteLineService
@@ -51,6 +53,7 @@ from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.snippets import SnippetService
+from ppos.application.speech import SpeechService
 from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
@@ -66,6 +69,7 @@ from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
+from ppos.infrastructure.export_rows import ExportRows
 from ppos.infrastructure.extract import (
     EXTRACTOR_VERSION,
     document_title,
@@ -103,6 +107,7 @@ class Container:
     note_content: NoteContentService
     note_lines: NoteLineService
     note_tidy: NoteTidyService
+    minutes: MinutesService
     links: LinkService
     days: DayService
     capture: CaptureService
@@ -128,6 +133,7 @@ class Container:
     brainstorm: BrainstormService
     diagram_assist: DiagramAssistService
     vault: VaultService
+    export_all: ExportAllService
     task_links: TaskLinkService
     open_points: OpenPointsService
     note_marks: NoteMarksService
@@ -137,6 +143,7 @@ class Container:
     locks: LockService
     pictures: LockedPictures
     picture_text: PictureTextService
+    speech: SpeechService
     scratch: ScratchService
     snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
@@ -218,7 +225,6 @@ def build_container(
         clock,
         timedelta(seconds=settings.note_snapshot_interval_seconds),
         locks,
-        note_files,
         pictures,
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
@@ -362,6 +368,7 @@ def build_container(
     )
     open_points = OpenPointsService(uow, notes, tasks)
     meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
+    vault = VaultService(notes, uow, clock)
     picture_reading = PictureTextService(
         uow,
         workspace,
@@ -381,6 +388,13 @@ def build_container(
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
+        minutes=MinutesService(
+            uow,
+            workspace.tz,
+            notes,
+            lambda: ai.name != "none",
+            lambda values: run_template("02_writing/minutes_summary/v1.md", values)[0],
+        ),
         note_tidy=NoteTidyService(
             uow,
             lambda: ai.name != "none",
@@ -420,6 +434,7 @@ def build_container(
         locks=locks,
         pictures=pictures,
         picture_text=picture_reading,
+        speech=SpeechService(settings, workspace, locks, notes, boards),
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,
@@ -431,7 +446,15 @@ def build_container(
         vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
         snippets=SnippetService(uow),
-        vault=VaultService(notes, uow, clock),
+        vault=vault,
+        export_all=ExportAllService(
+            vault,
+            boards,
+            documents,
+            ExportRows(settings.db_path, settings.local_data_dir),
+            clock,
+            workspace.tz,
+        ),
         task_links=TaskLinkService(uow),
         open_points=open_points,
         note_marks=NoteMarksService(uow, notes),

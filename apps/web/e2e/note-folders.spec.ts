@@ -22,7 +22,7 @@ const undo = async (page: Page, text: string) => {
     sent ||= r.url().endsWith("/api/notes/restructure/undo");
     return sent && r.url().endsWith("/api/notes/homes");
   });
-  await toast(page, text).getByRole("button", { name: "Undo" }).click();
+  await toast(page, text).getByRole("button", { name: "Undo", exact: true }).click();
   await shown;
   await page.waitForTimeout(150);
 };

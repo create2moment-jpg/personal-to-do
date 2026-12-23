@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
 
 // End-to-end tests run against a synthetic demo workspace (scripts/e2e-server.sh).
@@ -31,7 +32,13 @@ export default defineConfig({
   webServer: Array.from({ length: workers }, (_, worker) => ({
     command: "bash ../../scripts/e2e-server.sh",
     url: `http://127.0.0.1:${basePort + shift(worker)}/healthz`,
-    env: { PPOS_E2E_PORT: String(basePort + shift(worker)), PPOS_E2E_LLM_PORT: String(baseLlmPort + shift(worker)) },
+    env: {
+      PPOS_E2E_PORT: String(basePort + shift(worker)),
+      PPOS_E2E_LLM_PORT: String(baseLlmPort + shift(worker)),
+      // a stand-in for whisper.cpp: no speech model is needed, and no real recording is made (e2e/speaking.spec.ts)
+      PPOS_SPEECH_PROGRAM: fileURLToPath(new URL("./e2e/fixtures/fake-whisper.sh", import.meta.url)),
+      PPOS_SPEECH_MODEL: fileURLToPath(new URL("./e2e/fixtures/fake-whisper.sh", import.meta.url)),
+    },
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 }, // lets the script remove its data folder
     timeout: 60_000,

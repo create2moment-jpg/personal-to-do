@@ -1,6 +1,5 @@
 import dataclasses
 import os
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +11,7 @@ from ppos.infrastructure import ocr
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.jobs import InlineJobRunner
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools
+from ppos.infrastructure.piped import tool_env
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ValidationError
 from tests.pdfgen import make_pdf
@@ -74,12 +74,13 @@ def test_ocr_uses_one_thread_unless_the_owner_chose_a_number(
 ) -> None:
     seen: list[str | None] = []
 
-    def fake(args: list[str], **kw: Any) -> subprocess.CompletedProcess[str]:
-        seen.append(kw["env"].get("OMP_THREAD_LIMIT"))
-        assert kw["env"]["PATH"] == os.environ["PATH"]  # the rest is passed on
-        return subprocess.CompletedProcess(args, 0, "text", "")
+    def fake(args: list[str], data: bytes, **kw: Any) -> tuple[int, str, str]:
+        env = tool_env(kw["env"])
+        seen.append(env.get("OMP_THREAD_LIMIT"))
+        assert env["PATH"] == os.environ["PATH"]  # what tools need is passed on
+        return 0, "text", ""
 
-    monkeypatch.setattr(ocr.subprocess, "run", fake)
+    monkeypatch.setattr(ocr, "run_piped", fake)
     monkeypatch.delenv("OMP_THREAD_LIMIT", raising=False)
     assert ocr._run(["tesseract"], 1) == "text"
     monkeypatch.setenv("OMP_THREAD_LIMIT", "3")

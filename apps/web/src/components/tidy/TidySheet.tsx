@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, ArrowRight, FolderInput, Lock, Sparkles, Undo2 } from "lucide-react";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { type HomeId, homesApi, type PlacedNote, type Placement } from "../../lib/noteHomes";
 import { type TidyItem, tidyApi, type TidySuggestion } from "../../lib/noteTidy";
+import { tryUndo } from "../../lib/tryUndo";
 import { cx } from "../../lib/util";
 import { MoveDialog } from "../notes/MoveDialog";
 import { refreshHomes, sayInbox } from "../notes/moves";
@@ -22,6 +23,21 @@ interface Done {
 
 const placeOf = (s: TidySuggestion): Placement | null => (s.home ? { home: s.home as HomeId, project_id: s.project_id, area_id: s.area_id } : null);
 
+async function takeBack(qc: QueryClient, done: Done[]) {
+  try {
+    const before = done.flatMap((d) => d.before);
+    if (before.length) sayInbox((await homesApi.move(before, true)).inbox.length);
+    for (const d of done.filter((x) => x.added.length)) {
+      const note = await api.note(d.id); // only the tags added here are taken off again
+      await api.updateNote(d.id, { tags: note.tags.filter((t) => !d.added.includes(t)) });
+      void qc.invalidateQueries({ queryKey: ["note", d.id] });
+    }
+    toast.success("Undone: everything is as before");
+  } finally {
+    refreshHomes(qc);
+  }
+}
+
 /** One sitting: the list is taken when it starts, so notes do not shift under the keys. */
 export default function TidySheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const qc = useQueryClient();
@@ -32,7 +48,12 @@ export default function TidySheet({ open, onClose }: { open: boolean; onClose: (
   const [busy, setBusy] = useState(false);
   const item: TidyItem | undefined = data?.items[at];
 
-  const act = async (kind: Done["kind"], to: Placement | null, tags: string[]) => {
+  // for closing while the last move is on its way: it counts too
+  const doneNow = useRef<Done[]>([]);
+  const moving = useRef<Promise<void>>(Promise.resolve());
+
+  const act = (kind: Done["kind"], to: Placement | null, tags: string[]) => (moving.current = move(kind, to, tags));
+  const move = async (kind: Done["kind"], to: Placement | null, tags: string[]) => {
     if (!item || busy) return;
     setBusy(true);
     const entry: Done = { id: item.id, kind, before: [], added: [] };
@@ -43,7 +64,7 @@ export default function TidySheet({ open, onClose }: { open: boolean; onClose: (
         if (entry.added.length) await api.updateNote(item.id, { tags: [...note.tags, ...entry.added] });
       }
       if (to) entry.before = (await homesApi.move([{ id: item.id, ...to }])).before;
-      setDone((d) => [...d, entry]);
+      setDone((doneNow.current = [...doneNow.current, entry]));
       setAt((i) => i + 1);
     } catch (e) {
       toast.error(errorText(e));
@@ -58,28 +79,28 @@ export default function TidySheet({ open, onClose }: { open: boolean; onClose: (
     if (busy) return;
     setBusy(true);
     try {
-      const before = done.flatMap((d) => d.before);
-      if (before.length) sayInbox((await homesApi.move(before, true)).inbox.length);
-      for (const d of done.filter((x) => x.added.length)) {
-        const note = await api.note(d.id); // only the tags added here are taken off again
-        await api.updateNote(d.id, { tags: note.tags.filter((t) => !d.added.includes(t)) });
-        void qc.invalidateQueries({ queryKey: ["note", d.id] });
-      }
-      setDone([]);
+      await takeBack(qc, done);
+      setDone((doneNow.current = []));
       setAt(0);
-      toast.success("Undone: everything is as before");
     } catch (e) {
       toast.error(errorText(e));
     } finally {
       setBusy(false);
-      refreshHomes(qc);
     }
+  };
+  /** Closed by Escape, a click beside it or the button: "Undo all" goes with the sheet, so it is offered once more. */
+  const close = async () => {
+    onClose();
+    await moving.current;
+    const left = doneNow.current;
+    const n = left.filter((d) => d.before.length || d.added.length).length;
+    if (n) toast.success(`Tidied ${n} ${n === 1 ? "note" : "notes"}`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => takeBack(qc, left)) } });
   };
 
   const count = (k: Done["kind"]) => done.filter((d) => d.kind === k).length;
   return (
     <>
-      <Dialog open={open && !choosing} onClose={onClose} label="Tidy the Inbox" width={620}>
+      <Dialog open={open && !choosing} onClose={() => void close()} label="Tidy the Inbox" width={620}>
         <div className="tidy">
           <header className="tidy-head">
             <h3>Tidy the Inbox</h3>
@@ -100,7 +121,7 @@ export default function TidySheet({ open, onClose }: { open: boolean; onClose: (
                 </p>
               )}
               {data.total > data.items.length && <p className="faint">{data.total - data.items.length} more wait for another time.</p>}
-              <button type="button" className="btn primary" autoFocus onClick={onClose}>
+              <button type="button" className="btn primary" autoFocus onClick={() => void close()}>
                 Close
               </button>
             </div>
@@ -138,10 +159,13 @@ function Card({ item, model, busy, onAct, onOther, chosen }: { item: TidyItem; m
   const [tags, setTags] = useState<string[]>(() => pressed.current.filter((t) => rules.tags.includes(t) && chosen));
   pressed.current = tags;
   const first = useRef<HTMLButtonElement>(null);
+  const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const t = setTimeout(() => first.current?.focus(), 30); // after the dialog has taken the focus
+    if (busy) return;
+    // after the dialog has taken the focus; and after a save that failed: its button was off meanwhile, and lost the focus
+    const t = setTimeout(() => !(document.activeElement !== card.current && card.current?.contains(document.activeElement)) && first.current?.focus(), 30);
     return () => clearTimeout(t);
-  }, []);
+  }, [busy]);
   const toggle = (t: string) => setTags((l) => (l.includes(t) ? l.filter((x) => x !== t) : [...l, t]));
   const move = (s: TidySuggestion) => void onAct("moved", placeOf(s), tags);
   const leave = () => void onAct("left", null, tags);
@@ -156,7 +180,7 @@ function Card({ item, model, busy, onAct, onOther, chosen }: { item: TidyItem; m
     run();
   };
   return (
-    <div className="tidy-card" onKeyDown={onKey}>
+    <div ref={card} className="tidy-card" onKeyDown={onKey}>
       <article className="tidy-note" aria-label={`Note: ${item.title}`}>
         <h4>
           {item.locked && <Lock aria-label="Locked" />} {item.title}

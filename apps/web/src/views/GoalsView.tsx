@@ -18,6 +18,7 @@ import { cx } from "../lib/util";
 import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
 import { Kpi } from "./WeekView";
+import { tryUndo } from "../lib/tryUndo";
 
 const HORIZON_LABEL: Record<GoalHorizon, string> = { year: "Year", quarter: "Quarter", month: "Month" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -413,7 +414,7 @@ function GoalDialog({ state, year, all, onClose }: { state: { goal?: Goal; paren
         description: "Its tasks and sub-goals are kept.",
         action: {
           label: "Undo",
-          onClick: () => void api.undoDeleteGoal(undo).then((r) => { invalidate(qc); skippedNote(r); }).catch((e: Error) => toast.error(e.message)),
+          onClick: () => tryUndo(() => api.undoDeleteGoal(undo).then((r) => { invalidate(qc); skippedNote(r); })),
         },
       });
     } catch (e) {
