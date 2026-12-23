@@ -14,6 +14,8 @@ export interface OutcomeState {
   turn: Draft | null;
   kept: Record<string, Draft>;
   panel: boolean;
+  /** The "mind map of a note" dialog of this board is open. */
+  mindmap: boolean;
   busy: Ask | null;
   /** The request being waited for; an answer to an older one is dropped. */
   run: number;
@@ -27,7 +29,7 @@ export interface OutcomeState {
   sources: Record<string, SourceOut>;
 }
 
-const EMPTY: OutcomeState = { turn: null, kept: {}, panel: false, busy: null, run: 0, error: null, about: null, nothing: null, themes: [], ideas: [], summary: null, sources: {} };
+const EMPTY: OutcomeState = { turn: null, kept: {}, panel: false, mindmap: false, busy: null, run: 0, error: null, about: null, nothing: null, themes: [], ideas: [], summary: null, sources: {} };
 
 /**
  * What is being prepared for each board: previews and suggestions. In the memory of this page only, never in the browser's

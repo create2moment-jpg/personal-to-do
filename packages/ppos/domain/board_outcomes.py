@@ -208,11 +208,14 @@ _HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
 _ITEM = re.compile(r"^(\s*)(?:[-*+]|\d{1,4}[.)])\s+(.*)$")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _CHECK = re.compile(r"^\[[ xX]\]\s+")
+# the link that ties a line to its task (B-120): not words of the note
+_TIE = re.compile(r"\[task\]\(#/task/[^)]*\)")
 
 
 def _words(md: str) -> str:
     """Markdown inline text as plain words."""
-    s = _CHECK.sub("", md)
+    s = _TIE.sub("", _CHECK.sub("", md))
+    s = re.sub(r"!\[\[[^\]]*\]\]", "", s)  # an embedded picture or file
     s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)
     s = re.sub(r"\\([\[\]|])", r"\1", s)
     s = re.sub(r"!?\[\[([^\]|]*)\|([^\]]*)\]\]", r"\2", s)
@@ -246,8 +249,8 @@ class Outline:
         return sum(1 for _ in self.root.walk())
 
 
-def parse_outline(title: str, body: str, levels: int) -> Outline:
-    """A note's headings and lists as a tree under its title."""
+def parse_outline(title: str, body: str, levels: int, headings_only: bool = False) -> Outline:
+    """A note's headings and lists (or its headings only) as a tree under its title."""
     root = Point(" ".join(title.split()) or "Untitled")
     stack: list[tuple[int, int, Point]] = [(0, 0, root)]  # (rank, depth, point)
     left_out = too_deep = 0
@@ -267,6 +270,9 @@ def parse_outline(title: str, body: str, levels: int) -> Outline:
             last = None
             continue
         heading, item = _HEADING.match(line), _ITEM.match(line)
+        if headings_only and item:
+            last = None
+            continue
         if heading:
             rank, text = len(heading.group(1)), _words(heading.group(2))
         elif item:

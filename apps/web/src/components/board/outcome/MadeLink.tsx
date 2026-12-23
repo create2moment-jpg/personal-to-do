@@ -28,7 +28,7 @@ export function MadeLink({ item, refs, selected }: { item: BoardItem; refs: Reco
   return (
     <>
       {task && !task.missing && link(`Open the task “${task.title}”`, () => ui.openTask(item.ref_id!), "task")}
-      {note && !note.missing && link(`Open the note made from this: “${note.title}”`, () => ui.navigate("notes", noteId!), "note")}
+      {note && !note.missing && link(`${item.style.from_note ? "Open the note this comes from" : "Open the note made from this"}: “${note.title}”`, () => ui.navigate("notes", noteId!), "note")}
     </>
   );
 }

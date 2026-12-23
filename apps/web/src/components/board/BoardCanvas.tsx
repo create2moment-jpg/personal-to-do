@@ -12,6 +12,7 @@ import { DotGrid } from "./DotGrid";
 import { DrawPanel } from "./draw/DrawPanel";
 import { forgetDraw } from "./draw/store";
 import { IdeasPanel } from "./outcome/IdeasPanel";
+import { BoardMindMap } from "./outcome/MindMap";
 import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { SlidesPanel } from "./slides/SlidesPanel";
@@ -119,6 +120,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         )}
       </div>
       <TurnIntoDialog board={loaded} />
+      <BoardMindMap board={loaded} />
       <BoardMenu board={loaded} />
       {cardPicker && (
         <CardPicker
