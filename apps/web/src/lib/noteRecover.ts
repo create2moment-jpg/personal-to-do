@@ -8,7 +8,7 @@ import { type Changes, type OutboxEntry, sameText } from "./noteSaver";
  */
 export type RecoveryPlan = { kind: "drop" } | { kind: "queue"; changes: Changes } | { kind: "copy"; body: string };
 
-export function planRecovery(entry: OutboxEntry, stored: { body: string; title: string }, saverHasText: boolean): RecoveryPlan {
+export function planRecovery(entry: OutboxEntry, stored: { body: string; title: string; rev?: number }, saverHasText: boolean): RecoveryPlan {
   const { pending } = entry;
   if (pending.body === undefined && pending.title === undefined && pending.kind === undefined && pending.tags === undefined) return { kind: "drop" };
   if (pending.body !== undefined && sameText(stored.body, pending.body)) {
@@ -16,7 +16,9 @@ export function planRecovery(entry: OutboxEntry, stored: { body: string; title: 
     return Object.keys(rest).length ? { kind: "queue", changes: rest } : { kind: "drop" }; // saved after all
   }
   if (pending.body === undefined) return { kind: "queue", changes: pending };
-  const based = sameText(stored.body, entry.known) || sameText(stored.body, entry.sending); // the note is as the typing started from
+  // The old text, but two or more revisions on: what was typed had arrived, and somebody put the old text back since.
+  const putBack = entry.rev !== undefined && stored.rev !== undefined && stored.rev > entry.rev + 1;
+  const based = (sameText(stored.body, entry.known) && !putBack) || sameText(stored.body, entry.sending); // the note is as the typing started from
   if (based && !saverHasText) return { kind: "queue", changes: pending };
   return { kind: "copy", body: pending.body };
 }

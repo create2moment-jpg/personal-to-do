@@ -12,6 +12,7 @@ from ppos.application.skills import EvidenceHint, SkillMatrix
 from ppos_api.deps import ContainerDep
 from ppos_api.routes.documents import FactOut
 from ppos_api.routes.goals import GoalOut
+from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/skills", tags=["skills"])
 
@@ -85,7 +86,7 @@ class SkillIn(BaseModel):
     from_fact_id: str | None = None
 
 
-class SkillPatch(BaseModel):
+class SkillPatch(BasedOn):
     name: str | None = Field(default=None, min_length=1, max_length=120)
     category: str | None = Field(default=None, max_length=60)
     description: str | None = Field(default=None, max_length=2000)
@@ -137,7 +138,7 @@ def create(body: SkillIn, c: ContainerDep) -> SkillOut:
 
 @router.patch("/{skill_id}", response_model=SkillOut)
 def update(skill_id: str, body: SkillPatch, c: ContainerDep) -> SkillOut:
-    return SkillOut.model_validate(c.skills.update(skill_id, body.model_dump(exclude_unset=True)))
+    return SkillOut.model_validate(c.skills.update(skill_id, *body.parts()))
 
 
 @router.delete("/{skill_id}")

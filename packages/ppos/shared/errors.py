@@ -30,6 +30,14 @@ class ConflictError(PposError):
     """Operation conflicts with current state (e.g. dependency cycle)."""
 
 
+class ChangedElsewhereError(ConflictError):
+    """The text a save was typed over is no longer what is stored."""
+
+
+class AlreadySavedError(ConflictError):
+    """This very save arrived before. What is stored now may be newer, so nothing is written."""
+
+
 class GoneError(PposError):
     """It was done, but what it was done to is deleted now."""
 

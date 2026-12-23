@@ -175,6 +175,9 @@ export interface BoardOutcomesUndoIn {
 }
 
 export interface BoardPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   emoji?: string | null;
   viewport?: Record<string, number> | null;
@@ -300,6 +303,9 @@ export interface CapturePreviewOut {
 export interface CaptureRequest {
   text: string;
   original?: string | null;
+  scheduled_date?: string | null;
+  project_id?: string | null;
+  client_key?: string | null;
 }
 
 export interface CareerEvidenceOut {
@@ -470,6 +476,9 @@ export interface DailyPlanOut {
 }
 
 export interface DailyPlanUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   objective?: string | null;
   capacity_minutes?: number | null;
   top_priority_ids?: string[] | null;
@@ -486,6 +495,9 @@ export interface DailyReviewOut {
 }
 
 export interface DailyReviewUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   unfinished?: string | null;
   blockers?: string | null;
   learning?: string | null;
@@ -573,6 +585,9 @@ export interface DocumentOut {
 }
 
 export interface DocumentPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   kind?: string | null;
 }
@@ -1401,10 +1416,14 @@ export interface PersonIn {
 }
 
 export interface PersonPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  base_talking_points?: string | null;
+  base_role?: string | null;
   name?: string | null;
   role?: string | null;
   talking_points?: string | null;
-  base_talking_points?: string | null;
 }
 
 export interface PlaceIn {
@@ -1482,6 +1501,9 @@ export interface ProjectToArea {
 }
 
 export interface ProjectUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   description?: string | null;
   area?: string | null;
@@ -1599,13 +1621,15 @@ export interface ReviewOut {
 }
 
 export interface ReviewPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   highlights?: string | null;
   challenges?: string | null;
   learnings?: string | null;
   next_focus?: string | null;
   ai_model?: string | null;
   ai_template?: string | null;
-  base?: Record<string, string> | null;
 }
 
 export interface RevisionIn {
@@ -1778,6 +1802,9 @@ export interface SeriesRankOut {
 }
 
 export interface SeriesUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   default_status?: string | null;
   rating?: number | null;
   topic?: string | null;
@@ -1820,6 +1847,9 @@ export interface SkillOut {
 }
 
 export interface SkillPatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   category?: string | null;
   description?: string | null;
@@ -1935,6 +1965,9 @@ export interface SprintTasksAdd {
 }
 
 export interface SprintUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   name?: string | null;
   goal?: string | null;
   start_date?: string | null;
@@ -2062,6 +2095,9 @@ export interface TaskRefOut {
 export type TaskStatus = "backlog" | "planned" | "in_progress" | "blocked" | "done";
 
 export interface TaskUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   title?: string | null;
   description?: string | null;
   notes?: string | null;
@@ -2375,6 +2411,9 @@ export interface WeeklyPlanOut {
 }
 
 export interface WeeklyPlanUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   objectives?: WeeklyObjectiveOut[] | null;
   notes?: string | null;
   review_wins?: string | null;

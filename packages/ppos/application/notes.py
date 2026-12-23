@@ -10,7 +10,7 @@ from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
 
-from ppos.application.idempotency import RecentCreates, fit_title
+from ppos.application.idempotency import RecentCreates, Request, fit_title
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
@@ -199,15 +199,18 @@ class NoteService:
         *,
         locked: bool = False,
         reason: str = "created",
+        request: Request | None = None,
         **fields: Any,
     ) -> Note:
         """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
         never reaches the database, history, search index or link index unsealed. ``reason``:
-        ``PREPARED`` for a text the app wrote and may write again."""
+        ``PREPARED`` for a text the app wrote and may write again. ``request``: as for tasks."""
         if locked:
             self._lock_service().key()  # must be set up and open, before anything is written
         with self._uow() as uow:
-            note = self.create_in(uow, title, body, locked=locked, reason=reason, **fields)
+            note = self.create_in(
+                uow, title, body, request=request, locked=locked, reason=reason, **fields
+            )
             uow.commit()
             return note
 
@@ -218,6 +221,7 @@ class NoteService:
         body: str = "",
         *,
         note_id: str | None = None,
+        request: Request | None = None,
         private: bool = False,
         locked: bool = False,
         reason: str = "created",
@@ -234,7 +238,7 @@ class NoteService:
         )
         require_place(uow, where)
         note = Note(
-            id=note_id or new_id(),
+            id=note_id or (request.id if request else new_id()),
             title=title or ("Untitled" if locked else _title_from_body(body)),
             body=body,
             created_at=now,
@@ -254,6 +258,8 @@ class NoteService:
             uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         details = {} if private else {"title": note.title}
+        if request:
+            details |= request.details
         uow.audit.record("note", note.id, "create", details=details)
         return note
 

@@ -1093,6 +1093,15 @@ class SqliteAuditLog:
         ).fetchone()
         return str(r[0]) if r else None
 
+    def made_by(self, request: str) -> tuple[str, str] | None:
+        r = self._c.execute(
+            "SELECT entity_type, json_extract(details, '$.print') FROM audit_log"
+            " WHERE entity_type IN ('task', 'note', 'meeting', 'meeting_series')"
+            " AND entity_id IN (?, 'app:' || ?) AND json_extract(details, '$.request') = ? LIMIT 1",
+            (request, request, request),
+        ).fetchone()
+        return (str(r[0]), str(r[1])) if r else None
+
     def request_details(
         self, entity_type: str, entity_id: str, action: str, request: str
     ) -> dict[str, Any] | None:

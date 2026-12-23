@@ -110,6 +110,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The last values are remembered on this computer, never for names that sound secret (they are hidden) and never for locked notes.
 - The Prompt Book's variables now understand the same defaults and choices.
 
+### Fixed: the last words typed before a page is closed
+
+- **A newer text of another window is never overwritten** when you close the page right after typing in a field (a task, day, week, sprint,
+  project, board or document title, a meeting topic, a skill category, a person's role). The save says what it was typed over; what is
+  refused is kept in this browser, and at the next start you are asked, or both texts are kept.
+- **Every such field** is now sent with a request that outlives its page; before, only task fields and reviews were. A text over 64 KB is
+  saved at the next start.
+- **Quick add is one step:** the task with the day and project of its list, or nothing. "Try again" never makes a second one, also when only
+  the answer was lost, after a reload or a restart; also for notes and meetings. What it made and you deleted since is not made again by
+  itself. A line whose page was closed before the answer came is back in its row at the next start.
+- **A text that had arrived never comes back** over what another device wrote after it.
+- **A role is asked about,** not written together with the other one into its one line. A role, talking points and reviews that could not
+  be saved go on being sent when you leave their page.
+- **When the browser's storage is full or off,** the message says that no copy is kept, and closing the page asks first.
+- Pages still open from before the update save as before, without these checks: reload them once.
+
 ### Added: daily helps on boards
 
 - **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new

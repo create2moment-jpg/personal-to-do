@@ -173,7 +173,7 @@ def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
 
 @router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
 def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[str, str]:
-    s = c.meetings.update_series(series_key, body.model_dump(exclude_unset=True))
+    s = c.meetings.update_series(series_key, *body.parts())
     return {"series_key": s.series_key, "default_status": s.default_status}
 
 

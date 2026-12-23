@@ -277,10 +277,10 @@ _PLAN_KEYS = ("status", "scheduled_date", "unschedule", "timebox_start")
 
 @router.patch("/{task_id}", response_model=TaskOut)
 def update_task(task_id: str, body: TaskUpdate, c: ContainerDep) -> TaskOut:
-    changes = body.model_dump(exclude_unset=True)
+    changes, base = body.parts()
     plan = {k: changes.pop(k) for k in _PLAN_KEYS if k in changes}
     if not plan:
-        return TaskOut.model_validate(c.tasks.update(task_id, changes))
+        return TaskOut.model_validate(c.tasks.update(task_id, changes, base))
     if set(changes) - {"due_date", "position"}:
         raise ValidationError(
             "status, day and start time change together with the deadline only; "

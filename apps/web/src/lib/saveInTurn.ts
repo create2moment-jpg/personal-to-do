@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "./errors";
+import { randomId } from "./noteSaver";
+import { askBeforeLosing } from "./unsaved";
 
 /**
  * Typing ahead of a slow save. A quick-add box clears at once and hands its text over here: the saves of one box run
@@ -114,6 +116,34 @@ function parse(stored: string | null): string[] {
   }
 }
 
+/**
+ * The key a text was sent with. It waits together with the text: sent again, also after a reload, the server knows it
+ * and makes nothing twice (the first try may have arrived, and only its answer was lost).
+ */
+const KEYS = "ppos:draft-keys";
+function sentKeys(): Record<string, string> {
+  try {
+    const all: unknown = JSON.parse(window.localStorage.getItem(KEYS) ?? "{}");
+    return all && typeof all === "object" ? (all as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+function setSentKey(box: string, text: string, sent: string | null) {
+  const all = sentKeys();
+  if (sent === null && !(offerKey(box, text) in all)) return;
+  delete all[offerKey(box, text)];
+  if (sent !== null) all[offerKey(box, text)] = sent;
+  try {
+    if (Object.keys(all).length) window.localStorage.setItem(KEYS, JSON.stringify(all));
+    else window.localStorage.removeItem(KEYS);
+  } catch {
+    /* storage blocked: a repeat after a reload is a new one */
+  }
+}
+/** For a text that is about to be sent: the key of its first try, or a new one. Read it before the box is cleared. */
+export const sendKey = (box: string, text: string): string => sentKeys()[offerKey(box, text)] ?? randomId();
+
 export function readDrafts(key: string): string[] {
   try {
     return parse(window.localStorage.getItem(DRAFT + key));
@@ -122,20 +152,36 @@ export function readDrafts(key: string): string[] {
   }
 }
 
+/** Rows whose waiting text this browser could not keep: it is only on the page. */
+const notKept = new Set<string>();
+let asking = false;
+function markNotKept(key: string) {
+  notKept.add(key);
+  if (asking) return;
+  asking = true;
+  askBeforeLosing(() => [...notKept].some((k) => boxes.get(k)?.size));
+}
+
 function writeDrafts(key: string, list: string[]) {
-  for (const text of readDrafts(key)) if (!list.includes(text)) withdraw(key, text);
+  for (const text of readDrafts(key))
+    if (!list.includes(text)) {
+      withdraw(key, text);
+      setSentKey(key, text, null); // sent, cleared or changed: another text is another task
+    }
   try {
     if (list.length) window.localStorage.setItem(DRAFT + key, JSON.stringify(list));
     else window.localStorage.removeItem(DRAFT + key);
+    notKept.delete(key);
   } catch {
-    /* storage blocked: the box still shows it */
+    markNotKept(key); // the box still shows it
   }
 }
 
 /** Keep a text that failed. Returns whether a box on screen shows it now. */
-export function putDraft(key: string, text: string): boolean {
+export function putDraft(key: string, text: string, sent?: string): boolean {
   const list = readDrafts(key);
   if (!list.includes(text)) writeDrafts(key, [...list, text]);
+  if (sent) setSentKey(key, text, sent);
   const first = readDrafts(key)[0] ?? text; // storage blocked: the text itself
   let shows = false;
   boxes.get(key)?.forEach((show) => (shows = show(first, first) || shows));
@@ -167,6 +213,7 @@ export const given = (key: string, typed = ""): BoxState => {
 
 /** The person changed the box to `v` (empty also: it was sent). */
 export function typedInBox(key: string, box: BoxState, v: string): BoxState {
+  if (!v) notKept.delete(key); // sent or cleared
   const list = readDrafts(key);
   const at = box.draft === null ? -1 : list.indexOf(box.draft);
   if (at < 0) return v ? { text: v, draft: null } : given(key);
