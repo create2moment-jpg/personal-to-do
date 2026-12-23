@@ -29,7 +29,9 @@ test.beforeEach(async ({ page, request }) => {
   zone = (await get(request, "/api/settings")).timezone;
   errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.clock.install(); // to make what is on screen old, so it is asked for again
+  // Moved on to make what is on screen old, so it is asked for again. From noon: late in the evening the page would pass
+  // midnight on the way and rightly show the next day, which is empty.
+  await page.clock.install({ time: new Date(`${today()}T12:00:00Z`) });
 });
 test.afterEach(() => expect(errors).toEqual([]));
 

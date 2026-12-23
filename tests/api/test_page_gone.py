@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from fastapi import FastAPI
 
 from ppos.infrastructure.config import Settings
 from ppos.shared.clock import FixedClock
-from ppos_api.main import create_app
+from ppos_api.main import _PageGone, create_app
 
 
 @pytest.fixture
@@ -67,9 +68,33 @@ def test_a_page_that_goes_away_is_one_short_line(
     assert ask(app, path, gone=False)[0]["status"] == 200
     with caplog.at_level(logging.INFO):
         assert ask(app, path, gone=True) == []
-    ours = [r for r in caplog.records if r.name == "ppos.api"]
-    assert [r.getMessage() for r in ours] == ["a page went away before its answer"]
+    # A quick answer can be through before the hang-up is heard: then there is nothing to say.
+    ours = [r.getMessage() for r in caplog.records if r.name == "ppos.api"]
+    assert ours in ([], ["a page went away before its answer"])
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+@pytest.mark.parametrize("gone", [True, False])
+def test_no_answer_is_dropped_only_after_a_hang_up(
+    gone: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    async def silent(scope: Any, receive: Any, send: Any) -> None:
+        await receive()
+        raise RuntimeError("No response returned.")
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.disconnect" if gone else "http.request"}
+
+    async def send(message: Any) -> None:
+        raise AssertionError(message)
+
+    with (
+        caplog.at_level(logging.INFO),
+        nullcontext() if gone else pytest.raises(RuntimeError, match="No response returned"),
+    ):
+        asyncio.run(_PageGone(silent)({"type": "http"}, receive, send))
+    lines = [r.getMessage() for r in caplog.records if r.name == "ppos.api"]
+    assert lines == (["a page went away before its answer"] if gone else [])
 
 
 @pytest.mark.parametrize("gone", [True, False])
