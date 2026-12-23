@@ -128,7 +128,7 @@ test("scratchpad: Fill in for the paragraph at the cursor or the selection; the 
 
   // in the panel over another page: Esc closes the form only
   await page.goto("/#/today");
-  await page.locator(".main").first().waitFor();
+  await expect(text).toHaveCount(0); // the Scratchpad page is gone: only now the key opens the panel
   await page.keyboard.press("Alt+KeyP");
   await text.press("ControlOrMeta+End");
   await button.click();
