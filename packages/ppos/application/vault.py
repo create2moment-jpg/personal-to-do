@@ -31,13 +31,13 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWorkFactory
 from ppos.application.task_links import boxes_as_tasks, refs_in
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
-from ppos.domain.boards import MAX_IMAGE, image_ext
+from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
-from ppos.domain.pictures import MAX_FILE_BYTES
+from ppos.domain.pictures import MAX_FILE_BYTES, shown_name
 from ppos.domain.task_links import task_ids, without_box_letters
-from ppos.domain.wikilinks import retarget_links, title_key
+from ppos.domain.wikilinks import code_ranges, retarget_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import LockedError, ValidationError
 from ppos.shared.text import decode_text
@@ -75,9 +75,15 @@ _MD_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
     r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
 )
-# links to a file that goes with a note: ``[name](attachments/x.pdf)`` and Obsidian's ``![[x.pdf]]``
-_LINKED = re.compile(r"(?<=\]\()[^)\s]+?(?=(?:\s+\"[^\"]*\")?\))")
+# What a link names, as ``[name](attachments/x.pdf)`` or ``[name](<files/a b.pdf>)`` write it
+_LINKED = re.compile(r"(?<=\]\()(?:<[^<>\n]+>|[^)\s]+?)(?=(?:\s+\"[^\"]*\")?\))")
+# Obsidian's ``![[x.pdf]]`` shows a file inside the note; here it comes in as a link to the file
 _EMBED_FILE = re.compile(r"!\[\[([^\]|#]+?\.[A-Za-z0-9]{1,10})(?:\|[^\]]*)?\]\]")
+_WORDS = r"(?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*"  # of a link: brackets two deep
+_KEPT_WORDS = re.compile(rf"(?<![!\\])\[({_WORDS})\](?=\(/api/notes/files/)")
+_KEPT_LINK = re.compile(
+    rf"(?<![!\\])\[({_WORDS})\]\(/api/notes/files/([0-9a-f]{{64}}\.[a-z0-9]{{1,10}})"
+)
 _SIZE = re.compile(r"\d+(?:x\d+)?")
 NEWER_GRACE = timedelta(seconds=2)
 _ESCAPED_LINK = re.compile(r"\\\[\\\[(.+?)\\\]\\\]")
@@ -87,6 +93,45 @@ _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
 _KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
+
+
+def _not_taken_back(entries: list[zipfile.ZipInfo]) -> str:
+    """The import's limits, said when an export passes one (in plain ASCII: it goes in a header)."""
+    notes = [i for i in entries if i.filename.lower().endswith(".md")]
+    zipped = sum(i.compress_size for i in entries)
+    if max(zipped, sum(i.file_size for i in entries)) > MAX_IMPORT:
+        return (
+            "This export is over 2 GB, more than one import takes: unzip it and import it "
+            "in parts, each zipped with its attachments folder."
+        )
+    if len(notes) > MAX_FILES or sum(i.file_size for i in notes) > MAX_NOTES_TOTAL:
+        return (
+            f"One import takes {MAX_FILES} notes and 200 MB of text: unzip this export and import "
+            "it folder by folder, each zipped with the attachments folder."
+        )
+    large = sum(i.file_size > MAX_FILE for i in notes)
+    if large:
+        return (
+            f"{large} note(s) are over 2 MB of text: the import leaves them out. Their files are "
+            "in this export."
+        )
+    return ""
+
+
+def _outside_code(pattern: re.Pattern[str], body: str) -> list[re.Match[str]]:
+    """The matches that are not in code: what is written there is shown, not followed."""
+    code = code_ranges(body)
+    return [m for m in pattern.finditer(body) if not any(a <= m.start() < b for a, b in code)]
+
+
+def _sub_outside_code(
+    pattern: re.Pattern[str], change: Callable[[re.Match[str]], str], body: str
+) -> str:
+    out, at = [], 0
+    for m in _outside_code(pattern, body):
+        out += [body[at : m.start()], change(m)]
+        at = m.end()
+    return "".join(out) + body[at:]
 
 
 def obsidian_body(body: str) -> str:
@@ -340,6 +385,7 @@ class NotesWritten:
     locked: list[str] = field(default_factory=list)  # titles of the locked notes left out
     missing: list[str] = field(default_factory=list)  # pictures whose file is not there
     beyond: int = 0  # notes past MAX_EXPORTED, not written
+    kept: dict[str, str] = field(default_factory=dict)  # a kept file in the zip -> its name
 
 
 class VaultService:
@@ -361,10 +407,15 @@ class VaultService:
 
     def export_zip_counted(self) -> tuple[bytes, int]:
         """The vault zip, and how many locked notes were left out of it."""
+        return self.export_zip_checked()[:2]
+
+    def export_zip_checked(self) -> tuple[bytes, int, str]:
+        """The same, and what of it the import here would not take back ("" when all of it)."""
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
             out = self.write_notes(z)
             locked = len(out.locked)
+            trouble = _not_taken_back(z.infolist())
             z.writestr(
                 "README.txt",
                 "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
@@ -380,9 +431,10 @@ class VaultService:
                     f"\n{out.beyond} note(s) beyond the first {MAX_EXPORTED} are not included.\n"
                     if out.beyond
                     else ""
-                ),
+                )
+                + (f"\n{trouble}\n" if trouble else ""),
             )
-        return buf.getvalue(), locked
+        return buf.getvalue(), locked, trouble
 
     def write_notes(
         self,
@@ -450,10 +502,13 @@ class VaultService:
                 for line in homes[n.id].front
             ]
             text = to_markdown(n, obsidian_body(body), aliases, front)
+            for m in _outside_code(_KEPT_LINK, ticked):
+                name = m.group(2)
+                if name in pictures and name.rsplit(".", 1)[1] not in MIME:
+                    words = shown_name(re.sub(r"\\(.)", r"\1", m.group(1)))
+                    written.kept.setdefault(f"{prefix}attachments/{name}", words)
             z.writestr(prefix + path, with_layout(text, bom, crlf).encode("utf-8"))
             written.files.append((prefix + path, n.title))
-            # files kept with a note (B-154) go in here, next to its pictures, under the same rule
-            # for locked notes
         return written
 
     def _pictures_out(
@@ -863,8 +918,8 @@ class VaultService:
             if e.action not in ("create", "update"):
                 continue
             find = self._finder(e.path, here)
-            refs = [m.group(0) for m in _LINKED.finditer(e.body)]
-            for ref in refs + [m.group(1) for m in _EMBED_FILE.finditer(e.body)]:
+            refs = [m.group(0) for m in _outside_code(_LINKED, e.body)]
+            for ref in refs + [m.group(1) for m in _outside_code(_EMBED_FILE, e.body)]:
                 if path := find(ref):
                     wanted[path] = None
         out: dict[str, str] = {}
@@ -895,7 +950,10 @@ class VaultService:
             label = m.group(1).rsplit("/", 1)[-1]
             return f"[{label}](/api/notes/files/{name})" if name else m.group(0)
 
-        return _LINKED.sub(link, _EMBED_FILE.sub(embed, body))
+        body = _sub_outside_code(_EMBED_FILE, embed, body)
+        body = _sub_outside_code(_LINKED, link, body)
+        # the words of a file's link are what is shown and saved: no direction or control signs
+        return _sub_outside_code(_KEPT_WORDS, lambda m: f"[{shown_name(m.group(1))}]", body)
 
     @staticmethod
     def _finder(note_path: str, stored: dict[str, str]) -> Callable[[str], str | None]:
@@ -941,7 +999,7 @@ class VaultService:
                 else m.group(0)
             )
 
-        return _MD_IMAGE.sub(md_image, _EMBED_IMAGE.sub(embed, body))
+        return _sub_outside_code(_MD_IMAGE, md_image, _sub_outside_code(_EMBED_IMAGE, embed, body))
 
     def _apply(self, e: _Entry, by_id: dict[str, Note], result: ImportResult) -> None:
         if e.action == "update" and e.note_id:

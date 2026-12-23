@@ -38,7 +38,8 @@ background. An older version of the app may have changed something in between: t
 The same folder (`note-files`), the same upload, the same encryption; only the ending is free, and a picture ending is kept only for that
 picture. Where this page says picture, it holds for them. Their name and size are words of the note's text. They are sent only to be saved
 (`application/octet-stream`, attachment). An upload in the open for a note whose text is not saved yet counts as used, so it is not
-encrypted away in between. Nothing removes a file.
+encrypted away in between. After an hour it counts no more and, with the lock open, is encrypted by itself. Nothing removes a file.
+At start, half-written `<hash>.<ending>.part` files of a killed upload are removed (never one being written).
 
 ## Never lose one
 

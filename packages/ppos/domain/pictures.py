@@ -43,6 +43,17 @@ def file_ext(filename: str) -> str:
     return f".{ext}" if plain else ".bin"
 
 
+# signs that turn the reading direction, and control signs
+_HIDDEN_SIGNS = re.compile(
+    "[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]"
+)
+
+
+def shown_name(name: str) -> str:
+    """A file's name as it is shown and saved: `…\\u202Efdp.exe` must not read as a PDF."""
+    return _HIDDEN_SIGNS.sub("", name)
+
+
 def on_board(name: str) -> Picture:
     return Picture(FOLDERS["boards"], name)
 

@@ -40,6 +40,10 @@ _MD_NOISE = re.compile(
 _MD_IMAGE_LINK = re.compile(
     r"!\[((?:\\.|[^\]\\])*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)"
 )
+# a kept file, read before the escapes are taken out: its name may hold a bracket of its own
+_MD_FILE_LINK = re.compile(
+    r"(?<![!\\])\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(/api/notes/files/[^)]*\)"
+)
 _MD_LINK = re.compile(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\([^)]*\)")  # words may hold [brackets]
 _MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
@@ -106,7 +110,7 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
     # nor are the marks at the start of a line (B-155), also inside a format tag
     text = _MD_MARKS.sub(r"\1", words_of_start(text))
     # pictures first: an escaped bracket in a caption must still be escaped to be read as part of it
-    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))
+    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", _MD_FILE_LINK.sub(r"\1", text)))
     text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     text = _MD_LINK.sub(r"\1", text)
     lines = [

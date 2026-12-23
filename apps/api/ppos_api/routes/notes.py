@@ -17,6 +17,7 @@ from ppos.application.note_content import (
     Step,
 )
 from ppos.application.vault import MAX_IMPORT, TOO_LARGE_TO_IMPORT
+from ppos.domain.boards import MAX_IMAGE
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
 from ppos.domain.pictures import FOLDERS, MAX_FILE_BYTES, Picture
@@ -81,14 +82,15 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
 @router.get("/api/notes/export.zip")
 def export_vault(c: ContainerDep) -> Response:
     """All notes as an Obsidian-compatible Markdown vault (zip)."""
-    data, locked = c.vault.export_zip_counted()
+    data, locked, trouble = c.vault.export_zip_checked()
     return Response(
         content=data,
         media_type="application/zip",
         headers={
             "Content-Disposition": 'attachment; filename="personal-os-notes.zip"',
             "X-Locked-Notes-Skipped": str(locked),  # locked notes stay encrypted: not in the zip
-            "Access-Control-Expose-Headers": "X-Locked-Notes-Skipped",
+            "Access-Control-Expose-Headers": "X-Locked-Notes-Skipped, X-Import-Limit",
+            **({"X-Import-Limit": trouble} if trouble else {}),
         },
     )
 
@@ -137,6 +139,19 @@ async def import_vault(
     }
 
 
+async def _body(request: Request, limit: int, too_large: str) -> bytes:
+    """The body, stopped as soon as it passes ``limit``: it need not say its length."""
+    if int(request.headers.get("content-length") or 0) > limit:
+        raise ValidationError(too_large)
+    parts, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise ValidationError(too_large)
+        parts.append(chunk)
+    return b"".join(parts)
+
+
 @router.post("/api/notes/attachments")
 async def upload_attachment(
     request: Request,
@@ -149,9 +164,10 @@ async def upload_attachment(
 
     ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
     the lock is closed)."""
-    if int(request.headers.get("content-length") or 0) > MAX_FILE_BYTES:
-        raise ValidationError("files up to 50 MB can be kept with a note")
-    data = await request.body()
+    if filename is None:
+        data = await _body(request, MAX_IMAGE, "images up to 10 MB are supported")
+    else:
+        data = await _body(request, MAX_FILE_BYTES, "files up to 50 MB can be kept with a note")
     if filename is None:
         name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
     else:

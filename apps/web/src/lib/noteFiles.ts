@@ -21,9 +21,11 @@ export function sizeText(bytes: number): string {
   return `${(bytes / 1_000_000).toFixed(bytes < 10_000_000 ? 1 : 0)} MB`;
 }
 
-/** A file's name as the words of a link: one line, and nothing that would end them early. */
-export const fileLabel = (name: string) => name.replace(/[\x00-\x1f\x7f]+/g, " ").trim() || "file";
-export const fileMarkdown = (name: string, url: string, size: number) => `[${fileLabel(name).replace(/([\\[\]*_`<>~])/g, "\\$1")}](${url} "${sizeText(size)}")`;
+/** Signs that turn the reading direction: `…\u202Efdp.exe` reads as a PDF. */
+const DIRECTION = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+/** A file's name as it is shown and saved: one line, without control and direction signs. */
+export const fileLabel = (name: string) => name.replace(DIRECTION, "").replace(/[\x00-\x1f\x7f-\x9f\u2028\u2029]+/g, " ").trim() || "file";
+export const fileMarkdown = (name: string, url: string, size: number) => `[${fileLabel(name).replace(/([\\[\]*_`<>~&])/g, "\\$1")}](${url} "${sizeText(size)}")`;
 
 /** Said before anything is sent. */
 export function checkFile(file: File): void {
@@ -55,11 +57,14 @@ export interface KeptFile {
   label: string;
   size: string;
 }
-const LINK = /(!?)\[((?:\\.|[^[\]\\]|\[(?:\\.|[^[\]\\])*\])*)\]\((\/api\/notes\/files\/[0-9a-f]{64}\.[a-z0-9]{1,10})(?:\s+"((?:\\.|[^"\\])*)")?\)/g;
+// a link's words may hold brackets two deep (a name with "[[x]]" in it)
+const PLAIN = /(?:\\.|[^[\]\\])/.source;
+const WORDS = `(?:${PLAIN}|\\[(?:${PLAIN}|\\[${PLAIN}*\\])*\\])*`;
+const LINK = new RegExp(String.raw`(!?)\[(${WORDS})\]\((\/api\/notes\/files\/[0-9a-f]{64}\.[a-z0-9]{1,10})(?:\s+"((?:\\.|[^"\\])*)")?\)`, "g");
 
 /** The files a note's Markdown text links to, in their order: for where the text is shown as it is written. */
 export const filesIn = (text: string): KeptFile[] =>
-  [...text.matchAll(LINK)].filter((m) => !m[1]).map((m) => ({ href: m[3]!, label: m[2]!.replace(/\\([\\`*_{}[\]()#+\-.!|<>~])/g, "$1"), size: m[4] ?? "" }));
+  [...text.matchAll(LINK)].filter((m) => !m[1]).map((m) => ({ href: m[3]!, label: fileLabel(m[2]!.replace(/\\([\\`*_{}[\]()#+\-.!|<>~&])/g, "$1")), size: m[4] ?? "" }));
 
 /** Copies handed to the browser; let go after a while, and when the lock closes. */
 const handed = new Set<string>();
@@ -110,7 +115,7 @@ export function fileMenu(link: HTMLAnchorElement, byKey = false) {
   const href = link.getAttribute("href") ?? "";
   const ext = ADDRESS.exec(href)?.[2];
   if (!ext) return;
-  const label = link.textContent ?? "";
+  const label = fileLabel(link.textContent ?? "");
   const size = link.getAttribute("title");
   const doc = link.ownerDocument;
   const win = doc.defaultView ?? window;

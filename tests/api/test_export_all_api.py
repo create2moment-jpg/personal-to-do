@@ -223,7 +223,7 @@ def test_a_missing_picture_does_not_stop_the_export_while_locked(
     _post(client, "/api/notes", {"title": "Broken", "body": f"![b](/api/notes/files/{gone})"})
     client.post("/api/lock/lock")
     z = _zip(client)
-    assert f"Picture of a note: {gone} (missing or locked)" in z.read("index.html").decode()
+    assert f"Picture or file of a note: {gone} (missing or locked)" in z.read("index.html").decode()
     assert hidden["name"] not in " ".join(z.namelist())
 
 

@@ -58,6 +58,7 @@ class LockedPictures:
         self._shared: dict[Picture, float] = {}  # seen in use by something open, and when
         # uploaded in the open for a note whose text is not saved yet: (file, note) -> when
         self._arriving: dict[tuple[Picture, str], float] = {}
+        self._hour: threading.Timer | None = None  # until the first of those is let go
         self.encrypted_once = 0  # by the first run over what was locked before; for the message
         # how work in the background waits for a restore, and the backup before the first run
         self.write_later: Callable[[Callable[[], None]], None] = lambda work: work()
@@ -146,6 +147,21 @@ class LockedPictures:
             self._arriving = {k: t for k, t in self._arriving.items() if t > old}
             return {p for p, _ in self._arriving}
 
+    def _when_let_go(self) -> None:
+        """Look again when the first upload that is waiting counts no more: nobody need save."""
+        with self._state:
+            if not self._arriving or (self._hour and self._hour.is_alive()):
+                return
+            wait = min(self._arriving.values()) + ARRIVING_FOR - time.monotonic()
+            self._hour = threading.Timer(max(wait, 0) + 0.1, self._look_again)
+            self._hour.daemon = True
+            self._hour.start()
+
+    def _look_again(self) -> None:
+        with self._state:
+            self._hour = None
+        self.start()  # nothing while the lock is closed: the next unlock looks at everything
+
     def _write_sealed(self, key: bytes, p: Picture, data: bytes) -> None:
         hidden = self._hidden(key, p)
         blob = self._locks.crypto.seal_bytes(
@@ -183,9 +199,12 @@ class LockedPictures:
             return
         named = False
         with self._uow() as uow:  # nobody can save a new use while this looks and removes
-            used = uow.pictures.used_openly() | self._on_the_way()
+            used = uow.pictures.used_openly()
+            held = self._on_the_way()
+            if held.intersection(ready) - used:
+                self._when_let_go()
             for p in ready:
-                if p not in used:
+                if p not in used | held:
                     named |= p.folder == "boards" and uow.boards.clear_image_mark(p.name)
                     self._stores[p.folder].delete(p.path)
                     _checkpoint("removed")
@@ -251,6 +270,9 @@ class LockedPictures:
             mine = self._of_notes(uow, key, note_id) if note_id else set()
             if board_id:
                 mine |= self.boards.pictures(uow, board_id)
+            held = self._on_the_way() & mine
+            if held:  # kept open for the hour only: not "used in things that are not locked"
+                mine -= held - uow.pictures.used_openly()
         return sum(self._stores[p.folder].exists(p.path) for p in mine)
 
     def has_any(self) -> bool:

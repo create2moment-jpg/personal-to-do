@@ -4,18 +4,33 @@ from __future__ import annotations
 
 import hashlib
 import io
+import multiprocessing
+import os
+import signal
+import sys
 import tarfile
+import time
 import zipfile
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
+from ppos.application import pictures as moving
+from ppos.application import vault as vault_module
 from ppos.application.ports import NoteQuery
-from ppos.bootstrap import Container
+from ppos.bootstrap import Container, build_container
 from ppos.domain.pictures import MAX_FILE_BYTES, pictures_in
 from ppos.infrastructure.backup import create_backup
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.document_store import sweep_parts
 from ppos.shared.errors import LockedError, ValidationError
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None  # type: ignore[assignment]
 
 PW = "correct horse"
 PDF = b"%PDF-1.4\n" + hashlib.sha256(b"salary").digest() * 3000
@@ -212,3 +227,157 @@ def test_files_are_never_read_for_words(container: Container) -> None:
     c.notes.create(title="N", body=link(PDF))
     with c.uow.read() as uow:
         assert uow.picture_text.owners() == {}
+
+
+def _killed_while_writing(data_dir: str, locked: bool) -> None:
+    """In a process of its own: die with the bytes written and not yet in place."""
+    c = build_container(Settings(local_data_dir=Path(data_dir), log_level="WARNING"))
+    note = c.notes.create(title="N", body="x").id
+    if locked:
+        c.locks.setup(PW)
+        c.notes.lock(note)
+    os.fsync = lambda fd: os.kill(os.getpid(), signal.SIGKILL)
+    c.notes.save_file("report.pdf", PDF, note)
+
+
+def parts(data_dir: Path) -> list[Path]:
+    return sorted(data_dir.rglob("*.part"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="needs SIGKILL")
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_killed_upload_leaves_nothing_readable(settings: Settings, locked: bool) -> None:
+    build_container(settings)
+    child = multiprocessing.get_context("spawn").Process(
+        target=_killed_while_writing, args=(str(settings.local_data_dir), locked)
+    )
+    child.start()
+    child.join(60)
+    assert child.exitcode == -signal.SIGKILL
+    (left,) = parts(settings.local_data_dir)
+    assert (PDF in left.read_bytes()) is not locked  # a locked note's is never readable
+    keep = [
+        settings.local_data_dir / "note-files" / "ab" / "mine.part",
+        settings.local_data_dir / "note-files" / f"{'a' * 64}.pdf.part",  # not where we write
+        settings.local_data_dir / "documents" / "ab" / f"{'a' * 64}.pdf.part",
+    ]
+    for path in keep:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+    board = settings.local_data_dir / "boards" / "ab" / f"{'b' * 64}.png.part"
+    board.parent.mkdir(parents=True, exist_ok=True)
+    board.write_bytes(b"x")
+    assert sweep_parts(settings.local_data_dir) == 2
+    assert parts(settings.local_data_dir) == sorted(keep)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock")
+def test_an_upload_being_written_is_not_swept(container: Container) -> None:
+    path = container.settings.local_data_dir / "note-files" / "ab" / f"{'a' * 64}.pdf.part"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("wb") as f:
+        fcntl.flock(f.fileno(), fcntl.LOCK_EX)
+        assert sweep_parts(container.settings.local_data_dir) == 0
+    assert sweep_parts(container.settings.local_data_dir) == 1
+
+
+def test_after_the_hour_the_file_is_encrypted_without_another_save(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, s = container, container.settings
+    c.locks.setup(PW)
+    private = c.notes.create(title="P", body="").id
+    c.notes.lock(private)
+    c.notes.save_file("report.pdf", PDF, private)
+    c.notes.update(private, {"body": link(PDF)})
+    other = c.notes.create(title="O", body="").id
+    monkeypatch.setattr(moving, "ARRIVING_FOR", 1.0)
+    c.notes.save_file("report.pdf", PDF, other)  # never saved
+    assert c.pictures.still_open(note_id=private) == 0  # held for the hour only: not "used"
+    c.pictures.everything()
+    assert stored(s) == ({name_of(PDF)}, 1)
+    deadline = time.monotonic() + 20
+    while stored(s) != (set(), 1) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert stored(s) == (set(), 1)
+
+
+def test_a_body_without_a_length_is_stopped_at_the_limit(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ppos_api.routes import notes
+
+    monkeypatch.setattr(notes, "MAX_FILE_BYTES", 1000)
+    sent = []
+
+    def body() -> Iterator[bytes]:
+        for _ in range(100):
+            sent.append(1)
+            yield bytes(600)
+
+    r = client.post("/api/notes/attachments", params={"filename": "a.bin"}, content=body())
+    assert r.status_code == 422 and "50 MB" in r.text
+
+
+def test_import_leaves_code_alone_takes_angle_brackets_and_cleans_names(
+    container: Container,
+) -> None:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as vault:
+        vault.writestr(
+            "Other.md",
+            "[a b](<files/a b.pdf>) `[x](files/x.pdf)`\n\n```\n![[x.pdf]]\n[x](files/x.pdf)\n```\n"
+            "\n[pay\u202efdp.exe](files/x.pdf)",
+        )
+        vault.writestr("files/a b.pdf", b"ab")
+        vault.writestr("files/x.pdf", b"x")
+    done = container.vault.import_files("v.zip", buf.getvalue())
+    assert done.errors == []
+    body = next(iter(container.notes.find(NoteQuery(limit=5)))).body
+    assert f"[a b](/api/notes/files/{name_of(b'ab')})" in body
+    assert "`[x](files/x.pdf)`" in body and "```\n![[x.pdf]]\n[x](files/x.pdf)\n```" in body
+    assert f"[payfdp.exe](/api/notes/files/{name_of(b'x')})" in body
+
+
+def test_an_export_says_what_the_import_will_not_take(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.post("/api/notes", json={"title": "N", "body": "words"})
+    assert "x-import-limit" not in client.get("/api/notes/export.zip").headers
+    monkeypatch.setattr(vault_module, "MAX_FILE", 3)
+    r = client.get("/api/notes/export.zip")
+    assert "over 2 MB" in r.headers["x-import-limit"]
+    assert b"over 2 MB" in zipfile.ZipFile(io.BytesIO(r.content)).read("README.txt")
+
+
+def test_export_everything_holds_the_files_of_notes_with_the_locked_rule(
+    client: TestClient,
+) -> None:
+    client.post("/api/lock/setup", json={"password": PW})
+    other = b"%PDF secret"
+    for data, title in ((PDF, "Open"), (other, "Shut")):
+        note = client.post("/api/notes", json={"title": title, "body": ""}).json()["id"]
+        url = client.post(
+            "/api/notes/attachments", params={"filename": "r.pdf", "note_id": note}, content=data
+        ).json()["url"]
+        rev = client.get(f"/api/notes/{note}").json()["rev"]
+        client.patch(
+            f"/api/notes/{note}", json={"body": f"[{title} r.pdf]({url})", "base_rev": rev}
+        )
+        if title == "Shut":
+            client.post(f"/api/notes/{note}/lock")
+
+    def export(include: bool) -> zipfile.ZipFile:
+        r = client.post(
+            "/api/export-all", json={"include_locked": include, "readable_by_anyone": include}
+        )
+        assert r.status_code == 200, r.text
+        return zipfile.ZipFile(io.BytesIO(r.content))
+
+    z = export(False)
+    assert z.read(f"notes/attachments/{name_of(PDF)}") == PDF
+    assert f"notes/attachments/{name_of(other)}" not in z.namelist()
+    assert ">Open r.pdf</a>" in z.read("index.html").decode()
+    z = export(True)
+    assert z.read(f"notes/attachments/{name_of(other)}") == other
+    assert ">Shut r.pdf</a>" in z.read("index.html").decode()
