@@ -398,6 +398,27 @@ def test_doubtful_files_and_failures_leave_the_picture(
     assert changed.read_bytes() == b"not that picture"
 
 
+def test_an_open_use_saved_while_it_is_being_encrypted_keeps_it_open(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = container
+    n = note_with(c, png(1))
+    c.locks.setup(PW)
+
+    def meanwhile(step: str) -> None:
+        if step == "sealed" and len(c.notes.find(NoteQuery())) == 1:
+            with c.uow() as uow:  # saved by another process, which does not put pictures back
+                uow.conn.execute(  # type: ignore[attr-defined]
+                    "INSERT INTO workspace_settings (key, value, updated_at) VALUES ('x', ?, '')",
+                    (link(png(1)),),
+                )
+                uow.commit()
+
+    monkeypatch.setattr(moving, "_checkpoint", meanwhile)
+    c.notes.lock(n)
+    assert c.notes.attachment(name_of(png(1))) == (png(1), "image/png", False)
+
+
 def test_a_backup_made_while_pictures_move_has_every_picture(
     settings: Settings, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
