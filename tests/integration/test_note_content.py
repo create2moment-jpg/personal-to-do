@@ -287,3 +287,12 @@ def test_text_from_outside_goes_at_the_end_once_and_can_be_undone(container: Con
         c.note_content.add(target.id, done.target.rev, "  \n")
     c.note_content.undo(done.undo)
     assert c.notes.get(target.id).body == "first\n"
+
+
+def test_a_lost_answer_for_a_note_deleted_since_says_so(container: Container) -> None:
+    c = container
+    target = c.notes.create("Gone soon", "first\n")
+    c.note_content.add(target.id, target.rev, "text", "k")
+    c.notes.delete(target.id)
+    with pytest.raises(GoneError, match="deleted since"):
+        c.note_content.add(target.id, target.rev, "text", "k")

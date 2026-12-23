@@ -10,7 +10,7 @@ import { fillTemplate } from "../lib/fillTemplate";
 import { requestUnlock } from "../lib/lock";
 import { editorText, splitFrontMatter } from "../lib/noteMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
-import { useNotes } from "../lib/queries";
+import { useNotes, useSettings } from "../lib/queries";
 import type { Note } from "../lib/types";
 import { TEMPLATE_EVENT } from "./noteBlocks";
 import { Dialog } from "./primitives";
@@ -40,6 +40,7 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
   const { data: all, isLoading } = useNotes("template");
   const templates = (all ?? []).filter((t) => t.id !== note.id);
   const busy = useRef(false);
+  const zone = useSettings().data?.timezone;
 
   const insert = async (id: string) => {
     if (busy.current) return;
@@ -53,7 +54,7 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
       if (tpl.sealed) return void toast.error("That template is locked. Unlock it first.");
       // text from a locked note goes into an open one only with an explicit yes
       if (tpl.locked && !note.locked && !window.confirm(`“${tpl.title}” is locked and this note is not. Its text would be stored here unencrypted. Insert it?`)) return;
-      const text = fillTemplate(splitFrontMatter(editorText(tpl.body)).text.trim(), title.trim() || "Untitled");
+      const text = fillTemplate(splitFrontMatter(editorText(tpl.body)).text.trim(), title.trim() || "Untitled", new Date(), zone);
       if (!text) return void toast("That template is empty");
       if (editor.isDestroyed || !editor.isEditable) return void toast("This note can’t be changed right now");
       // at the cursor, a selection is left as it is; a step of its own in Undo
