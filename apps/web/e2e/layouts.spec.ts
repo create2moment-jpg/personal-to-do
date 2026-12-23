@@ -956,7 +956,9 @@ test("layouts have shortcuts and can open a page; a taken combination is said at
   await page.keyboard.press("Control+Shift+KeyT");
   await expect(card("focus").getByRole("alert")).toContainText("the browser uses it");
   await page.keyboard.press("Alt+Shift+KeyW");
-  await expect(key).toHaveText(/Alt.*Shift.*W/);
+  await expect(card("focus").getByRole("alert")).toContainText("it opens the small window");
+  await page.keyboard.press("Alt+Shift+KeyJ");
+  await expect(key).toHaveText(/Alt.*Shift.*J/);
   await card("focus").getByLabel("Page opened with Focus").selectOption("boards");
   await card("wide").locator(".lay-key").click();
   await card("wide").getByRole("button", { name: "Remove the shortcut of Wide" }).click();
@@ -964,7 +966,7 @@ test("layouts have shortcuts and can open a page; a taken combination is said at
 
   await page.goto("/#/today");
   await page.locator(".lw-grid").waitFor();
-  await page.keyboard.press("Alt+Shift+KeyW");
+  await page.keyboard.press("Alt+Shift+KeyJ");
   await expect(page).toHaveURL(/#\/boards/);
   await page.keyboard.press("Alt+Shift+Digit1"); // Balanced opens no page: stay
   await expect(page).toHaveURL(/#\/boards/);
@@ -977,6 +979,6 @@ test("layouts have shortcuts and can open a page; a taken combination is said at
   await page.keyboard.type(" and the rest");
   await expect(pad).toContainText("half a thought and the rest");
   await page.keyboard.press("Control+k");
-  await expect(page.getByRole("option", { name: /Layout: Focus/ })).toContainText("W");
+  await expect(page.getByRole("option", { name: /Layout: Focus/ })).toContainText("J");
   await page.keyboard.press("Escape");
 });
