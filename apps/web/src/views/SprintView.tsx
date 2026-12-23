@@ -383,20 +383,15 @@ function CompleteDialog({ open, sprint, liveLessons, openCount, onClose, onDone 
 
 /** The sprint's name, editable in place (a click, then Enter or leave the field to save). */
 function SprintName({ sprint, onSaved }: { sprint: Sprint; onSaved: () => void }) {
-  const [name, setName] = useState(sprint.name);
-  useEffect(() => setName(sprint.name), [sprint.name]);
+  const name = useKeptField("sprint.name", sprint.id, sprint.name, { required: true, hold: true, onSaved });
   return (
     <input
       className="sprint-name"
-      value={name}
+      value={name.value}
       aria-label="Sprint name"
-      size={Math.max(6, name.length + 1)}
-      onChange={(e) => setName(e.target.value)}
-      onBlur={() => {
-        const next = name.trim();
-        if (!next) setName(sprint.name);
-        else if (next !== sprint.name) api.updateSprint(sprint.id, { name: next }).then(onSaved).catch((e: Error) => (toast.error(e.message), setName(sprint.name)));
-      }}
+      size={Math.max(6, name.value.length + 1)}
+      onChange={(e) => name.change(e.target.value)}
+      onBlur={() => void name.flush()}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
     />
   );

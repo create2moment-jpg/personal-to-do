@@ -21,6 +21,9 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
     };
   }, [kept]);
   useEffect(() => kept.follow(server), [kept, server]);
+  /** The text before the typing that is going on now: what an emptied field goes back to. */
+  const start = useRef<string | null>(null);
+  useEffect(() => void (start.current = null), [kept]);
   const saved = useRef(opts.onSaved);
   saved.current = opts.onSaved;
   useEffect(() => {
@@ -33,10 +36,15 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
     value,
     change: (v: string) => {
       setValue(v);
-      if (!opts.required || v.trim()) kept.saver.change(v, opts.hold);
+      if (!opts.required) return kept.saver.change(v, opts.hold);
+      start.current ??= kept.saver.value;
+      // emptied: nothing of this typing is to be saved, not even a letter that was left of it
+      if (v.trim()) kept.saver.change(v, opts.hold);
+      else kept.saver.change(start.current, true);
     },
     flush: () => {
       if (opts.required && !value.trim()) setValue(kept.saver.value);
+      start.current = null;
       return kept.saver.flush();
     },
   };
