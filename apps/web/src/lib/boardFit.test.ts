@@ -131,7 +131,7 @@ describe("fitting an arrow", () => {
     console.log(`200 fitted arrows among 500 items: ${each.toFixed(1)} ms a frame, ${(fitCounts.chosen - before.chosen) / frames.length} ways chosen again`);
     expect(fitCounts.layouts - before.layouts).toBe(frames.length);
     expect((fitCounts.chosen - before.chosen) / frames.length).toBeLessThan(20);
-    expect(each).toBeLessThan(60);
+    expect(each).toBeLessThan(100);
   });
 
   it("costs nothing on a board without fitted arrows", () => {

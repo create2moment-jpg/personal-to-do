@@ -62,13 +62,13 @@ export function fitArrows(items: BoardItem[], ids?: ReadonlySet<string>): BoardI
 
 // ---- finding what is near
 
-interface Index {
-  cells: Map<string, BoardItem[]>;
-  big: BoardItem[];
+interface Index<T extends Box = BoardItem> {
+  cells: Map<string, T[]>;
+  big: T[];
 }
-function indexOf(boxes: BoardItem[]): Index {
-  const cells = new Map<string, BoardItem[]>();
-  const big: BoardItem[] = [];
+function indexOf<T extends Box>(boxes: T[]): Index<T> {
+  const cells = new Map<string, T[]>();
+  const big: T[] = [];
   for (const i of boxes) {
     const [x0, x1, y0, y1] = [Math.floor(i.x / CELL), Math.floor((i.x + i.w) / CELL), Math.floor(i.y / CELL), Math.floor((i.y + i.h) / CELL)];
     if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= 36)) {
@@ -85,8 +85,8 @@ function indexOf(boxes: BoardItem[]): Index {
   return { cells, big };
 }
 /** The items that may touch this area. */
-function near(ix: Index, x: number, y: number, w: number, h: number): Set<BoardItem> {
-  const out = new Set<BoardItem>(ix.big);
+function near<T extends Box>(ix: Index<T>, x: number, y: number, w: number, h: number): Set<T> {
+  const out = new Set<T>(ix.big);
   const [x0, x1, y0, y1] = [Math.floor(x / CELL), Math.floor((x + w) / CELL), Math.floor(y / CELL), Math.floor((y + h) / CELL)];
   if (!((x1 - x0 + 1) * (y1 - y0 + 1) <= 400)) {
     for (const list of ix.cells.values()) for (const i of list) out.add(i);
@@ -251,14 +251,18 @@ function choose(a: BoardItem, b: BoardItem, ix: Index): Plan | null {
 // ---- the whole board
 
 const labelWidth = (t: string) => Math.min(400, t.length * 6.6 + 8);
-/** Where the label stands: on a long piece of the line, clear of boxes and of the other labels when there is such a place.
+type Line = Box & { arrow: number };
+
+/** Where the label stands: on a long piece of its line, clear of boxes, of other labels and of other arrows when there is
+ *  such a place (else clear of boxes and labels).
  *  The label's words end up just above the returned point. */
-function placeLabel(points: Point[], text: string, ix: Index, taken: Box[]): Point {
+function placeLabel(points: Point[], text: string, ix: Index, taken: Box[], lines: Index<Line>, mine: number): Point {
   const w = labelWidth(text);
   const pieces = points.slice(1).map((q, n) => ({ p: points[n]!, q, long: Math.abs(q.x - points[n]!.x) + Math.abs(q.y - points[n]!.y) }));
   pieces.sort((x, y) => y.long - x.long);
   const free = (box: Box) => ![...near(ix, box.x, box.y, box.w, box.h)].some((o) => covers(o, box)) && !taken.some((o) => covers(o, box));
   let first: Point | null = null;
+  let second: Point | null = null;
   for (const t of [0.5, 0.3, 0.7, 0.15, 0.85]) {
     for (const { p, q } of pieces) {
       const x = p.x + (q.x - p.x) * t;
@@ -268,15 +272,17 @@ function placeLabel(points: Point[], text: string, ix: Index, taken: Box[]): Poi
       for (const at of spots) {
         first ??= at;
         const box = { x: at.x - w / 2, y: at.y - 18, w, h: 15 };
-        if (free(box)) {
-          taken.push(box);
-          return at;
-        }
+        if (!free(box)) continue;
+        second ??= at;
+        if ([...near(lines, box.x, box.y, box.w, box.h)].some((o) => o.arrow !== mine && covers(o, box))) continue;
+        taken.push(box);
+        return at;
       }
     }
   }
-  taken.push({ x: first!.x - w / 2, y: first!.y - 18, w, h: 15 });
-  return first!;
+  const at = second ?? first!;
+  taken.push({ x: at.x - w / 2, y: at.y - 18, w, h: 15 });
+  return at;
 }
 
 /** Where these fitted arrows run. Arrows on one side of an item are spread evenly over it. */
@@ -317,7 +323,8 @@ function layout(arrows: BoardItem[], byId: ReadonlyMap<string, BoardItem>): Map<
   }
   const out = new Map<string, FitRoute>();
   const taken: Box[] = [];
-  chosen.forEach(({ c, a, b, plan, t }, n) => {
+  const ways: Point[][] = [];
+  chosen.forEach(({ a, b, plan, t }, n) => {
     if (flat(plan.a) === flat(plan.b) && plan.a !== plan.b) {
       // a straight line where it can be one
       const span = (i: Box) => (flat(plan.a) ? [i.y, i.y + i.h] : [i.x, i.x + i.w]) as [number, number];
@@ -330,8 +337,17 @@ function layout(arrows: BoardItem[], byId: ReadonlyMap<string, BoardItem>): Map<
         else if (alone[n]![1] && fits(b, t[0])) t = [t[0], t[0]];
       }
     }
-    const points = tidyPoints(corners(plan, anchor(a, plan.a, t[0]), anchor(b, plan.b, t[1])));
-    out.set(c.id, { points, label: c.text ? placeLabel(points, c.text, ix, taken) : longestMiddle(points) });
+    ways.push(tidyPoints(corners(plan, anchor(a, plan.a, t[0]), anchor(b, plan.b, t[1]))));
+  });
+  /** Every piece of every arrow, thin: a label rather does not lie on somebody else's line. */
+  const lines = indexOf<Line>(
+    chosen.some(({ c }) => c.text)
+      ? ways.flatMap((points, arrow) => points.slice(1).map((q, n) => ({ arrow, x: Math.min(q.x, points[n]!.x) - 0.5, y: Math.min(q.y, points[n]!.y) - 0.5, w: Math.abs(q.x - points[n]!.x) + 1, h: Math.abs(q.y - points[n]!.y) + 1 })))
+      : [],
+  );
+  chosen.forEach(({ c }, n) => {
+    const points = ways[n]!;
+    out.set(c.id, { points, label: c.text ? placeLabel(points, c.text, ix, taken, lines, n) : longestMiddle(points) });
   });
   return out;
 }

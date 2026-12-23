@@ -1346,6 +1346,15 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 :root[data-theme="dark"] .board-world { --guide: #ff7aa8; }
 .b-guide, .b-gap { fill: none; stroke: var(--guide); stroke-width: 1px; vector-effect: non-scaling-stroke; }
 .b-gap { stroke-width: 2px; }
+/* smart drawing: the preview of a change, and the one small chip that offers it */
+.b-ghost { pointer-events: none; }
+.b-ghost :is(rect, ellipse, path) { fill: color-mix(in srgb, var(--accent) 7%, transparent); stroke: var(--accent); stroke-width: 1.5px; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+.b-ghost path.b-ghost-arrow { fill: none; stroke-width: 2px; }
+.b-link.was { opacity: 0.25; }
+.b-smart-chip { position: absolute; z-index: 21; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 4px 4px 4px 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow-lg); font-size: 0.85rem; white-space: nowrap; }
+.b-smart-chip .btn { border-radius: 999px; }
+.b-smart-chip kbd { margin-left: 4px; font: inherit; font-size: 0.72rem; opacity: 0.75; }
+@media (pointer: coarse) { .b-smart-chip kbd { display: none; } .b-smart-chip .btn { min-height: 36px; } }
 .b-links { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; z-index: 3; pointer-events: none; }
 .b-links .b-link { pointer-events: auto; }
 .b-links marker path { fill: var(--text-2); }
@@ -1543,6 +1552,7 @@ svg.starred { color: var(--yellow, #e3a008); fill: currentColor; }
 .board-shell.presenting .b-tools,
 .board-shell.presenting .b-zoom,
 .board-shell.presenting .b-toolbar,
+.board-shell.presenting .b-smart-chip,
 .board-shell.presenting .b-handle { display: none; }
 .board-shell.presenting .board-stage { background-image: none; background-color: var(--bg); }
 .b-present-cover { position: absolute; inset: 0; z-index: 30; cursor: pointer; }
