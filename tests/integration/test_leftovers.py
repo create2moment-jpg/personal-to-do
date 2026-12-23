@@ -54,7 +54,8 @@ def left(settings: Settings, secret: list[str]) -> set[str]:
 def left_in(raw: bytes, secret: list[str]) -> set[str]:
     """Which words are readable. The end is enough: the search index leaves out a common start."""
     ends = {w[-10:]: w for w in secret}
-    found = re.findall(rb"(?=([0-9a-f]{10})(?![0-9a-f]))", raw)
+    # at every place, whatever comes next: a sealed text right after a title begins with an "e"
+    found = re.findall(rb"(?=([0-9a-f]{10}))", raw)
     return {ends[f.decode()] for f in found if f.decode() in ends}
 
 
@@ -583,7 +584,8 @@ def test_earlier_titles_go_when_a_note_or_board_is_locked(container: Container) 
 def test_earlier_titles_of_what_was_locked_before_go_once(
     settings: Settings, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Locked by the version before: one note is in the trash, one was deleted for good."""
+    """Locked by the version before: one note is in the trash, one was deleted for good. Few rows
+    change, so it is done at every start that finds some, without a backup or a rewrite."""
     c = build_container(settings, clock)
     c.locks.setup(PW)
     with monkeypatch.context() as m:
@@ -607,16 +609,19 @@ def test_earlier_titles_of_what_was_locked_before_go_once(
     old_titles = [t for *_, titles in made for t in titles]
     assert left(settings, old_titles) == set(old_titles)
 
+    before_that = create_backup(settings).path
     ws = start(settings, clock)
-    assert is_clean(settings)
     said = history(settings)
     assert not [t for t in old_titles if t in said]
     assert all(f"Note {tag}" in said for tag in "abc")
     assert open_titles[1] in said  # that board is not locked
-    [backup_made] = settings.backups_dir.glob("ppos-*-pre-clean-up.tar.gz")
     boards = [titles[1] for *_, titles in made]
-    assert left_in(database_in(backup_made), boards) == set()
+    assert left(settings, boards) == set()
+    assert left_in(database_in(before_that), boards) == set()  # nor in a backup from before
+    assert list(settings.backups_dir.glob("ppos-*")) == [before_that]
     assert ws.leftovers.start() is None
+    versions_left = [t for titles in made[:2] for t in titles[2][::2]]
+    assert left(settings, old_titles) == set(versions_left)
 
     # the versions need the key: at the next unlock
     ws.container.locks.unlock(PW)
@@ -629,6 +634,32 @@ def test_earlier_titles_of_what_was_locked_before_go_once(
     ws.container.notes.restore_deleted(made[1][0])
     versions = ws.container.notes.versions(made[1][0])
     assert [v.title for v in versions] == ["Note b", third, first]
+
+
+def test_old_titles_do_not_wait_for_a_clean_up_that_was_stopped(
+    settings: Settings, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed after its backup, the rewrite waits a day. The titles go at the next start."""
+    c = build_container(settings, clock)
+    c.locks.setup(PW)
+    with monkeypatch.context() as m:
+        m.setattr(sqlite_repos.SqliteAuditLog, "forget_titles", lambda *a: None)
+        note, board, titles = renamed(c, "a")
+        c.notes.lock(note)
+        c.boards.lock(board)
+    conn = connect(settings.db_path)
+    conn.execute("PRAGMA user_version = 0")
+    conn.close()
+    with monkeypatch.context() as m:
+        m.setattr(leftovers, "clean", lambda conn: 1 / 0)
+        m.setattr(leftovers.LeftoverCleaner, "_forget", lambda self: None)
+        start(settings, clock)
+    assert all(t in history(settings) for t in titles) and not is_clean(settings)
+    start(settings, clock)
+    assert not [t for t in titles if t in history(settings)]
+    assert left(settings, titles) == set()
+    assert not is_clean(settings)  # that part still waits
+    assert len(list(settings.backups_dir.glob("ppos-*"))) == 1
 
 
 def test_the_history_of_an_unlocked_database_is_never_rewritten(

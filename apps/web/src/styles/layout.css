@@ -145,6 +145,16 @@
 .lay-badge { font-size: 0.7143rem; font-weight: 600; padding: 0.1429rem 0.5714rem; border-radius: 999px; background: var(--bg-sunken); color: var(--text-2); border: 1px solid var(--border); letter-spacing: 0.01em; }
 .lay-badge.on { background: var(--accent-soft); color: var(--accent-text, var(--accent)); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
 .lay-badge.quiet { background: transparent; color: var(--text-3); }
+.lay-quick { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem 1rem; font-size: 0.8571rem; }
+.lay-quick-line { display: inline-flex; align-items: center; gap: 0.3571rem; }
+.lay-quick select { height: 1.8571rem; font-size: 0.8571rem; padding: 0 0.4286rem; width: auto; }
+.lay-key { display: inline-flex; align-items: center; gap: 0.2143rem; min-height: 1.8571rem; padding: 0 0.4286rem; border: 1px solid var(--border); border-radius: 0.4286rem; background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.lay-key:hover { border-color: var(--border-strong); }
+.lay-key.asking { border-color: var(--accent); color: var(--accent-text); }
+.lay-key-x { display: grid; place-items: center; width: 1.5714rem; height: 1.5714rem; border: 0; border-radius: 0.3571rem; background: none; color: var(--text-3); cursor: pointer; }
+.lay-key-x:hover { background: var(--surface-hover); color: var(--text); }
+.lay-key-x svg { width: 0.8571rem; height: 0.8571rem; }
+.lay-key-problem { flex-basis: 100%; margin: 0; color: var(--red-text); }
 .lay-actions { display: flex; flex-wrap: wrap; gap: 0.4286rem; margin-top: auto; }
 .lay-actions .sx-btn { height: 1.8571rem; padding: 0 0.7143rem; font-size: 0.8571rem; display: inline-flex; align-items: center; gap: 0.3571rem; }
 .lay-actions .sx-btn svg { width: 0.9286rem; height: 0.9286rem; }

@@ -2,6 +2,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import type { ResolvedPos } from "@tiptap/pm/model";
 import { type EditorState, Plugin, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { toast } from "sonner";
 import { MOD } from "../../lib/platform";
 import { canAlign, COLOR_CSS, FONT_CSS, FORMAT_MARKS, type NoteAlign, SIZE_CSS } from "../../lib/noteFormats";
 import { COLORS, FONTS, SIZES, TEXT_TOOLS, type TextTool } from "../../lib/textFormat";
@@ -91,6 +92,18 @@ export const run = (editor: Editor, make: (s: EditorState) => Transaction | null
   return true;
 };
 
+/** The buttons, keys and / menu entries for the alignment. The first paragraph of a callout holds its name: nothing happens there, so it is said. */
+export const alignText = (editor: Editor, to: AlignTool) => {
+  if (editor.isEditable && to !== "left") {
+    let names = 0;
+    let others = 0;
+    const { from, to: end } = editor.state.selection;
+    editor.state.doc.nodesBetween(from, end, (n) => void (n.isTextblock && (canAlign(n) ? others++ : n.type.name === "paragraph" && names++)));
+    if (names && !others) toast.message("The name of a callout cannot be aligned", { description: "The text under it can, after an empty line." });
+  }
+  return run(editor, (s) => align(s, to));
+};
+
 /** The names and keys of the shared list, with the keys that are free in a note: Ctrl+K is the command menu, Ctrl+S (also with Shift) saves a version. */
 export const NOTE_TOOLS = {
   ...(TEXT_TOOLS as Record<keyof typeof TEXT_TOOLS, TextTool>),
@@ -110,8 +123,8 @@ export const TextFormatKeys = Extension.create({
       "Mod-u": () => editor.commands.toggleMark("underline"),
       "Mod-Shift-x": () => editor.commands.toggleMark("strike"),
       "Mod-Shift-s": () => true, // saves a version (NotesView): no strikethrough as well
-      "Mod-Shift-l": () => run(editor, (s) => align(s, "left")),
-      "Mod-Shift-e": () => run(editor, (s) => align(s, "center")),
+      "Mod-Shift-l": () => alignText(editor, "left"),
+      "Mod-Shift-e": () => alignText(editor, "center"),
       "Mod-\\": () => run(editor, clearFormats),
     };
   },

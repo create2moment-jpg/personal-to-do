@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { lookForDiskFull } from "./diskFull";
 
 /**
  * The bind secret (threat model T3, NM3).
@@ -83,7 +84,13 @@ function isApi(input: RequestInfo | URL): boolean {
 }
 
 /** `fetch` for this app's API: adds the bind secret (when this browser has one). Use it for EVERY /api call. */
-export function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  const res = await send(input, init);
+  lookForDiskFull(res);
+  return res;
+}
+
+function send(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
   const secret = getBind();
   if (!secret || !isApi(input)) return fetch(input, init);
   const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));

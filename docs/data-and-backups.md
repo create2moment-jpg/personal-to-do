@@ -115,7 +115,7 @@ next use of the app.
 - **Locked with an earlier version:** the database file can still have pieces of that text. The app cleans the whole file **once**, by itself,
   in the background after the next start (or after the next lock). It makes a normal backup first (`...-pre-clean-up.tar.gz`), needs free
   disk space of about six times the database, and tries again if it cannot: at the next start or lock, or a day later when the backup was
-  already made. That backup does **not** hold the old text (its copy is cleaned too), and you can delete it like any other when you no longer
+  already made. That backup does **not** hold the old text (its copy is cleaned too; for old titles see below), and you can delete it like any other when you no longer
   need it. While it runs, SQLite keeps a working copy of the database in the system's temporary folder (readable by you only, and gone at the
   end). To have it elsewhere, start the app with `SQLITE_TMPDIR=<folder>` (macOS and Linux).
 - **New backups** hold none of these pieces.
@@ -127,8 +127,9 @@ next use of the app.
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
-  present title stays readable. For what you locked with an earlier version, the history is done in the same clean-up as above, and the
-  versions at the next unlock. A backup made between the two can still have the old titles of versions.
+  present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
+  and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
+  those versions**, one named `pre-clean-up` too: it holds none of the old text, but it can hold these titles.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
@@ -183,6 +184,28 @@ the app. Original document files stay in `documents/` (see
 Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
 try passwords for as long as they like, so treat it like a backup and use a strong lock password.
 
+## Notes written in another program
+
+Opening a note never changes it. **As soon as you type one letter in it, the whole note is saved in this app's way of writing
+Markdown**, not only the line you typed in. Every word stays and the note looks the same, but a comparison (Git, a sync program) can
+show many changed lines the first time. After that it stays the same, and only what you edit changes. What is written differently:
+
+| In the file | After the first edit |
+|---|---|
+| List signs `*` and `+`; sub-lists indented with a tab or four spaces | `-`; two spaces |
+| `__bold__`, `_italic_` | `**bold**`, `*italic*` |
+| A heading underlined with `====` or `----`; `# Heading #` | `# Heading`, `## Heading` |
+| Tables: `|---|:--|`, rows without the outer `|`, columns lined up with blanks | `| --- | :--- |`, one blank on each side of a cell |
+| Lines such as `***` or `* * *` | `---` |
+| Code fences `~~~` | three backticks |
+| Blanks at the start and end of a line, two or more blanks between words | taken away, one blank (two at the end of a line stay: they are a line break) |
+| Several empty lines; no empty line after a heading | one empty line |
+| `>` missing on the second line of a quote | written on every line |
+
+What the app cannot write back with the same meaning (HTML, code indented with a tab, lists that mix signs or are numbered `1)`,
+and similar) is kept exactly as it is, sign by sign, and shown as a source block. Front matter, Windows line endings and the empty
+lines at the end of the file are kept, too.
+
 ## Upgrading the code
 
 Bundle users: see "Upgrading (bundle users)" in the README (back up, unzip the new bundle, copy `.env`, run the installer, `ppos migrate up`). From a Git checkout:
@@ -206,3 +229,10 @@ note stays, with its text, history and project. Take a backup first if you may w
 Code: push to any remote, e.g. an office mirror (`git remote add office …`).
 No data is involved. Data: `ppos backup`, copy the archive, `ppos restore` on
 the new machine.
+
+## When the disk is full
+
+The app then cannot even open its database. It says so at the start, in `ppos doctor` and in one banner in the page. What was saved is still
+there. Free some space (the message names the app's own biggest things; old backups and exports can be moved to another disk) and
+the page goes on by itself; after a failed start, start it again. A warning comes earlier: under 300 MB free, or when the next daily backup may
+not fit. The app never deletes anything to make room.
