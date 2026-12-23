@@ -43,8 +43,27 @@ def task_ids(text: str) -> list[str]:
     return list(dict.fromkeys(m[1] for m in _links(text)))
 
 
+# the names that begin a block of HTML in CommonMark: not <u> or <span>, which format a word
+_BLOCKS = (
+    "address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|"
+    "dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|"
+    "hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|pre|"
+    "script|search|section|style|summary|table|tbody|td|textarea|tfoot|th|thead|title|tr|track|ul"
+)
 # a line that begins a block of its own: it does not go on with the paragraph above it
-_STARTS = re.compile(r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]|#{1,6}[ \t]|```|~~~|\||$)")
+_STARTS = re.compile(
+    r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]|#{1,6}[ \t]|```|~~~|\||\r?$"
+    r"|(?:(?:-[ \t]*)+|=+[ \t]*|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\r?$"  # a rule or underline
+    rf"|<(?:!|\?|/?(?:{_BLOCKS})(?=[\s/>]|$)))",
+    re.IGNORECASE | re.MULTILINE,
+)
+_QUOTE = re.compile(r"(?:[ \t]*>)*")
+
+
+def _depth(text: str, start: int) -> int:
+    """How many quotes the line at ``start`` is in."""
+    found = _QUOTE.match(text, start)
+    return found.group().count(">") if found else 0
 
 
 def _box_of(text: str, at: int) -> re.Match[str] | None:
@@ -57,6 +76,8 @@ def _box_of(text: str, at: int) -> re.Match[str] | None:
         above = text.rfind("\n", 0, start - 1) + 1
         if not text[above : start - 1].strip(" \t>\r"):
             return None  # a blank line: another paragraph
+        if _depth(text, above) != _depth(text, start):
+            return None  # a quote begins or ends between them
         start = above
     return box
 

@@ -65,3 +65,24 @@ def test_a_link_after_a_line_break_belongs_to_the_item_box() -> None:
         f"text\nmore {link}\n",
     ):
         assert set_boxes(text, lambda _: True) == text, text
+
+
+def test_a_block_below_an_item_is_not_part_of_it() -> None:
+    link = "[task](#/task/a)"
+    for below in (
+        f"---\n{link}",
+        f"***\n{link}",
+        f"___\n{link}",
+        f"> quote {link}",
+        f"<div>\n{link}",
+        f"===\n{link}",
+    ):
+        text = f"- [ ] a\n{below}\n"
+        assert set_boxes(text, lambda _: True) == text, below
+        # so a foreign tick of that box is a change an import takes
+        ticked = text.replace("[ ]", "[x]")
+        assert without_box_letters(text, lambda _: True) != without_box_letters(
+            ticked, lambda _: True
+        ), below
+    text = f"- [ ] a\\\n  <u>b</u> {link}\n"  # formatting at the start of a line is not a block
+    assert "[x]" in set_boxes(text, lambda _: True)
