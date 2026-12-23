@@ -22,8 +22,21 @@ export function afterComposition(then: () => void): boolean {
     composing = null; // the field went away in the middle of it: no end will come
     return false;
   }
-  // a moment later: the editor reads the composed text after compositionend, and it must be queued for saving first
-  at.addEventListener("compositionend", () => setTimeout(then, 80), { once: true });
+  // Over: at compositionend or when the field loses the focus. A field taken off the page may say neither.
+  let over = false;
+  const end = () => {
+    if (over) return;
+    over = true;
+    clearInterval(watch);
+    at.removeEventListener("compositionend", end);
+    at.removeEventListener("focusout", end);
+    if (composing === at) composing = null;
+    // a moment later: the editor reads the composed text after compositionend, and it must be queued for saving first
+    setTimeout(then, 80);
+  };
+  const watch = setInterval(() => !at.isConnected && end(), 300);
+  at.addEventListener("compositionend", end);
+  at.addEventListener("focusout", end);
   return true;
 }
 
@@ -45,26 +58,39 @@ export function moveCaret(old: string, next: string, pos: number): number {
 /** A controlled input or textarea that is about to get `next`: set it now and put the caret back beside its words. */
 export function replaceFocusedText(el: Element | null, old: string, next: string): void {
   if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || el !== document.activeElement || el.value !== old || old === next) return;
-  const [from, to] = [el.selectionStart ?? old.length, el.selectionEnd ?? old.length];
+  const [from, to] = [el.selectionStart, el.selectionEnd];
+  if (from === null || to === null) return; // a number, date or e-mail field has no caret to move (and throws if asked)
   el.value = next; // React finds the value it was going to set, and leaves the caret where it is put
   el.setSelectionRange(moveCaret(old, next, from), moveCaret(old, next, to));
 }
 
-/** The same for a position in the editor's document. A block that is still there unchanged takes the caret with it,
- *  wherever it went (text was added above and below it); otherwise it is placed by what changed. */
+/** The same for a position in the editor's document. By what changed around it, when the block found there is still the
+ *  one it was in; otherwise that block is looked for (text was added both above and below it). Blocks that read the
+ *  same are told apart by their order. */
 export function moveDocPos(old: PMNode, next: PMNode, pos: number): number {
-  const $pos = old.resolve(Math.min(pos, old.content.size));
-  if ($pos.parent.isTextblock && $pos.parent.content.size) {
-    const start = $pos.start();
-    let best: number | null = null;
-    next.descendants((node, at) => {
-      if (node.isTextblock && node.eq($pos.parent) && (best === null || Math.abs(at + 1 - start) < Math.abs(best - start))) best = at + 1;
-    });
-    if (best !== null) return best + $pos.parentOffset;
-  }
+  const at = Math.min(pos, old.content.size);
   const a = old.content.findDiffStart(next.content);
   const end = old.content.findDiffEnd(next.content);
-  if (a === null || !end) return Math.min(pos, next.content.size);
+  if (a === null || !end) return Math.min(at, next.content.size);
   const overlap = Math.max(0, a - Math.min(end.a, end.b)); // repeated text: the two ends may cross the start
-  return mapped(pos, a, end.a + overlap, end.b + overlap);
+  const [oldEnd, newEnd] = [end.a + overlap, end.b + overlap];
+  const guess = mapped(at, a, oldEnd, newEnd);
+  const $pos = old.resolve(at);
+  const block = $pos.parent;
+  if (!block.isTextblock || !block.content.size) return guess;
+  const offset = $pos.parentOffset;
+  const $guess = next.resolve(Math.min(guess, next.content.size));
+  // outside the changed stretch the position is certain
+  if ((at <= a || at >= oldEnd) && $guess.parent.eq(block) && $guess.parentOffset === offset) return guess;
+  const alike = (doc: PMNode) => {
+    const found: number[] = [];
+    doc.descendants((node, from) => {
+      if (node.isTextblock && node.eq(block)) found.push(from + 1);
+    });
+    return found;
+  };
+  const [before, now] = [alike(old), alike(next)];
+  if (!now.length) return guess;
+  const same = before.length === now.length ? now[before.indexOf($pos.start())] : undefined;
+  return (same ?? now.reduce((x, y) => (Math.abs(y + offset - guess) < Math.abs(x + offset - guess) ? y : x))) + offset;
 }

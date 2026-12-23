@@ -4,7 +4,7 @@ import StarterKit from "@tiptap/starter-kit";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { afterComposition, moveCaret, moveDocPos } from "./takeover";
+import { afterComposition, moveCaret, moveDocPos, replaceFocusedText } from "./takeover";
 import { useKeptField } from "./useKeptField";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +25,7 @@ it("a kept field waits for a composition, then takes the text over with the care
   vi.useFakeTimers();
   function Field({ server }: { server: string }) {
     const f = useKeptField("task.notes", "takeover", server);
-    return createElement("textarea", { value: f.value, onChange: (e: { target: { value: string } }) => f.change(e.target.value) });
+    return createElement("textarea", { ref: f.ref, value: f.value, onChange: (e: { target: { value: string } }) => f.change(e.target.value) });
   }
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
@@ -45,4 +45,49 @@ it("a kept field waits for a composition, then takes the text over with the care
   expect(afterComposition(() => undefined)).toBe(false);
   act(() => root.unmount());
   vi.useRealTimers();
+});
+
+const p = (...lines: string[]) => lines.map((l) => `<p>${l}</p>`).join("");
+/** Where the caret lands from the end of the n-th line of `before` (0 first): which line of `after`, counted. */
+function lineAfter(before: string[], n: number, after: string[]) {
+  const old = docOf(p(...before));
+  const next = docOf(p(...after));
+  const pos = before.slice(0, n + 1).reduce((sum, l) => sum + l.length + 2, 0) - 1;
+  return next.resolve(moveDocPos(old, next, pos)).index(0);
+}
+
+it("tells lines that read the same apart", () => {
+  const items = ["item", "item", "item"];
+  expect(lineAfter(items, 2, ["new one", "new two", ...items])).toBe(4);
+  expect(lineAfter(items, 2, ["new one", "new two", ...items, "below"])).toBe(4); // changed above and below at once
+  expect(lineAfter(items, 1, [...items, "below"])).toBe(1);
+});
+
+it("does not wait for ever on a composition whose field is taken off the page", () => {
+  vi.useFakeTimers();
+  const box = document.body.appendChild(document.createElement("textarea"));
+  box.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  const then = vi.fn();
+  expect(afterComposition(then)).toBe(true);
+  box.remove(); // no compositionend comes
+  vi.advanceTimersByTime(500);
+  expect(then).toHaveBeenCalledOnce();
+  expect(afterComposition(then)).toBe(false);
+  vi.useRealTimers();
+});
+
+it("leaves a number field and any field but the one given alone", () => {
+  const number = document.body.appendChild(document.createElement("input"));
+  number.type = "number";
+  number.focus();
+  expect(() => replaceFocusedText(number, "", "hello")).not.toThrow();
+  expect(number.value).toBe("");
+  const other = document.body.appendChild(document.createElement("input"));
+  const mine = document.body.appendChild(document.createElement("input"));
+  other.focus();
+  replaceFocusedText(mine, "", "hello");
+  expect(other.value).toBe("");
+  number.remove();
+  other.remove();
+  mine.remove();
 });

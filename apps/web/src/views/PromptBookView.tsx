@@ -670,6 +670,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const [resolving, setResolving] = useState(false);
   const [titleCut, setTitleCut] = useState(false);
   const [composed, setComposed] = useState(0); // a composition that held back a newer text is over
+  const titleRef = useRef<HTMLInputElement>(null);
+  const bodyRef = useRef<HTMLTextAreaElement>(null);
   const working = useRef(false);
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
@@ -767,7 +769,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     // a letter is being composed: look again once it is in
     if (afterComposition(() => setComposed((n) => n + 1))) return;
     const put = (next: string) => {
-      replaceFocusedText(document.activeElement, body, next); // the caret stays beside its words
+      replaceFocusedText(bodyRef.current, body, next); // the caret stays beside its words
       setBody(next);
     };
     // only a NEWER revision is news (a slow refetch answering after our own save carries older text), and only when nothing typed here is unsaved
@@ -775,7 +777,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       saver.setRev(page.rev, page.body);
       put(page.body);
       const name = page.title === "Untitled page" ? "" : page.title;
-      replaceFocusedText(document.activeElement, title ?? "", name);
+      replaceFocusedText(titleRef.current, title ?? "", name);
       setTitle(name);
     } else if (saver.idle && saver.knownBody !== undefined && saver.knownBody !== body) {
       put(saver.knownBody); // the saver stored text the field does not show (a recovered edit): show what is stored
@@ -1048,6 +1050,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </div>
       )}
       <input
+        ref={titleRef}
         className="page-title"
         value={title}
         placeholder="Untitled prompt"
@@ -1067,6 +1070,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         </p>
       )}
       <textarea
+        ref={bodyRef}
         className="page-body"
         value={body}
         aria-label="Prompt text"
