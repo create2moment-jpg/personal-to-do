@@ -21,7 +21,7 @@
 .scratch .btn.on { background: var(--accent-soft); color: var(--accent-text); }
 .scratch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; }
 .scratch-menu { position: relative; }
-.scratch-menu-pop { min-width: 16rem; left: 0; right: auto; max-height: 70vh; overflow-y: auto; }
+.scratch-menu-pop { min-width: 16rem; max-width: calc(100vw - 16px); left: 0; right: auto; max-height: 70vh; overflow-y: auto; }
 .scratch-menu-pop.right { left: auto; right: 0; }
 .scratch-menu-pop button { display: flex; flex-direction: column; gap: 1px; padding: 0.4286rem 0.6429rem; }
 .scratch-menu-pop small { color: var(--text-3); font-size: 0.75rem; }
