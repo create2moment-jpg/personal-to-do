@@ -1283,6 +1283,24 @@ export interface MindMapPlanOut {
   limit: number;
 }
 
+export interface MinutesLineOut {
+  text: string;
+  based_on: string[];
+}
+
+export interface MinutesOut {
+  title: string;
+  markdown: string;
+  model: boolean;
+  left_out: string[];
+}
+
+export interface MinutesSummaryOut {
+  lines: MinutesLineOut[];
+  left_out: number;
+  whole: boolean;
+}
+
 export interface MoveAllIn {
   source: PlaceIn;
   to: PlaceIn;

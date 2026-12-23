@@ -8,6 +8,8 @@ import type {
   NoteLine,
   OpenPoints,
   Marks,
+  Minutes,
+  MinutesSummary,
   PointRef,
   PointTask,
   MeetingPage,
@@ -198,13 +200,14 @@ export interface SaveKeys {
  *  one goes without: if the page is gone too soon, the copy kept in this browser is offered at the next start. */
 export const KEEPALIVE_BYTES = 60_000;
 
-export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET"): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET", signal?: AbortSignal): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,
     headers: json === undefined ? undefined : { "Content-Type": "application/json" },
     body: json,
+    signal,
     keepalive: keepalive && (json === undefined || new TextEncoder().encode(json).length < KEEPALIVE_BYTES),
   });
   if (!res.ok) {
@@ -411,6 +414,8 @@ export const api = {
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
   takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
+  minutes: (noteId: string) => request<Minutes | null>("GET", `/api/notes/${noteId}/minutes`),
+  minutesSummary: (noteId: string, signal?: AbortSignal) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`, undefined, false, true, signal),
   meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
   updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),
