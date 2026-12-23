@@ -35,6 +35,18 @@ export function takeTaskLine(note: string): string | null {
   line = null;
   return link;
 }
+/** A line of the open points was opened: the note scrolls to that checklist line. */
+let point: { note: string; position: number; text: string; at: number } | null = null;
+export function askPointLine(note: string, position: number, text: string) {
+  point = { note, position, text, at: Date.now() };
+  window.dispatchEvent(new Event(EVENT));
+}
+export function takePointLine(note: string): { position: number; text: string } | null {
+  if (!point || point.note !== note || Date.now() - point.at > 60_000) return null;
+  const { position, text } = point;
+  point = null;
+  return { position, text };
+}
 export function onHeadingAsked(run: () => void): () => void {
   window.addEventListener(EVENT, run);
   return () => window.removeEventListener(EVENT, run);
@@ -52,6 +64,25 @@ export function findPlace(editor: Editor, heading: string): number | null {
     return !n.isTextblock;
   });
   return found;
+}
+
+/**
+ * The checklist item an open point stands for: the one with its words nearest to its place among the checklist items
+ * (the note may have changed since the list was read, and the editor shows some marks as letters), else that place.
+ */
+export function findPointLine(editor: Editor, position: number, text: string): number | null {
+  const items: { pos: number; words: string }[] = [];
+  editor.state.doc.descendants((n, pos) => {
+    if (n.type.name === "taskItem") {
+      const words = plain(n.firstChild?.textContent ?? "");
+      if (words) items.push({ pos, words });
+    }
+    return !n.isTextblock;
+  });
+  const want = plain(text);
+  const same = items.map((x, i) => ({ ...x, i })).filter((x) => x.words === want || x.words === `${want} task`);
+  const near = same.sort((a, b) => Math.abs(a.i - position) - Math.abs(b.i - position))[0];
+  return (near ?? items[position])?.pos ?? null;
 }
 
 export function reveal(editor: Editor, pos: number) {

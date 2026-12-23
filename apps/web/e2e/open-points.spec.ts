@@ -61,6 +61,15 @@ test("nothing is written for a note with text another window has not saved", asy
   expect((await stored(page, n.id)).body).toBe(`- [ ] held ${stamp}\n\nEnd\n`);
 });
 
+test("opening a point goes to its line", async ({ page }) => {
+  const stamp = Date.now();
+  const filler = Array.from({ length: 60 }, (_, i) => `paragraph ${i}`).join("\n\n");
+  await note(page, `- [ ] first ${stamp}\n\n${filler}\n\n- [ ] far down ${stamp}\n`);
+  await page.goto("/#/notes/open-points");
+  await list(page).getByRole("button", { name: `far down ${stamp}`, exact: true }).click();
+  await expect(page.locator(".note-body .ProseMirror").getByText(`far down ${stamp}`)).toBeInViewport();
+});
+
 test.describe("locked", () => {
   const password = "office secret 42"; // the same as lock.spec.ts
   test.afterEach(async ({ request }) => void (await request.post("/api/lock/lock")));
@@ -76,6 +85,7 @@ test.describe("locked", () => {
     await other.goto(`/#/notes/${n.id}`);
     await other.getByRole("button", { name: "Lock", exact: true }).click();
     await expect(toast(other, "Note locked")).toBeVisible();
-    await expect(list(page).getByText(`secret ${stamp}`)).toHaveCount(0, { timeout: 5_000 });
+    // the list of open points, and the first words in the list of notes beside it
+    await expect(page.getByText(`secret ${stamp}`)).toHaveCount(0, { timeout: 5_000 });
   });
 });

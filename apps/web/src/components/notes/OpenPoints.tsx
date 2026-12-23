@@ -3,6 +3,7 @@ import { ListPlus, ListTodo } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { askPointLine } from "../editor/reveal";
 import { errorText } from "../../lib/errors";
 import { groupPoints, isOld, matching, type GroupBy, type Line } from "../../lib/openPoints";
 import { invalidateTasks } from "../../lib/queries";
@@ -53,7 +54,10 @@ export function OpenPoints({ person }: { person?: string }) {
     }
   };
   const ref = (l: Line) => ({ note_id: l.note.note_id, position: l.point.position, digest: l.point.digest, rev: l.note.rev });
-  const open = (l: Line) => ui.navigate("notes", l.note.note_id);
+  const open = (l: Line) => {
+    askPointLine(l.note.note_id, l.point.position, l.point.text);
+    ui.navigate("notes", l.note.note_id);
+  };
   const tick = (l: Line) => {
     const task = l.point.task;
     if (!task) return void act(l, () => api.tickPoint(ref(l)).then(() => toast.success("Ticked", { description: l.point.text, action: { label: "Open note", onClick: () => open(l) } })));

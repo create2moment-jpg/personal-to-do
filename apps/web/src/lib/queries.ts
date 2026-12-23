@@ -17,7 +17,19 @@ export const queryClient = new QueryClient({
 
 // "From note" and the open points show words of notes: once one is locked (here or in another window) none of them stay.
 onLockSignal((s) => {
-  if (s.type === "item-locked" && s.kind === "note") for (const k of ["task-notes", "open-points"]) void queryClient.resetQueries({ queryKey: [k] });
+  if (s.type !== "item-locked" || s.kind !== "note") return;
+  for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
+  // the list of notes keeps its rows; the locked one loses its first words at once, not when the list is next read
+  const blank = () =>
+    queryClient.setQueriesData<{ items: { id: string; preview?: string; locked?: boolean }[] }>({ queryKey: ["notes", "page"] }, (old) =>
+      old && { ...old, items: old.items.map((n) => (n.id === s.id ? { ...n, preview: "", locked: true } : n)) },
+    );
+  blank();
+  // a read that began before the lock must not bring them back
+  void queryClient.cancelQueries({ queryKey: ["notes"] }).then(() => {
+    blank();
+    return queryClient.invalidateQueries({ queryKey: ["notes"] });
+  });
 });
 
 export const keys = {
