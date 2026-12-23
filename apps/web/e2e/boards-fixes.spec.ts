@@ -28,6 +28,7 @@ async function addSticky(page: Page, x: number, y: number, text: string) {
 const saved = (page: Page) => expect(page.locator(".board-save")).toHaveText("Saved", { timeout: 10_000 });
 
 test("an oversized sticky and a very long pen stroke are repaired and never stop the board saving", async ({ page }) => {
+  test.slow(); // 1,200 pen moves, one by one
   await page.setViewportSize({ width: 1500, height: 950 });
   await newBoard(page, "Big items");
   const box = (await canvas(page).boundingBox())!;
@@ -1147,7 +1148,7 @@ test("text typed in a sticky whose editor is still open survives a reload and le
   const editor = page.getByLabel("Edit text");
   await editor.press("End");
   await editor.pressSequentially(" OPEN-RELOAD");
-  await expect(editor).toHaveValue("S1 OPEN-RELOAD");
+  await expect(editor).toHaveText("S1 OPEN-RELOAD");
   await page.waitForTimeout(2000);
   await page.reload();
   await expect(page.locator(".b-sticky", { hasText: "S1 OPEN-RELOAD" })).toHaveCount(1, { timeout: 10_000 });

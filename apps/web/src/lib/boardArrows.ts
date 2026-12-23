@@ -1,6 +1,7 @@
 /** Arrows on a board: where they run, how they look, ends that are on no item, and linked copies (no React).
  *  Everything beyond `end` is optional: an arrow without it is the straight grey line it always was. */
-import { type Box, type BoardItem, center, DEFAULT_SIZE, edgePoint, isBox, MAX_COORD, newId } from "./board";
+import { type Box, type BoardItem, center, DEFAULT_SIZE, edgePoint, isBox, MAX_COORD, newId, textLook } from "./board";
+import { fittedShape, rounded } from "./boardFit";
 
 export type Point = { x: number; y: number };
 export type End = "from" | "to";
@@ -75,8 +76,7 @@ export interface ArrowShape {
   d: string;
   straight: boolean;
 }
-const r1 = (v: number) => Math.round(v * 10) / 10;
-const pt = (p: Point) => `${r1(p.x)},${r1(p.y)}`;
+const pt = (p: Point) => `${Math.round(p.x * 10) / 10},${Math.round(p.y * 10) / 10}`;
 
 /** The two sides that face each other, for routes that leave an item at the middle of a side. */
 function facing(a: Box, b: Box): { p: Point; q: Point; across: boolean } {
@@ -92,25 +92,15 @@ function facing(a: Box, b: Box): { p: Point; q: Point; across: boolean } {
     : { across, p: { x: ca.x, y: ca.y + (sy * a.h) / 2 }, q: { x: cb.x, y: cb.y - (sy * b.h) / 2 } };
 }
 
-/** Lines through these points, with rounded corners. */
-function rounded(points: Point[], radius = 10): string {
-  let d = `M${pt(points[0]!)}`;
-  for (let n = 1; n < points.length - 1; n++) {
-    const [a, c, b] = [points[n - 1]!, points[n]!, points[n + 1]!];
-    const la = Math.hypot(a.x - c.x, a.y - c.y);
-    const lb = Math.hypot(b.x - c.x, b.y - c.y);
-    const r = Math.min(radius, la / 2, lb / 2);
-    if (r < 0.5) continue; // no corner here
-    d += ` L${pt({ x: c.x + ((a.x - c.x) / la) * r, y: c.y + ((a.y - c.y) / la) * r })} Q${pt(c)} ${pt({ x: c.x + ((b.x - c.x) / lb) * r, y: c.y + ((b.y - c.y) / lb) * r })}`;
-  }
-  return `${d} L${pt(points[points.length - 1]!)}`;
-}
-
 /** Where an arrow runs, or null when an end has nowhere to go. */
 export function arrowShape(c: BoardItem, byId: ReadonlyMap<string, BoardItem>): ArrowShape | null {
   const a = endBox(c, "from", byId);
   const b = endBox(c, "to", byId);
   if (!a || !b) return null;
+  if (c.style.fit) {
+    const fitted = fittedShape(c, byId);
+    if (fitted) return fitted;
+  }
   const half = (p: Point, q: Point) => ({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
   if (c.style.route !== "elbow" && c.style.route !== "curved") {
     const from = edgePoint(a, center(b).x, center(b).y);
@@ -211,7 +201,7 @@ export function linkedCopy(items: BoardItem[], id: string, side: Side): { items:
   }
   const style: BoardItem["style"] = {};
   if (words && a.style.shape) style.shape = a.style.shape;
-  if (words && a.style.size) style.size = a.style.size;
+  if (words) Object.assign(style, textLook(a));
   const z = Math.max(0, ...items.map((i) => i.z)) + 1;
   const copy: BoardItem = { id: newId(), kind: words ? a.kind : "sticky", x, y, w, h, z, text: "", color: words ? a.color : "yellow", style, ref_type: null, ref_id: null, from_id: null, to_id: null };
   return { items: [...items, copy, newArrow(id, copy.id, z + 1)], id: copy.id };

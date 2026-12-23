@@ -13,6 +13,7 @@ import { Fragment, type Mark as PMMark, type Node as PMNode } from "@tiptap/pm/m
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
+import { CodeCopy } from "../components/noteCodeCopy";
 import { setImgSrc } from "./bind";
 import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
@@ -207,6 +208,8 @@ function splitMixedLists(state: CoreState): void {
 type Serialize = (this: unknown, state: SerializerState, node: PMNode, parent: PMNode, index: number) => void;
 interface SerializerState {
   out: string;
+  delim: string;
+  last: string;
   write: (s?: string) => void;
   text: (s: string, escape?: boolean) => void;
   render: (n: PMNode, parent: PMNode, index: number) => void;
@@ -215,6 +218,8 @@ interface SerializerState {
   closeBlock: (n: PMNode) => void;
   inlines: unknown[];
   inTable?: boolean;
+  /** The line is written in pieces, between the tags of its underlined or coloured parts. */
+  inPieces?: boolean;
   inAutolink?: boolean;
 }
 
@@ -299,16 +304,109 @@ function firstWrong(bits: Bit[]): { at: number; mark: PMMark; last: boolean } | 
   return null;
 }
 const bareLink = (mark: PMMark, bits: Bit[], at: number) => bits[at]?.node.text === mark.attrs.href;
-/** Where a sign had to leave (see `holdEmphasis`), the library does not move stars itself; every other text is written by it as ever. */
+type Inline = { type: string; content: string; children?: Inline[] | null };
+let reader: { parseInline: (src: string, env: object) => Inline[] } | null = null;
+const words = (s: string) => s.replace(/\s+/g, " ").trim();
+/** The letters Markdown reads in a line (code, too), without the pictures and tags in it. */
+const readBack = (md: string) => words((reader!.parseInline(md, {})[0]?.children ?? []).map((t) => (/^(?:text|code_inline)/.test(t.type) ? t.content : /break$/.test(t.type) || /^<br\b/i.test(t.content) ? " " : "")).join(""));
+const lettersOf = (block: PMNode) => {
+  let s = "";
+  block.forEach((n) => (s += n.isText ? n.text! : n.type.name === "hardBreak" ? " " : ""));
+  return words(s);
+};
+const isEmphasis = (m: PMMark) => m.type.name in SIGN;
+/** The same line with one kind of emphasis less on one stretch of it. */
+function* lighter(block: PMNode): Generator<PMNode> {
+  const nodes = block.content.content;
+  for (const [i, n] of nodes.entries())
+    for (const mark of n.marks.filter(isEmphasis)) yield block.copy(Fragment.fromArray(nodes.map((x, k) => (k === i ? x.mark(mark.removeFromSet(x.marks)) : x))));
+}
+
+/**
+ * How a line with bold, italic or struck text is written: as ever, when that reads back as the same letters. When it does not (the
+ * library moved stars into `&amp;`, or left some behind), the signs that cannot be bold leave the bold part (`holdEmphasis`), and
+ * in the rare tangle that still does not hold, single stretches lose their emphasis. Letters come before bold.
+ */
 const own = (state: SerializerState) => {
   if (Object.prototype.hasOwnProperty.call(state, "renderInline")) return;
   const write = state.renderInline.bind(state);
   state.renderInline = (n, fromBlockStart) => {
+    if (!reader || !n.content.content.some((x) => x.marks.some(isEmphasis))) return write(n, fromBlockStart);
+    state.write(""); // what is due before the line (blank line, indent), so that a second go starts at the same place
+    const { out, last } = state;
+    const inlines = [...state.inlines];
+    let letters = lettersOf(n);
+    const read = () => {
+      const line = state.out.slice(out.length);
+      return readBack(state.delim ? line.replaceAll(`\n${state.delim}`, "\n") : line);
+    };
+    const right = () => read() === letters;
+    const start = (lines: unknown[]) => {
+      state.out = out;
+      state.last = last;
+      state.inlines = lines;
+    };
+    /** As ever. The library moves the last stars of a line only with the next things it writes: tried here with nothing at all. */
+    const asEver = () => {
+      start([...inlines]);
+      write(n, fromBlockStart);
+      const first = { out: state.out, last: state.last, inlines: [...state.inlines] };
+      const goes = [state.out];
+      const fine = [right()];
+      let due: number;
+      do {
+        due = state.inlines.length;
+        state.render({ type: { name: "text" }, text: "" } as unknown as PMNode, n, 0);
+        goes.push(state.out);
+        fine.push(right());
+      } while (state.inlines.length < due); // one that is never finished (it began with the note's first letter) stays
+      if (fine.slice(1).every(Boolean)) {
+        // in a table the places move with every `|`, and between tags no one comes back to a line: there it is done now
+        if (!state.inTable && !state.inPieces) Object.assign(state, first);
+        else state.inlines = [];
+        return true;
+      }
+      // right only until the leftovers of the library's list are moved as well, or only after that
+      const good = goes.find((_, i) => i && fine[i]) ?? (fine[0] ? goes[0] : undefined);
+      state.inlines = [];
+      if (good !== undefined) state.out = good;
+      return good !== undefined;
+    };
+    const holds = (block: PMNode) => {
+      start(Object.assign([], { push: () => 0 }));
+      write(block, fromBlockStart);
+      state.inlines = inlines;
+      return right();
+    };
+    const asEverLeft = () => {
+      start(inlines);
+      write(n, fromBlockStart);
+    };
+    if (asEver()) return;
+    holds(n.copy(Fragment.fromArray(n.content.content.map((x) => x.mark(x.marks.filter((m) => !isEmphasis(m)))))));
+    const plain = read();
+    if (plain !== letters) {
+      // HTML in the line is not among its letters: what counts is what it reads as without bold. Anything else (`$…$` around a link)
+      // is not about bold: as ever.
+      if (n.content.content.every((x) => x.isText || /^(?:hardBreak|image)$/.test(x.type.name))) return asEverLeft();
+      letters = plain;
+      if (asEver()) return;
+    }
     const held = holdEmphasis(n);
-    const { inlines } = state;
-    if (held !== n) state.inlines = Object.assign([], { push: () => 0 });
-    write(held, fromBlockStart);
-    state.inlines = inlines;
+    if (holds(held)) return;
+    let light = held;
+    for (let left = 300; left > 0; ) {
+      let next: PMNode | null = null;
+      for (const one of lighter(light)) {
+        next = one;
+        const block = holdEmphasis(one);
+        if (holds(block)) return;
+        if (--left <= 0) break;
+      }
+      if (!next) break;
+      light = next; // no single one was enough: one less, and again
+    }
+    asEverLeft();
   };
 };
 
@@ -479,6 +577,7 @@ export const NoteMarkdownRules = Extension.create({
             const has = new Set<unknown>();
             md.use = (plugin, ...options) => (has.has(plugin) ? md : (has.add(plugin), use(plugin, ...options)));
             rememberBreak(md);
+            reader = md as unknown as typeof reader;
             // `config.py`, `README.md`, `setup.sh`, `main.rs` are file names that happen to be web domains: only an
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
             md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
@@ -604,6 +703,7 @@ export function noteExtensions(opts: NoteExtensionOptions = {}): Extensions {
     WikiLink.configure({}), // an own copy: a shared one also shares what a click on a link opens
     Callouts,
     EmbedSlots,
+    CodeCopy,
     Diagrams,
     Maths,
   ];

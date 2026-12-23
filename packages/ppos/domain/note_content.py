@@ -7,6 +7,7 @@ its lines, everything around it stays as it is, byte for byte.
 from __future__ import annotations
 
 import html
+import os.path
 import re
 from collections import Counter
 from dataclasses import dataclass
@@ -31,10 +32,14 @@ class Part:
     start: int
 
 
+def front_matter_end(body: str) -> int:
+    front = _FRONT.match(body)
+    return front.end() if front else 0
+
+
 def parts(body: str) -> list[Part]:
     """The headings a piece can go under (not the comments of the front matter)."""
-    front = _FRONT.match(body)
-    first = front.end() if front else 0
+    first = front_matter_end(body)
     return [Part(lv, text, at) for at, lv, text in headings_at(body) if at >= first]
 
 
@@ -49,7 +54,7 @@ def _end_of(body: str, under: int, whole: bool) -> int:
     return next(after, len(body))
 
 
-def _open_at_end(text: str) -> bool:
+def open_at_end(text: str) -> bool:
     """A code block or a comment that is never closed would swallow whatever comes after it."""
     fence = ""
     for line in text.splitlines():
@@ -80,7 +85,7 @@ def _same_list(above: str, piece: str) -> bool:
     """Two tight lists of one kind that meet become one tight list, not one with gaps."""
     block: list[str] = []
     for line in reversed(above.splitlines()):
-        if not line.strip():
+        if not line.strip() or re.match(r" {0,3}#{1,6}\s", line):
             break
         block.insert(0, line)
     first = _list_kind(block[0]) if block else ""
@@ -88,6 +93,40 @@ def _same_list(above: str, piece: str) -> bool:
         return False
     tops = [x for x in (*block, *piece.splitlines()) if x and not x[0].isspace()]
     return all(_list_kind(x) == first for x in tops)
+
+
+def _ends_in_list(above: str) -> bool:
+    """Is the last block of the text a list (so that indented text after it would join it)?"""
+    flush = False  # a line with no indent has been passed
+    for line in reversed(above.splitlines()):
+        if _BULLET.match(line):
+            return True
+        if not line.strip():
+            if flush:
+                return False
+        elif not line[0].isspace():
+            flush = True
+    return False
+
+
+def _outdent(piece: str) -> str:
+    """``piece`` without the indent that would make it part of a list above it. Indented code
+    stays code (fenced); no line loses anything but blanks at its start."""
+    lines = piece.split("\n")
+    if not lines[0][:1].isspace():
+        return piece
+    common = os.path.commonprefix([x[: len(x) - len(x.lstrip())] for x in lines if x.strip()])  # noqa: RUF071 (blanks, not paths)
+    lines = [x[len(common) :] if x.startswith(common) else x.lstrip() for x in lines]
+    if len(common.expandtabs(4)) >= 4 and not _BULLET.match(lines[0].lstrip()):
+        fence = "```"
+        while any(x.lstrip().startswith(fence) for x in lines):
+            fence += "`"
+        return "\n".join([fence, *lines, fence])
+    for i, line in enumerate(lines):  # a first line indented more than the rest
+        if line.strip() and not line[0].isspace():
+            break
+        lines[i] = line.lstrip()
+    return "\n".join(lines)
 
 
 def insert(body: str, piece: str, under: int | None = None) -> str:
@@ -100,7 +139,7 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
     whole = bool(first) and not piece[: first[0].start].strip()
     at = len(body) if under is None else _end_of(body, under, whole)
     above, below = body[:at], body[at:]
-    if _open_at_end(above):
+    if open_at_end(above):
         raise ValidationError(
             "the text there ends in a code block or comment that is never closed:"
             " close it first, or choose another place"
@@ -117,6 +156,8 @@ def insert(body: str, piece: str, under: int | None = None) -> str:
     if above[end - 1 : end + 1] == "\r\n":
         end -= 1
     head, blank = above[:end], above[end:]
+    if _ends_in_list(head):
+        piece = _outdent(piece)
     gap = "" if not head.strip("\ufeff") else "\n" if _same_list(head, piece) else "\n\n"
     more = "\n" * (2 - blank.count("\n")) if below else ""
     text = gap + piece

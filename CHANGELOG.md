@@ -6,6 +6,152 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: a busy local model is found again by itself
+
+- When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
+  "not reachable" could stay for a minute, or until the page was opened again.
+
+### Added: daily helps on boards
+
+- **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
+  right-click menu, or *More actions* (for touch). White or the slide's background. A locked board asks first, and so do the PNG, SVG and PDF exports now. Where the browser
+  refuses the clipboard, the file is offered instead.
+- **Copy and paste the look** (*Ctrl+Alt+C*, *Ctrl+Alt+V*, or the menu): fill, line, font, text size and alignment, also between
+  kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
+- **Change type** in the menu: sticky, rectangle, ellipse, diamond, text. It stays the same item (words with their format, arrows,
+  group, comments, votes) and grows taller when the words need it. One Undo.
+- **Make room:** hold *M* and drag on empty canvas (also inside a frame). Everything right of the line, or below it, moves along;
+  a frame the line cuts grows; pinned items stay. A line shows where. One Undo; Esc cancels.
+- **Black screen while presenting:** *B*; any key or a click brings the slide back as it was.
+
+### Added: a pointer while presenting
+
+- **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.
+  Hold the button and drag to **draw a line that fades** after about two seconds; nothing of it is saved.
+- The bar and the mouse arrow **go away** after three seconds without movement.
+
+### Added: step by step while presenting a board
+
+- A frame can show its items **one by one**: select it, *Steps* → *Show one by one*. An order is proposed (reading order, along the
+  arrows; an arrow comes with the item it leads to, a group as one, pinned items are there from the start). Click items in the order
+  you want, *Together with the one before*, *Always there*, earlier or later; each change is one undo step.
+- While presenting: → / Space / click (or a swipe) shows the next step, then the next slide; ← goes one back; Shift with → or ← a whole
+  slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
+  The dots of the canvas are no longer shown on a slide, and in the dark a frame on screen is a quiet surface instead of mid-grey.
+  A drawing placed by *Draw* is shown box by box, along its arrows; pictures of later steps are loaded when their slide opens.
+
+### Added: say what to draw (Smart drawing, step 3; your local model)
+
+- In the Draw panel: **Say what to draw** ("a support ticket from report to fix", "add a check before shipping"). The model writes only the
+  text; you see it with its preview, change what you like, then *Place* or *Update*. **Suggest improvements** offers up to three versions.
+- Only your wish and this drawing's text are sent to the model, never anything else of the board, and never anything of a locked board.
+  An answer that cannot be read is asked for once more, then refused; your text stays. *Stop* drops an answer on its way.
+- Without a local model the line is not shown.
+- A long flow (16 boxes or more, over twice as high as wide) goes on in further columns, so that it can be read on a screen.
+  Editing never moves what is there.
+
+### Added: smart drawing on boards (step 1)
+
+- A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.
+- **Fitted arrows:** the sides that face each other, a straight line when the items are in line, else an elbow; around other items
+  where there is a simple way; several arrows on one side spread evenly, a tree's branches from one trunk; labels stand clear. They
+  follow their items, and look the same in exports, slides and notes. New arrows are fitted while the switch is on; *Fit arrows* does
+  it for the selection. An arrow whose route you picked stays as you made it.
+- **Quiet suggestions** after you move, add or resize: line up, space evenly, make the same size. One small chip with a preview;
+  *Apply* does it (Tab too, where Tab would do nothing else; one Undo takes it back), *No* or Esc drops it for good. Three in a row turned down: quiet until the board
+  is opened again. Pinned items never move; groups move as a whole.
+- **Tidy drawing** for the selection: sizes, rows, columns, gaps and arrows at once, shown first.
+
+### Added: words to a diagram on boards (Smart drawing, step 2; no model needed)
+
+- **Draw** (top bar and ⌘K while *Smart drawing* is on): write `Order -> Check? -> Ship`, `Check? -> Tell customer: no`, an indented list
+  for a tree, or a plain Mermaid flowchart. The preview grows on the board as you type; **Place** adds ordinary shapes and arrows as one
+  group and one undo step, in a free place of the view. A line that is not understood is marked and named; the rest still draws.
+  At most 60 boxes.
+- **Edit drawing** (toolbar of a selected drawing): change the text. Boxes are matched by name; what you moved stays, words you wrote in a
+  box stay, new boxes stand beside their neighbour, removed ones are marked red before you press *Update*.
+- On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
+  copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
+- The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
+  drawing changes while its text is open (another window), the panel says so; *Take in their changes* adds them to your text.
+  Your text is never changed unasked, and what you were not shown is never removed.
+
+### Added: a task tied to its line in a note
+
+- **Make a task** on a checklist line (selected text, the `/` menu or the block menu) makes the task and ties it to that line with a small
+  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. One Undo takes back both.
+- The box of a tied line is the task: tick it in the note, in Today, Week or the board, and the other follows. The chip shows the planned day and opens the task.
+- The task says **From note**, with the line and the way back to it.
+- In the note's text the tie is a plain link, `[task](#/task/…)`. The app never writes to a note for it: the `[x]` is brought up to date
+  when you next save the note yourself, and in exports.
+
+### Fixed: the old text of a locked note or board could still be read in the database file
+
+- **After locking,** pieces of the old text stayed in unused parts of `ppos.sqlite3`, in the search index and sometimes in its log. Now they
+  are overwritten, also when you delete something for good or empty a trash.
+- **What you locked before** is cleaned once, by itself, in the background after the next start, with a normal backup first
+  (`...-pre-clean-up`). That backup does not hold the old text either; delete it like any other when you no longer need it.
+- A `ppos` command that meets the database while it is being cleaned says so, instead of "database is locked".
+- New backups hold none of it. **Backups made before you locked something still hold its text;** none is deleted. Delete them yourself if
+  that matters to you.
+
+### Added: small daily helps in notes
+
+- **Copy a code block:** a button in its corner on hover or keyboard focus, always there on touch, also in embedded and read-only
+- **Insert a template here:** "Template" in the `/` menu puts one in at the cursor, with {{date}}, {{time}}, {{weekday}} and {{title}} filled in. One Undo takes it out; nothing is replaced.
+- **Scratchpad into a note:** "Add to an existing note" puts the pad's text (or the selected part) at the end of the note you pick. The pad stays as it is, and the message offers Undo.
+- **Decision callout:** "Decision" in the `/` menu (`> [!decision]`), with a calm teal look in light and dark. In the file and in exports it is plain Markdown.
+- **Scratchpad menus stay on screen:** on a narrow window "Make…" no longer runs off the right edge.
+- **Templates and added text behave better:** no "Template" inside a table; {{…}} inside code stays as written; indented text added after a list no longer becomes part of it.
+  notes. It copies exactly the block's text.
+- **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
+  what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).
+
+### Added: one command for everything
+
+- **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
+  and starts it again, on port 9876 or the one you chose. Another program on the port is left alone. `install-shell.sh --port N` keeps the port.
+
+### Fixed: search in Knowledge while a document is being read
+
+- A search made before a new document was ready kept saying "No passages match". It now looks again when the document is ready, and says when
+  it is still searching, when a document is still being read, and when the search failed.
+
+### Fixed: a prepared 1:1 note could lose your own text
+
+- **Prepare a 1:1** again on the same day, and the evidence pack written again, only **add what is new**. Every line you typed, ticked
+  or moved stays where it is, also when a heading was formatted, renamed, deleted or is there twice. A line you took out does not come back.
+- When nothing is new, nothing is saved. The text before is always in History.
+- "Plan my week" no longer replaces weekly objectives you typed after the plan was made.
+
+### Changed: reading scanned PDFs keeps the computer free
+
+- **OCR** uses one processor thread per page. On a busy computer three scanned pages took 16 seconds of processor time instead of 210,
+  with the same tools. Set `OMP_THREAD_LIMIT` yourself to use more.
+
+### Fixed: one pad became two when the page was closed during a save
+
+- **Scratchpad:** when a page was closed while the first part of a text was being saved, the next page showed two pads: the first part,
+  and the whole text as "(other window)". No text was lost. Now the pad goes on as one, with all of the text.
+
+### Added: formatted text on boards (B-058)
+
+- Stickies, shapes and text items can have **bold, italic, underlined and struck out** words, bulleted and numbered lists, boxes to tick
+  and links; and as a whole a **font** (sans, serif, mono, handwriting), a **size** (S to XL), a **text colour** and a place (left,
+  centre, right; top, middle, bottom). Only fonts of the app or of your system are used, nothing is loaded.
+- **Aa** in the toolbar opens all of it. While you edit, a small bar has the buttons for the selected words, and the text looks as it will:
+  the marks show, dimmed, only around the words the caret is in. Keys: **Ctrl/Cmd+B, I, U, K** (link), **Shift+S**, **Shift+7, 8, 9** (numbers,
+  bullets, boxes); Enter goes on with a list, Tab and Shift+Tab move a point in and out; Alt+F10 goes to the buttons.
+- The text itself stays plain and readable (`**bold**`, `- a point`, `1. a step`, `- [ ] to do`), and opening a board changes nothing in it;
+  text on older boards that is written this way is now shown formatted. A tick changes one character and can be undone.
+- **Links** open on a click in a new tab, only `http`, `https` and `mailto`; dragging by a link moves the item. Double-click beside a
+  link, or Enter, edits the text.
+- Exports and note pictures show the same. A note made from a board keeps the format; tasks, labels and titles
+  get the plain words (a link keeps its address).
+- On a phone the zoom bar stands above the board tools and no longer covers them.
+- Fixed: text you typed into an item that was deleted elsewhere was sometimes not offered again after a locked board was unlocked with
+  the button on its page. It was still kept, but Restore and Discard did not show.
+
 ### Added: full formatting in notes (B-102)
 
 - **One toolbar above the note** with everything: headings, font, text size, bold, italic, underline, strikethrough, text colour,
@@ -27,6 +173,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: groups on boards (B-057)
 
+- **Fields keep what you type when a save fails.** Task text, objectives, reviews, sprint goal, name and notes, project name and area, meeting topic, roadmap rename, board and document titles and skill category are kept in this browser and sent again, also after a reload; a newer text from another window is not overwritten without asking. A quick add or bullet point that failed stays in its box.
 - **Ctrl/Cmd+G** (or Group in the toolbar) puts the selected items into a group: a click selects all of it, and it is moved, copied and
   deleted as one. **Ctrl/Cmd+click** picks one item of it; double-click still edits. **Ctrl/Cmd+Shift+G** takes it apart.
 - On a phone the whole selection toolbar can be reached, and the corners of the selected item are easier to catch with a finger.

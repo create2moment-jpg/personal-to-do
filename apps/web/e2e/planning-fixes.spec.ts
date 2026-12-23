@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { nextWeeks } from "./weeks";
 
 // These tests are about the Cards layout of the Week view (the Lanes layout, the default, has its own spec: week-lanes.spec.ts).
 test.beforeEach(async ({ page }) => {
@@ -197,10 +198,7 @@ test("N3 a drop on the sprint lane of a week without a sprint does nothing", asy
   tuesday.setDate(monday.getDate() + 1);
   const t = await makeTask(page, `Lane drop ${uid()}`, { scheduled_date: iso(tuesday), status: "planned" });
   await open(page, "week");
-  for (let i = 0; i < 12; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(120);
-  }
+  await nextWeeks(page, 12);
   await page.getByRole("button", { name: /^Sprint \d/ }).click(); // the Topics panel's Sprint segment
   const lane = page.locator('section[aria-label="Sprint backlog"]');
   await expect(lane).toHaveAttribute("aria-disabled", "true");
@@ -962,8 +960,7 @@ test("NEW7-1/3 roll-over Undo restores a routine's own date, and leaves tasks ch
   const plain = await makeTask(page, `Plain ${uid()}`, { scheduled_date: addDaysIso(monday, 4) });
   expect(((await getTask(page, routine.id)).repeat_anchor as string)).toBe(addDaysIso(monday, 2));
   await open(page, "week");
-  const next = page.getByRole("button", { name: "Next week", exact: true });
-  for (let i = 0; i < 5; i++) await next.click();
+  await nextWeeks(page, 5);
   await expect(taskCard(page, plain.id)).toBeVisible();
   await page.getByRole("button", { name: "Roll unfinished to next week" }).click();
   const toast = page.locator("[data-sonner-toast]", { hasText: /Moved/ });
@@ -1055,8 +1052,7 @@ test("NEW8-1/8 a roll-over in flight disables the button; a second one moves not
   const held = await makeTask(page, `Held ${uid()}`, { scheduled_date: addDaysIso(monday, 4), due_date: addDaysIso(monday, 5) });
   const plain = await makeTask(page, `Plain ${uid()}`, { scheduled_date: addDaysIso(monday, 4) });
   await open(page, "week");
-  const next = page.getByRole("button", { name: "Next week", exact: true });
-  for (let i = 0; i < weeks; i++) await next.click();
+  await nextWeeks(page, weeks);
   await expect(taskCard(page, plain.id)).toBeVisible();
   let calls = 0;
   await page.route("**/api/weeks/*/roll-over", async (route) => {

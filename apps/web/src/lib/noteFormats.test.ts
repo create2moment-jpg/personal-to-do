@@ -3,6 +3,7 @@ import { Editor } from "@tiptap/core";
 import { DOMParser as PMDOMParser, type Mark, type Node as PMNode } from "@tiptap/pm/model";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
+import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { ALIGN_VALUES, COLOR_CSS, FONT_CSS, FORMAT_MARKS, FormatsOnly, joinBlanks, SIZE_CSS, withoutFormats } from "./noteFormats";
 import { guardMarkdown } from "./noteGuard";
@@ -116,6 +117,11 @@ describe("formats in a note's Markdown", () => {
       ed.state.doc.descendants((n) => expect(n.type.name, src).not.toBe("rawMarkdown"));
     }
     expect(ed.view.dom.querySelector("[onclick]")).toBeNull();
+  });
+
+  it("the words of a note: tags in code are not formats and stay (the same list as for the services)", () => {
+    const cases = JSON.parse(readFileSync("../../tests/fixtures/words_only.json", "utf8")) as [string, string][];
+    for (const [text, words] of cases) expect(withoutFormats(text)).toBe(words);
   });
 
   it("pasted formatting: the list and nothing else", () => {

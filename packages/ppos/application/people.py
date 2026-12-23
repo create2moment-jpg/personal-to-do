@@ -8,9 +8,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
-from ppos.application.notes import NoteService
+from ppos.application.notes import PREPARED, NoteService
 from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
+from ppos.domain.note_refresh import write
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, snippet, title_key
@@ -282,15 +283,18 @@ class PeopleService:
         name = d.summary.person.name
         today = self._clock.now().astimezone(self._tz()).date()
         last = next((m for m in d.meetings if not m["upcoming"] and not m["skipped"]), None)
-        lines = [f"Prep for a 1:1 with [[{name}]] on {today.isoformat()}.", "", "## Talking points"]
-        lines += [d.talking_points.strip() or "- "]
-        lines += ["", "## Open follow-ups"]
-        lines += [f"- [ ] {t['title']}" for t in d.follow_ups] or ["- none on file"]
+        fresh = [
+            ("", f"Prep for a 1:1 with [[{name}]] on {today.isoformat()}."),
+            ("Talking points", d.talking_points.strip() or "- "),
+            (
+                "Open follow-ups",
+                "\n".join(f"- [ ] {t['title']}" for t in d.follow_ups) or "- none on file",
+            ),
+        ]
         if last:
-            lines += ["", f"## Last time ({last['day']})", last["note"].strip() or "- no notes"]
-        lines += ["", "## Notes", ""]
+            fresh.append((f"Last time ({last['day']})", last["note"].strip() or "- no notes"))
+        fresh.append(("Notes", ""))
         title = f"1:1 {name} {today.isoformat()}"
-        body = "\n".join(lines)
         with self._uow.read() as uow:
             existing = next(
                 (
@@ -301,22 +305,12 @@ class PeopleService:
                 None,
             )
         if existing is not None:
-            # same meeting, same day: refresh the generated parts, keep what you typed under Notes
-            mine = (
-                existing.body.split("## Notes", 1)[1].strip("\n")
-                if "## Notes" in existing.body
-                else ""
-            )
-            fresh = body.rstrip("\n").removesuffix("## Notes").rstrip("\n")
-            merged = fresh + "\n\n## Notes\n" + (mine + "\n" if mine else "")
-            return (
-                self._notes.update(existing.id, {"body": merged})
-                if merged != existing.body
-                else existing
-            )
+            # same meeting, same day: add what is new, every line of the note stays
+            return self._notes.bring_up_to_date(existing, fresh, ["- none on file", "- no notes"])
         return self._notes.create(
             title=title,
-            body=body,
+            body=write(fresh),
             kind=NoteKind.MEETING,
             tags=["one-on-one"],
+            reason=PREPARED,
         )

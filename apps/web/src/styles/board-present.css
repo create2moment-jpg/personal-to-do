@@ -1,0 +1,19 @@
+/* ---- presenting: what comes step by step, the pointer, and the bar going away */
+.b-show { display: contents; }
+.board-shell.presenting .board-dots { display: none; } /* a slide, not a canvas to work on */
+.b-pointer { position: absolute; inset: 0; will-change: transform; width: 100%; height: 100%; z-index: 35; cursor: none; touch-action: none; }
+.b-show.idle .b-present-cover { cursor: none; }
+.b-present-bar { transition: opacity 0.25s; }
+.b-show.idle .b-present-bar:not(:hover, :focus-within) { opacity: 0; }
+@media (pointer: coarse) { .b-show.idle .b-present-bar:not(:focus-within) { pointer-events: none; } } /* a finger must not press what it cannot see */
+.b-present-step { font-size: 0.86rem; color: var(--text-3); font-variant-numeric: tabular-nums; white-space: nowrap; padding-right: 4px; }
+.b-present-pos { font-variant-numeric: tabular-nums; }
+.b-present-bar .btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-text); }
+.b-come { animation: b-come 0.28s ease-out both; }
+@keyframes b-come { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { :root:not([data-motion="full"]) .b-come { animation: none; } }
+:root[data-motion="reduced"] .b-come { animation: none; }
+/* in the dark a frame on screen is a quiet slide, a step above the background, not the grey card it is on the canvas */
+:root[data-theme="dark"] .board-shell.presenting .b-frame:not(.kanban) { background: color-mix(in srgb, var(--tint) 6%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 18%, var(--border)); }
+/* B: black, above the slide, the pointer and the bar */
+.b-blackout { position: fixed; inset: 0; z-index: 60; background: #000; cursor: none; touch-action: none; }

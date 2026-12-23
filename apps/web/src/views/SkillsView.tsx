@@ -1,3 +1,4 @@
+import { useKeptField } from "../lib/useKeptField";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Brain, Check, ChevronDown, Info, Link2, Plus, Quote, Search, Sparkles, Sprout, Trash2, X } from "lucide-react";
@@ -8,7 +9,7 @@ import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
 import { Dialog, EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
 import { skippedNote } from "../lib/undoNote";
-import type { Fact, SkillMatrix, SkillRow } from "../lib/types";
+import type { Fact, Skill, SkillMatrix, SkillRow } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
@@ -118,6 +119,13 @@ export function SkillsView() {
   );
 }
 
+/** Saved when you leave it: a new category moves the row, so nothing is sent while you type. */
+function CategoryInput({ skill }: { skill: Skill }) {
+  const qc = useQueryClient();
+  const field = useKeptField("skill.category", skill.id, skill.category, { required: true, hold: true, onSaved: () => refresh(qc) });
+  return <input className="input" list="skill-categories" value={field.value} aria-label={`Category for ${skill.name}`} onChange={(e) => field.change(e.target.value)} onBlur={() => void field.flush()} />;
+}
+
 function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels: SkillMatrix["levels"]; categories: string[]; onLink: () => void }) {
   const ui = useUi();
   const qc = useQueryClient();
@@ -220,13 +228,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
             </label>
             <label className="inline-field">
               Category
-              <input
-                className="input"
-                list="skill-categories"
-                defaultValue={s.category}
-                aria-label={`Category for ${s.name}`}
-                onBlur={(e) => e.target.value.trim() && e.target.value !== s.category && void api.updateSkill(s.id, { category: e.target.value }).then(() => refresh(qc))}
-              />
+              <CategoryInput skill={s} />
               <datalist id="skill-categories">
                 {categories.map((c) => (
                   <option key={c} value={c} />

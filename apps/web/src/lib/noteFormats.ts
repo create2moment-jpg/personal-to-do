@@ -44,7 +44,59 @@ export const FORMAT_TAGS = [...OPEN.keys(), "</u>", "</span>"];
 const TAG = new RegExp(FORMAT_TAGS.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"), "g");
 
 /** The words of a Markdown text, without the tags of its formatting: for the AI, comparisons, copies elsewhere. */
-export const withoutFormats = (md: string) => (md.includes("</") ? md.replace(TAG, "") : md);
+export function withoutFormats(md: string): string {
+  if (!md.includes("</")) return md;
+  const code = codeIn(md);
+  return md.replace(TAG, (tag, at: number) => (code.some(([a, b]) => a <= at && at < b) ? tag : ""));
+}
+
+const FENCE = /^((?:[ \t>]|[-*+][ \t]|\d{1,9}[.)][ \t])*)(`{3,}|~{3,})([^]*)/;
+const CODE_SPAN = /(?<!`)(?<!(?<!\\)\\)(`+)(?!`)(?:(?!\n[ \t>]*\r?\n)[^])*?(?<!`)\1(?!`)/g;
+const LIST_LINE = /^[ \t>]*(?:[-*+]|\d{1,9}[.)])[ \t]/;
+/**
+ * Where the code is: fenced and indented blocks and `code` in a line. A tag in it is what the code says, not a format.
+ * (The same steps as `_code` in packages/ppos/domain/text_format.py; both are tested with one list of texts.)
+ */
+function codeIn(md: string): [number, number][] {
+  const out: [number, number][] = [];
+  let [fence, quoted, at, start] = ["", false, 0, 0]; // start: of the text since the last block of code
+  let [blank, listed, indented] = [true, false, false];
+  const spans = (end: number) => {
+    for (const m of md.slice(start, end).matchAll(CODE_SPAN)) out.push([start + m.index!, start + m.index! + m[0].length]);
+  };
+  for (const line of md.match(/[^\n]*\n|[^\n]+/g) ?? []) {
+    const end = at + line.length;
+    const m = FENCE.exec(line);
+    if (fence && quoted && !/^\s*>/.test(line)) [fence, start] = ["", at];
+    if (fence) {
+      out.push([at, end]);
+      const bare = line.replace(/^[ \t>\r\n]+|[ \t>\r\n]+$/g, "");
+      if (bare.startsWith(fence) && [...bare].every((c) => c === fence[0])) fence = "";
+      start = end;
+    } else if (m && !(m[2]![0] === "`" && m[3]!.includes("`"))) {
+      spans(at);
+      [fence, quoted] = [m[2]!, m[1]!.includes(">")];
+      out.push([at, end]);
+      start = end;
+    } else if (!line.trim()) {
+      blank = true;
+      at = end;
+      continue;
+    } else if ((blank || indented) && !listed && /^(?: {4}| {0,3}\t)/.test(line)) {
+      spans(at);
+      indented = true;
+      out.push([at, end]);
+      start = end;
+    } else {
+      indented = false;
+      listed = LIST_LINE.test(line) || (listed && (!blank || /^[ \t]/.test(line)));
+    }
+    blank = false;
+    at = end;
+  }
+  spans(md.length);
+  return out;
+}
 
 /** Blanks on both sides of such tags are read as one, on the left: like blanks in a row in plain text. */
 const BLANKS = new RegExp(`(?<=\\S)[ \\t]+((?:${TAG.source})+)[ \\t]+`, "g");
@@ -141,6 +193,7 @@ interface State {
   text: (s: string, escape?: boolean) => void;
   render: (n: PMNode, parent: PMNode, index: number) => void;
   renderInline: (n: PMNode, fromBlockStart?: boolean) => void;
+  inPieces?: boolean;
 }
 interface Piece {
   node: PMNode;
@@ -235,6 +288,7 @@ export function writeInline(state: State, block: PMNode, fromBlockStart = true):
     for (const m of next.slice(keep)) state.text(openTag(m), false);
     on = next;
   };
+  state.inPieces = true;
   for (let i = 0; i < all.length; ) {
     const p = all[i]!;
     switchTo(p.formats);
@@ -248,6 +302,7 @@ export function writeInline(state: State, block: PMNode, fromBlockStart = true):
     state.renderInline(block.type.create(null, Fragment.fromArray(all.slice(i, to).map((x) => x.node))), i ? all[i - 1]!.node.type.name === "hardBreak" : fromBlockStart);
     i = to;
   }
+  state.inPieces = false;
   switchTo([]);
   if (align) {
     state.out = state.out.replace(/[ \t]+$/, "");

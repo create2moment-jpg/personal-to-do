@@ -172,7 +172,8 @@ export function withGuard(patch: Record<string, unknown>, item: BoardItem, guard
 /** Where a copy of the user's version goes when their text collides with someone else's: right of the original. */
 export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: number): BoardItem {
   const { updated_at: _rev, ...rest } = mine;
-  const { votes: _votes, ...style } = rest.style; // a copy does not count the dots twice
+  // a copy does not count the dots twice, and is no part of a drawing (whose text it must not carry off)
+  const { votes: _votes, draw: _draw, drawName: _name, drawSrc: _text, ...style } = rest.style;
   return { ...rest, style, id, x: theirs.x + theirs.w + 16, y: theirs.y, z };
 }
 
@@ -643,7 +644,8 @@ export async function tabAlive(tab: string, now: number = Date.now(), store: Sto
   }
   try {
     const at = Number(store.getItem(`ppos-tab-live:${tab}`));
-    return !!at && now - at < 60_000;
+    // a hidden window's timer may run only once a minute: well beyond that before it counts as closed
+    return !!at && now - at < 150_000;
   } catch {
     return false;
   }

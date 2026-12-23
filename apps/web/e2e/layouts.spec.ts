@@ -786,7 +786,9 @@ test("a shortened widget keeps its card border, and the Day board keeps its colu
 test("Esc during a drag cancels the drag only; Cancel with changes asks; hiding by keyboard moves on to the next widget", async ({ page }) => {
   await today(page);
   await edit(page);
-  const before = (await widget(page, "timeline").boundingBox())!;
+  // its place on the page, not in the window: near the lower edge a drag also scrolls the page, and it stays scrolled
+  const place = () => widget(page, "timeline").evaluate((el) => el.getBoundingClientRect().y + document.getElementById("main")!.scrollTop);
+  const before = await place();
   const grip = (await widget(page, "timeline").locator(".lw-grip").boundingBox())!;
   await page.mouse.move(grip.x + 5, grip.y + 5);
   await page.mouse.down();
@@ -795,7 +797,7 @@ test("Esc during a drag cancels the drag only; Cancel with changes asks; hiding 
   await page.mouse.up();
   await expect(bar(page)).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect.poll(async () => (await widget(page, "timeline").boundingBox())!.y).toBe(before.y);
+  await expect.poll(place).toBeCloseTo(before, 1);
   // each toolbar sits above its frame, clear of the frame above
   const boxOf = async (s: string) => (await page.locator(s).boundingBox())!;
   for (const id of ["meetings", "timeline"]) {

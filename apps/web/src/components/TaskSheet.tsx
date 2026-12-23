@@ -17,6 +17,7 @@ import {
   Link2Off,
   Minus,
   Lock,
+  NotebookPen,
   MapPin,
   Search,
   Plus,
@@ -29,7 +30,9 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { useAutosave } from "../lib/autosave";
+import { useKeptField } from "../lib/useKeptField";
+import { useUi } from "../lib/ui-store";
+import { askTaskLine } from "./editor/reveal";
 import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useTrails, useUpdateTask } from "../lib/queries";
 import { allowedParents, canNest, childKindOf, kindUnder, KINDS, KIND_META } from "../lib/roadmap";
 import { STATUS_LABEL, type Task, type TaskKind, type TaskStatus } from "../lib/types";
@@ -74,20 +77,10 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
   // Title, area and tags save a moment after you stop typing, like the description (see TaskTextFields).
-  const [ident, setIdent] = useState({ title: task.title, area: task.area ?? "", tags: task.tags.join(" ") });
-  const onServer = useRef(ident);
-  const autosave = useAutosave(ident, async (v) => {
-    const changes: Partial<Task> = {};
-    if (v.title.trim() && v.title !== onServer.current.title) changes.title = v.title;
-    if (v.area !== onServer.current.area) changes.area = v.area.trim() || null;
-    if (v.tags !== onServer.current.tags) changes.tags = v.tags.split(/[\s,]+/).filter(Boolean);
-    if (!Object.keys(changes).length) return;
-    onServer.current = { ...onServer.current, ...v, title: changes.title ?? onServer.current.title };
-    const saved = await api.updateTask(task.id, changes, JSON.stringify(changes).length < 60_000);
-    qc.setQueryData<Task>(keys.task(task.id), saved);
-    invalidateTasks(qc);
-  });
-  const { title } = ident;
+  const titleField = useKeptField("task.title", task.id, task.title, { required: true });
+  const areaField = useKeptField("task.area", task.id, task.area ?? "");
+  const tagsField = useKeptField("task.tags", task.id, task.tags.join(" "));
+  const title = titleField.value;
 
   // The cursor goes to the title (unless focus already went to a field).
   useEffect(() => {
@@ -176,11 +169,8 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           rows={Math.min(4, Math.ceil(title.length / 38) || 1)}
           value={title}
           aria-label="Title"
-          onChange={(e) => setIdent({ ...ident, title: e.target.value.replace(/\n/g, "") })}
-          onBlur={() => {
-            if (!title.trim()) setIdent({ ...ident, title: onServer.current.title }); // the server keeps the old title: show it, not a blank
-            else autosave.flush();
-          }}
+          onChange={(e) => titleField.change(e.target.value.replace(/\n/g, ""))}
+          onBlur={() => void titleField.flush()}
           onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), titleRef.current?.blur())}
         />
 
@@ -335,10 +325,10 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           </select>
 
           <Label icon={MapPin} text="Area" />
-          <input className="input" placeholder="e.g. Work, Home" aria-label="Area" value={ident.area} onChange={(e) => setIdent({ ...ident, area: e.target.value })} onBlur={autosave.flush} />
+          <input className="input" placeholder="e.g. Work, Home" aria-label="Area" value={areaField.value} onChange={(e) => areaField.change(e.target.value)} onBlur={() => void areaField.flush()} />
 
           <Label icon={Hash} text="Tags" />
-          <input className="input" placeholder="space separated" aria-label="Tags" value={ident.tags} onChange={(e) => setIdent({ ...ident, tags: e.target.value })} onBlur={autosave.flush} />
+          <input className="input" placeholder="space separated" aria-label="Tags" value={tagsField.value} onChange={(e) => tagsField.change(e.target.value)} onBlur={() => void tagsField.flush()} />
 
           <Label icon={Repeat} text="Repeats" top />
           <RepeatPicker
@@ -355,6 +345,8 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         </div>
 
         <TaskTextFields key={task.id} task={task} />
+
+        <FromNotes taskId={task.id} onClose={onClose} />
 
         <Dependencies task={task} onOpenTask={onOpenTask} />
 
@@ -403,39 +395,44 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   );
 }
 
+/** The lines of notes this task is tied to (B-120), each with the way back. */
+function FromNotes({ taskId, onClose }: { taskId: string; onClose: () => void }) {
+  const ui = useUi();
+  // words of a note: never from memory, the note may have been locked since
+  const { data, isFetchedAfterMount } = useQuery({ queryKey: ["task-notes", taskId], queryFn: () => api.taskNotes(taskId), staleTime: 0, refetchInterval: 10_000 });
+  if (!isFetchedAfterMount || !data?.length) return null;
+  return (
+    <div className="from-notes">
+      {data.map((n) => (
+        <button
+          key={n.note_id}
+          className="btn sm ghost"
+          title="Open the note at this line"
+          onClick={() => {
+            onClose();
+            ui.navigate("notes", n.note_id);
+            askTaskLine(n.note_id, n.link_id);
+          }}
+        >
+          <NotebookPen aria-hidden="true" />
+          <span>
+            From note: <b>{n.title}</b>
+            {n.line && <span className="faint">, {n.line}</span>}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Description and notes save a moment after you stop typing, when you leave the field, and when the
  * panel closes or the page is hidden or unloaded, so typed text is never lost.
  */
 function TaskTextFields({ task }: { task: Task }) {
-  const qc = useQueryClient();
-  const [text, setText] = useState({ description: task.description, notes: task.notes });
-  const onServer = useRef(text);
-  const autosave = useAutosave(text, async (t) => {
-    const changes: Partial<Task> = {};
-    if (t.description !== onServer.current.description) changes.description = t.description;
-    if (t.notes !== onServer.current.notes) changes.notes = t.notes;
-    if (!Object.keys(changes).length) return;
-    onServer.current = { ...onServer.current, ...t };
-    // keepalive lets the request finish when the page is being closed (the browser caps it at 64 KB)
-    const saved = await api.updateTask(task.id, changes, JSON.stringify(changes).length < 60_000);
-    qc.setQueryData<Task>(keys.task(task.id), saved);
-    invalidateTasks(qc);
-  });
-  // The task changed elsewhere (a tick on a Week card, another window): take the new text, unless something typed here is still unsaved
-  useEffect(() => {
-    const synced = onServer.current;
-    setText((cur) => {
-      const next = { description: cur.description, notes: cur.notes };
-      if (task.description !== synced.description && cur.description === synced.description) next.description = task.description;
-      if (task.notes !== synced.notes && cur.notes === synced.notes) next.notes = task.notes;
-      onServer.current = {
-        description: next.description === task.description ? task.description : synced.description,
-        notes: next.notes === task.notes ? task.notes : synced.notes,
-      };
-      return next.description === cur.description && next.notes === cur.notes ? cur : next;
-    });
-  }, [task.description, task.notes]);
+  const description = useKeptField("task.description", task.id, task.description);
+  const notes = useKeptField("task.notes", task.id, task.notes);
+  const text = { description: description.value, notes: notes.value };
   return (
     <>
       <div className="section-label" style={{ margin: "18px 0 8px" }}>
@@ -447,7 +444,7 @@ function TaskTextFields({ task }: { task: Task }) {
         placeholder="Context, acceptance criteria, links…"
         aria-label="Description"
         value={text.description}
-        onChange={(e) => setText({ ...text, description: e.target.value })}
+        onChange={(e) => description.change(e.target.value)}
         onKeyDown={(e) => {
           // Enter on a bullet line continues the list ("- " alone ends it); everything else types as usual
           if (e.key !== "Enter" || e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
@@ -456,10 +453,10 @@ function TaskTextFields({ task }: { task: Task }) {
           const r = continueList(el.value, el.selectionStart);
           if (!r) return;
           e.preventDefault();
-          setText({ ...text, description: r.value });
+          description.change(r.value);
           requestAnimationFrame(() => el.setSelectionRange(r.caret, r.caret));
         }}
-        onBlur={autosave.flush}
+        onBlur={() => void description.flush()}
       />
       {parseBullets(text.description).some((b) => b.checked !== null) && (
         <ul className="sheet-checklist" aria-label="Checklist">
@@ -468,7 +465,7 @@ function TaskTextFields({ task }: { task: Task }) {
             .map((b) => (
               <li key={b.line}>
                 <label>
-                  <input type="checkbox" checked={!!b.checked} onChange={() => setText({ ...text, description: toggleBullet(text.description, b.line) })} /> <span style={b.checked ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>{b.text}</span>
+                  <input type="checkbox" checked={!!b.checked} onChange={() => description.change(toggleBullet(text.description, b.line))} /> <span style={b.checked ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>{b.text}</span>
                 </label>
               </li>
             ))}
@@ -483,8 +480,8 @@ function TaskTextFields({ task }: { task: Task }) {
         placeholder="What happened, outcomes, links to evidence…"
         aria-label="Notes"
         value={text.notes}
-        onChange={(e) => setText({ ...text, notes: e.target.value })}
-        onBlur={autosave.flush}
+        onChange={(e) => notes.change(e.target.value)}
+        onBlur={() => void notes.flush()}
       />
     </>
   );

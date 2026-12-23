@@ -178,6 +178,7 @@ QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/assistant/search": "q=planning",
     "/api/documents/search": "q=planning",
     "/api/links": "entity_type=task&entity_id={task_id}",
+    "/api/tasks/refs": "ids={task_id}",
     "/api/meetings": "start=2026-11-23&end=2026-11-30",
     "/api/book-trash": "book_id={book_id}",
 }

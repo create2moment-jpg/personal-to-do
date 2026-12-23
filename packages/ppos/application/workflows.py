@@ -18,14 +18,15 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ppos.application.career import CareerService
-from ppos.application.notes import NoteService
+from ppos.application.notes import PREPARED, NoteService
 from ppos.application.planning import WeekService
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.reviews import ReviewService
 from ppos.application.tasks import TaskService
 from ppos.domain.goals import period_of
 from ppos.domain.meetings import union_minutes, working_window
-from ppos.domain.planning import monday_of
+from ppos.domain.note_refresh import write
+from ppos.domain.planning import MAX_WEEKLY_OBJECTIVES, monday_of
 from ppos.domain.reviews import strip_cites
 from ppos.domain.settings import WorkspaceSettings
 from ppos.domain.tasks import Task, TaskStatus
@@ -244,10 +245,22 @@ class WorkflowService:
         if a.kind == "schedule_task":
             self._tasks.move(p["task_id"], scheduled_date=date.fromisoformat(p["day"]))
         elif a.kind == "set_objectives":
-            self._weeks.update_plan(
-                date.fromisoformat(p["week_start"]),
-                {"objectives": [{"text": t} for t in p["objectives"]]},
-            )
+            week_start = date.fromisoformat(p["week_start"])
+            # yours stay, also those typed after this plan was made; the week holds only a few
+            mine = self._weeks.view(week_start).plan.objectives
+            named = {o.text.strip().casefold() for o in mine}
+            more = [t for t in p["objectives"] if t.strip().casefold() not in named]
+            room = MAX_WEEKLY_OBJECTIVES - len(mine)
+            if more[: max(0, room)]:
+                self._weeks.update_plan(
+                    week_start,
+                    {
+                        "objectives": [
+                            *({"text": o.text, "done": o.done, "emoji": o.emoji} for o in mine),
+                            *({"text": t} for t in more[:room]),
+                        ]
+                    },
+                )
         elif a.kind == "set_week_review":
             week_start = date.fromisoformat(p["week_start"])
             plan = self._weeks.view(week_start).plan
@@ -261,14 +274,14 @@ class WorkflowService:
         elif a.kind == "gap_task":
             self._career.gap_task(p["expectation_id"])
         elif a.kind == "evidence_note":
-            title, body = self._evidence_markdown(p["level"])
+            title, pack = self._evidence_text(p["level"])
             existing = next(
                 (n for n in self._notes.find(NoteQuery(limit=5000)) if n.title == title), None
             )
-            if existing is not None:  # same level, same day: refresh it rather than add another
-                self._notes.update(existing.id, {"body": body}, force_snapshot=True)
+            if existing is not None:  # same level, same day: add what is new, not another note
+                self._notes.bring_up_to_date(existing, pack, ["- No evidence yet."])
             else:
-                self._notes.create(title=title, body=body)
+                self._notes.create(title=title, body=write(pack), reason=PREPARED)
 
     # ------------------------------------------------------- 1. plan my week
     def _plan_week(self, params: dict[str, Any]) -> WorkflowRun:
@@ -606,29 +619,28 @@ class WorkflowService:
         run.notes.append(matrix.disclaimer)
         return run
 
-    def _evidence_markdown(self, level: str) -> tuple[str, str]:
+    def _evidence_text(self, level: str) -> tuple[str, list[tuple[str, str]]]:
         matrix = self._career.matrix()
         group = next((g for g in matrix.levels if g.level == level), None)
         if group is None:
             raise NotFoundError("level", level)
         today = self._clock.today()
-        lines = [
-            f"Evidence on file for **{level}**, {today.isoformat()}: "
-            f"{group.covered} of {group.total} expectations covered.",
-            "",
-            f"_{matrix.disclaimer}_",
-            "",
+        pack = [
+            (
+                "",
+                f"Evidence on file for **{level}**, {today.isoformat()}: "
+                f"{group.covered} of {group.total} expectations covered.\n\n"
+                f"_{matrix.disclaimer}_",
+            )
         ]
         for row in group.rows:
             e = row.expectation
-            lines.append(f"## {e.text}")
-            if e.competency:
-                lines.append(f"_Competency: {e.competency}_")
+            lines = [f"_Competency: {e.competency}_"] if e.competency else []
             if not row.evidence:
                 lines.append("- *No evidence yet.*")
             for ev in row.evidence:
                 lines.append(f"- {ev.fact.statement} — *{ev.document_title}*")
                 if ev.fact.quote and ev.fact.quote != ev.fact.statement:
                     lines.append(f"  > {ev.fact.quote}")
-            lines.append("")
-        return f"Evidence pack — {level} ({today.isoformat()})", "\n".join(lines).strip() + "\n"
+            pack.append((e.text, "\n".join(lines)))
+        return f"Evidence pack — {level} ({today.isoformat()})", pack

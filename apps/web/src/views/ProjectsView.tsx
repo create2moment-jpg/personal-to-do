@@ -1,3 +1,4 @@
+import { useKeptField } from "../lib/useKeptField";
 import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
@@ -162,8 +163,8 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
   const ui = useUi();
   const qc = useQueryClient();
   const toggleDone = useToggleDone();
-  const [name, setName] = useState(project.name);
-  const [area, setArea] = useState(project.area ?? "");
+  const name = useKeptField("project.name", project.id, project.name, { required: true, hold: true, onSaved: () => toast.success("Renamed") });
+  const area = useKeptField("project.area", project.id, project.area ?? "", { hold: true, onSaved: () => toast.success("Area saved") });
   const [confirming, setConfirming] = useState(false);
   const where = { project_id: project.id, top_level: true };
   const [limit, setLimit] = useState(500);
@@ -185,8 +186,6 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
       return true;
     } catch (err) {
       toast.error(errorText(err));
-      setName(project.name);
-      setArea(project.area ?? "");
       return false;
     }
   };
@@ -203,21 +202,21 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
         <EmojiPicker value={project.emoji} label="Project emoji" onChange={(e) => void save({ emoji: e })} />
         <input
           className="input project-name-input"
-          value={name}
+          value={name.value}
           placeholder="Name"
           aria-label="Project name"
-          onChange={(e) => setName(e.target.value)}
-          onBlur={() => name.trim() && name.trim() !== project.name ? void save({ name: name.trim() }, "Renamed") : setName(project.name)}
+          onChange={(e) => name.change(e.target.value)}
+          onBlur={() => void name.flush()}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
         <input
           className="input project-area-input"
-          value={area}
+          value={area.value}
           placeholder="Area"
           aria-label="Project area"
           list="project-areas"
-          onChange={(e) => setArea(e.target.value)}
-          onBlur={() => area.trim() !== (project.area ?? "") && void save({ area: area.trim() || null }, "Area saved")}
+          onChange={(e) => area.change(e.target.value)}
+          onBlur={() => void area.flush()}
           onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
         />
         <datalist id="project-areas">

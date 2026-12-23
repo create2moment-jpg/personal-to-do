@@ -4,6 +4,7 @@ import { errorText } from "../../../lib/errors";
 import { ApiError } from "../../../lib/api";
 import { useProjects, useSettings } from "../../../lib/queries";
 import { cx } from "../../../lib/util";
+import { plainWords } from "../../../lib/boardFormat";
 import { Dialog } from "../../primitives";
 import type { LoadedBoard } from "../types";
 import { canTurn, count, type Draft, type Kind, leftOutText, makeDraft, noteRequest, refreshDraft, type Row, tasksRequest } from "./model";
@@ -145,7 +146,7 @@ function Preview({ board, draft }: { board: LoadedBoard; draft: Draft }) {
           <div className="bo-list" role="group" aria-label="What goes into the note" tabIndex={0}>
             <ul className="bo-words">
               {draft.words.map((w) => (
-                <li key={w.id}>{w.text}</li>
+                <li key={w.id}>{plainWords(w.text)}</li>
               ))}
             </ul>
           </div>

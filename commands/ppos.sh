@@ -4,6 +4,7 @@
 #   ppos                  build if needed, upgrade the database if needed, serve, open the browser
 #   ppos serve [opts]     the same, with options (--port N, --no-open, --data-dir DIR)
 #   ppos update           git pull + dependencies + build + database upgrade
+#   ppos refresh          all in one: latest version, stop, build, upgrade, start (--port N changes the port)
 #   ppos build            rebuild the web app
 #   ppos setup            first-time setup
 #   ppos stop             stop the running server
@@ -24,13 +25,14 @@ esac
 case "$cmd" in
   serve|start)   exec "$here/serve.sh" "$@" ;;
   update)        exec "$here/update.sh" "$@" ;;
+  refresh)       exec "$here/refresh.sh" "$@" ;;
   build)         exec "$here/build.sh" "$@" ;;
   setup)         exec "$here/setup.sh" "$@" ;;
   stop)          exec "$here/stop.sh" "$@" ;;
   demo)          exec "$here/demo.sh" "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     echo; echo "Program commands (ppos <command> --help for details):"
     exec "$PPOS_BIN" --help ;;
 esac

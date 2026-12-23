@@ -20,8 +20,17 @@
 /* ---- zoom controls and tools stay above the phone tab bar */
 @media (max-width: 860px) {
   .b-zoom { bottom: 5.6rem; }
-  .b-tools { top: auto; bottom: 5.6rem; transform: none; flex-direction: row; max-width: calc(100% - 10rem); overflow-x: auto; }
+  .b-tools { top: auto; bottom: 5.6rem; transform: none; flex-direction: row; max-width: calc(100% - 19rem); overflow-x: auto; }
+  .b-tools > * { flex: none; }
   .b-tools .b-sep.h { display: none; }
+  .b-minimap { bottom: calc(5.6rem + 48px); }
+}
+/* a phone has no room for both side by side: zoom stands above the tools */
+@media (max-width: 700px) {
+  .b-smart-long { display: none; }
+  .b-tools { max-width: calc(100% - 24px); }
+  .b-zoom { bottom: calc(5.6rem + 50px); }
+  .b-minimap { bottom: calc(5.6rem + 98px); }
 }
 
 /* ---- the selection toolbar stays on one row (scrolls when it is long) and never covers the item's top edge */
@@ -48,7 +57,7 @@
 :root[data-theme="dark"] .b-shape.shape-diamond { background: transparent; }
 :root[data-theme="dark"] .b-shape.shape-diamond::before { background: var(--text-3); }
 :root[data-theme="dark"] .b-shape.shape-diamond::after { background: var(--shape-fill); }
-:root[data-theme="dark"] .b-shape .b-text { color: var(--text); }
+:root[data-theme="dark"] .b-shape .b-text { color: var(--ink, var(--text)); }
 :root[data-theme="dark"] .b-table .b-table-grid th { background: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); color: var(--text); }
 
 /* ---- shell: the sidebar footer (Settings, New capture) stays in view; only the groups scroll */
@@ -91,3 +100,73 @@
 .b-item > .b-more { position: absolute; right: 6px; bottom: 2px; font-weight: 700; line-height: 1; color: inherit; pointer-events: none; }
 .b-editor { overflow-y: auto; overflow-x: hidden; }
 .b-shape > .b-more { right: auto; left: 50%; transform: translateX(-50%); bottom: 12%; }
+
+/* ---- formatted text: the marks stand in the room before the words; links take the colour of the text, so they can be read on every item */
+.b-line { position: relative; min-height: 1.35em; }
+.b-point { text-align: start; }
+.b-done { text-decoration: line-through; }
+.b-mark { position: absolute; top: 0; width: 1em; height: 1.35em; display: flex; align-items: center; justify-content: center; }
+.b-mark i { width: 0.34em; height: 0.34em; border-radius: 50%; background: currentColor; }
+.b-number { width: 100%; white-space: nowrap; text-align: start; }
+.b-check { all: unset; box-sizing: border-box; position: relative; width: 0.92em; height: 0.92em; border: 0.09em solid currentColor; border-radius: 0.17em; cursor: pointer; display: grid; place-items: center; }
+.b-check::after { content: ""; position: absolute; inset: -0.25em; }
+.b-check:disabled { pointer-events: none; }
+.b-check svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.b-check:focus-visible, .b-line a:focus-visible { outline: 2px solid currentColor; outline-offset: 0; border-radius: 2px; }
+.b-line a { color: inherit; text-decoration: underline; text-underline-offset: 0.15em; cursor: pointer; }
+.b-f-bold { font-weight: 700; }
+.b-item:is(.size-l, .size-xl) .b-f-bold { font-weight: 800; }
+.b-f-italic { font-style: italic; }
+.b-f-underline { text-decoration: underline; text-underline-offset: 0.15em; }
+.b-f-strike { text-decoration: line-through; }
+.b-f-both, .b-f-underline.b-f-strike { text-decoration: underline line-through; }
+.b-item.size-xl :is(.b-text, .b-editor) { font-size: 32px; font-weight: 600; }
+.b-item :is(.b-text, .b-editor) { color: var(--ink, inherit); text-align: var(--text-at, inherit); }
+.b-shape :is(.b-text, .b-editor) { text-align: var(--text-at, center); }
+.b-item.b-text .b-text { max-height: 100%; }
+.b-item.b-text.size-m .b-editor, .b-item.b-text:not(.sized, .size-xl) .b-editor { font-size: 17px; }
+.b-item.b-text.sized.size-s .b-text { font-size: 12px; }
+.b-item.b-text.sized.size-l .b-text { font-size: 22px; }
+.b-item.b-text.sized.size-xl .b-text { font-size: 32px; }
+
+/* while a text is edited: the same picture, over the stored text itself */
+.b-rich-host { width: 100%; max-height: 100%; min-height: 0; display: flex; }
+.b-rich > .b-line { margin: 0; }
+.b-editor.b-rich { -webkit-user-modify: read-write; user-select: text; overflow-wrap: break-word; display: block; height: auto; min-height: 1.35em; max-height: 100%; font-variant-ligatures: none; }
+.b-rich .b-hid { display: none; }
+.b-rich .b-dim { opacity: 0.45; font-weight: 400; font-style: normal; }
+.b-rich .b-head { display: inline-block; position: relative; height: 1.35em; vertical-align: top; overflow: hidden; color: transparent; white-space: pre; text-decoration: none; }
+.b-rich .b-head::before { --dot: var(--ink, var(--head)); content: ""; position: absolute; inset-inline-start: calc(var(--at) + 0.33em); top: 0.5em; width: 0.34em; height: 0.34em; border-radius: 50%; background: var(--dot); }
+.b-rich { --head: #1d1d22; }
+.b-item.b-text .b-rich, :root[data-theme="dark"] .b-shape .b-rich { --head: var(--text); }
+.b-rich .b-head-number::before { content: attr(data-label); inset-inline-start: var(--at); top: 0; width: auto; height: auto; border-radius: 0; background: none; color: var(--dot); }
+.b-rich .b-head-check { cursor: pointer; }
+.b-rich .b-head-check::before { inset-inline-start: calc(var(--at) + 0.04em); top: 0.22em; box-sizing: border-box; width: 0.92em; height: 0.92em; border: 0.09em solid var(--dot); border-radius: 0.17em; background: none; }
+.b-rich .b-done .b-head-check::after { --dot: var(--ink, var(--head)); content: ""; position: absolute; inset-inline-start: calc(var(--at) + 0.35em); top: 0.38em; width: 0.2em; height: 0.42em; border: solid var(--dot); border-width: 0 0.11em 0.11em 0; transform: rotate(42deg); }
+
+/* the format buttons */
+.b-aa { font-weight: 600; min-width: 2.2rem; justify-content: center; }
+.b-toolbar .btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent-text); }
+.b-toolbar:is(.b-text-bar, .b-text-panel) { flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; max-height: calc(100% - 24px); overflow: auto; }
+.b-toolbar:is(.b-text-bar, .b-text-panel) { z-index: 30; }
+.b-tf-tools, .b-tf-row { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.b-swatch.b-ink { background: var(--surface); font-weight: 700; font-size: 0.85rem; line-height: 1; display: inline-grid; place-items: center; width: 24px; height: 24px; }
+.b-swatch.b-ink.on { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b-tf-link { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.b-tf-link .input { width: 15rem; }
+.b-tf-error { flex-basis: 100%; color: var(--red-text); font-size: 0.8rem; }
+
+/* the board's right-click menu */
+.menu-pop.b-menu { position: fixed; right: auto; top: auto; z-index: 60; min-width: 15rem; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto; }
+.menu-pop.b-menu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.menu-pop.b-menu button:disabled { opacity: 0.45; cursor: default; }
+.menu-pop.b-menu button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.menu-pop.b-menu hr { border: 0; border-top: 1px solid var(--border); margin: 3px 0; width: 100%; }
+.menu-pop.b-menu kbd { font: inherit; font-size: 0.76rem; color: var(--text-3); }
+@media (pointer: coarse) { .menu-pop.b-menu kbd { display: none; } .menu-pop.b-menu button { min-height: 2.5rem; } }
+
+/* make room: the line, and the room pulled open so far */
+.board-stage.making-room, .board-stage.making-room .b-frame { cursor: crosshair; }
+.b-room { position: absolute; z-index: 20; pointer-events: none; box-sizing: content-box; background: color-mix(in srgb, var(--accent) 10%, transparent); border: 0 dashed var(--accent); }
+.b-room.x { border-inline-width: calc(1.5 * var(--px)); }
+.b-room.y { border-block-width: calc(1.5 * var(--px)); }
