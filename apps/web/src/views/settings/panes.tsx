@@ -24,6 +24,10 @@ import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../..
 import type { CategoryId } from "../../lib/settingsRegistry";
 import { setSidebarPinned, isSidebarPinned } from "../../lib/sidebarState";
 import { SHORTCUT_GROUPS, shortcutRowId, slug } from "../../lib/shortcuts";
+import { layoutShortcutRows } from "../../lib/layoutEdit";
+import { openShare } from "../../lib/shareView";
+import { useLayoutStore } from "../../lib/layoutStore";
+import { IS_APPLE } from "../../lib/platform";
 import { ACCENTS, type Accent, type Appearance, DEFAULTS, displayBasePx, FONT_SIZE_RANGE, FONTS, loadAppearance, setAppearance, START_VIEWS, useAppearance } from "../../lib/theme";
 import type { WorkspaceSettings } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
@@ -607,6 +611,7 @@ export function NotesPane() {
 export function BoardsPane() {
   const m = useMiscPrefs();
   return (
+    <>
     <Group title="Canvas">
       <Row id="board-minimap" className="switch-row">
         {(l) => <Switch checked={m.minimap} labelledBy={l} onChange={(v) => setMisc({ minimap: v })} />}
@@ -615,6 +620,14 @@ export function BoardsPane() {
         {(l) => <Switch checked={m.smart} labelledBy={l} onChange={(v) => setMisc({ smart: v })} />}
       </Row>
     </Group>
+    <Group title="Showing a board to others" footer="It protects against looking, not against someone who can use this computer. In a video call share that window, not the whole screen: the window is what keeps the rest private. Notifications of the computer are not part of it; turn on Do not disturb.">
+      <Row id="board-share" label="Share view" help="One board in its own window, with its drawing tools and presenting, and nothing else of the app. On a board: More, or Alt+Shift+V. Elsewhere Alt+Shift+V starts an empty one. F is full screen.">
+        <button type="button" className="sx-btn" onClick={() => void openShare(null)}>
+          New empty board
+        </button>
+      </Row>
+    </Group>
+    </>
   );
 }
 
@@ -760,6 +773,8 @@ export function BackupPane() {
 
 export function KeyboardPane() {
   const ui = useUi();
+  useLayoutStore();
+  const layoutRows = layoutShortcutRows(IS_APPLE);
   return (
     <>
       {SHORTCUT_GROUPS.map((g) => (
@@ -776,7 +791,21 @@ export function KeyboardPane() {
           ))}
         </Group>
       ))}
-      <Group footer="These are fixed. They are the same list as the shortcuts dialog.">
+      {layoutRows.length > 0 && (
+        <Group title="Layouts" id="kbd-group-layouts" footer="Changed in Settings, Layouts.">
+          {layoutRows.map(([label, combo]) => (
+            <div key={label} className="sx-row compact-row">
+              <div className="sx-label">{label}</div>
+              <div className="sx-control">
+                <span className="sx-kbd-row">
+                  <Keys combo={combo} />
+                </span>
+              </div>
+            </div>
+          ))}
+        </Group>
+      )}
+      <Group footer="The others are fixed. They are the same list as the shortcuts dialog.">
         <Row id="shortcuts" label="Shortcuts dialog" help="Open the list as a dialog from anywhere.">
           <button type="button" className="sx-btn" onClick={ui.openShortcuts}>
             Show <Keys combo="?" />

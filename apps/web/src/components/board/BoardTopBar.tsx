@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, Search, Trash2, Vote } from "lucide-react";
+import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -8,6 +8,7 @@ import { offerBoardCommands } from "../../lib/boardCommands";
 import { loadGone } from "../../lib/boardGone";
 import { ensureUnlocked, lockedPicturesNote } from "../../lib/lock";
 import { cx } from "../../lib/util";
+import { openShare } from "../../lib/shareView";
 import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
 import { BarMenu } from "./BarMenu";
@@ -127,6 +128,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       ...exports.map(([label, fn]) => ({ label: `Export ${label}`, run: () => runExport(fn) })),
       ...insertItems(board),
       { label: "Link for a note", run: () => void copyLink() },
+      { label: "Share view: only this board", run: () => void openShare(boardId) },
       { label: "Vote", run: toggleVoting },
       { label: "Earlier versions", run: showVersions },
       { label: "Delete board", run: () => void removeBoard() },
@@ -171,7 +173,9 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
           open={moreOpen}
           setOpen={setMoreOpen}
           items={[
-            { label: "Link for a note", run: () => void copyLink(), icon: <Copy /> },
+            { label: "Share view: only this board", run: () => void openShare(boardId), icon: <ScreenShare /> },
+            { label: "Share view: new empty board", run: () => void openShare(null), icon: <SquarePlus /> },
+            { label: "Link for a note", run: () => void copyLink(), icon: <Copy />, apart: true },
             { label: "Vote", run: toggleVoting, icon: <Vote />, checked: voting },
             { label: "Earlier versions", run: showVersions, icon: <History /> },
             { label: "Delete board", run: () => void removeBoard(), icon: <Trash2 />, danger: true, apart: true },

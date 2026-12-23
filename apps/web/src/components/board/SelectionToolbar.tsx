@@ -7,6 +7,7 @@ import { fitArrows } from "../../lib/boardFit";
 import { canTidy } from "../../lib/boardSuggest";
 import { MORE_LABEL } from "../../lib/textFormat";
 import { cx } from "../../lib/util";
+import { inShareView } from "../../lib/shareView";
 import { GrowToFit } from "../boardFit";
 import { ArrowControls } from "./ArrowControls";
 import { EditDrawingButton } from "./draw/DrawPanel";
@@ -89,7 +90,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
       )}
       {selBox && !drag && !editing && !voting && (
         <div ref={bar} className="b-toolbar" role="toolbar" aria-label="Selection" style={at(vp)} onPointerDown={(e) => e.stopPropagation()}>
-          <TurnIntoButton board={board} />
+          {!inShareView && <TurnIntoButton board={board} />}
           {one?.kind === "frame" && <StepsButton board={board} frame={one} />}
           <EditDrawingButton board={board} />
           {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
@@ -149,7 +150,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
               <Plus /> Column
             </button>
           )}
-          {one && one.kind !== "connector" && (
+          {!inShareView && one && one.kind !== "connector" && (
             <button className="btn icon sm ghost" aria-label="Add comment" title="Add a comment (your own review note) to this item" onClick={() => addComment(one)}>
               <MessageSquare />
             </button>

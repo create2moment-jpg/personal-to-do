@@ -1,4 +1,6 @@
 import { useEffect } from "react";
+import { inShareView, offerSettle, useBlurCards } from "../../lib/shareView";
+import { ShareBar } from "../share/ShareBar";
 import { cx } from "../../lib/util";
 import { BoardItems } from "./BoardItems";
 import { BoardMenu } from "./BoardMenu";
@@ -40,6 +42,10 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const withGestures = { ...withEditing, ...useBoardGestures(withEditing) };
   const withActions = { ...withGestures, ...useBoardActions(withGestures) };
   useBoardKeyboard(withActions);
+  // "Share view: only this board" waits for what is on screen to be saved
+  const { settle: settleNow } = withActions;
+  useEffect(() => offerSettle(settleNow));
+  const blurCards = useBlurCards();
   // what was written for a drawing on a locked board is as private as the board: it goes with the lock and with the screen
   const secret = !!withGestures.meta?.locked || withGestures.lockedOut;
   useEffect(() => {
@@ -62,7 +68,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const loaded = { ...board, meta };
 
   return (
-    <div className={cx("board-shell", presenting !== null && "presenting")}>
+    <div className={cx("board-shell", presenting !== null && "presenting", inShareView && blurCards && "share-blurred")}>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {live}
       </div>
@@ -79,7 +85,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <p id="board-kbd-hint" className="sr-only">
         Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. Control Shift C copies the selection as a picture, Control Alt C and V copy and paste its look, holding M while dragging on empty board makes room, and the right-click menu or the menu key has more. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
-      <BoardTopBar board={loaded} />
+      {inShareView ? <ShareBar board={loaded} /> : <BoardTopBar board={loaded} />}
 
       <div
         ref={stage}
@@ -111,20 +117,21 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <BoardOverlays board={loaded} />
         <SmartChip board={loaded} />
         <BoardTools board={loaded} />
-        <IdeasPanel board={loaded} />
+        {!inShareView && <IdeasPanel board={loaded} />}
         <DrawPanel board={loaded} />
         <SlidesPanel board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
-            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · Alt+drag to copy · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
+            Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · {inShareView ? <><b>F</b> full screen</> : <><b>F</b> frame</>} · <b>L</b> arrow · drag a dot at an item’s edge to connect · Alt+drag to copy · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan
           </div>
         )}
       </div>
-      <TurnIntoDialog board={loaded} />
-      <BoardMindMap board={loaded} />
+      {/* these list tasks, notes, projects and other boards: not there in a share view */}
+      {!inShareView && <TurnIntoDialog board={loaded} />}
+      {!inShareView && <BoardMindMap board={loaded} />}
       <BoardMenu board={loaded} />
-      {board.versionsOpen && <VersionsMode board={loaded} />}
-      {cardPicker && (
+      {board.versionsOpen && !inShareView && <VersionsMode board={loaded} />}
+      {cardPicker && !inShareView && (
         <CardPicker
           onClose={() => setCardPicker(false)}
           onPick={async (refType, refId) => {

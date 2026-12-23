@@ -31,6 +31,8 @@ interface Props {
   children: ReactNode;
   /** A route-level boundary shows inline; the root one fills the window. */
   inline?: boolean;
+  /** Say nothing of what failed (the share view: a message can hold the words of something private). */
+  quiet?: boolean;
   /** Changing this resets the boundary (e.g. the current view). */
   resetKey?: string;
 }
@@ -74,7 +76,7 @@ export class ErrorBoundary extends Component<Props, { error: Error | null }> {
             </button>
           )}
         </div>
-        {!chunk && <pre>{error.message}</pre>}
+        {!chunk && !this.props.quiet && <pre>{error.message}</pre>}
       </div>
     );
     return this.props.inline ? <div className="fault-inline">{body}</div> : <div className="fault-screen">{body}</div>;

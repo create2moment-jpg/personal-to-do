@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { inShareView, maskCards, useBlurCards } from "../../lib/shareView";
 import { toast } from "sonner";
 import type { BoardItem, BoardMeta, CardRef } from "../../lib/board";
 import { History } from "../../lib/boardHistory";
@@ -23,7 +24,10 @@ export function useBoardState(boardId: string) {
   const qc = useQueryClient();
   const [meta, setMeta] = useState<BoardMeta | null>(null);
   const [items, setItems] = useState<BoardItem[]>([]);
-  const [refs, setRefs] = useState<Record<string, CardRef>>({});
+  const [allRefs, setRefs] = useState<Record<string, CardRef>>({});
+  const blurCards = useBlurCards();
+  // what a blurred card says never reaches the screen, the find box, a small slide or a copied picture
+  const refs = useMemo(() => (inShareView && blurCards ? maskCards(allRefs) : allRefs), [allRefs, blurCards]);
   const [tool, setTool] = useState<Tool>("select");
   const [sel, setSelState] = useState<Set<string>>(new Set());
   /** The selection as of this very moment: a key pressed before the next paint (Delete right after a click) must see it. */

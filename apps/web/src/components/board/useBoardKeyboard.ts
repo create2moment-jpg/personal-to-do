@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { inShareView } from "../../lib/shareView";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
@@ -139,7 +140,7 @@ export function useBoardKeyboard(board: WithActions) {
         // keyboard users: step through every item, then the arrows, then the comments
         e.preventDefault();
         const at = (document.activeElement as HTMLElement | null)?.closest?.("[data-pin]")?.getAttribute("data-pin") ?? (sel.size === 1 ? [...sel][0]! : null);
-        const next = stepStop(items, at, e.key === "PageDown" ? 1 : -1);
+        const next = stepStop(inShareView ? items.filter((i) => i.kind !== "comment") : items, at, e.key === "PageDown" ? 1 : -1);
         if (next) focusStop(next);
       } else if (e.key.startsWith("Arrow") && !mod && !e.shiftKey && !e.altKey && sel.size === 1 && kbdItem()) {
         // keyboard users: arrows move between items; Shift+arrows nudge the focused item
