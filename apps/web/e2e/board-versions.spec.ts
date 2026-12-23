@@ -1,5 +1,7 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
+test.use({ serviceWorkers: "block" }); // one answer is made by hand below
+
 const PASSWORD = "office secret 42"; // the same as lock.spec.ts
 type Item = { id: string; text: string };
 const sticky = (id: string, text: string, x = 0, y = 0, color = "yellow") => ({ id, kind: "sticky", x, y, w: 170, h: 120, text, color });
@@ -66,6 +68,64 @@ test("a named version: looked at without touching the board, brought back as one
   await expect.poll(() => words(request, id)).toEqual(["Asked", "New idea", "Write it down"]);
   await open(page); // and the board as it was before is there too
   await expect(mode(page).getByRole("button", { name: /^Before a version was brought back/ })).toBeVisible();
+});
+
+test("bring back is one Undo step, and typing in progress in another window stays", async ({ page, request, context }) => {
+  const id = await make(request, `Typing ${Date.now().toString(36)}`);
+  await request.post(`/api/boards/${id}/versions`, { data: { name: "Start" } });
+  const rev = ((await (await request.get(`/api/boards/${id}`)).json()).items as { id: string; updated_at: string }[]).find((i) => i.id === "b")!.updated_at;
+  await request.post(`/api/boards/${id}/changes`, { data: { upserts: [{ id: "b", text: "Asked", base: rev, base_values: { text: "Ask the team" } }, sticky("d", "New idea", 260, 240)], deletes: ["a"] } });
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="d"]').waitFor();
+  const other = await context.newPage();
+  await other.goto(`/#/boards/${id}`);
+  await other.locator('[data-item="c"]').dblclick();
+  await other.keyboard.press("End");
+  await other.keyboard.type(" and send it");
+  const editor = other.getByLabel("Edit text");
+  await expect(editor).toContainText("Write it down and send it");
+
+  await page.bringToFront();
+  await open(page);
+  await mode(page).getByRole("button", { name: /^Start/ }).click();
+  await mode(page).getByRole("button", { name: "Bring back" }).click();
+  await expect.poll(async () => (await words(request, id)).slice(0, 2)).toEqual(["Ask the team", "Plan the launch"]);
+
+  await other.bringToFront();
+  await other.waitForTimeout(1000); // the window looks for changes when it is shown, but not while something is typed
+  await expect(editor).toContainText("Write it down and send it"); // still open, with what was typed
+  await other.keyboard.type(" today");
+  await other.keyboard.press("Escape");
+  await expect.poll(() => words(request, id)).toEqual(["Ask the team", "Plan the launch", "Write it down and send it today"]);
+  await expect(other.locator('[data-item="a"]')).toContainText("Plan the launch", { timeout: 15_000 });
+  await expect(other.locator('[data-item="b"]')).toContainText("Ask the team");
+
+  await page.bringToFront();
+  await expect(page.locator('[data-item="c"]')).toContainText("send it today", { timeout: 15_000 });
+  await page.keyboard.press("Control+z"); // one step, and only what this window did
+  await expect.poll(() => words(request, id)).toEqual(["Asked", "New idea", "Write it down and send it today"]);
+});
+
+test("nothing is brought back when the board as it is now cannot be kept first", async ({ page, request }) => {
+  const id = await make(request, "Refused");
+  await request.post(`/api/boards/${id}/versions`, { data: { name: "Start" } });
+  await request.post(`/api/boards/${id}/changes`, { data: { upserts: [sticky("d", "New idea", 260, 240)] } });
+  await page.route("**/versions/before-restore", (r) => r.fulfill({ status: 507, json: { detail: "The disk is full." } }));
+  await page.goto(`/#/boards/${id}`);
+  await page.locator('[data-item="d"]').waitFor();
+  await open(page);
+  await mode(page).getByRole("button", { name: /^Start/ }).click();
+  await mode(page).getByRole("button", { name: "Bring back" }).click();
+  await expect(mode(page).getByRole("alert")).toContainText("Nothing was brought back");
+  await page.route(`**/api/boards/${id}/versions`, (r) => (r.request().method() === "POST" ? r.fulfill({ status: 507, json: { detail: "The disk is full." } }) : r.continue()));
+  await mode(page).getByLabel("Name for the board as it is now").fill("Mine");
+  await page.keyboard.press("Enter");
+  await expect(mode(page).getByRole("alert")).toContainText("This was not kept");
+  await expect(mode(page).getByLabel("Name for the board as it is now")).toHaveValue("Mine");
+  await expect(mode(page)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-item="d"]')).toBeVisible();
+  expect(await words(request, id)).toContain("New idea");
 });
 
 test("Tidy into a grid keeps the board as it was; a version opens as a new board", async ({ page, request }) => {

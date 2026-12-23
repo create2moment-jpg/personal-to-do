@@ -138,6 +138,12 @@ def keep_version(board_id: str, body: VersionName, c: ContainerDep) -> BoardVers
     return _version(c.boards.versions.keep(board_id, body.name))
 
 
+@router.post("/{board_id}/versions/before-restore", status_code=status.HTTP_204_NO_CONTENT)
+def keep_before_restore(board_id: str, c: ContainerDep) -> None:
+    """Keep the board as it is now; when that fails, no version is brought back."""
+    c.boards.versions.keep_before_restore(board_id)
+
+
 @router.get("/{board_id}/versions/{number}")
 def get_version(board_id: str, number: int, c: ContainerDep) -> dict[str, Any]:
     """Everything that was on the board, to look at."""

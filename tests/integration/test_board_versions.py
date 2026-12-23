@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
+import sqlite3
 import time
 from datetime import timedelta
 from pathlib import Path
@@ -13,12 +15,14 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
+from ppos.cli import main
 from ppos.domain.board_versions import unpack_items, what_changed
 from ppos.domain.pictures import on_board
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.backup import create_backup, export_json, restore_backup
 from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.sqlite_board_versions import SqliteBoardVersionRepository as Stored
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import LockedError, NotFoundError, ValidationError
 from tests.integration.test_leftovers import left, readable, words
@@ -133,6 +137,113 @@ def test_a_refused_save_keeps_nothing(client: TestClient) -> None:
     r = client.post(f"/api/boards/{b}/changes", json={"upserts": [stale], "keep": "tidy"})
     assert r.status_code == 409
     assert client.get(f"/api/boards/{b}/versions").json() == []
+
+
+# --------------------------------------------------------------- when one cannot be written
+def failing(monkeypatch: pytest.MonkeyPatch, exc: Exception, whole: bool = False) -> None:
+    """A version is written, then the write fails (``whole``: SQLite takes everything back)."""
+    put = Stored.put
+
+    def broken(self: Stored, *args: Any) -> None:
+        put(self, *args)
+        if whole:
+            self._c.execute("ROLLBACK")
+        raise exc
+
+    monkeypatch.setattr(Stored, "put", broken)
+
+
+def test_a_version_that_cannot_be_written_does_not_stop_the_save(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    b = client.post("/api/boards", json={"title": "T"}).json()["id"]
+    url = f"/api/boards/{b}"
+    client.post(f"{url}/changes", json={"upserts": [sticky(1, "Secret plan"), sticky(2)]})
+    with monkeypatch.context() as m, caplog.at_level(logging.WARNING, "ppos.boards"):
+        failing(m, sqlite3.IntegrityError("no: Secret plan"))
+        r = client.post(f"{url}/changes", json={"upserts": [{"id": "s1", "x": 7}], "keep": "tidy"})
+    assert r.status_code == 200
+    assert {i["id"]: i["x"] for i in client.get(url).json()["items"]} == {"s1": 7, "s2": 2}
+    assert client.get(f"{url}/versions").json() == []  # nothing half written
+    assert "was not kept (IntegrityError)" in caplog.text and "Secret" not in caplog.text
+    r = client.post(f"{url}/changes", json={"upserts": [{"id": "s1", "x": 8}], "keep": "tidy"})
+    assert [v["number"] for v in client.get(f"{url}/versions").json()] == [1]  # goes on by itself
+
+
+def test_nor_an_import(container: Container, monkeypatch: pytest.MonkeyPatch) -> None:
+    with monkeypatch.context() as m:
+        failing(m, sqlite3.IntegrityError("no"))
+        b = container.boards.import_board("Miro", [sticky(1) | {"id": ""}], "csv")
+    assert reasons(container, b.id) == [] and container.boards.get(b.id)
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_on_a_full_disk_nothing_is_changed(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, whole: bool
+) -> None:
+    b = client.post("/api/boards", json={"title": "T"}).json()["id"]
+    url = f"/api/boards/{b}"
+    client.post(f"{url}/changes", json={"upserts": [sticky(1)]})
+    was = client.get(url).json()
+    with monkeypatch.context() as m:
+        failing(m, sqlite3.OperationalError("database or disk is full"), whole)
+        r = client.post(f"{url}/changes", json={"upserts": [{"id": "s1", "x": 7}], "keep": "tidy"})
+    assert r.status_code == 507 and "The disk is full" in r.json()["detail"]
+    assert client.get(url).json() == was
+    assert client.get(f"{url}/versions").json() == []
+
+
+def test_no_save_without_its_transaction(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    b = board(container)
+    with monkeypatch.context() as m:
+        failing(m, sqlite3.OperationalError("disk I/O error"), whole=True)
+        with pytest.raises(sqlite3.OperationalError, match="disk I/O"):
+            container.boards.save_changes(b, [sticky(9)], [], keep="tidy")
+    with container.uow.read() as uow:
+        assert len(uow.boards.items(b)) == 3
+
+
+def test_one_that_was_asked_for_says_that_it_failed(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c, b = container, board(container)
+    with monkeypatch.context() as m:
+        failing(m, sqlite3.IntegrityError("no"))
+        for ask in (lambda: c.boards.versions.keep(b, "Mine"),
+                    lambda: c.boards.versions.keep_before_restore(b)):  # fmt: skip
+            with pytest.raises(sqlite3.IntegrityError):
+                ask()
+    assert reasons(c, b) == []
+
+
+def test_before_bringing_one_back(client: TestClient) -> None:
+    b = client.post("/api/boards", json={"title": "T"}).json()["id"]
+    url = f"/api/boards/{b}"
+    before = f"{url}/versions/before-restore"
+    assert client.post(before).status_code == 204  # empty: nothing to keep
+    client.post(f"{url}/changes", json={"upserts": [sticky(1)]})
+    assert client.post(before).status_code == client.post(before).status_code == 204
+    client.post(f"{url}/changes", json={"upserts": [{"id": "s1", "x": 7}], "keep": "restore"})
+    got = client.get(f"{url}/versions").json()
+    assert [v["reason"] for v in got] == ["restore"]  # one, not one more with the save
+    assert client.post("/api/boards/none/versions/before-restore").status_code == 404
+
+
+def test_the_downgrade_question_says_what_goes(
+    container: Container, settings: Settings, capsys: pytest.CaptureFixture[str]
+) -> None:
+    b = board(container)
+    container.boards.versions.keep(b, "One")
+    container.boards.apply_changes(b, [sticky(9)], [])
+    container.boards.versions.keep(b, "Two")
+    down = ["--data-dir", str(settings.local_data_dir), "migrate", "down", "--steps"]
+    assert main([*down, "99"]) == 2
+    out = capsys.readouterr().out
+    assert "all earlier versions of all boards: 2. The boards stay." in out and "refusing" in out
+    assert main([*down, "0"]) == 2
+    assert "earlier versions" not in capsys.readouterr().out
 
 
 def test_an_import_keeps_what_came_in(container: Container) -> None:

@@ -27,3 +27,4 @@
   .b-versions { grid-template: auto minmax(0, 1fr) minmax(0, 45%) / minmax(0, 1fr); }
   .b-versions > aside { border-left: 0; border-top: 1px solid var(--border); }
 }
+.b-ver-refused { margin: 0; padding: 8px 10px; border: 1px solid var(--red); border-radius: 8px; font-size: 0.86rem; }

@@ -507,6 +507,8 @@ export const api = {
   boardVersions: (id: string) => request<BoardVersion[]>("GET", `/api/boards/${id}/versions`),
   boardVersion: (id: string, number: number) => request<{ version: BoardVersion; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}/versions/${number}`),
   keepBoardVersion: (id: string, name: string) => request<BoardVersion>("POST", `/api/boards/${id}/versions`, { name }),
+  /** The board as it is now, before one is brought back; that must not go on when this fails. */
+  keepBeforeRestore: (id: string) => request<void>("POST", `/api/boards/${id}/versions/before-restore`),
   nameBoardVersion: (id: string, number: number, name: string) => request<BoardVersion>("PATCH", `/api/boards/${id}/versions/${number}`, { name }),
   openBoardVersion: (id: string, number: number) => request<BoardMeta>("POST", `/api/boards/${id}/versions/${number}/open`),
   /** How much the versions of all boards hold; with `before` also those without a name that are older. */

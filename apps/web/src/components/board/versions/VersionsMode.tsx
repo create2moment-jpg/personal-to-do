@@ -27,7 +27,10 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
   const [picked, setPicked] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  /** Said here, not in a passing message: with a full disk those are left out, and neither of the two goes on by itself. */
+  const [refused, setRefused] = useState("");
   const asked = useRef<number | null>(null);
+  const here = useRef(true);
   const root = useRef<HTMLElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
 
@@ -41,12 +44,14 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
       .then((v) => (setList(v), setError("")))
       .catch((e: Error) => setError(e.message));
   useEffect(() => {
+    here.current = true;
     void load();
     head.current?.focus({ preventScroll: true });
     // the board behind is not there for the keyboard, the mouse and screen readers meanwhile
     const behind = [...root.current!.parentElement!.children].filter((el): el is HTMLElement => el !== root.current && el instanceof HTMLElement);
     for (const el of behind) el.inert = true;
     return () => {
+      here.current = false;
       for (const el of behind) el.inert = false;
     };
   }, []);
@@ -77,6 +82,7 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
   };
   const keep = async () => {
     if (!name.trim() || busy) return;
+    setRefused("");
     setBusy(true);
     try {
       await settle();
@@ -85,7 +91,7 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
       announce(`Kept as ${v.name}`);
       await load();
     } catch (e) {
-      toast.error((e as Error).message);
+      setRefused(`This was not kept. ${(e as Error).message}`);
     } finally {
       setBusy(false);
     }
@@ -102,9 +108,18 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
   };
   const back = async () => {
     if (!shown || busy) return;
+    setRefused("");
     setBusy(true);
-    await settle();
-    setBusy(false);
+    try {
+      await settle();
+      await api.keepBeforeRestore(boardId);
+    } catch (e) {
+      setRefused(`Nothing was brought back: the board as it is now could not be kept first. ${(e as Error).message}`);
+      return;
+    } finally {
+      setBusy(false);
+    }
+    if (!here.current) return; // left, or the lock closed meanwhile
     const next = backTo(itemsRef.current, shown.items);
     commit(next.items, { keep: "restore" });
     close();
@@ -165,6 +180,11 @@ export function VersionsMode({ board }: { board: LoadedBoard }) {
             Keep
           </button>
         </form>
+        {refused && (
+          <p role="alert" className="b-ver-refused">
+            {refused}
+          </p>
+        )}
         {error && (
           <p role="alert" className="b-panel-empty">
             {error}{" "}

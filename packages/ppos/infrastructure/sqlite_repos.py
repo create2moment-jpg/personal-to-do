@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -40,7 +41,7 @@ from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
@@ -1335,6 +1336,22 @@ class SqliteUnitOfWork:
     def wipe(self) -> None:
         self.conn.execute(MERGE_SEARCH_INDEX)
         self.wiped = True
+
+    def optional(self, work: Callable[[], object]) -> Exception | None:
+        self.conn.execute("SAVEPOINT optional")
+        try:
+            work()
+        except Exception as exc:
+            if not self.conn.in_transaction:  # SQLite took back everything: no save without it
+                raise
+            self.conn.execute("ROLLBACK TO optional")
+            self.conn.execute("RELEASE optional")
+            file = self.conn.execute("PRAGMA database_list").fetchone()[2]
+            if out_of_room(exc, [Path(file).parent, Path(tempfile.gettempdir())]):
+                raise
+            return exc
+        self.conn.execute("RELEASE optional")
+        return None
 
     def commit(self) -> None:
         if self.read_only:

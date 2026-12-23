@@ -4,7 +4,10 @@
 
 ## When one is kept
 
-Always the board as it was **before** the change, in the same transaction, so a refused save keeps nothing. Never an empty board, and never
+Always the board as it was **before** the change, in the same transaction, so a refused save keeps nothing. The other way round, a version
+that cannot be written never stops the save: it has its own savepoint, and the log says so without words of the board. Only a full disk refuses
+both. A version asked for by name says that it failed; before bringing one back the editor asks for the present state to be kept
+(`versions/before-restore`) and changes nothing when that fails. Never an empty board, and never
 the same state twice.
 
 | | when |

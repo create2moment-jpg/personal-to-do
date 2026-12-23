@@ -221,6 +221,7 @@ with a reason).
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
 | B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
+| B-162 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

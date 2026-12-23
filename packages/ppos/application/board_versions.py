@@ -153,9 +153,25 @@ class BoardVersions:
         deleted: int = 0,
     ) -> None:
         """Called in the transaction of a change, before it, with the readable items as they are.
-        Ordinary saves cost one look at the newest version."""
-        if not items:
-            return
+        Ordinary saves cost one look at the newest version. The change goes on when a version
+        cannot be kept, but not on a full disk."""
+        if items:
+            self._try(uow, lambda: self._before_change(uow, board, items, asked, deleted))
+
+    @staticmethod
+    def _try(uow: UnitOfWork, keep: Callable[[], object]) -> None:
+        failed = uow.optional(keep)
+        if failed is not None:  # its text may hold words of the board
+            log.warning("an earlier version of a board was not kept (%s)", type(failed).__name__)
+
+    def _before_change(
+        self,
+        uow: UnitOfWork,
+        board: Board,
+        items: Sequence[BoardItem],
+        asked: str | None,
+        deleted: int,
+    ) -> None:
         last = uow.board_versions.last(board.id)
         if last is not None and last.board_version == board.version:
             return  # kept already, exactly like this
@@ -199,7 +215,22 @@ class BoardVersions:
         return v
 
     def keep_import(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
-        self._add(uow, board, items, "import", None)
+        self._try(uow, lambda: self._add(uow, board, items, "import", None))
+
+    def keep_before_restore(self, board_id: str) -> None:
+        """The board as it is now, before the editor brings back a version: that one must not go on
+        when this fails, so here an error is one."""
+        with self._uow() as uow:
+            board, items = self._boards.open_in(uow, board_id)
+            last = uow.board_versions.last(board_id)
+            if not items or (
+                last is not None
+                and last.board_version == board.version
+                and self._items(uow, board_id, last.number) is not None
+            ):
+                return
+            self._add(uow, board, items, "restore", last)
+            uow.commit()
 
     def keep(self, board_id: str, name: str) -> BoardVersion:
         """The board as it is now, under a name."""

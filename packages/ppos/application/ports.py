@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -835,6 +835,12 @@ class UnitOfWork(Protocol):
     def wipe(self) -> None:
         """Before ``commit``, after locking or deleting for good: the old text must not stay
         readable in the database file either (search index and write-ahead log included)."""
+        ...
+
+    def optional(self, work: Callable[[], object]) -> Exception | None:
+        """Do something the rest of the unit can do without. When it fails, only its own changes are
+        taken back and the error is returned. It is raised when the disk is full, or when the
+        whole unit went with it."""
         ...
 
     def commit(self) -> None: ...
