@@ -6,6 +6,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a board that locks no longer asks for the password by itself because you had just moved the view
+
 ### Changed: a calmer bar above a board
 
 - The bar keeps Find, **Present** (its arrow opens the slide list), Draw, Ideas, Comments (with a number only when there

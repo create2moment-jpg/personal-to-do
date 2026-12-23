@@ -474,6 +474,9 @@ export const api = {
     }
     return (await res.json()) as ChangesResult;
   },
+  /** Where you were looking. A background save: a board that locked meanwhile must not ask for the password for it. */
+  saveViewport: (id: string, viewport: { x: number; y: number; zoom: number }) =>
+    apiFetch(`/api/boards/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ viewport }) }),
   boardRevision: (id: string) => request<{ version: number; updated_at: string }>("GET", `/api/boards/${id}/revision`),
   importBoard: async (file: File) => {
     const res = await apiFetch(`/api/boards/import?filename=${encodeURIComponent(file.name)}`, { method: "POST", body: file });
