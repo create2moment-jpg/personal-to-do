@@ -56,7 +56,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   const {
     boardId, ui, qc, meta, setMeta, items, refs, setCardPicker, imageInput, saveState, commentsPanel, setCommentsPanel, voting, finder, setFinder,
     exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting, insertKanban,
-    placeImage,
+    placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
   const copyLink = async () => {
@@ -86,7 +86,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   };
   const runExport = (fn: (typeof EXPORTS)[number][1]) => {
     setExportOpen(false);
-    void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`));
+    askLeaving(() => void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`)));
   };
   const removeBoard = async () => {
     await settle(); // nothing typed in the last moments is lost if the delete is undone

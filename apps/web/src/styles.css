@@ -1364,7 +1364,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-link.sel :is(line, path):not(.hit) { stroke: var(--accent); stroke-width: calc(var(--ln-w, 2) + 1); }
 .b-link.sel.own :is(line, path):not(.hit) { stroke: var(--ln); }
 .b-link.sel.own .hit { stroke: color-mix(in srgb, var(--accent) 28%, transparent) !important; }
-.b-link text { font-size: 12px; fill: var(--text-2); paint-order: stroke; stroke: var(--bg-sunken); stroke-width: 4px; }
+.b-link text { font-size: 12px; fill: var(--text-2); paint-order: stroke; stroke: var(--bg-sunken); stroke-width: 4px; stroke-linejoin: round; }
 .b-link-end { fill: var(--surface); stroke: var(--accent); cursor: move; pointer-events: all; }
 .b-link-target { fill: none; stroke: var(--accent); stroke-width: 2; }
 .b-dot { all: unset; position: absolute; z-index: 4; width: 28px; height: 28px; cursor: crosshair; touch-action: none; }

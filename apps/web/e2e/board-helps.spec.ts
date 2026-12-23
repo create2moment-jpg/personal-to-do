@@ -194,3 +194,22 @@ test("B while presenting blacks the screen; the key or click that returns does n
   await page.keyboard.press("ArrowRight");
   await expect(at).toContainText("2 / 2");
 });
+
+test("a locked board asks before an export too", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  const id = await open(page, request);
+  expect((await request.post(`/api/boards/${id}/lock`)).status()).toBe(200);
+  await page.reload();
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  const ask = page.getByRole("dialog", { name: "Copy from a locked board?" });
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "SVG (vector)" }).click();
+  await ask.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Export" }).click();
+  await page.getByRole("menuitem", { name: "SVG (vector)" }).click();
+  const file = page.waitForEvent("download");
+  await ask.getByRole("button", { name: "Copy" }).click();
+  expect((await file).suggestedFilename()).toMatch(/\.svg$/);
+  await request.post("/api/lock/lock");
+});

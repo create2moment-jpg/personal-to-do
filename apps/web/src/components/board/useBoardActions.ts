@@ -18,6 +18,12 @@ export function useBoardActions(board: WithGestures) {
   /** A locked board asks before readable content leaves it; this is what runs on yes. */
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
 
+  /** Anything that takes a board's text out of it (a picture, a file) goes through here: a locked board asks first. */
+  const askLeaving = (run: () => void) => {
+    if (meta?.locked) setLeaving(() => run);
+    else run();
+  };
+
   const copyAsPicture = (background?: string) => {
     const what = pictureOf(itemsRef.current, selRef.current);
     if (!what) return;
@@ -28,8 +34,7 @@ export function useBoardActions(board: WithGestures) {
           else toast.warning("The browser did not allow the clipboard", { description: "Save the picture as a file instead.", action: { label: "Download", onClick: r.file }, duration: 20_000 });
         })
         .catch((e: Error) => toast.error(`Could not make the picture: ${e.message}`));
-    if (meta?.locked) setLeaving(() => run);
-    else run();
+    askLeaving(run);
   };
 
   const copyLook = () => {
@@ -63,6 +68,6 @@ export function useBoardActions(board: WithGestures) {
     setMenu(byKey ? { x: r.left + 8, y: r.top + 8 } : { x: e.clientX, y: e.clientY });
   };
 
-  return { onContextMenu, menu, setMenu, leaving, setLeaving, copyAsPicture, copyLook, pasteLook, changeTypeOfSelected };
+  return { onContextMenu, menu, setMenu, leaving, setLeaving, askLeaving, copyAsPicture, copyLook, pasteLook, changeTypeOfSelected };
 }
 export type WithActions = WithGestures & ReturnType<typeof useBoardActions>;
