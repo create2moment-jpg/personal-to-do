@@ -97,7 +97,7 @@ dated in the future (the clock was wrong) do not count and are kept until their 
 - in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or
 - in a terminal: `ppos restore <file>`, then `ppos migrate up` if the app says so.
 
-Everything comes back: notes with pictures, documents, boards, locked notes and boards (with their own lock password), the
+Everything comes back: notes with pictures, documents, boards, locked notes and boards (with the lock password from the time of the backup), the
 Scratchpad and your settings. The copies themselves have to be set up again on the new computer.
 
 Try it once: restore into an empty folder with `ppos --data-dir /tmp/try-restore restore <file>` and look at it with
