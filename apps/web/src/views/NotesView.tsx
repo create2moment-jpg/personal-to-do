@@ -21,6 +21,7 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
+import { focusBeforeClick } from "../lib/clickCaret";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
@@ -404,6 +405,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       editable: true,
       editorProps: {
         attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
+        handleDOMEvents: { mousedown: focusBeforeClick }, // keys typed right after the click go where it was
         // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
         handlePaste: (_view, event) => {
           const files = imageFiles(event.clipboardData);

@@ -5,6 +5,7 @@ import { EditorState, Plugin, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, EditorView } from "@tiptap/pm/view";
 import { useEffect, useRef, useState } from "react";
 import { MAX_TEXT } from "../../lib/board";
+import { focusBeforeClick } from "../../lib/clickCaret";
 import { cut, headOf, indentList, LOOKS, markIndent, markRoom, nextPoint, openAt, type Piece, probe, scan, type Sel, setList, settle, tick } from "../../lib/boardFormat";
 import { cx } from "../../lib/util";
 import { editorChanged, inTextBar, type OpenEditor, setActiveEditor } from "./activeEditor";
@@ -276,7 +277,7 @@ export function TextEditor({ item, onDone, onDraft }: EditorProps) {
       handleDOMEvents: {
         mousedown(v, e) {
           const at = (e.target as HTMLElement).closest<HTMLElement>("[data-box]")?.dataset.box;
-          if (!at) return false;
+          if (!at) return focusBeforeClick(v, e); // keys typed right after the click go where it was
           e.preventDefault();
           const s = read();
           put(v, { ...s, text: tick(s.text, toAt(v.state.doc, Number(at))) });

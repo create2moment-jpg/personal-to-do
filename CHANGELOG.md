@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the first letters typed after a click could land at the start of the note
+
+- Click into a note that did not have the cursor, at the place where the cursor last was (often the end, after the note was changed
+  in another window), and type at once: the first letters went to the **start** of the note. They now go where you clicked. Nothing
+  was removed: if you miss the first letters of a word, look at the top of the note or in its History.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
