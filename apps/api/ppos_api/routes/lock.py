@@ -20,7 +20,8 @@ def _pictures(c: ContainerDep) -> dict[str, Any]:
 
 @router.get("")
 def lock_status(c: ContainerDep) -> dict[str, Any]:
-    return {**c.locks.status(), **_pictures(c)}
+    # the ids only, so that an open page learns quickly of a note locked elsewhere
+    return {**c.locks.status(), **_pictures(c), "locked_notes": c.notes.locked_ids()}
 
 
 class SetupIn(BaseModel):

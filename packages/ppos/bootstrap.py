@@ -34,6 +34,7 @@ from ppos.application.meetings import MeetingService
 from ppos.application.note_content import NoteContentService
 from ppos.application.note_homes import NoteHomeService
 from ppos.application.note_lines import NoteLineService
+from ppos.application.note_marks import NoteMarksService
 from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
@@ -129,6 +130,7 @@ class Container:
     vault: VaultService
     task_links: TaskLinkService
     open_points: OpenPointsService
+    note_marks: NoteMarksService
     people: PeopleService
     checklists: ChecklistService
     habits: HabitService
@@ -432,6 +434,7 @@ def build_container(
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
         open_points=open_points,
+        note_marks=NoteMarksService(uow, notes),
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),

@@ -40,6 +40,18 @@ Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed
 - A note opened within a few seconds after the browser page crashed left the typed text until the next opening. It now looks again
   after a few seconds and puts it back.
 
+### Added: marks on lines
+
+- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
+  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
+- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
+  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
+- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
+  ups can be ticked done. Locked notes are never listed.
+- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
+  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
+- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

@@ -1,6 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { titleKey } from "../wikilink";
 import { openAt } from "./folding";
+import { findMarkLine, withoutMarks } from "./lineMarks";
 
 /** Going to a place in a note: whatever is folded over it opens first. */
 
@@ -71,10 +72,11 @@ export function findPlace(editor: Editor, heading: string): number | null {
  * (the note may have changed since the list was read, and the editor shows some marks as letters), else that place.
  */
 export function findPointLine(editor: Editor, position: number, text: string): number | null {
+  if (position < 0) return findMarkLine(editor.state.doc, -position - 1, text); // from the list of marks (B-155)
   const items: { pos: number; words: string }[] = [];
   editor.state.doc.descendants((n, pos) => {
     if (n.type.name === "taskItem") {
-      const words = plain(n.firstChild?.textContent ?? "");
+      const words = plain(withoutMarks(n.firstChild?.textContent ?? ""));
       if (words) items.push({ pos, words });
     }
     return !n.isTextblock;

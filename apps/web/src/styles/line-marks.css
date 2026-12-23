@@ -1,0 +1,17 @@
+/* marks on a line (B-155): the word in the text is hidden, a small quiet sign stands for it */
+.lm-word { display: none; }
+.lm-sign { display: inline-flex; align-items: center; justify-content: center; width: 1.25em; height: 1.25em; margin-right: 0.35em; vertical-align: -0.18em; border: 1px solid currentcolor; border-radius: 4px; font-size: 0.8em; font-weight: 700; line-height: 1; user-select: none; }
+.lm-important { color: var(--red, #b4531f); }
+.lm-question { color: var(--accent); border-radius: 50%; }
+.lm-decision { color: var(--green, #2f7d4f); }
+.lm-follow-up { color: var(--text-2); }
+.lm-done { color: var(--text-3); border-style: dashed; }
+.lm-sign[title$="done."], .lm-sign[title*="Click"] { cursor: pointer; }
+
+/* the list of marked lines */
+.mk-tools { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+.mk-tools label { display: inline-flex; align-items: center; gap: 0.3rem; }
+.mk-marks { display: inline-flex; flex: none; gap: 2px; margin-top: 2px; }
+.mk-marks .lm-sign { margin: 0; font-size: 0.85rem; background: none; padding: 0; }
+.mk-marks button.lm-sign { cursor: pointer; }
+.mk-line.settled .op-text { color: var(--text-3); }
