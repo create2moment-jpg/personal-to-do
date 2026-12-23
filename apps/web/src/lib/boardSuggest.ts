@@ -2,6 +2,7 @@
  *  it says what a change would be. Pinned items never move, a group moves as a whole, frames and pen strokes are left
  *  alone, text is never touched, and items are only compared within the same frame. */
 import { type BoardItem, type Box, inside, isBox, isPinned } from "./board";
+import { isLoose } from "./boardArrows";
 import { canFit, fitArrows } from "./boardFit";
 import { groupOf } from "./boardGroups";
 
@@ -44,7 +45,7 @@ function unitsOf(items: BoardItem[]): Unit[] {
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.w * a.h - b.w * b.h);
   const sets = new Map<string, BoardItem[]>();
   for (const i of items) {
-    if (!isBox(i) || i.kind === "frame") continue;
+    if (i.kind === "frame" || !(isBox(i) || (groupOf(i) && isLoose(i)))) continue;
     const key = groupOf(i) ?? i.id;
     const list = sets.get(key);
     if (list) list.push(i);
@@ -53,10 +54,11 @@ function unitsOf(items: BoardItem[]): Unit[] {
   const out: Unit[] = [];
   for (const list of sets.values()) {
     if (!list.some(takesPart)) continue;
-    const x = Math.min(...list.map((i) => i.x));
-    const y = Math.min(...list.map((i) => i.y));
-    const w = Math.max(...list.map((i) => i.x + i.w)) - x;
-    const h = Math.max(...list.map((i) => i.y + i.h)) - y;
+    const boxes = list.filter(isBox); // a loose arrow of a group goes along, but is no part of its size
+    const x = Math.min(...boxes.map((i) => i.x));
+    const y = Math.min(...boxes.map((i) => i.y));
+    const w = Math.max(...boxes.map((i) => i.x + i.w)) - x;
+    const h = Math.max(...boxes.map((i) => i.y + i.h)) - y;
     const at = { ...list[0]!, x, y, w, h };
     out.push({ x, y, w, h, items: list, still: list.some(isPinned), frame: frames.find((f) => inside(f, at))?.id ?? "" });
   }

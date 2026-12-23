@@ -64,6 +64,10 @@ test("words are typed, previewed, placed in a free place as one step, and undone
   for (const s of shapes) expect(s.x < old.x + old.w && s.x + s.w > old.x && s.y < old.y + old.h && s.y + s.h > old.y).toBe(false);
   for (const s of shapes) await expect(page.locator(`.board-stage [data-item="${s.id}"]`)).toBeInViewport();
 
+  // what was just laid out needs no suggestion to tidy it
+  await page.waitForTimeout(1600);
+  await expect(page.locator(".b-smart-chip")).toHaveCount(0);
+
   await page.keyboard.press("Control+z");
   await expect.poll(async () => (await load(request, id)).length).toBe(1);
   await page.keyboard.press("Control+Shift+z");

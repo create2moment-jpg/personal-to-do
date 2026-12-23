@@ -22,7 +22,7 @@ const looseIn = (c: BoardItem, f: BoardItem) => [loosePoint(c, "from"), loosePoi
 export function useBoardGestures(board: WithEditing) {
   const {
     ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, penColor, setSaveState, stage, space,
-    history, screen, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add, addLinked,
+    history, screen, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add, addLinked, fitNew,
   } = board;
   /** What is in line with the item that is being moved or resized. */
   const [guides, setGuides] = useState<Guides | null>(null);
@@ -288,7 +288,7 @@ export function useBoardGestures(board: WithEditing) {
       const to = targetAt(e, null);
       if (to === d.from || (!to && far < 12)) return; // back on the item it came from, or hardly moved: nothing was meant
       const c = newArrow(d.from, to ?? w, topZ());
-      commit([...itemsRef.current, c]);
+      commit(fitNew([...itemsRef.current, c]));
       setSel(new Set([c.id]));
     } else if (d.mode === "end") {
       const w = toWorld(e.clientX, e.clientY);
