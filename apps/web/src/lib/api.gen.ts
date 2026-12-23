@@ -50,6 +50,12 @@ export interface AppliedItem {
   stamp: string;
 }
 
+export interface AppliedOut {
+  done: string[];
+  failed: StepLeft[];
+  undo: string;
+}
+
 export interface ApplyIdeasIn {
   key: string;
   ideas: string[];
@@ -138,8 +144,32 @@ export interface AreaUpdate {
   position?: number | null;
 }
 
+export interface AskApplyIn {
+  steps: StepIn[];
+  key: string;
+}
+
 export interface AskIn {
   question: string;
+}
+
+export interface AskQuestionIn {
+  question: string;
+}
+
+export interface AskStatusOut {
+  on: boolean;
+  why: string;
+}
+
+export interface AskUndoIn {
+  undo: string;
+}
+
+export interface AskUndoneOut {
+  undone: number;
+  left: StepLeft[];
+  partly: StepLeft[];
 }
 
 export interface AssistantApplyIn {
@@ -162,7 +192,7 @@ export interface BackupIn {
 export interface BeginRecoveryIn {
   passphrase: string;
   email: string;
-  questions: QuestionIn[];
+  questions: SecretsVaultQuestionIn[];
 }
 
 export interface BoardIn {
@@ -388,6 +418,11 @@ export interface ChecklistIn {
 export interface ChecklistsApplyIn {
   day?: string | null;
   title?: string;
+}
+
+export interface ChoicesOut {
+  meetings: MeetingChoice[];
+  notes: NoteChoice[];
 }
 
 export interface ChunkOut {
@@ -1207,6 +1242,12 @@ export interface MeetingBlockOut {
   attending: boolean;
 }
 
+export interface MeetingChoice {
+  id: string;
+  title: string;
+  start_at: string;
+}
+
 export type MeetingKind = "meeting" | "call";
 
 export interface MeetingNoteOpen {
@@ -1360,6 +1401,11 @@ export interface NodePatch {
   keep_stored?: boolean;
 }
 
+export interface NoteChoice {
+  id: string;
+  title: string;
+}
+
 export interface NoteCreate {
   title?: string;
   body?: string;
@@ -1389,6 +1435,13 @@ export interface NoteHomesUndoIn {
   new_areas?: string[];
   new_project?: string | null;
   boards?: PlacedNote[];
+}
+
+export interface NoteHomesUndoneOut {
+  moved: number;
+  missing: string[];
+  kept: string[];
+  inbox: string[];
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -1816,6 +1869,12 @@ export interface PrepUndo {
   version: number;
 }
 
+export interface PrepareIn {
+  job: "week" | "meeting" | "notes";
+  meeting_id?: string | null;
+  note_ids?: string[];
+}
+
 export interface PreparedOut {
   id: string;
   title: string;
@@ -1894,11 +1953,6 @@ export interface PurgeIn {
 
 export interface PutBackIn {
   confirm?: boolean;
-}
-
-export interface QuestionIn {
-  question: string;
-  answer: string;
 }
 
 export interface RankedOut {
@@ -2132,6 +2186,11 @@ export interface SecretsVaultChangesIn {
 
 export interface SecretsVaultIdleIn {
   minutes: number;
+}
+
+export interface SecretsVaultQuestionIn {
+  question: string;
+  answer: string;
 }
 
 export interface SecretsVaultUnlockIn {
@@ -2383,6 +2442,25 @@ export interface StartFromIn {
   understood?: boolean;
   passphrase: string;
   open_anyway?: boolean;
+}
+
+export interface StepIn {
+  kind: "day" | "task" | "note";
+  title: string;
+  day?: string | null;
+  priority?: number | null;
+  task_id?: string | null;
+  body?: string;
+  note_id?: string | null;
+  position?: number | null;
+  digest?: string | null;
+  rev?: number | null;
+  was?: string | null;
+}
+
+export interface StepLeft {
+  title: string;
+  why: string;
 }
 
 export interface SuggestIn {
@@ -2709,13 +2787,6 @@ export interface UndoOut {
   kept: KeptOut[];
 }
 
-export interface UndoneOut {
-  moved: number;
-  missing: string[];
-  kept: string[];
-  inbox: string[];
-}
-
 export interface UpdateChangeOut {
   id: string;
   date: string;
@@ -2908,6 +2979,7 @@ export interface WorkspaceSettingsOut {
   default_estimate_minutes: number;
   estimate_step_minutes: number;
   picture_text: boolean;
+  ask_ai: boolean;
   speaking: boolean;
   speaking_language: string;
   layouts: Record<string, unknown>;
@@ -2927,6 +2999,7 @@ export interface WorkspaceSettingsUpdate {
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
   picture_text?: boolean | null;
+  ask_ai?: boolean | null;
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
   layouts?: Record<string, unknown> | null;

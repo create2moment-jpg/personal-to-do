@@ -20,6 +20,7 @@ from typing import Any
 
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
+from ppos.application.ask_veil import Veil, veil_now
 from ppos.application.daily import DayService
 from ppos.application.debounce import Debouncer
 from ppos.application.documents import JobRunner
@@ -607,7 +608,8 @@ class AssistantService:
                 todo.append((key, h, body))
         while todo:
             batch, todo = todo[:EMBED_BATCH], todo[EMBED_BATCH:]
-            vectors = self._ai.embed([b for _, _, b in batch])
+            veil = veil_now(self._uow)  # locked names do not go along
+            vectors = self._ai.embed([veil.scrub(b) for _, _, b in batch])
             left = [(key, h, vec) for (key, h, _), vec in zip(batch, vectors, strict=True)]
             stored = 0
             for last in (False, True):  # a board saved meanwhile is read once more
@@ -1122,20 +1124,35 @@ class AssistantService:
             )
         for i, s in enumerate(sources, start=1):
             s.n = i
-        block = "\n\n".join(f"[{s.n}] ({s.kind}) {s.title}\n{s.text}" for s in sources)
+        # what locked things are called can stand in open text: blanked in all the model is shown
+        with self._uow.read() as uow:
+            veil = Veil(uow)
+        seen = [
+            (veil.scrub(s.title), veil.scrub(s.text, len(s.text) >= MAX_SOURCE_CHARS))
+            for s in sources
+        ]
+        block = "\n\n".join(
+            f"[{s.n}] ({s.kind}) {title}\n{body}"
+            for s, (title, body) in zip(sources, seen, strict=True)
+        )
         text, model, template, _ = self._run(
             ASK_TEMPLATE,
             {"question": question, "sources": block, "today": self._clock.today().isoformat()},
         )
         answer = strip_think(text)
         with self._uow.read() as uow:
+            if Veil(uow).has_more_than(veil):
+                raise ValidationError(
+                    "a note or board was locked while the model was working: its answer was "
+                    "thrown away. Ask again"
+                )
             people = frozenset(
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
             )
         check = check_answer(
             answer,
             len(sources),
-            [f"{s.title}\n{s.text}" for s in sources],
+            [f"{title}\n{body}" for title, body in seen],
             people,
             today=self._clock.today(),
         )
@@ -1254,17 +1271,19 @@ class AssistantService:
         }
         if not candidates:
             raise ValidationError("nothing open for this day — plan some tasks first")
+        veil = veil_now(self._uow)
         lines = []
         for t in candidates.values():
             due = f", due {t.due_date.isoformat()}" if t.due_date else ""
             est = f", {t.estimate_minutes} min" if t.estimate_minutes else ", no estimate"
             late = " (overdue)" if t in view.overdue else ""
+            title = veil.scrub(t.title)
             lines.append(
-                f"{t.id} | {t.title} | P{int(t.priority)}{est}{due}{late} | {t.status.value}"
+                f"{t.id} | {title} | P{int(t.priority)}{est}{due}{late} | {t.status.value}"
             )
         meetings = (
             "\n".join(
-                f"- {m.start_at.astimezone(tz).strftime('%H:%M')} {m.title}"
+                f"- {m.start_at.astimezone(tz).strftime('%H:%M')} {veil.scrub(m.title)}"
                 f" ({m.duration_minutes} min)"
                 for m in view.meetings
             )
@@ -1275,7 +1294,7 @@ class AssistantService:
             {
                 "day": day.isoformat(),
                 "capacity": str(view.capacity.capacity_minutes),
-                "objective": view.plan.objective or "(none set)",
+                "objective": veil.scrub(view.plan.objective or "(none set)"),
                 "tasks": "\n".join(lines),
                 "meetings": meetings,
             },

@@ -801,10 +801,34 @@ export const GadgetsPane = () => (
   </Block>
 );
 export const AiPane = () => (
-  <Block id="ai">
-    <AiSettings />
-  </Block>
+  <>
+    <Block id="ai">
+      <AiSettings />
+    </Block>
+    <AskSwitch />
+  </>
 );
+
+/** Ask and prepare (B-140): one switch; off leaves no trace of it. */
+function AskSwitch() {
+  const qc = useQueryClient();
+  const { data: s } = useSettings();
+  const change = (on: boolean) =>
+    void api
+      .updateSettings({ ask_ai: on })
+      .then((u) => {
+        qc.setQueryData(["settings"], u);
+        void qc.invalidateQueries({ queryKey: ["ask-status"] });
+      })
+      .catch((e: Error) => toast.error(e.message));
+  return (
+    <Group title="Ask and prepare" footer="Only with a model on this computer. It reads what it looks up; locked notes and boards, the vault and scratch pads are never read. Nothing changes until you approve the steps.">
+      <Row id="ask-ai" className="switch-row" help="In the Assistant and with “ask …” in Ctrl+K: the model looks things up itself, and prepares steps for your week, a meeting or a note.">
+        {(l) => <Switch checked={!!s?.ask_ai} labelledBy={l} disabled={!s} onChange={change} />}
+      </Row>
+    </Group>
+  );
+}
 
 export function PrivacyPane() {
   const { data: health } = useHealth();

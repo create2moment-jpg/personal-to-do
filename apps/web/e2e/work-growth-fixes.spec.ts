@@ -341,6 +341,8 @@ test("the Assistant counts only the sentences that cite for themselves", async (
     { text: "Marcus resigned last week. ", cites: [], status: "uncited", reason: "No source cited", evidence: [] },
     { text: "You last met Priya on 3 December [2].", cites: [2], status: "cited", reason: "", evidence: [[2, "With Priya."]], derived: ["125% − 100% = 25%"] },
   ];
+  // the single question (Ask and prepare off), whose answer is put together here
+  await page.route("**/api/ask/status", (route) => route.fulfill({ json: { on: false, why: "" } }));
   await page.route("**/api/assistant/ask", (route) =>
     route.fulfill({
       json: {

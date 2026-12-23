@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.note_homes import _names
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_homes import AreaTree, NoteHome, Placement
@@ -83,11 +84,14 @@ class NoteTidyService:
         if note.locked:
             raise ValidationError("a locked note is not given to the model")
         places = sorted(tidier.places.values(), key=lambda p: p.label)[:80]
+        veil = veil_now(self._uow)  # locked names do not go along
+        listed = "\n".join(f"{i}. {veil.scrub(p.label)}" for i, p in enumerate(places, 1))
+        in_use = ", ".join(t for t, _ in tidier.tags.most_common(60))
         answer = self._ask(
             {
-                "places": "\n".join(f"{i}. {p.label}" for i, p in enumerate(places, 1)) or "(none)",
-                "tags": ", ".join(t for t, _ in tidier.tags.most_common(60)) or "(none)",
-                "note": f"{note.title}\n\n{words_only(note.body)[:3000]}",
+                "places": listed or "(none)",
+                "tags": veil.scrub(in_use) or "(none)",
+                "note": veil.scrub(f"{note.title}\n\n{words_only(note.body)}")[:3000],
             }
         )
         place, tags = read_answer(answer, places)

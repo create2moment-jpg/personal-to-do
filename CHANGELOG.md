@@ -6,6 +6,43 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: locked titles stay away from the model everywhere several things are sent
+
+- Plan my day, review drafts, brainstorming, drawing from words, minutes summaries, the note tidy-up and search by meaning now blank
+  the titles of locked notes and boards in what the model is given. A drawing gets its own labels back.
+
+### Fixed: a model server cannot keep the app reading
+
+- What is read from the model server now has an end (an answer: 32,768 characters; lists and search vectors have their own limits),
+  also when it only trickles. A longer reply is refused with a message, not cut.
+
+### Fixed: locked titles are blanked for the single question too
+
+- **Ask** on the Assistant page now blanks the titles of locked notes and boards where they stand in open text, before the model
+  sees it (as Ask and prepare does). What you are shown is unchanged.
+
+### Fixed: Stop on "Improve" stops the model
+
+- Leaving or stopping while a prompt was being improved did not reach the model: it went on writing to the end and a suggestion was
+  stored that nobody had waited for. It stops now, and nothing is stored.
+
+### Added: ask in your own words, and let it prepare steps (local model only)
+
+- The Assistant has one box to ask in. With Ask and prepare on, **Ask** looks things up (slower than the single question on a small
+  computer: at least two model calls); **Search** stays, and **Plan my day** is a chip under the box. Switched off, Ask works as before.
+- **Ask and prepare** on the Assistant page (and `ask …` in Ctrl+K): the local model looks things up itself (search, tasks, a note, a
+  board, meetings, the week, open points, marks). Each lookup is shown as it happens, the answer links what was really looked up,
+  claims without a source are marked, and **Stop** stops it.
+- **Plan my week**, **Prepare a meeting** and **Tasks from a note** give one list of steps. Change, untick or remove any; nothing changes
+  until **Do the ticked ones**, and one **Undo** takes back what you have not changed since. The load per day, before and after, is
+  counted by the app. When the model gives nothing usable for the week, the app offers its own order and says so.
+- Only steps tied to a line of a note or to a task come ticked; new tasks and notes the model thought of are yours to tick. **Undo**
+  never takes back what you typed since: a changed note keeps its text and only the task and its link go.
+- Something locked, or the model moved off this computer, while it works: nothing more is sent and what it wrote is thrown away.
+- Locked notes and boards, the vault and scratch pads are never read, locked titles are blanked where they stand elsewhere, and a
+  model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
+  only, not with a real model.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the

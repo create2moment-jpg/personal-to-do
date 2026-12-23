@@ -12,6 +12,9 @@ from ppos.ai.output import clean_improved, parse_change_notes
 from ppos.ai.prompts import load_template
 from ppos.ai.provider import build_provider
 from ppos.ai.runtime import AIRuntime, env_config
+from ppos.application.ask import AskService
+from ppos.application.ask_steps import AskStepService
+from ppos.application.ask_veil import veil_now
 from ppos.application.assistant import AssistantService
 from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
@@ -127,6 +130,8 @@ class Container:
     reviews: ReviewService
     insights: InsightsService
     assistant: AssistantService
+    ask: AskService
+    ask_steps: AskStepService
     workflows: WorkflowService
     boards: BoardService
     board_outcomes: BoardOutcomeService
@@ -181,6 +186,7 @@ class Container:
         for service in (self.goals, self.career, self.meetings, self.skills):
             service.undo_bin.forget()  # an Undo from before would write old rows into the new data
         self.board_outcomes.data_replaced()
+        self.ask_steps.forget()
         self.settings_service.reload()
         self.uow.title_words.forget()
         self.locks.reload()
@@ -307,7 +313,11 @@ def build_container(
             template.render(),
         )
 
-    meaning = MeaningMatcher(ai.embed, lambda: ai.embedding_model)
+    def embed_open(texts: list[str]) -> list[list[float]]:
+        veil = veil_now(uow)  # locked names do not go along
+        return ai.embed([veil.scrub(t) for t in texts])
+
+    meaning = MeaningMatcher(embed_open, lambda: ai.embedding_model)
     job_runner: JobRunner = jobs or ThreadJobRunner()
 
     documents = DocumentService(
@@ -367,6 +377,11 @@ def build_container(
         attempts=AttemptFile(settings.local_data_dir / "config" / "vault_attempts"),
     )
     open_points = OpenPointsService(uow, notes, tasks)
+    note_marks = NoteMarksService(uow, notes)
+    ask = AskService(
+        uow, clock, ai, run_template, workspace, assistant, weeks, meetings, open_points,
+        note_marks, workspace.tz,
+    )  # fmt: skip
     meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
     vault = VaultService(notes, uow, clock)
     picture_reading = PictureTextService(
@@ -426,6 +441,8 @@ def build_container(
         skills=SkillService(uow, clock, goals, meaning),
         insights=InsightsService(uow, clock, meetings),
         assistant=assistant,
+        ask=ask,
+        ask_steps=AskStepService(uow, clock, tasks, notes, open_points, ask.require),
         reviews=reviews,
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
@@ -457,7 +474,7 @@ def build_container(
         ),
         task_links=TaskLinkService(uow),
         open_points=open_points,
-        note_marks=NoteMarksService(uow, notes),
+        note_marks=note_marks,
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),

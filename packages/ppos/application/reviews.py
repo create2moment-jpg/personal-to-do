@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.bases import refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meetings import MeetingService
@@ -240,15 +241,17 @@ class ReviewService:
         items = {i["id"]: i["text"] for i in snapshot.get("items", [])}
         if not items:
             raise ValidationError("nothing recorded in this period to draft from")
+        veil = veil_now(self._uow)  # locked names do not go along
+        shown = {k: veil.scrub(v) for k, v in items.items()}
         text, model, template, _ = self._run(
             DRAFT_TEMPLATE,
             {
-                "period_label": label,
+                "period_label": veil.scrub(label),
                 "kind": kind_word,
-                "items": "\n".join(f"[{k}] {v}" for k, v in items.items()),
+                "items": "\n".join(f"[{k}] {v}" for k, v in shown.items()),
             },
         )
-        checked = check_draft(parse_draft(text), items, label, self._clock.today())
+        checked = check_draft(parse_draft(text), shown, label, self._clock.today())
         with self._uow() as uow:
             uow.audit.record(
                 subject[0],

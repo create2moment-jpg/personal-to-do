@@ -608,6 +608,10 @@ class SqliteNoteRepository:
         )
         return [(r[0], r[1], r[2], r[3]) for r in rows]
 
+    def lock_titles(self) -> list[tuple[str, str, bool]]:
+        rows = self._c.execute("SELECT id, title, locked FROM notes")
+        return [(r[0], r[1], bool(r[2])) for r in rows]
+
     @staticmethod
     def _from(row: sqlite3.Row) -> Note:
         created, updated = _dt(row["created_at"]), _dt(row["updated_at"])

@@ -206,3 +206,12 @@ list of what is let in.
 Where it goes is one sentence of bold parts with chevrons (note › heading › first/last) above the line itself, shown with an
 accent bar as it will be written. Choices (heading list, *First | Last*) sit under it; a note or heading to be made is a button,
 never made by Enter alone.
+
+## Ask and prepare
+
+One box to ask in on the Assistant page, with *Search* beside *Ask* (which turns into *Stop* while the model looks things up). Under it
+one row of chips: the three jobs (only while Ask and prepare can be used) and *Plan my day*; then the example questions while nothing
+else is shown. Lookups are quiet lines ("looked in: overdue tasks, 12 found"). Proposed steps are boxes with a tick at the left and a
+remove cross; above the week's steps a small table gives the load per day, now and with the ticked steps, a too full day in the danger
+colour. Nothing is filled in or done before *Do the ticked ones*; *Undo* stays beside the result. Switched off, the same box asks the
+single question as before.
