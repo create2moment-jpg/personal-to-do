@@ -8,6 +8,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: small daily helps in notes
 
+- **Copy a code block:** a button in its corner on hover or keyboard focus, always there on touch, also in embedded and read-only
+  notes. It copies exactly the block's text.
 - **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
   what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).
 

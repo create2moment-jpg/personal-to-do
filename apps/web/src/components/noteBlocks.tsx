@@ -40,6 +40,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Markdown } from "tiptap-markdown";
+import { CodeCopy } from "./noteCodeCopy";
 import { api } from "../lib/api";
 import { calloutLabel } from "./editor/calloutLabel";
 import { Highlights } from "./editor/highlight";
@@ -317,7 +318,7 @@ function ReadOnlyMarkdown({ markdown }: { markdown: string }) {
   const editor = useEditor(
     {
       editable: false,
-      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights],
+      extensions: [StarterKit, TaskList, TaskItem.configure({ nested: true }), Table, TableRow, TableHeader, TableCell, Markdown.configure({ html: false }), Callouts, Diagrams, Maths, Highlights, CodeCopy],
       content: markdown,
     },
     [markdown],
