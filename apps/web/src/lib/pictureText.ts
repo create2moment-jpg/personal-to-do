@@ -14,8 +14,8 @@ export function splitAlt(alt: string | null | undefined): { alt: string | null; 
 
 export const joinAlt = (alt: string, width: number | null | undefined) => (width ? `${alt}|${width}` : alt);
 
-/** What a typed caption may hold: nothing that would end the picture's brackets or read as a width. */
-export const cleanCaption = (text: string) => text.replace(/[[\]]/g, "").replace(/\s*\|\s*/g, " / ").replace(/\s+/g, " ").trim();
+/** One line, with nothing at its end that would read as a width. */
+export const cleanCaption = (text: string) => text.replace(/\s*\|(?=\s*\d+\s*$)\s*/, " / ").replace(/\s+/g, " ").trim();
 
 /**
  * A dropped or pasted file gives the picture its name as alt text; that is not a caption. A name is taken for one when
@@ -32,16 +32,27 @@ export function withCaption(caption: string, old: { alt?: string | null; title?:
 }
 
 /**
+ * A `$` that could open maths, or a `<!--`, reaches past the end of the picture to a later one in the line and takes
+ * the picture apart: written as `&#36;` and, in a title, `&lt;!--`.
+ */
+const opensMaths = (text: string) => /\$(?![\s\d])/.test(text);
+const noMaths = (text: string, caption: string) => (opensMaths(caption) || opensMaths(text) ? text.replace(/\$/g, "&#36;") : text);
+
+/**
  * A caption as Markdown that reads back as the same words: what the editor's writer escapes (`* ` \ [ ]`, `_` outside a
  * word), and an `&amp;` or `<b>` typed as text, which Markdown would read as something else.
  */
 export const escapeAlt = (text: string) =>
-  text
+  noMaths(
+    text
     .replace(/[`*\\~[\]_]/g, (m, i: number) => (m === "_" && /\w_\w/.test(text.slice(Math.max(0, i - 1), i + 2)) ? m : `\\${m}`))
     .replace(/&(?=#?\w+;)/g, "\\&")
-    .replace(/<(?=[A-Za-z!/?][^>]*>)/g, "\\<");
+    .replace(/<(?=!--|[A-Za-z!/?][^>]*>)/g, "\\<"),
+    text,
+  );
 
-export const escapeTitle = (text: string) => text.replace(/"|\\(?=[!-/:-@[-`{-~]|$)/g, "\\$&").replace(/&(?=#?\w+;)/g, "\\&");
+export const escapeTitle = (text: string, alt = "") =>
+  noMaths(text.replace(/"|\\(?=[!-/:-@[-`{-~]|$)/g, "\\$&").replace(/&(?=#?\w+;)/g, "\\&"), alt).replace(/<!--/g, "&lt;!--");
 
 /** A new picture as the editor itself would write it. */
 export const pictureMarkdown = (caption: string, url: string) => `![${escapeAlt(caption)}](${url})`;

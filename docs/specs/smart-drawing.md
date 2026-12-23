@@ -42,6 +42,9 @@ turns it all off, and the local model on top.
   new boxes stand beside their neighbour, removed ones are marked in the preview. A box the owner has written in keeps its words.
 - On a locked board the text is protected like all other text of the board.
 
+A new box whose words say "database" (or "db") or "cloud" gets that shape; a shape the text form has no word for is kept when the
+text is applied again.
+
 ## Step 3: the local model
 
 - A line above the text: "Say what to draw". The model answers only with the text of step 2, never with places; the same reader checks it, with

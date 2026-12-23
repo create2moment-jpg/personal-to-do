@@ -56,6 +56,7 @@ from ppos_api.routes import (
     habits,
     lock,
     note_homes,
+    note_lines,
     note_tidy,
     notes,
     people,
@@ -303,6 +304,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
+    app.include_router(note_lines.router)
     app.include_router(note_tidy.router)  # before notes: /api/notes/tidy is not a note id
     app.include_router(note_homes.router)  # before notes: /api/notes/homes is not a note id
     app.include_router(notes.router)

@@ -5,6 +5,7 @@ Every test looks for words that are nowhere else, in the database file and its w
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import signal
@@ -24,6 +25,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from ppos import cli
+from ppos.application.note_lines import LineAdded, LineRequest
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container, build_container
 from ppos.domain.book import NodeKind
@@ -673,3 +675,47 @@ def test_the_history_of_an_unlocked_database_is_never_rewritten(
     start(settings, clock)
     assert all(t in history(settings) for t in titles)
     assert not list(settings.backups_dir.glob("ppos-*"))
+
+
+def test_lines_sent_to_a_note_leave_no_word_behind(container: Container) -> None:
+    """Every kind of write a line from quick capture makes, then the notes are locked."""
+    c = container
+    w = words("lines", 14)
+    note = c.notes.create(title="Running", body=f"{w[0]}\n")
+
+    def add(text: str, key: str, **more: object) -> LineAdded:
+        return c.note_lines.add(LineRequest(text, key=key, **more))  # type: ignore[arg-type]
+
+    def undo(a: LineAdded) -> None:
+        c.note_lines.undo(a.note.id, a.note.rev, a.before, a.line, a.spot, a.made_note)
+
+    add(f">Running #{w[1]}: {w[2]}", "k1", create_heading=True)
+    journal = add(f"log: {w[3]}", "k2").note
+    add(f">Running: {w[4]}", "k3", first=True)
+    undo(add(f">Running: {w[5]}", "k4"))
+    made = add(f">Made #{w[6]}: {w[7]}", "k5", create_note=True).note
+    add(f">Running: {w[4]}", "k3", first=True)  # told again
+    c.locks.setup(PW)
+    for note_id in (note.id, journal.id, made.id):
+        c.notes.lock(note_id)
+    assert left(c.settings, w) == set()
+    # into a locked note, while the lock is open
+    add(f">Running #{w[8]}: {w[9]}", "k6", create_heading=True)
+    add(f"log: {w[10]}", "k7")
+    undo(add(f">Running #{w[1]}: {w[11]}", "k8"))
+    again = add(f">Running #{w[8]}: {w[9]}", "k6", create_heading=True)
+    assert again.repeated
+    assert left(c.settings, w) == set()
+    c.locks.lock()
+    closed = add(f">Running #{w[8]}: {w[9]}", "k6", create_heading=True)
+    assert (closed.repeated, closed.line, closed.heading, closed.before) == (True, "", None, None)
+    conn = connect(c.settings.db_path)
+    rows = conn.execute("SELECT details FROM audit_log WHERE entity_type = 'note_line'").fetchall()
+    conn.close()
+    assert len(rows) == 8
+    allowed = {"request", "print", "note_id", "rev", "at", "clock"}
+    allowed |= {"under_heading", "made_note", "made_heading"}
+    for (details,) in rows:
+        kept = json.loads(details)
+        assert set(kept) == allowed
+        assert all(isinstance(kept[k], bool) for k in ("under_heading", "made_heading"))

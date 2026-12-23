@@ -1,0 +1,21 @@
+/* a line for a note, in quick capture (B-127) */
+.nl { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5714rem; min-width: 0; width: 100%; font-size: 0.9286rem; }
+.nl p { margin: 0; max-width: 100%; }
+.nl svg { width: 1rem; height: 1rem; flex: none; }
+.nl-where { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2857rem; color: var(--text-2); }
+.nl-where span { display: inline-flex; align-items: center; gap: 0.2857rem; min-width: 0; }
+.nl-where b { font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.nl-line { padding: 0.4286rem 0.7143rem; border-left: 3px solid var(--accent); background: var(--bg-sunken); border-radius: var(--radius-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
+.nl-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem 1rem; max-width: 100%; }
+.nl-tools label { display: inline-flex; align-items: center; gap: 0.4286rem; min-width: 0; max-width: 100%; color: var(--text-2); }
+.nl-tools select { min-width: 0; max-width: 18rem; }
+.nl-warn, .nl-hint { display: flex; align-items: flex-start; gap: 0.4286rem; overflow-wrap: anywhere; }
+.nl-warn { color: var(--orange-text); }
+.nl-hint { color: var(--text-3); }
+.nl-offered { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; max-width: 100%; }
+.nl-offered > span { color: var(--text-3); }
+.nl-offered .chip { cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; }
+.nl-offered .chip[aria-pressed="true"] { outline: 2px solid var(--accent); }
+@media (pointer: coarse) {
+  .nl-offered .chip { min-height: 2rem; }
+}

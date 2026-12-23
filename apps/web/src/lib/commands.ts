@@ -1,3 +1,4 @@
+import { isNoteLine } from "./noteLineText";
 import { friendlyDate } from "./util";
 
 /** ⌘K actions (B-025): turn what you type into one concrete, previewable action. Pure. */
@@ -85,6 +86,7 @@ function dueAction(task: TaskRef, day: string, today: string): Action {
 export function parseCommand(input: string, tasks: TaskRef[], today: string, checklists: { id: string; name: string }[] = [], when: WhenResolver = () => undefined): Action | null {
   const s = input.trim();
   let m: RegExpExecArray | null;
+  if (isNoteLine(s)) return { kind: "capture", line: s, label: /^>/.test(s) ? `Add a line to a note: ${s.slice(1).trim()}` : `Add to today’s log: ${s.replace(/^log\s*:\s*/i, "")}` };
   if ((m = /^(?:checklist|run)\s+(.+)$/i.exec(s))) {
     const n = m[1]!.trim().toLowerCase();
     const c = checklists.find((x) => x.name.toLowerCase() === n) ?? checklists.find((x) => x.name.toLowerCase().includes(n));

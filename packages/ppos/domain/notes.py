@@ -37,7 +37,9 @@ _MD_NOISE = re.compile(
     re.MULTILINE,
 )
 # a width behind the caption (`![caption|400](…)`) is not words
-_MD_IMAGE_LINK = re.compile(r"!\[([^\]]*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)")
+_MD_IMAGE_LINK = re.compile(
+    r"!\[((?:\\.|[^\]\\])*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)"
+)
 _MD_LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
@@ -62,9 +64,10 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
     elif re.match(r"---\r?\n[A-Za-z_][\w-]*[ \t]*:", text):
         return ""  # front matter longer than what was read
     text = _MD_TASK.sub("", text)  # the chip of a tied line is not words
-    text = _MD_ESCAPED.sub(r"\1", words_of_start(text))
+    # pictures first: an escaped bracket in a caption must still be escaped to be read as part of it
+    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", words_of_start(text)))
     text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
-    text = _MD_LINK.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))
+    text = _MD_LINK.sub(r"\1", text)
     lines = [
         " ".join(_MD_EMPHASIS.sub("", ln).split()) for ln in _MD_NOISE.sub("", text).split("\n")
     ]

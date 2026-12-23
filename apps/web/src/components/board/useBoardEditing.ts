@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, MAX_TEXT, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
+import { lastShape, shapeSize } from "../../lib/boardShapes";
+import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, MAX_TEXT, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { copyItems } from "../../lib/boardCopy";
 import { fitArrows } from "../../lib/boardFit";
@@ -248,7 +249,7 @@ export function useBoardEditing(board: WithConflicts) {
 
   const topZ = () => Math.max(0, ...items.map((i) => i.z)) + 1;
   const add = (kind: Exclude<BoardItem["kind"], "connector" | "drawing" | "image" | "comment">, at: { x: number; y: number }, extra: Partial<BoardItem> = {}) => {
-    const [w, h] = DEFAULT_SIZE[kind];
+    const [w, h] = kind === "shape" ? shapeSize(lastShape()) : DEFAULT_SIZE[kind];
     const item: BoardItem = {
       id: newId(),
       kind,
@@ -259,7 +260,7 @@ export function useBoardEditing(board: WithConflicts) {
       z: kind === "frame" ? Math.min(0, ...items.map((i) => i.z)) - 1 : topZ(),
       text: kind === "frame" ? "Frame" : kind === "table" ? "\t\t\n\t\t\n\t\t" : "",
       color: kind === "sticky" ? "yellow" : kind === "shape" ? "white" : kind === "frame" || kind === "table" ? "gray" : null,
-      style: kind === "shape" ? { shape: "rect" } : kind === "table" ? { header: true } : {},
+      style: kind === "shape" ? { shape: lastShape() } : kind === "table" ? { header: true } : {},
       ref_type: null,
       ref_id: null,
       from_id: null,
