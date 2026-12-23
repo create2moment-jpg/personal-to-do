@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a small window for the Scratchpad or one note
+
+- **Write beside other programs.** The Scratchpad or one note in a small window: from the Scratchpad, a note's buttons, Ctrl+K, or
+  Alt+Shift+W (again closes it). Text, tabs or title, Copy all, Turn into, Back to the app. Its size is remembered.
+- **On top of other programs** in Chrome, Chromium and Firefox 151 or newer, as far as your desktop allows it. Older browsers get an
+  ordinary pop-up that other windows can cover, and it says so.
+- It is part of the app's page: it closes when the app's tab is closed or reloaded, and what you typed is kept. While a note is in it,
+  the note is not edited in the app as well. A locked note shows only while the lock is open. Opening a share view closes it.
+
 ### Added: a full disk is said in plain words
 
 - **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is

@@ -21,7 +21,7 @@ async function newNote(request: APIRequestContext, title: string, body: string) 
   return ((await r.json()) as { id: string }).id;
 }
 const stored = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/notes/${id}`)).json()) as { body: string }).body;
-const pads = async (request: APIRequestContext) => JSON.stringify(await (await request.get("/api/scratch/pads")).json());
+const pads = async (request: APIRequestContext) => JSON.stringify(await (await request.get("/api/scratch?state=open")).json());
 const shot = async (p: Page, name: string) => void (SHOTS && (await p.screenshot({ path: join(SHOTS, `${name}.png`) })));
 
 test("the Scratchpad in a small window: one pad in both, copy, turn into, and it goes with the app", async ({ page, request }) => {
@@ -53,6 +53,7 @@ test("the Scratchpad in a small window: one pad in both, copy, turn into, and it
   await shot(small, "scratch-light");
   await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
   await expect(small.locator("html")).toHaveAttribute("data-theme", "dark");
+  await small.waitForTimeout(600); // the buttons fade into the new colours
   await shot(small, "scratch-dark");
 
   // the key closes it, and opens it again; from inside it the key closes too
@@ -150,7 +151,9 @@ test("an ordinary pop-up where the browser cannot keep a window on top, and noth
   await page.addInitScript(() => delete (window as unknown as { documentPictureInPicture?: unknown }).documentPictureInPicture);
   await page.addInitScript(() => Object.defineProperty(window, "documentPictureInPicture", { value: undefined }));
   await page.goto("/#/today");
+  await expect(page.locator(".rail-label, nav").first()).toBeVisible();
   await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").first().fill("small window");
   const small = await openSmall(page, () => page.getByRole("option", { name: "Scratchpad in a small window" }).click());
   await expect(small.locator(".small-foot")).toContainText("can’t keep it on top");
   await small.getByRole("textbox").press("Control+End");
@@ -158,10 +161,36 @@ test("an ordinary pop-up where the browser cannot keep a window on top, and noth
   await shot(small, "popup-fallback");
   await page.reload();
   await expect.poll(() => small.isClosed()).toBe(true);
+  await expect(page.locator(".rail-label, nav").first()).toBeVisible();
   await page.keyboard.press("Alt+p");
   await expect(page.locator(".scratch-panel textarea")).toHaveValue(/Zqpopup/);
   await page.keyboard.press("Escape");
   const two = await openSmall(page, () => page.locator("body").press("Alt+Shift+W"));
   await page.locator("body").press("Alt+Shift+V");
   await expect.poll(() => two.isClosed()).toBe(true);
+});
+
+test("the app's tab is closed with the server away: the window goes with it and no letter is lost", async ({ context, request }) => {
+  const id = await newNote(request, "Closing tab", "start");
+  const first = await context.newPage();
+  await first.goto(`/#/notes/${id}`);
+  await expect(first.getByRole("textbox", { name: "Note text" })).toContainText("start");
+  await context.route(/\/api\/(scratch|notes)/, (r) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  const small = await openSmall(first, () => first.getByRole("button", { name: "Open in a small window" }).click());
+  await small.getByRole("textbox").press("Control+End");
+  await small.getByRole("textbox").pressSequentially(" Zqnotetab");
+  await small.locator("body").press("Alt+Shift+W").catch(() => undefined); // the window goes under the key
+  await expect.poll(() => small.isClosed()).toBe(true);
+  await first.locator("body").press("Alt+p");
+  const pad = await openSmall(first, () => first.getByRole("button", { name: "Open in a small window" }).last().click());
+  await pad.getByRole("textbox").press("Control+End");
+  await pad.getByRole("textbox").pressSequentially(" Zqpadtab");
+  first.on("dialog", (d) => void d.accept());
+  await first.close({ runBeforeUnload: true });
+  await expect.poll(() => pad.isClosed()).toBe(true);
+  await context.unroute(/\/api\/(scratch|notes)/);
+  const next = await context.newPage();
+  await next.goto(`/#/notes/${id}`);
+  await expect.poll(() => stored(request, id), { timeout: 20_000 }).toBe("start Zqnotetab");
+  await expect.poll(() => pads(request), { timeout: 20_000 }).toContain("Zqpadtab");
 });

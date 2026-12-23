@@ -9,7 +9,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 import { createPortal } from "react-dom";
 import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
-import { forgetLockedContent } from "../../lib/lock";
+import { forgetLockedContent, onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { isHeld, onHold } from "../../lib/noteHold";
@@ -333,12 +333,20 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
       window.setTimeout(() => adopt(saver, rescueNote(noteId, qc)), 100);
     };
   }, [saver, win, noteId, qc]);
+  // unlocked again (in the app): the note is read anew and what was typed while it was closing is saved
+  const again = useRef(() => {});
+  again.current = () => {
+    void lock.refetch();
+    void query.refetch();
+    void saver?.retryNow();
+  };
+  useEffect(() => onUnlocked(() => again.current()), []);
   useEvery(win, 10_000, () => {
     if (saver && !closed && saver.state === "error" && saver.retrying) void saver.retryNow();
   });
 
   const gone = query.error instanceof ApiError && query.error.status === 404;
-  if (closed || (!note && last.current?.locked)) return <Shut icon={<Lock size={28} />} text="This note is locked. Unlock it in the app." onBack={toNote} />;
+  if (closed || (!note && last.current?.locked)) return <Shut icon={<Lock size={28} />} text={saver && !saver.idle ? "This note is locked. What you typed last is saved once you unlock it: leave the app open until then." : "This note is locked. Unlock it in the app."} onBack={toNote} />;
   if (gone && (!saver || saver.idle)) return <Shut text="This note doesn’t exist (any more)." onBack={toNote} />;
   if (!note || !saver) return <Shut text={query.isError ? "Couldn’t reach Personal OS to open this note." : "Loading…"} onBack={toNote} />;
   return <NoteText key={noteId} small={small} note={note} saver={saver} state={state} message={message} onBack={toNote} />;

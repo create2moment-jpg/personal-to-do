@@ -216,7 +216,7 @@ with a reason).
 | B-153 | Notes: find and replace inside the open note (Ctrl+F, Ctrl+H), with count, next, previous, also in folded parts; each replacement can be undone | 2026-12-23 | in progress, priority 1 — from the comparison; value 5 | Notes |
 | B-154 | Files kept with a note (PDF, Excel, Word, zip): dropped in, shown as a chip, opened or saved again, in backups and exports, encrypted with a locked note; nothing is run or opened by itself | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
 | B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
-| B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
+| B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | done — `lib/smallWindow.ts`, `components/small/`; on top in Chrome/Chromium and Firefox 151+ (picture-in-picture), else an ordinary pop-up that says it is not. To check on the owner's desktop: staying on top (on Wayland the window menu "Always on Top" may be needed), size and place, Firefox | Scratchpad, Notes |
 | B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
 | B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Boards |
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
@@ -232,7 +232,7 @@ with a reason).
 | 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
-| 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
+| 5 | B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
 | Between | B-093 to B-096, B-105 to B-110, B-146 to B-148 | small corrections and upkeep, taken along |
 | Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
