@@ -297,3 +297,28 @@ test("notes: Overwrite with mine keeps the other window's text in History", asyn
   expect(versions.find((v) => v.reason === "before overwrite")?.body).toContain("words of the other window");
   await other.close();
 });
+
+test("note lines: the key of a line outlives a reload", async ({ page, request }) => {
+  const title = `Reload ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  let lose = true;
+  await page.route("**/api/note-lines", async (route) => {
+    if (!lose) return route.continue();
+    lose = false;
+    await route.fetch(); // it arrives
+    await route.abort(); // the answer does not
+  });
+  await page.goto("/");
+  await capture(page, `>${title}: once only`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => lose).toBe(false);
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: once only`);
+  page.on("dialog", (d) => void d.accept()); // leaving asks while the line waits
+  await page.reload();
+  await capture(page, `>${title}: once only`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("This line had been added already")).toBeVisible();
+  expect(count(await bodyOf(request, note.id), "once only")).toBe(1);
+});

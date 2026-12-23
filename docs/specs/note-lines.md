@@ -31,8 +31,9 @@ Two notes with one title: the one changed last, and both are shown to pick from.
   the box with the new preview, and a second Enter writes it.
 - Lines are sent **one after the other**, so the next can be typed at once. A refused line stays in the box; when the box
   is closed or holds other text, a message with *Open* stays. Closing the tab asks while such a line waits.
-- A line carries a **key**: sent again after an answer that was lost, it is not written twice ("had been added already"),
-  however much later, also when it was deleted since. The same key with other words is refused.
+- A line carries a **key** of the same kind as a quick add (B-142): sent again after an answer that was lost, it is not
+  written twice ("had been added already"), also after a reload or a restart, and when it was deleted since. The same key
+  with other words is refused. The browser keeps the key under a print of the words (`ppos:line-keys`), never the words.
 - Through the normal note save, with the revision the text was read at (tried again if the note was saved in between).
 - An editor of this browser holding unsaved text for the note is waited for (this window saves at once); after eight
   seconds nothing is written. The note is read-only for the moment of the save, then shows the new text.
@@ -52,7 +53,8 @@ lock open it is offered like any note (marked with a lock). Vault entries and pa
 
 ## What is remembered
 
-The ids of the last three notes written to, in this browser (`ppos-line-targets`). No titles or text, and no locked note.
+The ids of the last three notes written to, in this browser (`ppos-line-targets`): no titles or text, and no locked
+note. And the keys of unfinished lines (above).
 
 ## API
 

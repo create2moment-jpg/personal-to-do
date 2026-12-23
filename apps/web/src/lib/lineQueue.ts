@@ -1,6 +1,6 @@
 /**
  * Lines sent from quick capture (B-127) are written one after the other, outside the box. A line that is refused stays
- * in sight (in the box, or in a message), and closing the tab asks while it waits. Nothing of a line is stored here.
+ * in sight (in the box, or in a message), and closing the tab asks while it waits. No words of a line are stored.
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -16,12 +16,59 @@ import { isoDay } from "./util";
 const LANE = "note-line";
 
 // ---------------------------------------------------------------- keys
-/** The key of a line whose sending failed: sent again it has the same one, so it is never written twice. */
-const failed = new Map<string, string>();
+/**
+ * The keys of lines that are on their way or were refused, so that the same words sent again, also after a reload, are
+ * not written twice (as quick adds do, B-142). Kept under a print of the words: no words of a line are stored.
+ */
+const KEYS = "ppos:line-keys";
+const MOST = 30;
+/** Keys a line of this page is being sent with: a second line with the same words is a new line. */
+const sending = new Set<string>();
+
+function printOf(text: string): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}-${text.length}`;
+}
+
+type Kept = [print: string, key: string][];
+let inPage: Kept = []; // what the browser's storage holds, or would if it could
+function kept(): Kept {
+  try {
+    const all: unknown = JSON.parse(window.localStorage.getItem(KEYS) ?? "[]");
+    return Array.isArray(all) ? (all as Kept) : [];
+  } catch {
+    return inPage;
+  }
+}
+function keep(all: Kept) {
+  inPage = all.slice(-MOST);
+  try {
+    if (inPage.length) window.localStorage.setItem(KEYS, JSON.stringify(inPage));
+    else window.localStorage.removeItem(KEYS);
+  } catch {
+    /* storage blocked: a repeat after a reload is a new line */
+  }
+}
+
+/** The key for a line about to be sent: the one an unfinished try of these words had, or a new one. */
 export function keyFor(text: string): string {
-  const key = failed.get(text) ?? randomId();
-  failed.delete(text); // a second line with the same words is a new line
+  const print = printOf(text);
+  const before = kept().find(([p, k]) => p === print && !sending.has(k))?.[1];
+  const key = before ?? randomId();
+  sending.add(key);
+  if (!before) keep([...kept(), [print, key]]);
   return key;
+}
+/** The line is written: its key is done with. */
+export function doneWith(key: string) {
+  sending.delete(key);
+  keep(kept().filter(([, k]) => k !== key));
 }
 
 // ---------------------------------------------------------------- what was shown
@@ -89,6 +136,7 @@ export function sendLine(job: LineJob) {
         const added = await addNoteLine(job.qc, { ...job.ask, shown: shownOf(now) }, now);
         if (now.new_note) notes.set(noteKey(now), added.note.id);
         if (now.new_heading) headings.add(headingKey(now));
+        doneWith(job.ask.key!);
         letGo(job.text);
         waiting--;
         job.done(added, now);
@@ -103,7 +151,7 @@ export function sendLine(job: LineJob) {
 }
 
 function refuse(job: LineJob, e: unknown) {
-  failed.set(job.text, job.ask.key!);
+  sending.delete(job.ask.key!); // kept: the next try of these words has it
   holdRefused(job.text);
   toast.error(errorText(e));
   if (job.takeBack()) return;
