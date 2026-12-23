@@ -268,18 +268,27 @@ def test_a_line_is_put_away_once_and_then_never_written(client: TestClient) -> N
 
     def put_away(**extra: object) -> str:
         r = client.post("/api/note-lines/put-away", json=ask | extra)
-        return r.json()["state"] if r.status_code == 200 else str(r.status_code)
+        if r.status_code != 200:
+            return str(r.status_code)
+        holder.append(r.json()["note_id"])
+        return r.json()["state"]
 
+    holder: list[str | None] = []
     assert put_away() == "waiting"
     # the lock is not open (none is set up): nothing is recorded, and the line can still be added
     assert put_away(note_id=target["id"]) == "423"
     assert client.post("/api/note-lines", json=ask).status_code == 201
     assert put_away() == put_away(note_id=target["id"]) == "arrived"
+    assert holder[-2:] == [target["id"]] * 2
 
     client.post("/api/lock/setup", json={"password": "office secret 42"})
     ask = {"key": "arrived-key-2", "text": ">Arrival: kept"}
     assert put_away(note_id=target["id"]) == "kept"
     assert put_away(note_id=target["id"]) == put_away() == "kept"
+    assert len(set(holder[-3:])) == 1 and holder[-1] != target["id"]  # the one copy, named
+    # the key with other words is refused, and makes no second copy
+    other = {"text": ">Arrival: other words"}
+    assert put_away(**other) == put_away(note_id=target["id"], **other) == "409"
     late = client.post("/api/note-lines", json=ask)
     assert (late.status_code, late.json()["error"]) == (409, "KeptAsCopyError")
     assert "kept" not in body_of(client, target["id"])

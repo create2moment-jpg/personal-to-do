@@ -618,19 +618,6 @@ test("an embed of a note made a moment ago finds it (no 'No note called … yet'
   await expect(page.locator(".note-embed", { hasText: `Late body ${s}` })).toBeVisible({ timeout: 10_000 });
 });
 
-test("pasting an SVG picture says why nothing was added", async ({ page, request }) => {
-  const s = stamp();
-  const note = await make(request, `Svg ${s}`, "Text");
-  await page.goto(`/#/notes/${note.id}`);
-  await page.locator(".ProseMirror").click();
-  await page.evaluate(() => {
-    const dt = new DataTransfer();
-    dt.items.add(new File(["<svg xmlns='http://www.w3.org/2000/svg'/>"], "logo.svg", { type: "image/svg+xml" }));
-    document.querySelector(".ProseMirror")!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
-  });
-  await expect(page.locator("[data-sonner-toast]", { hasText: "SVG pictures can’t be pasted" })).toBeVisible();
-});
-
 test("a copy made by Keep mine is numbered from the server's list, and plain-text copy includes a raw block", async ({ page, request }) => {
   const s = stamp();
   const note = await make(request, `Numbered ${s}`, `Intro\n\n${TABLE}\n\nOutro`);

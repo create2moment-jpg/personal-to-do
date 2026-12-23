@@ -12,10 +12,23 @@ export const imageFiles = (dt: DataTransfer | null | undefined): File[] => [...(
 
 /** Picture files that cannot be added (SVG can hold scripts; HEIC and others are not read by every browser): said out loud instead of doing nothing. */
 export const unsupportedImages = (dt: DataTransfer | null | undefined): File[] => [...(dt?.files ?? [])].filter((f) => /^image\//.test(f.type) && !KEPT.test(f.type));
-export function explainUnsupported(files: File[]) {
-  const svg = files.some((f) => f.type === "image/svg+xml");
-  toast.warning(svg ? "SVG pictures can’t be pasted into a note" : "That picture type can’t be added to a note", {
-    description: svg ? "An SVG can carry scripts, so it is not stored. Export it as a PNG or JPEG and add that." : "Use a PNG, JPEG, GIF or WebP picture.",
+export const isSvg = (f: Blob & { name?: string }) => f.type === "image/svg+xml" || /\.svg$/i.test(f.name ?? "");
+
+/** Where no file can be kept: said out loud that nothing was added, and why. */
+export function explainUnsupported(files: (Blob & { name?: string })[]) {
+  const svg = files.some(isSvg);
+  toast.warning(svg ? "The SVG was not added" : "That picture type can’t be added here", {
+    description: svg ? "An SVG can carry scripts, so it is not shown as a picture. A note’s text keeps it as a file; or add it as a PNG or JPEG." : "Use a PNG, JPEG, GIF or WebP picture.",
+  });
+}
+
+/** A note keeps such a file (B-154); said, because a picture was expected. */
+export function explainKept(files: File[]) {
+  const odd = files.filter((f) => !isPicture(f) && (isSvg(f) || f.type.startsWith("image/")));
+  if (!odd.length) return;
+  const svg = odd.some(isSvg);
+  toast(svg ? "The SVG is kept as a file, not shown" : "Kept as a file, not shown as a picture", {
+    description: svg ? "It can carry scripts, so it is never opened here. Click it to save a copy." : "Only PNG, JPEG, GIF and WebP are shown in a note.",
   });
 }
 
@@ -66,6 +79,7 @@ export async function insertImages(editor: Editor, files: File[], at?: number) {
 /** An empty or cut-off file is said in plain words, before it is stored. */
 export async function checkPicture(file: File): Promise<void> {
   if (!file.size) throw new Error("that file is empty.");
+  if (isSvg(file)) throw new Error("an SVG can carry scripts, so it is not shown as a picture.");
   if (typeof createImageBitmap !== "function") return;
   try {
     (await createImageBitmap(file)).close();

@@ -1498,6 +1498,7 @@ export interface NoteLinePutAwayIn {
 
 export interface NoteLinePutAwayOut {
   state: "arrived" | "kept" | "waiting";
+  note_id: string | null;
 }
 
 export interface NoteLineRefOut {

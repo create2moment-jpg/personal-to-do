@@ -1,3 +1,4 @@
+import { explainUnsupported, isSvg } from "../../lib/noteImages";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
@@ -369,6 +370,7 @@ export function useBoardEditing(board: WithConflicts) {
   /** Upload an image and place it (scaled to at most 480 px) centred on a point. */
   /** ``line``: words that come with the picture, put under it in the same step. False: nothing was added. */
   const placeImage = async (file: Blob, at?: { x: number; y: number }, line?: string): Promise<boolean> => {
+    if (isSvg(file)) return (explainUnsupported([file]), false);
     try {
       const { name } = await api.boardImage(boardId, file);
       // measured from the file itself: the stored picture is behind the API and needs a header to fetch

@@ -55,6 +55,37 @@ migrations (`ppos migrate up`); a backup is taken first.
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
 
+### Fixed
+
+- Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
+  “the passphrase of the other computer” again and again. The new one is now sent. Nothing was lost.
+- Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
+  view: “+ Meeting” in today's column is no longer cut off.
+- A lock that is closed in another browser, or over the API, is noticed by every open window within a
+  few seconds (it took up to 15): what was open leaves the screen and copied items of a locked board
+  can no longer be pasted.
+- An SVG pasted, dropped or picked into a note is kept as a file and said so (it was added without a
+  word); it is never shown or opened in the app. Where no file can be kept (boards, pads, a mixed
+  paste outside a note) the reason is said, and a file dropped on nothing no longer makes the browser
+  open it in place of the app.
+
+### Fixed: you are told where a kept line went
+
+- "A line typed for a locked note was kept as a locked copy" has an Open button now, also after the page was closed
+  before it could say so: the next start says it once.
+- A line that had arrived although no answer came says "It was added after all", with Open. The old "No answer came"
+  message goes away, in every window.
+
+### Fixed: a mind map preview of a note that gets locked
+
+- "Make a mind map" left the branches of a note on screen when the note was locked in another window while the preview
+  was open. The preview closes now.
+
+### Fixed: a page that goes away is not an error in the log
+
+- Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long
+  traceback into the server log. It is one short line now. Other errors are logged as before.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the

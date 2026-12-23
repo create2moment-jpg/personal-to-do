@@ -137,7 +137,9 @@ function Preview({
     staleTime: Infinity,
   });
   const locked = !!plan?.locked;
-  useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && locked && onClose())), [locked, onClose]);
+  // The note locked, or the lock closed over a locked one: its branches leave the screen. The two signals come in any
+  // order, and the plan on screen may be from before the note was locked, so "locked" alone closes it too.
+  useEffect(() => onLockSignal((s) => void ((s.type === "lock-closed" ? locked : s.kind === "note" && s.id === picked) && onClose())), [locked, picked, onClose]);
 
   const match = q.trim().toLowerCase();
   const tooMany = !!plan && plan.count > plan.limit;

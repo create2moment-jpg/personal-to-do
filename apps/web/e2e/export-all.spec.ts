@@ -26,6 +26,7 @@ async function exported(page: Page): Promise<Record<string, string>> {
 }
 
 test("the zip holds notes, tables, board pictures and PDF; locked things only when asked twice", async ({ page, request }) => {
+  test.setTimeout(150_000); // it packs every board the specs before it have made, twice
   const { configured } = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   await request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
   const post = async (url: string, data: object) => (await request.post(url, { data })).json() as Promise<{ id: string; name: string }>;
