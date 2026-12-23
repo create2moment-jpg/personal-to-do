@@ -231,6 +231,7 @@ with a reason).
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
 | 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
+| Between | B-093 to B-096, B-105 to B-110, B-147, B-148 | small corrections and upkeep, taken along |
 | Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
