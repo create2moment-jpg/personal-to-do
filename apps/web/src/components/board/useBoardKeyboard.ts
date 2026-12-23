@@ -2,18 +2,18 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
-import { forClipboard, withArrowsBetween } from "../../lib/boardCopy";
+import { forClipboard, withArrowsBetween, withoutNotes } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
 import type { WithActions } from "./useBoardActions";
-import { boardClip, boardClipFrom } from "./useBoardState";
+import { boardClip, boardClipFrom, boardClipLocked } from "./useBoardState";
 
 /** Keyboard shortcuts and pasting. */
 export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -33,8 +33,20 @@ export function useBoardKeyboard(board: WithActions) {
         if (e.type !== "keydown") return;
         if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys (print is not "pointer")
         // a button of the bar reached with Tab is pressed by these keys, as everywhere
-        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button")) return;
-        if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) present(e.shiftKey && e.key === "ArrowRight" ? "nextSlide" : "next");
+        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button, .b-allslides button")) return;
+        const typed = typedRef.current;
+        if (/^[0-9]$/.test(e.key)) type(typed + e.key);
+        else if (typed && e.key === "Enter") goToTyped();
+        else if (typed && e.key === "Backspace") type(typed.slice(0, -1));
+        else if (typed && e.key === "Escape") type("");
+        else if (zoomedRef.current && e.key === "Escape") zoomTo(null);
+        else if (e.key.toLowerCase() === "g") setOverview((o) => !o);
+        else if (e.key.toLowerCase() === "s") openPresenter();
+        else if (e.key.toLowerCase() === "f") void (!document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined));
+        else if (overview) {
+          if (e.key !== "Escape") return; // the grid has its own arrows; nothing moves behind it
+          setOverview(false);
+        } else if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) present(e.shiftKey && e.key === "ArrowRight" ? "nextSlide" : "next");
         else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) present(e.shiftKey && e.key === "ArrowLeft" ? "prevSlide" : "back");
         else if (e.key === "Home") present("home");
         else if (e.key === "End") present("end");
@@ -103,7 +115,9 @@ export function useBoardKeyboard(board: WithActions) {
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();
-        duplicate(k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current, k === "d" || boardClipFrom === board.boardId);
+        const here = k === "d" || boardClipFrom === board.boardId;
+        const from = k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current;
+        duplicate(!here && boardClipLocked ? withoutNotes(from) : from, here);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();
@@ -150,6 +164,8 @@ export function useBoardKeyboard(board: WithActions) {
         const it = add("sticky", { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom });
         announce("Sticky note added in the middle of the view. Type to write on it, Escape when done.");
         kbdEdit.current = it.id;
+      } else if (!mod && !e.altKey && e.shiftKey && k === "f") {
+        board.setSlidesOpen((o) => !o);
       } else if (!mod && !e.altKey) { // Alt+P is the Scratchpad, not the pen
         const t = TOOLS.find((x) => x.key.toLowerCase() === k || (k === "o" && x.id === "shape"));
         if (t) setTool(t.id);

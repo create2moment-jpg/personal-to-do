@@ -40,6 +40,14 @@ async def unlock(body: UnlockIn, c: ContainerDep) -> dict[str, Any]:
     return c.locks.status()
 
 
+@router.post("/use")
+def use(c: ContainerDep) -> dict[str, Any]:
+    """A person is using what is open (presenting a locked board): the idle time starts again.
+    A closed lock stays closed."""
+    c.locks.used()
+    return c.locks.status()
+
+
 @router.post("/lock", status_code=status.HTTP_204_NO_CONTENT)
 def lock_now(c: ContainerDep) -> Response:
     c.locks.lock()

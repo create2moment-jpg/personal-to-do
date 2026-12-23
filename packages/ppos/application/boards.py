@@ -88,6 +88,16 @@ ITEM_FIELDS = (
 CONTENT_FIELDS = frozenset({"kind", "text", "ref_type", "ref_id", "from_id", "to_id"})
 
 
+def _join_notes(theirs: object, mine: object) -> object:
+    """Speaker notes that two editors changed at once: one after the other (cleared notes give way
+    to written ones)."""
+    if not isinstance(theirs, str) or not theirs.strip():
+        return mine
+    if not isinstance(mine, str) or not mine.strip() or mine in theirs:
+        return theirs
+    return mine if theirs in mine else f"{theirs}\n\n{mine}"
+
+
 def merge_style(
     base: Mapping[str, Any], current: Mapping[str, Any], new: Mapping[str, Any]
 ) -> dict[str, Any]:
@@ -105,6 +115,10 @@ def merge_style(
                 out[key] = total
             else:
                 out.pop(key, None)
+        elif key == "notes" and out.get(key) not in (b, n):
+            both = _join_notes(out.get(key), n)  # written in two places: neither is dropped
+            if both:
+                out[key] = both
         elif n is None:
             out.pop(key, None)
         else:
@@ -194,7 +208,12 @@ def merge_fields(
             continue
         base = base_values[k]
         if k == "style" and isinstance(new, Mapping) and isinstance(base, Mapping):
-            out[k] = merge_style(base, cur, new)
+            merged_style = merge_style(base, cur, new)
+            notes = merged_style.get("notes")
+            if isinstance(notes, str) and len(notes) > SEALED_STYLE["notes"]:
+                clash.append(k)  # too long to join: the editor keeps its own in a copy
+            else:
+                out[k] = merged_style
         elif cur == base or k not in CONTENT_FIELDS:
             out[k] = new
         elif (

@@ -80,10 +80,20 @@ export function mergeStyle(base: Record<string, unknown>, current: Record<string
       const total = Math.max(0, Math.trunc(((out[key] as number) ?? 0) + ((n as number) ?? 0) - ((b as number) ?? 0)));
       if (total) out[key] = total;
       else delete out[key];
+    } else if (key === "notes" && !same(out[key], b) && !same(out[key], n)) {
+      // written in two places: one after the other, as the server joins them
+      const both = joinNotes(out[key], n);
+      if (both) out[key] = both;
     } else if (n === undefined || n === null) delete out[key];
     else out[key] = n;
   }
   return out;
+}
+
+function joinNotes(theirs: unknown, mine: unknown): unknown {
+  if (typeof theirs !== "string" || !theirs.trim()) return mine;
+  if (typeof mine !== "string" || !mine.trim() || theirs.includes(mine)) return theirs;
+  return mine.includes(theirs) ? mine : `${theirs}\n\n${mine}`;
 }
 
 /** Cell-wise three-way merge of a table's text (rows by newline, cells by tab): different cells both stay. Null: a real conflict. */

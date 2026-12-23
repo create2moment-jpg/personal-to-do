@@ -8,6 +8,40 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Changed: a busy local model is found again by itself
 
+### Added: zoom into one item while presenting
+
+- **Double-click** an item, or point at it and press **Z**: the view glides to it. Again, **Esc** or a click goes back (no
+  movement with reduced motion). The first press of → while zoomed only goes back.
+
+### Fixed: the app's shortcuts stay out of a presentation
+
+- While a board is presented, **G then a letter**, **C**, **?** and **/** no longer act on the app behind the slides.
+
+### Added: speaker notes and a presenter window
+
+- Write **notes** for a slide in the slide list (up to 4,000 characters; encrypted on a locked board like other text).
+- While presenting, **S** (or the button in the bar) opens a **presenter window**: this slide, what the next press brings, your
+  notes, the clock and the time so far. Keys and Back / Next work in both windows; **F** brings full screen back.
+- Notes are never on the slides, in search, in the local model's reading or in exports, except *PDF with speaker notes*
+  (not offered on a locked board). A frame copied from a locked board to another board comes without them.
+- **Going back to an older version:** it cannot open a board with long speaker notes, and it does not know that they are
+  private.
+- While a locked board is presented, your keys, clicks and mouse movements count as use, so the lock does not close in the
+  middle of a talk. A minute before it would, the presenter window says so (**Keep open**). Without you it locks as before.
+
+### Added: all slides while presenting
+
+- **G** (or the grid button in the bar) shows every slide; a click goes there, and a skipped one can be opened from here.
+  Type a **slide number and Enter** to jump.
+
+### Added: the slide list of a board
+
+- The button beside *Present* (or **Shift+F**) lists the frames as slides with small pictures. **Drag** one to set the order (or
+  Alt with ↑ ↓), **skip** one, or **rename** it (the name is the frame's title). The show and the PDF use that order; a board
+  where nobody set one is in reading order, as before.
+
+### Fixed: a busy local model is not called off
+
 - When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
   "not reachable" could stay for a minute, or until the page was opened again.
 

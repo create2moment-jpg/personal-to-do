@@ -3,6 +3,7 @@
  *  counts, so gaps (a copied or deleted item) do not matter. An arrow has no step of its own: it comes with the later of
  *  the items at its ends. A group comes as one, at the earliest step one of its items has
  *  (a placed drawing is not such a group: showing it box by box is what steps are for). */
+import { nextShown } from "./slideOrder";
 import { type Box, type BoardItem, bounds, center, inside, isBox, isPinned } from "./board";
 import { isLoose, loosePoint } from "./boardArrows";
 import { groupOf } from "./boardGroups";
@@ -253,25 +254,32 @@ export interface ShowAt {
 export type ShowMove = "next" | "back" | "nextSlide" | "prevSlide" | "home" | "end";
 
 /** Where a key or a click leads. `counts`: the steps of each slide. Going back to a slide shows it complete. */
-export function moveShow(at: ShowAt, counts: number[], move: ShowMove): ShowAt {
+/** `skip` says which slides are left out: moving goes past them (one that was opened on purpose is shown like any other). */
+export function moveShow(at: ShowAt, counts: number[], move: ShowMove, skip: readonly boolean[] = []): ShowAt {
   const last = Math.max(0, counts.length - 1);
+  const skips = counts.map((_, n) => !!skip[n]);
+  const after = (n: number) => nextShown(skips, n, 1);
+  const before = (n: number) => nextShown(skips, n, -1);
+  const first = after(-1) ?? 0;
+  const final = before(counts.length) ?? last;
   const slide = Math.min(at.slide, last);
   const count = counts[slide] ?? 0;
   const step = Math.min(at.step, count);
   const whole = (n: number) => ({ slide: n, step: counts[n] ?? 0 });
+  const [on, back] = [after(slide), before(slide)];
   switch (move) {
     case "next":
-      return step < count ? { slide, step: step + 1 } : slide < last ? { slide: slide + 1, step: 0 } : { slide, step };
+      return step < count ? { slide, step: step + 1 } : on !== null ? { slide: on, step: 0 } : { slide, step };
     case "back":
-      return step > 0 ? { slide, step: step - 1 } : slide > 0 ? whole(slide - 1) : { slide, step };
+      return step > 0 ? { slide, step: step - 1 } : back !== null ? whole(back) : { slide, step };
     case "nextSlide":
-      return slide < last ? { slide: slide + 1, step: 0 } : whole(last);
+      return on !== null ? { slide: on, step: 0 } : whole(slide);
     case "prevSlide":
-      return slide > 0 ? whole(slide - 1) : { slide: 0, step: 0 };
+      return back !== null ? whole(back) : { slide, step: 0 };
     case "home":
-      return { slide: 0, step: 0 };
+      return { slide: first, step: 0 };
     case "end":
-      return whole(last);
+      return whole(final);
   }
 }
 

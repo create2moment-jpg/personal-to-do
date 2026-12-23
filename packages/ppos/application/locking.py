@@ -111,6 +111,12 @@ class LockService:
         with self._state:
             return self._alive()
 
+    def used(self) -> None:
+        """Count a person's use as activity; a lock that has closed stays closed."""
+        with self._state:
+            if self._alive():
+                self._last_used = self._now()
+
     def key(self) -> bytes:
         """The data key, for a request that reads or changes locked content."""
         with self._state:

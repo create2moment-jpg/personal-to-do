@@ -105,6 +105,7 @@ export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / 
 import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint } from "./boardArrows";
 import { markIndent, markRoom, plainWords } from "./boardFormat";
 import { COLORS, FONTS } from "./textFormat";
+import { bySetOrder, isSkipped } from "./slideOrder";
 import { alignNow, boldWeight, EXPORT_FONT, fontOf, inFont, textLook, valignNow, type Fit, LINE_HEIGHT, type RichLine, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
 export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, alignOf, alignNow, defaultAlign, defaultValign, valignNow, fontOf, sizeOf, textLook, boldWeight, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
 
@@ -653,12 +654,13 @@ export function findItems(items: BoardItem[], refs: Record<string, CardRef>, que
   return items.filter((i) => i.kind !== "comment" && (itemText(i, refs).toLowerCase().includes(q) || (hasFormat(i) && plainWords(i.text).toLowerCase().includes(q)))).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-/** Frames in reading order (rows top to bottom, then left to right); a board without frames is one slide. */
-export function slides(items: BoardItem[]): (Box & { title: string; id: string | null })[] {
+/** The frames as slides: in the order set by hand (lib/slideOrder), else in reading order (rows top to bottom, then left to
+ *  right). A board without frames is one slide. */
+export function slides(items: BoardItem[]): (Box & { title: string; id: string | null; skip: boolean })[] {
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.y - b.y || a.x - b.x);
   if (!frames.length) {
     const bb = bounds(items);
-    return bb ? [{ ...bb, title: "", id: null }] : [];
+    return bb ? [{ ...bb, title: "", id: null, skip: false }] : [];
   }
   const rows: BoardItem[][] = [];
   for (const f of frames) {
@@ -667,7 +669,7 @@ export function slides(items: BoardItem[]): (Box & { title: string; id: string |
     if (row && f.y < row[0]!.y + row[0]!.h / 2) row.push(f);
     else rows.push([f]);
   }
-  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x)).map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, title: f.text, id: f.id }));
+  return bySetOrder(rows.flatMap((r) => r.sort((a, b) => a.x - b.x))).map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, title: f.text, id: f.id, skip: isSkipped(f) }));
 }
 
 /** What a slide shows: the frame plus its title above it (a frameless board has no title strip). */

@@ -10,7 +10,8 @@ import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
-import { EXPORTS } from "./tools";
+import { SlidesButton } from "./slides/SlidesPanel";
+import { EXPORTS, NOTES_EXPORT } from "./tools";
 import type { LoadedBoard } from "./types";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
@@ -59,6 +60,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
+  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
   const copyLink = async () => {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
@@ -84,7 +86,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       toast.error((e as Error).message);
     }
   };
-  const runExport = (fn: (typeof EXPORTS)[number][1]) => {
+  const runExport = (fn: (typeof exports)[number][1]) => {
     setExportOpen(false);
     askLeaving(() => void fn(items, refs, meta.title).catch((e: Error) => toast.error(`Export failed: ${e.message}`)));
   };
@@ -105,9 +107,10 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
           <Search /> <span className="lbl">Find</span>
         </button>
-        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, P for the pointer, B for a black screen, Esc to stop)" onClick={startPresent}>
+        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, B for a black screen, Esc to stop)" onClick={startPresent}>
           <Presentation /> <span className="lbl">Present</span>
         </button>
+        <SlidesButton board={board} />
         <IdeasButton board={board} />
         <DrawButton board={board} />
         <span className="board-wide">
@@ -138,7 +141,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
             </button>
             {exportOpen && (
               <div className="menu-pop" role="menu" aria-label="Export" onMouseLeave={() => setExportOpen(false)}>
-                {EXPORTS.map(([label, fn]) => (
+                {exports.map(([label, fn]) => (
                   <button key={label} role="menuitem" onClick={() => runExport(fn)}>
                     {label}
                   </button>
@@ -165,7 +168,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
                   ["Card", () => setCardPicker(true)],
                   [`Comments ${openCount}`, () => setCommentsPanel((o) => !o)],
                   ["Vote", toggleVoting],
-                  ...EXPORTS.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
+                  ...exports.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),
                   ["Delete board", removeBoard],
                 ] as const
               ).map(([label, fn]) => (

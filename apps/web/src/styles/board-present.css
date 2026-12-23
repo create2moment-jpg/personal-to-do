@@ -15,5 +15,12 @@
 :root[data-motion="reduced"] .b-come { animation: none; }
 /* in the dark a frame on screen is a quiet slide, a step above the background, not the grey card it is on the canvas */
 :root[data-theme="dark"] .board-shell.presenting .b-frame:not(.kanban) { background: color-mix(in srgb, var(--tint) 6%, var(--surface)); border-color: color-mix(in srgb, var(--tint) 18%, var(--border)); }
+/* zoom (double-click or Z): the board and the frame of the slide move together, calmly */
+.board-stage:has(.b-show.gliding) .board-world { transition: transform 0.38s ease; }
+.b-show.gliding .b-present-spot { transition: left 0.38s ease, top 0.38s ease, width 0.38s ease, height 0.38s ease; }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .board-stage:has(.b-show.gliding) .board-world, :root:not([data-motion="full"]) .b-show.gliding .b-present-spot { transition: none; }
+}
+:root[data-motion="reduced"] .board-stage:has(.b-show.gliding) .board-world, :root[data-motion="reduced"] .b-show.gliding .b-present-spot { transition: none; }
 /* B: black, above the slide, the pointer and the bar */
 .b-blackout { position: fixed; inset: 0; z-index: 60; background: #000; cursor: none; touch-action: none; }

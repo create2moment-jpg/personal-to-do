@@ -1,0 +1,62 @@
+/* ---- slides: the frames in their order, beside the board; all of them over a presentation; the presenter window */
+.b-slides ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.b-slide { display: grid; grid-template-columns: 1.6em 112px minmax(0, 1fr) auto; align-items: center; gap: 6px; border-block: 2px solid transparent; }
+.b-slide-no { font-size: 0.84rem; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+.b-slide-pic { all: unset; box-sizing: border-box; display: grid; place-items: center; height: 68px; border: 1px solid var(--border); border-radius: 6px; background: #fff; overflow: hidden; cursor: grab; touch-action: none; }
+.b-slide-pic:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.b-slide-pic img { max-width: 100%; max-height: 66px; pointer-events: none; }
+.b-slides ol.dragging .b-slide-pic { cursor: grabbing; }
+.b-slide-name { min-width: 0; width: 100%; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: 0.86rem; padding: 3px 5px; }
+.b-slide-name:hover { border-color: var(--border); }
+.b-slide-name:focus { border-color: var(--accent); background: var(--surface); }
+.b-slide.skipped .b-slide-pic img, .b-slide.skipped .b-slide-name { opacity: 0.45; }
+.b-slide.lifted { opacity: 0.5; }
+.b-slide.drop-before { border-top-color: var(--accent); }
+.b-slide.drop-after { border-bottom-color: var(--accent); }
+.board-shell.presenting .b-slides { display: none; }
+
+.b-allslides { position: absolute; inset: 0; z-index: 45; overflow: auto; background: var(--bg); padding: clamp(16px, 4vw, 56px) clamp(16px, 4vw, 56px) 90px; display: grid; cursor: default; }
+.b-allslides-grid { margin: auto; width: 100%; max-width: 1600px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); gap: 20px; align-content: center; }
+.b-allslide { all: unset; box-sizing: border-box; display: grid; gap: 6px; cursor: pointer; padding: 6px; border: 2px solid transparent; border-radius: 12px; }
+.b-allslide:hover { border-color: var(--border); }
+.b-allslide[aria-current] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.b-allslide:focus-visible { border-color: var(--accent); }
+.b-allslide-pic { display: grid; place-items: center; aspect-ratio: 16 / 10; background: #fff; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.b-allslide-pic img { max-width: 100%; max-height: 100%; }
+.b-allslide-name { font-size: 0.95rem; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-allslide.skipped { opacity: 0.45; }
+.b-allslide.skipped:is(:hover, :focus-visible) { opacity: 0.9; }
+.b-goto { position: absolute; z-index: 46; left: 50%; bottom: 64px; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-sm); font-size: 0.86rem; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* notes in the slide list */
+.b-slide-notes-toggle { position: relative; }
+.b-slide-notes-toggle.has::after { content: ""; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.b-slide { grid-template-columns: 1.6em 112px minmax(0, 1fr) auto auto; }
+.b-slide-notes { grid-column: 2 / -1; display: grid; gap: 2px; }
+.b-slide-notes .textarea { width: 100%; min-height: 7rem; resize: vertical; font-size: 0.86rem; }
+.b-slide-notes span { justify-self: end; font-size: 0.76rem; color: var(--text-3); font-variant-numeric: tabular-nums; }
+
+/* the presenter window */
+.b-presenter-root { height: 100vh; background: var(--bg); color: var(--text); }
+.b-presenter { box-sizing: border-box; height: 100%; padding: 16px 20px; display: grid; gap: 14px; grid-template: "head head" auto "now next" minmax(0, 1fr) "now notes" minmax(0, 1.4fr) "foot foot" auto / minmax(0, 1.5fr) minmax(0, 1fr); }
+.b-presenter header { grid-area: head; display: flex; align-items: baseline; gap: 20px; }
+.b-presenter-where { flex: 1; min-width: 0; font-size: 1.05rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-presenter-time { font-size: 1.8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.b-presenter-clock { font-size: 1.1rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.b-presenter section { min-height: 0; }
+.b-presenter section img { width: 100%; height: 100%; object-fit: contain; object-position: top left; background: transparent; }
+.b-presenter-now { grid-area: now; }
+.b-presenter-next { grid-area: next; display: flex; flex-direction: column; gap: 4px; opacity: 0.85; }
+.b-presenter-next h2 { margin: 0; font-size: 0.86rem; font-weight: 500; color: var(--text-3); }
+.b-presenter-next img { flex: 1; min-height: 0; }
+.b-presenter-notes { grid-area: notes; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.35rem; line-height: 1.55; border-top: 1px solid var(--border); padding-top: 10px; }
+.b-presenter footer { grid-area: foot; display: flex; align-items: center; gap: 10px; }
+@media (max-width: 700px) {
+  .b-presenter { grid-template: "head" auto "now" minmax(0, 1fr) "notes" minmax(0, 1.4fr) "foot" auto / minmax(0, 1fr); }
+  .b-presenter-next { display: none; }
+}
+
+/* the small slides are drawn as on paper (like the exports): in the dark they are turned down, so none of them glares */
+:root[data-theme="dark"] :is(.b-slide-pic img, .b-allslide-pic img, .b-presenter section img) { filter: brightness(0.82); }
+:root[data-theme="dark"] :is(.b-slide-pic, .b-allslide-pic) { background: #d1d1d1; }
+.b-presenter-lock { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }

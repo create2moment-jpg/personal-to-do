@@ -131,6 +131,14 @@ With a local model a line *Say what to draw* stands above the text; what the mod
 
 ## Presenting a board
 
+- Zoom into one item glides 0.38 s (board and slide frame together; none with reduced motion). The small slides are light like
+  the exports and turned down a little in the dark.
+- The presenter window: this slide large on the left, what comes next smaller above the notes, the time so far big, the clock quiet.
+  Notes are 1.35rem and scroll. Two buttons, Back and Next. Messages to the speaker are a small pill above the bar (toasts are
+  not shown on a slide).
+- All slides (G) covers the screen with the slides in their order; the current one has a soft accent rim, skipped ones are faded.
+- The slide list is a side panel like Ideas and Draw: one row per slide (number, small picture, name, an eye to skip it). The
+  picture is the drag handle; a skipped slide is faded and has "–" for a number.
 - Nothing of the editor on a slide: no dots, toolbars, pins, comments or toasts. What has not come yet is not in the page.
 - A step fades in over 0.28 s, only when going forwards; not with reduced motion. Going back is instant.
 - While an order is set, small accent numbers sit on the items' corners (constant screen size), "–" with a dashed ring for "always
