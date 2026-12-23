@@ -226,6 +226,7 @@ with a reason).
 | B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 | B-162 | Notes: clicking a picture that is already selected deselects it; the next click selects it again (appears to be the editor library's own behaviour) | 2026-12-23 | idea, priority 4 | Notes |
 | B-164 | Small ends of the small window and of text kept after a crash: an unlocked locked note in the small window does not follow changes made elsewhere; two crashed pages with the same text leave one copy too many; the locked panel does not say that text is waiting; the caret lands in the wrong place when text is added above and below at once | 2026-12-23 | open, priority 3 — from the review of B-156; no text is lost | Notes |
+| B-165 | With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy or backup is not removed at the next start (several installations may share that folder, so the clean-up must know which are its own) | 2026-12-23 | idea, priority 3 — found while finishing B-139; without that setting the clean-up works | Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
