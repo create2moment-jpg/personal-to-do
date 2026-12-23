@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: zoom into one item while presenting
+
+- **Double-click** an item, or point at it and press **Z**: the view glides to it. Again, **Esc** or a click goes back (no
+  movement with reduced motion). The first press of → while zoomed only goes back.
+
+### Fixed: the app's shortcuts stay out of a presentation
+
+- While a board is presented, **G then a letter**, **C**, **?** and **/** no longer act on the app behind the slides.
+
 ### Added: speaker notes and a presenter window
 
 - Write **notes** for a slide in the slide list (up to 4,000 characters; encrypted on a locked board like other text).

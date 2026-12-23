@@ -107,7 +107,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         <button className="btn sm ghost" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
           <Search /> <span className="lbl">Find</span>
         </button>
-        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, P for the pointer, Esc to stop)" onClick={startPresent}>
+        <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, G for all slides, Z to zoom, S for the presenter window, P for the pointer, Esc to stop)" onClick={startPresent}>
           <Presentation /> <span className="lbl">Present</span>
         </button>
         <SlidesButton board={board} />

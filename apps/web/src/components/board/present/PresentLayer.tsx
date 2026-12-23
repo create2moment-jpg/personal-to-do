@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { slideArea } from "../../../lib/board";
-import { framesOfItems } from "../../../lib/boardSteps";
+import { framesOfItems, notYet } from "../../../lib/boardSteps";
+import { itemAt } from "../../../lib/slideZoom";
 import { nextShown, slideNumbers } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
@@ -17,10 +18,11 @@ const IDLE_MS = 3000;
 /** P held longer than this and let go: the pointer goes again. A short press keeps it on. */
 const HOLD_P_MS = 350;
 const SWIPE = 60;
+const DOUBLE_MS = 260;
 
 /** What lies over a slide while presenting: everything outside it covered, clicks and swipes, the pointer and the bar. */
 export function PresentLayer({ board }: { board: LoadedBoard }) {
-  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent, overview, setOverview, typed, type, presenter, keepPresenter, openPresenter, notice, meta } = board;
+  const { items, presenting, show, stepCounts, slideList, vp, present, stopPresent, overview, setOverview, typed, type, presenter, keepPresenter, openPresenter, notice, meta, zoomed, zoomTo, gliding, toWorld } = board;
   // pictures of a later step are fetched when the slide opens, so they are there with their click
   const frameId = presenting === null ? null : (slideList[presenting]?.id ?? null);
   const places = frameId ? framesOfItems(items) : null;
@@ -75,18 +77,61 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
     };
   }, []);
 
+  const tap = (back: boolean) => present(back ? "back" : "next");
+  /** The item of the slide at a point of the screen, if it has been shown. */
+  const under = (x: number, y: number) => {
+    const slide = presenting === null ? undefined : slideList[presenting];
+    if (!slide || !show) return null;
+    const { hidden } = notYet(items, slideList.map((s) => s.id), presenting!, show.step);
+    const at = toWorld(x, y);
+    return itemAt(items, hidden, slide, at.x, at.y);
+  };
+  // Z: in on what the mouse is on, and back
+  const zoomKey = useRef<() => void>(() => undefined);
+  zoomKey.current = () => {
+    if (zoomed) return zoomTo(null);
+    const item = mouse.current && !overview ? under(mouse.current.x, mouse.current.y) : null;
+    if (item) zoomTo(item.id);
+  };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== "z" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      zoomKey.current();
+    };
+    window.addEventListener("keydown", down);
+    return () => window.removeEventListener("keydown", down);
+  }, []);
+  /** A click on an item waits a moment for a second one (zoom); anywhere else it moves on at once. */
+  const waiting = useRef<ReturnType<typeof setTimeout>>();
+  const backAt = useRef(0);
+  const advance = useRef(tap);
+  advance.current = tap;
+  useEffect(() => () => clearTimeout(waiting.current), []);
+  const click = (e: React.MouseEvent) => {
+    clearTimeout(waiting.current);
+    if (zoomed) {
+      backAt.current = performance.now();
+      return zoomTo(null);
+    }
+    if (e.detail > 1 && performance.now() - backAt.current < 500) return; // the rest of the double click that came back
+    const item = e.shiftKey ? null : under(e.clientX, e.clientY);
+    if (!item) return advance.current(e.shiftKey);
+    if (e.detail === 2) zoomTo(item.id);
+    else waiting.current = setTimeout(() => advance.current(false), DOUBLE_MS);
+  };
+
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const swiped = useRef(false);
   if (presenting === null) return null;
   const slide = slideList[presenting];
   const count = stepCounts[presenting] ?? 0;
   const step = Math.min(show?.step ?? 0, count);
-  const tap = (back: boolean) => present(back ? "back" : "next");
   const skip = slideList.map((s) => s.skip);
   const numbers = slideNumbers(skip);
   const number = numbers[presenting] ?? null;
   return (
-    <div className={cx("b-show", idle && "idle")}>
+    <div className={cx("b-show", idle && "idle", gliding && "gliding")}>
       {slide && (
         <div
           className="b-present-spot"
@@ -117,7 +162,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onDoubleClick={(e) => e.stopPropagation()}
         onClick={(e) => {
           type("");
-          if (!swiped.current) tap(e.shiftKey);
+          if (!swiped.current) click(e);
         }}
       />
       {pointer && !overview && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}

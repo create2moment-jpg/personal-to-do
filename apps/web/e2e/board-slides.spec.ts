@@ -142,6 +142,15 @@ test("while presenting: G shows all slides, a click goes there, a skipped one op
   await page.keyboard.press("Escape");
   await expect(all).toBeHidden();
   await expect(bar).toBeVisible(); // Escape closed the grid, not the show
+  // the app's own "G then a letter" does not take the slides to another screen
+  await page.keyboard.press("g");
+  await page.keyboard.press("g");
+  const opening = page.waitForEvent("popup");
+  await page.keyboard.press("s");
+  await opening;
+  await page.keyboard.press("c");
+  await expect(bar).toBeVisible();
+  expect(page.url()).toContain("#/boards/");
 });
 
 const NOTES = "Start with the number: forty";
@@ -280,4 +289,72 @@ test("notes leave a board only when asked: PDF with notes by choice, none from a
   await page.keyboard.press("Control+v");
   await expect.poll(async () => (await load(request, other.id)).filter((i) => i.kind === "frame").length).toBe(4);
   expect(JSON.stringify(await load(request, other.id))).not.toContain("forty");
+});
+
+test("zoom while presenting: double-click or Z on an item, again or Esc goes back; no movement with reduced motion", async ({ page, request }) => {
+  const { id, t } = await three(request);
+  await page.goto(`/#/boards/${id}`);
+  await page.locator(".board-world .b-shape").first().waitFor();
+  const bar = await startShow(page);
+  const item = page.locator(`[data-item="x${t}"]`);
+  const size = async () => Math.round((await item.boundingBox())!.width);
+  await expect.poll(size).toBeGreaterThan(160);
+  const normal = await size();
+  const middle = async () => {
+    const b = (await item.boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  let at = await middle();
+  await page.mouse.dblclick(at.x, at.y);
+  await expect.poll(size).toBeGreaterThan(normal * 1.4);
+  await expect(bar).toContainText("1 / 3 · Alpha"); // the two clicks did not move the show on
+  await expect(page.locator(".b-show")).not.toHaveClass(/gliding/);
+  at = await middle();
+  await page.mouse.dblclick(at.x, at.y);
+  await expect.poll(size).toBe(normal);
+  await page.waitForTimeout(600);
+  await expect.poll(size).toBe(normal); // the second click of the pair did not go in again
+  await expect(bar).toContainText("1 / 3 · Alpha");
+
+  at = await middle();
+  await page.mouse.move(at.x, at.y);
+  await page.keyboard.press("z");
+  await expect.poll(size).toBeGreaterThan(normal * 1.4);
+  await page.keyboard.press("Escape");
+  await expect.poll(size).toBe(normal);
+  await expect(bar).toBeVisible();
+  await page.keyboard.press("z");
+  await expect.poll(size).toBeGreaterThan(normal * 1.4);
+  await page.keyboard.press("ArrowRight"); // back first, the next press moves on
+  await expect.poll(size).toBe(normal);
+  await expect(bar).toContainText("1 / 3 · Alpha");
+  // in full screen the browser takes Esc for itself: leaving it while zoomed goes back, and the show stays
+  await page.mouse.move((await middle()).x, (await middle()).y);
+  await page.keyboard.press("f");
+  await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+  await page.keyboard.press("z");
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.locator(".b-goto")).toContainText("Press F for full screen again");
+  await expect(bar).toBeVisible();
+  await page.waitForTimeout(500);
+  // one click on an item still moves on, a moment later
+  at = await middle();
+  await page.mouse.click(at.x, at.y);
+  await expect(bar).toContainText("2 / 3 · Beta");
+
+  // the glide is there normally and not with reduced motion
+  const glide = () =>
+    page.evaluate(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "z" }));
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      return getComputedStyle(document.querySelector(".board-world")!).transitionDuration;
+    });
+  const inBeta = (await page.locator(`[data-item="y${t}"]`).boundingBox())!;
+  await page.mouse.move(inBeta.x + 20, inBeta.y + 20);
+  expect(await glide()).toBe("0.38s");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => (document.documentElement.dataset.motion = "reduced"));
+  await page.waitForTimeout(600);
+  await page.mouse.move(inBeta.x + 20, inBeta.y + 20);
+  expect(parseFloat(await glide())).toBeLessThan(0.01);
 });

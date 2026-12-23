@@ -55,3 +55,7 @@
   .b-presenter { grid-template: "head" auto "now" minmax(0, 1fr) "notes" minmax(0, 1.4fr) "foot" auto / minmax(0, 1fr); }
   .b-presenter-next { display: none; }
 }
+
+/* the small slides are drawn as on paper (like the exports): in the dark they are turned down, so none of them glares */
+:root[data-theme="dark"] :is(.b-slide-pic img, .b-allslide-pic img, .b-presenter section img) { filter: brightness(0.82); }
+:root[data-theme="dark"] :is(.b-slide-pic, .b-allslide-pic) { background: #d1d1d1; }

@@ -208,6 +208,8 @@ export function App() {
         }
         return;
       }
+      // while presenting, the plain keys are the show's (G is its grid: "G then S" must not leave for another screen)
+      if (document.querySelector(".board-shell.presenting")) return;
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
       // "[" also on keyboards where it needs AltGr (German, ...): there Ctrl+Alt (or the AltGraph state) is held
       const bracket = e.key === "[" && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey));

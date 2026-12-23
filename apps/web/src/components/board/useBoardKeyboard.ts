@@ -13,7 +13,7 @@ import { boardClip, boardClipFrom, boardClipLocked } from "./useBoardState";
 export function useBoardKeyboard(board: WithGestures) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, openPresenter, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -32,6 +32,7 @@ export function useBoardKeyboard(board: WithGestures) {
         else if (typed && e.key === "Enter") goToTyped();
         else if (typed && e.key === "Backspace") type(typed.slice(0, -1));
         else if (typed && e.key === "Escape") type("");
+        else if (zoomedRef.current && e.key === "Escape") zoomTo(null);
         else if (e.key.toLowerCase() === "g") setOverview((o) => !o);
         else if (e.key.toLowerCase() === "s") openPresenter();
         else if (e.key.toLowerCase() === "f") void (!document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined));

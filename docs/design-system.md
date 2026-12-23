@@ -123,6 +123,8 @@ Drawn boxes are blue, decisions yellow, round ends green.
 
 ## Presenting a board
 
+- Zoom into one item glides 0.38 s (board and slide frame together; none with reduced motion). The small slides are light like
+  the exports and turned down a little in the dark.
 - The presenter window: this slide large on the left, what comes next smaller above the notes, the time so far big, the clock quiet.
   Notes are 1.35rem and scroll. Two buttons, Back and Next. Messages to the speaker are a small pill above the bar (toasts are
   not shown on a slide).
