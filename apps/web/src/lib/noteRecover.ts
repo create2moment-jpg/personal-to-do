@@ -45,3 +45,12 @@ export function planRecovery(entry: OutboxEntry, stored: StoredNote, saverHasTex
   if (based && !saverHasText) return queue({ ...write, body: pending.body });
   return { kind: "copy", body: pending.body, ...(Object.keys({ ...write, ...ask }).length ? { ask: { ...write, ...ask } } : {}) };
 }
+
+/**
+ * The same text is already on its way into the note (two pages that crashed with it): no copy of it is needed. The
+ * entry goes once that save is through.
+ */
+export function onItsWay(pending: Changes, unsaved: Changes): boolean {
+  const fields = Object.keys(pending) as (keyof Changes)[];
+  return fields.length > 0 && fields.every((f) => unsaved[f] !== undefined && (f === "body" ? sameText(unsaved.body, pending.body) : JSON.stringify(unsaved[f]) === JSON.stringify(pending[f])));
+}

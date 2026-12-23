@@ -30,7 +30,7 @@ import { BookTrashButton } from "../components/bookTrash";
 import { Dialog, EmptyState, Sheet } from "../components/primitives";
 import { api, ApiError } from "../lib/api";
 import { askOlder } from "../lib/askOlder";
-import { planRecovery } from "../lib/noteRecover";
+import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { adopt, allSavers, type Changes, claimOutboxes, clearOutbox, describeSaveError, followServer, hookUnload, NoteSaver, type OutboxEntry, peekOutboxes, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
 import { afterComposition, replaceFocusedText } from "../lib/takeover";
@@ -717,7 +717,8 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         const save = (c: Changes, rev: number) => api.updateNode(pageId, { ...(c as Partial<Page>), base_rev: rev }).then(() => void qc.invalidateQueries({ queryKey: ["page", pageId] }));
         askOlder(r, saverKey, page, plan.ask, { read: () => api.node(pageId), save }, (c) => c.title !== undefined && setTitle(c.title));
       };
-      if (plan.kind === "drop") settled();
+      if (plan.kind === "copy" && onItsWay(r.entry.pending, saver.unsaved)) saver.whenSaved(r.done);
+      else if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
         settled();
         saver.setRev(page.rev, page.body);
@@ -730,7 +731,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       } else {
         // the entry is only removed once the copy is stored; until then it is retried (and the page says so instead of "Saved")
         void keepUntilStored({
-          id: `recover:${r.key}`,
+          id: `recover:${copyKey(saverKey, plan.body)}`, // two pages that left the same text make one copy
           scope: saverKey,
           what: "a new page",
           create: () => api.createNode({ book_id: page.book_id, kind: "page", title: page.title, copy_label: "unsaved copy", parent_id: page.parent_id, body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) }),
@@ -738,7 +739,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
           if (!stored) return r.release();
           settled();
           changedRef.current();
-          toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { duration: 10_000 });
+          toast.warning(`“${page.title}” changed after you left; the text you typed was kept as a new page`, { id: `recovered:${copyKey(saverKey, plan.body)}`, duration: 10_000 });
         });
       }
     }

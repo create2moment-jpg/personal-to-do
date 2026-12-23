@@ -260,3 +260,14 @@ def test_a_closed_locked_note_is_never_offered_or_written(client: TestClient) ->
     seen = plan(client, ">Salary: more")
     assert (seen["status"], seen["headings"]) == ("locked", [])
     assert client.post("/api/note-lines", json={"text": ">Salary: more"}).status_code == 423
+
+
+def test_a_kept_line_can_ask_whether_it_arrived(client: TestClient) -> None:
+    client.post("/api/notes", json={"title": "Arrival"})
+    ask = {"key": "arrived-key-1", "text": ">Arrival: once"}
+    sent = lambda: client.post("/api/note-lines/sent", json=ask).json()["arrived"]  # noqa: E731
+    assert not sent()
+    assert client.post("/api/note-lines", json=ask).status_code == 201
+    assert sent()
+    ask["text"] = ">Arrival: other words"
+    assert not sent()

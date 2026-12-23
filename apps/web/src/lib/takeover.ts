@@ -57,12 +57,43 @@ function mapped(pos: number, start: number, oldEnd: number, newEnd: number): num
   return Math.min(pos, newEnd);
 }
 
-export function moveCaret(old: string, next: string, pos: number): number {
+function spanCaret(old: string, next: string, pos: number): number {
   let a = 0;
   while (a < old.length && a < next.length && old[a] === next[a]) a++;
   let z = 0;
   while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++;
   return mapped(pos, a, old.length - z, next.length - z);
+}
+
+/**
+ * The caret of a text box whose text changes from `old` to `next`: beside the words it was beside. By what changed
+ * around it, and, when lines were added both above and below it, by the line it was in among the lines that stayed.
+ */
+export function moveCaret(old: string, next: string, pos: number): number {
+  if (!old) return next.length; // a box that was empty: at the end, as when it is opened
+  const guess = spanCaret(old, next, pos);
+  const start = old.slice(0, pos).lastIndexOf("\n") + 1;
+  const [was, now] = [old.split("\n"), next.split("\n")];
+  const at = sameLine(was, now, old.slice(0, start).split("\n").length - 1);
+  if (at === undefined) return guess; // the line itself changed
+  return now.slice(0, at).reduce((n, l) => n + l.length + 1, 0) + pos - start;
+}
+
+/** Where line `k` of `was` is in `now`, keeping the longest run of lines that stayed in their order. */
+function sameLine(was: string[], now: string[], k: number): number | undefined {
+  const [n, m] = [was.length, now.length];
+  if (n * m > 4_000_000) return undefined; // too long to compare at every change
+  const kept = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) kept[i]![j] = was[i] === now[j] ? kept[i + 1]![j + 1]! + 1 : Math.max(kept[i + 1]![j]!, kept[i]![j + 1]!);
+  for (let i = 0, j = 0; i <= k && j < m; ) {
+    if (was[i] === now[j]) {
+      if (i === k) return j;
+      i++;
+      j++;
+    } else if (kept[i + 1]![j]! >= kept[i]![j + 1]!) i++;
+    else j++;
+  }
+  return undefined;
 }
 
 /** A controlled input or textarea that is about to get `next`: set it now and put the caret back beside its words. */
@@ -124,8 +155,8 @@ export function typedOnto(base: string, mine: string, theirs: string): string {
   const typed = ends(base, mine);
   const other = ends(base, theirs);
   const clash = typed.from < other.oldEnd && other.from < typed.oldEnd;
-  // text added right where the typing replaces something (´ becomes é) goes before it: `moveCaret` would stay in front of it
-  const from = !clash && other.oldEnd <= typed.from ? typed.from + theirs.length - base.length : moveCaret(base, theirs, typed.from);
+  // text added right where the typing replaces something (´ becomes é) goes before it: `spanCaret` would stay in front of it
+  const from = !clash && other.oldEnd <= typed.from ? typed.from + theirs.length - base.length : spanCaret(base, theirs, typed.from);
   const to = clash ? from : from + (typed.oldEnd - typed.from);
   return theirs.slice(0, from) + mine.slice(typed.from, typed.newEnd) + theirs.slice(to);
 }

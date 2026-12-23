@@ -293,6 +293,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 version=__version__,
                 schema_version=0,
                 data_dir=str(settings.local_data_dir),
+                workspace=ws.install_id,
                 demo=False,
                 ai={"enabled": False, "provider": "none", "note": ""},
                 restore_epoch=maintenance.epoch,
@@ -316,6 +317,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             version=__version__,
             schema_version=version,
             data_dir=str(settings.local_data_dir),
+            workspace=ws.install_id,
             demo=(settings.local_data_dir / "DEMO").exists(),
             ai={
                 "enabled": settings.llm_provider != "none",

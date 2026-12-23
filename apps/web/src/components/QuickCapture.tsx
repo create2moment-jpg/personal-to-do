@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { randomId } from "../lib/noteSaver";
+import { keep } from "../lib/captureKept";
 import { invalidateTasks, invalidateTime } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
@@ -15,8 +16,9 @@ import { imageFiles } from "../lib/noteImages";
 import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
-import { whereText } from "../lib/noteLine";
-import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { isNoteLine, whereText } from "../lib/noteLine";
+import { handedTo, hidden, holdRefused, type Line, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
 import { spaced } from "../lib/speaking";
@@ -116,14 +118,37 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   }, [text]);
 
   const giveBack = useGiveBack(text, setText);
-  const lost = useRef<{ text: string; own: string | null; key: string } | null>(null);
   const boxNow = useRef(text);
   boxNow.current = text;
   const ui = useUi();
   const mounted = useRef(true);
   const openNow = useRef(open);
   openNow.current = open;
-  const held = useRef<Line | null>(null); // the refused line that is in this box, with its key
+  const held = useRef<Line | null>(null); // the line in this box that was sent before, with its key
+  const original = useRef<Line | null>(null); // that line as the box was given it: typed back, it keeps its key
+  const take = (l: Line) => {
+    held.current = original.current = l;
+  };
+  // the lock closed: words for a locked note leave the box, and wait in a message
+  const hideNow = useRef(() => {});
+  hideNow.current = () => {
+    const value = boxNow.current;
+    if (!value || !(held.current?.secret || (line.on && line.current?.locked))) return;
+    const away = held.current?.text === value ? held.current : newLine(value);
+    away.secret = true;
+    held.current = original.current = null;
+    holdRefused(away);
+    boxNow.current = "";
+    setText("");
+    hidden(away, () => {
+      if (mounted.current && openNow.current && !boxNow.current) {
+        boxNow.current = away.text;
+        take(away);
+        setText(away.text);
+      } else offer(away, `Not added: “${away.text.slice(0, 200)}”`, () => ui.openCapture(away.text));
+    });
+  };
+  useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && hideNow.current())), []);
   const release = () => {
     if (held.current) letGo(held.current);
     held.current = null;
@@ -133,13 +158,18 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     mounted.current = true;
-    held.current = handedTo(initial ?? "") ?? held.current;
+    const back = handedTo(initial ?? "");
+    if (back) {
+      take(back);
+      setBefore(back.own ?? null);
+    }
     const close = openBox((l) => {
       if (!mounted.current || !openNow.current || boxNow.current) return false;
       boxNow.current = l.text;
-      held.current = l;
+      take(l);
       holdRefused(l);
       setText(l.text);
+      setBefore(l.own ?? null);
       return true;
     });
     return () => {
@@ -159,7 +189,8 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     const seen = line.seen;
     // a refused line sent again keeps its key; words typed anew are a new line
     const sent = held.current?.text === typed ? held.current : newLine(typed);
-    release();
+    if (held.current && held.current !== sent) letGo(held.current);
+    held.current = original.current = null;
     // the box clears at once, so the next line can be typed; this one is asked about and written in turn
     boxNow.current = "";
     setText("");
@@ -193,19 +224,24 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     setBefore(null);
     setAiWarning(null);
     const putBack = giveBack(typed);
-    const key = lost.current?.text === typed && lost.current.own === own ? lost.current.key : randomId(); // a try whose answer was lost is not made twice
-    lost.current = null;
+    // sent again as it was (a try whose answer was lost) it keeps its key, and is not made twice
+    const was = held.current;
+    const sending: Line = was && was.text === typed && (was.own ?? null) === own ? was : { text: typed, own, key: randomId() };
+    if (was && was !== sending) letGo(was);
+    held.current = original.current = null;
+    keep(sending);
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), (lost.current = { text: typed, own, key }), true),
+      putBack: () => putBack() && (setBefore(own), take(sending), true),
       save: async () => {
         const send = (k: string) => api.capture(typed, { ...(own ? { original: own } : {}), client_key: k });
-        const r = await send(key).catch((e: unknown) => {
+        const r = await send(sending.key).catch((e: unknown) => {
           const again = () => void send(randomId()).then(() => (invalidateTasks(qc), invalidateTime(qc), qc.invalidateQueries({ queryKey: ["notes"] })), (err: unknown) => toast.error(errorText(err)));
           if (deletedSince(e, typed, again)) return null;
           throw e;
         });
+        letGo(sending);
         if (!r) return; // your own words are kept with what is created
         const label = r.series
           ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
@@ -257,8 +293,29 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           placeholder="Capture a task, idea:, note:, call: or meeting: …"
           aria-label="Capture text"
           onChange={(e) => {
-            setText(e.target.value);
-            if (held.current && e.target.value !== held.current.text) release(); // changed or cleared: no longer that line
+            const value = e.target.value;
+            setText(value);
+            const was = held.current;
+            const first = original.current;
+            if (first && value === first.text && before === (first.own ?? null)) {
+              // typed back to what it was: the same line, so it is not made twice
+              if (was !== first) {
+                release();
+                if (!first.note && !isNoteLine(value)) keep(first);
+                held.current = first;
+              }
+            } else if (was && value !== was.text) {
+              // cleared: thrown away. A capture changed: kept in its place. A line for a note is not stored before its
+              // note is known not to be locked: what was kept before stays until this one is sent or thrown away
+              if (!value) {
+                release();
+                original.current = null;
+              }
+              else if (!isNoteLine(value) && !isNoteLine(was.text)) {
+                release();
+                keep((held.current = { text: value, key: randomId(), own: was.own }));
+              }
+            }
             if (before !== null && e.target.value === "") setBefore(null);
           }}
           onKeyDown={(e) => {
