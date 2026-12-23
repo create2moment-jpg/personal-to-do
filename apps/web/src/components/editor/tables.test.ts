@@ -4,9 +4,9 @@ import { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
 import { afterEach, describe, expect, it } from "vitest";
 import { guardMarkdown } from "../../lib/noteGuard";
-import { noteExtensions } from "../../lib/noteMarkdown";
+import { noteExtensions, writeNote } from "../../lib/noteMarkdown";
 import { noteTools } from "./noteTools";
-import { change } from "./tableActions";
+import { change, tableActions } from "./tableActions";
 import * as T from "./tableModel";
 import { cleanTables, parseTsv, toTsv } from "./tablePaste";
 
@@ -214,4 +214,39 @@ it("a table of 200 rows is changed quickly", () => {
   const t = performance.now();
   act(e, "r100", (g) => T.sortRows(g, 1, 1));
   expect(performance.now() - t).toBeLessThan(3000);
+});
+
+it("after every table action the note is written the same with and without the writer's memory", () => {
+  const e = open('Intro\n\n| **a** (x) | n \\| m | <span style="color: crimson">c</span> |\n| :--- | ---: | --- |\n| x<br>y | 2 | ***t*** (u) |\n| [[L\\|al]] | 10 | z |\n| x<br>y | 2 | ***t*** (u) |\n\n> [!tip] Tip\n> | q | r |\n> | --- | --- |\n> | s | t |');
+  const { serializer } = (e.storage as unknown as { markdown: { serializer: Parameters<typeof writeNote>[0] } }).markdown;
+  const same = (what: string) => {
+    expect(md(e), what).toBe(writeNote(serializer, e.state.doc, null).trimEnd());
+    expect(md(open(md(e))), what).toBe(md(e));
+  };
+  same("as opened");
+  expect(md(e)).not.toContain("ppos-raw");
+  expect(e.view.dom.querySelectorAll("table").length, "both tables are tables").toBe(2);
+  const cells = () => {
+    const out: number[] = [];
+    e.state.doc.descendants((n, pos) => void (/^table(Cell|Header)$/.test(n.type.name) && out.push(pos)));
+    return out;
+  };
+  let seed = 7;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const ids = new Set<string>();
+  for (let i = 0; i < 160; i++) {
+    const all = cells();
+    if (!all.length) break;
+    e.commands.setTextSelection(all[random(all.length)]! + 2);
+    const table = T.tableAt(e.state)!;
+    const grid = T.gridOf(table.node);
+    const list = tableActions(e, table).filter((a) => !a.disabled && a.id !== "delete" && !(a.id.endsWith("delete") && (grid.length < 3 || T.widthOf(grid) < 3)) && !(/^(row|col)-(above|below|left|right|copy)$/.test(a.id) && grid.length * T.widthOf(grid) > 40));
+    const action = list[random(list.length)]!;
+    action.run();
+    ids.add(action.id);
+    if (i % 7 === 0) e.commands.insertContent({ type: "text", text: "k" });
+    if (i % 23 === 0) e.commands.undo();
+    same(`${i}: ${action.id}`);
+  }
+  expect(ids.size).toBeGreaterThan(14);
 });

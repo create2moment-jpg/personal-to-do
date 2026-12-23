@@ -1,5 +1,6 @@
 /* Tables of a note (B-152): as wide as their text, scrolling inside the note; quiet handles at the one in use. */
-.ProseMirror table { display: block; width: fit-content; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; }
+/* the room under a table belongs to its "+": it never lies on the next line */
+.ProseMirror table { display: block; width: fit-content; max-width: 100%; margin-bottom: 1.1429rem; overflow-x: auto; overscroll-behavior-x: contain; }
 .ProseMirror td > p, .ProseMirror th > p { min-width: 4.5rem; max-width: 26rem; margin: 0; overflow-wrap: break-word; }
 .ProseMirror .selectedCell { background: var(--accent-soft); }
 .ProseMirror table.ProseMirror-selectednode { outline: 2px solid var(--accent); }
@@ -13,14 +14,15 @@
 .nt-add { border-color: var(--border); border-radius: var(--radius-xs, 5px); background: var(--bg-sunken); opacity: 0.75; }
 .nt-add:hover, .nt-add:focus-visible { opacity: 1; }
 .nt-add-col { width: 1rem; }
-.nt-add-row { height: 1rem; }
+.nt-add-row { height: 0.8571rem; }
 .nt-menu .nt-tick { margin-left: auto; }
 
 @media (hover: none), (pointer: coarse) {
   .nt-col { height: 1.2857rem; width: 2.5714rem; }
   .nt-row { width: 1.2857rem; height: 2.5714rem; }
   .nt-add-col { width: 1.1429rem; }
-  .nt-add-row { height: 1.7143rem; }
+  .nt-add-row { height: 1.5rem; }
+  .ProseMirror table { margin-bottom: 1.7143rem; }
 }
 @media print {
   .ProseMirror table { display: table; overflow: visible; }

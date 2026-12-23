@@ -55,10 +55,10 @@ test("tables: handles and menus, keys, Ctrl+K, one Undo, and nothing saved for l
   await expect(table.getByRole("cell", { name: "apples" })).toBeVisible();
   await page.keyboard.press("Tab");
   await page.keyboard.type("x");
-  await expect.poll(() => bodyOf(request, n.id)).toContain("| apples | 9x |");
+  await expect.poll(() => bodyOf(request, n.id)).toContain("| apples | x |"); // Tab selects the next cell, as in a sheet;
 
   // a cell selection is copied as tab-separated text and as a table
-  await table.getByRole("cell", { name: "Name" }).click();
+  await table.locator("th").first().click();
   await table.getByRole("cell", { name: "10" }).click({ modifiers: ["Shift"] });
   const copied = await page.evaluate(() => {
     const data = new DataTransfer();

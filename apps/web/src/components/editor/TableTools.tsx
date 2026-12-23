@@ -11,6 +11,8 @@ import * as T from "./tableModel";
 
 interface Spot {
   cell: HTMLTableCellElement;
+  /** Its column and row, counted as the handles name them. Read when measured: the cell may be gone by the next render. */
+  at: { col: number; row: number };
   table: { left: number; top: number; width: number; height: number };
   /** The column's and the row's handle: null while that part is scrolled out of sight. */
   col: number | null;
@@ -52,11 +54,12 @@ export function TableTools({ editor, wrap, quiet }: { editor: Editor; wrap: Reac
     const right = Math.min(t.right, t.left + (table.scrollWidth || t.width));
     const next: Spot = {
       cell,
+      at: { col: cell.cellIndex + 1, row: (cell.parentElement as HTMLTableRowElement).sectionRowIndex },
       table: { left: Math.round(t.left - box.left), top: Math.round(t.top - box.top), width: Math.round(right - t.left), height: Math.round(t.height) },
       col: mid > t.left && mid < t.right ? Math.round(mid - box.left) : null,
       row: Math.round((c.top + c.bottom) / 2 - box.top),
     };
-    setSpot((s) => (s && s.cell === next.cell && s.col === next.col && s.row === next.row && JSON.stringify(s.table) === JSON.stringify(next.table) ? s : next));
+    setSpot((s) => (s && s.cell === next.cell && s.at.col === next.at.col && s.at.row === next.at.row && s.col === next.col && s.row === next.row && JSON.stringify(s.table) === JSON.stringify(next.table) ? s : next));
   }, [editor, wrap, cellOfCursor]);
 
   useEffect(() => {
@@ -159,8 +162,8 @@ export function TableTools({ editor, wrap, quiet }: { editor: Editor; wrap: Reac
       {child}
     </button>
   );
-  const column = spot ? spot.cell.cellIndex + 1 : 0;
-  const line = spot ? (spot.cell.parentElement as HTMLTableRowElement).sectionRowIndex : 0;
+  const column = spot?.at.col ?? 0;
+  const line = spot?.at.row ?? 0;
 
   return (
     <>
