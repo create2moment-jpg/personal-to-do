@@ -384,6 +384,16 @@ export interface BurndownPointOut {
   scope_minutes: number;
 }
 
+export interface CalendarImportOut {
+  id: string;
+  filename: string;
+  imported_at: string;
+  window_start: string;
+  window_end: string;
+  events: number;
+  series: number;
+}
+
 export interface CallCreate {
   title?: string;
   people?: string[];
@@ -431,6 +441,13 @@ export interface CapturePreviewOut {
   repeat: string | null;
   unparsed: string[];
   warnings: string[];
+}
+
+export interface CaptureReadByAiOut {
+  line: string;
+  model: string;
+  preview: CapturePreviewOut;
+  warning?: string | null;
 }
 
 export interface CaptureRequest {
@@ -699,6 +716,30 @@ export interface DatesParseRequest {
   texts: string[];
 }
 
+export interface DayMarksOut {
+  day: string;
+  meetings: number;
+  planned: number;
+  due: number;
+  done: number;
+}
+
+export interface DayReviewDraftOut {
+  completed: string[];
+  unfinished: string;
+  blockers: string;
+  tomorrow_first_task: string;
+}
+
+export interface DayRolledOut {
+  target: string;
+  tasks: TaskOut[];
+  moved: number;
+  held: number;
+  past_due: number;
+  undo: UndoRecordOut[];
+}
+
 export interface DayTimeOut {
   day: string;
   work_minutes: number;
@@ -848,6 +889,21 @@ export interface EntryIn {
 
 export type EntryKind = "login" | "key" | "note";
 
+export interface EstimateStampOut {
+  id: string;
+  stamp: string;
+}
+
+export interface EstimatesGivenOut {
+  minutes: number;
+  ids: string[];
+  items: EstimateStampOut[];
+}
+
+export interface EstimatesUndoneOut {
+  restored: number;
+}
+
 export interface Expect {
   expected_rev?: number | null;
   expected_stamp?: string | null;
@@ -961,6 +1017,10 @@ export interface FilterModel {
   date_range?: string | null;
   date_from?: string | null;
   date_to?: string | null;
+}
+
+export interface ForgottenOut {
+  undo: string;
 }
 
 export interface FoundBoard {
@@ -2060,6 +2120,11 @@ export interface ProgressOut {
   total: number;
 }
 
+export interface ProjectCountsOut {
+  open: number;
+  done: number;
+}
+
 export interface ProjectCreate {
   name: string;
   description?: string;
@@ -2258,6 +2323,11 @@ export interface RollOverUndoRequest {
   items: (Record<string, unknown>)[];
 }
 
+export interface RollOverUndoneOut {
+  restored: number;
+  skipped: number;
+}
+
 export interface RollupOut {
   total: number;
   done: number;
@@ -2298,6 +2368,13 @@ export interface RunOut {
   notes: string[];
   status: "proposed" | "applied" | "dismissed";
   applied_at: string | null;
+}
+
+export interface ScheduledOut {
+  meeting?: MeetingOut | null;
+  series_key?: string | null;
+  cadence?: string | null;
+  title?: string | null;
 }
 
 export interface SchemasScheduleIn {
@@ -2373,6 +2450,11 @@ export interface SecretsVaultUnlockIn {
   open_anyway?: boolean;
 }
 
+export interface SeriesEndedOut {
+  removed: number;
+  kept: number;
+}
+
 export interface SeriesOut {
   series_key: string;
   title: string;
@@ -2403,12 +2485,24 @@ export interface SeriesPlanPatch {
   kind?: string | null;
 }
 
+export interface SeriesPlanSavedOut {
+  series_key: string;
+  cadence: string;
+  title: string;
+  kept: number;
+}
+
 export interface SeriesRankOut {
   series_key: string;
   title: string;
   minutes: number;
   count: number;
   rating: number | null;
+}
+
+export interface SeriesSavedOut {
+  series_key: string;
+  default_status: string;
 }
 
 export interface SeriesUpdate {
@@ -2662,6 +2756,10 @@ export interface TaskBlockOut {
   task: TaskOut;
 }
 
+export interface TaskCountOut {
+  total: number;
+}
+
 export interface TaskCreate {
   title: string;
   description?: string;
@@ -2765,6 +2863,11 @@ export interface TaskUpdate {
   unschedule?: boolean;
   timebox_start?: string | null;
   kind?: TaskKind | null;
+}
+
+export interface TasksEmptiedOut {
+  removed: number;
+  skipped: number;
 }
 
 export interface TasksOut {
@@ -2942,6 +3045,16 @@ export interface UndoOut {
   kept: KeptOut[];
 }
 
+export interface UndoRecordOut {
+  id: string;
+  status: TaskStatus;
+  scheduled_date: string | null;
+  timebox_start: string | null;
+  repeat_anchor: string | null;
+  position: number;
+  stamp: string;
+}
+
 export interface UndoneOut {
   moved: number;
   missing: string[];
@@ -3076,6 +3189,18 @@ export interface WeekReviewOut {
   missed_deadlines: TaskOut[];
 }
 
+export interface WeekRolledOut {
+  moved: number;
+  kept_times: number;
+  cleared_times: number;
+  past_due: number;
+  spread: number;
+  held: number;
+  kept_routines: string[];
+  target: "this_week" | "next_week";
+  undo: UndoRecordOut[];
+}
+
 export interface WeekStatOut {
   week_start: string;
   tasks_done: number;
@@ -3118,6 +3243,10 @@ export interface WeeklyPlanUpdate {
   review_risks?: string | null;
   review_next_focus?: string | null;
   complete_review?: boolean;
+}
+
+export interface WithoutEstimateOut {
+  count: number;
 }
 
 export interface WorkflowsApplyIn {

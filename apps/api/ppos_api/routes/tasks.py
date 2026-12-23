@@ -10,6 +10,14 @@ from pydantic import BaseModel
 from ppos.application.ports import TaskQuery
 from ppos.domain.tasks import Priority, TaskKind, TaskStatus
 from ppos.shared.errors import NotFoundError, ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.planning import (
+    EstimatesGivenOut,
+    EstimatesUndoneOut,
+    TaskCountOut,
+    TasksEmptiedOut,
+    WithoutEstimateOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
     CrumbOut,
@@ -84,7 +92,7 @@ def list_tasks(
     return [TaskOut.model_validate(t) for t in tasks]
 
 
-@router.get("/count")
+@router.get("/count", responses=declared(TaskCountOut))
 def count_tasks(c: ContainerDep, filters: TaskFilters = Depends()) -> dict[str, int]:  # noqa: B008
     """How many tasks match the same filters as the list (the list itself is paged)."""
     return {"total": c.tasks.count(filters.query())}
@@ -150,13 +158,13 @@ class DefaultEstimateBody(BaseModel):
     items: list[AppliedItem] = []
 
 
-@router.get("/without-estimate")
+@router.get("/without-estimate", responses=declared(WithoutEstimateOut))
 def without_estimate(c: ContainerDep) -> dict[str, int]:
     """How many open tasks have no estimate (what "Give N min to them" would change)."""
     return {"count": len(c.tasks.without_estimate())}
 
 
-@router.post("/default-estimate")
+@router.post("/default-estimate", responses=declared(EstimatesGivenOut))
 def apply_default_estimate(c: ContainerDep) -> dict[str, Any]:
     """One-off: give the default estimate to open tasks without one; returns what Undo needs."""
     minutes = c.settings_service.get().default_estimate_minutes
@@ -169,7 +177,7 @@ def apply_default_estimate(c: ContainerDep) -> dict[str, Any]:
     return {"minutes": minutes, "ids": [i["id"] for i in items], "items": items}
 
 
-@router.post("/default-estimate/undo")
+@router.post("/default-estimate/undo", responses=declared(EstimatesUndoneOut))
 def undo_default_estimate(body: DefaultEstimateBody, c: ContainerDep) -> dict[str, int]:
     """Take the estimate back off the tasks the one-off changed, if untouched since."""
     restored = 0
@@ -207,7 +215,7 @@ def trash(
     return TrashPage(items=items, roots=roots, total=total, snapshot=c.clock.now().isoformat())
 
 
-@router.delete("/trash", status_code=status.HTTP_200_OK)
+@router.delete("/trash", status_code=status.HTTP_200_OK, responses=declared(TasksEmptiedOut))
 def empty_trash(
     c: ContainerDep,
     until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),

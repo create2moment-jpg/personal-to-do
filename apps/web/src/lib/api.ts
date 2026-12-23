@@ -1,4 +1,4 @@
-import type { AutoIn, BackupIn, BackupMadeOut, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyOpensOut, CopySetUpIn, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, PutBackIn, RestoreIn, RevOut, SpeechStatusOut } from "./api.gen";
+import type { AutoIn, BackupIn, BackupMadeOut, CalendarImportOut, CaptureReadByAiOut, CaptureRequest, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyOpensOut, CopySetUpIn, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, EstimatesGivenOut, EstimatesUndoneOut, ForgottenOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, PutBackIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, SchemasScheduleIn, ScheduledOut, SeriesEndedOut, SeriesPlanSavedOut, SeriesSavedOut, SpeechStatusOut, TaskCountOut, UndoRecordOut, WeekRolledOut, WithoutEstimateOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -258,18 +258,10 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
   return s ? `?${s}` : "";
 };
 
-/** What the server needs to undo one task of a week roll-over (opaque to the page). */
-export type RollOverUndoItem = Record<string, unknown>;
-
+/** What the server needs to undo one task of a roll-over (the page only hands it back). */
+export type RollOverUndoItem = UndoRecordOut;
 /** What a day roll-over did; its ``undo`` goes to ``undoRollOverWeek`` (same changed-since protection). */
-export interface DayRollOverResult {
-  target: string;
-  tasks: Task[];
-  moved: number;
-  held: number;
-  past_due: number;
-  undo: RollOverUndoItem[];
-}
+export type DayRollOverResult = DayRolledOut;
 
 export const PURGE_CHUNK = 500;
 /** `note_id`: the note that holds the line now (written to, or the locked copy). */
@@ -281,16 +273,12 @@ export const api = {
     request<DailyPlan>("PATCH", `/api/days/${day}`, changes, keepalive),
   saveReview: (day: string, changes: Based<Partial<DailyReview> & { complete?: boolean }>, keepalive = false) =>
     request<DailyPlan>("PUT", `/api/days/${day}/review`, changes, keepalive),
-  reviewDraft: (day: string) =>
-    request<{ completed: string[]; unfinished: string; blockers: string; tomorrow_first_task: string }>(
-      "GET",
-      `/api/days/${day}/review-draft`,
-    ),
-  rollOver: (day: string) => request<DayRollOverResult>("POST", `/api/days/${day}/roll-over`, {}),
+  reviewDraft: (day: string) => request<DayReviewDraftOut>("GET", `/api/days/${day}/review-draft`),
+  rollOver: (day: string) => request<DayRollOverResult>("POST", `/api/days/${day}/roll-over`, {} satisfies RollOverRequest),
   journal: (day: string) => request<Note>("POST", `/api/days/${day}/journal`),
 
   tasks: (params: TaskListParams = {}) => request<Task[]>("GET", `/api/tasks${taskQs(params)}`),
-  taskCount: (params: TaskListParams = {}) => request<{ total: number }>("GET", `/api/tasks/count${taskQs({ ...params, limit: undefined, offset: undefined, order: undefined })}`),
+  taskCount: (params: TaskListParams = {}) => request<TaskCountOut>("GET", `/api/tasks/count${taskQs({ ...params, limit: undefined, offset: undefined, order: undefined })}`),
   blockedIds: () => request<string[]>("GET", "/api/tasks/blocked-ids"),
   roadmap: (loose: boolean) => request<Task[]>("GET", `/api/tasks/roadmap${loose ? "?loose=true" : ""}`),
   rollups: () => request<Record<string, Rollup>>("GET", "/api/tasks/rollups"),
@@ -317,9 +305,9 @@ export const api = {
   updateTask: (id: string, changes: Based<Partial<Task> & { unschedule?: boolean }>, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
     request<Task>("POST", `/api/tasks/${id}/move`, move),
-  withoutEstimate: () => request<{ count: number }>("GET", "/api/tasks/without-estimate"),
-  giveDefaultEstimate: () => request<{ minutes: number; ids: string[]; items: { id: string; stamp: string }[] }>("POST", "/api/tasks/default-estimate"),
-  undoDefaultEstimate: (minutes: number, items: { id: string; stamp: string }[]) => request<{ restored: number }>("POST", "/api/tasks/default-estimate/undo", { minutes, items }),
+  withoutEstimate: () => request<WithoutEstimateOut>("GET", "/api/tasks/without-estimate"),
+  giveDefaultEstimate: () => request<EstimatesGivenOut>("POST", "/api/tasks/default-estimate"),
+  undoDefaultEstimate: (minutes: number, items: { id: string; stamp: string }[]) => request<EstimatesUndoneOut>("POST", "/api/tasks/default-estimate/undo", { minutes, items } satisfies DefaultEstimateBody),
   deleteTask: (id: string) => request<void>("DELETE", `/api/tasks/${id}`),
   restoreTask: (id: string) => request<Task>("POST", `/api/tasks/${id}/restore`),
   /** One page of the trash: `roots` = what you deleted (subtasks go with their parent), `total` = every row, what Empty removes. */
@@ -401,8 +389,8 @@ export const api = {
   updateWeek: (day: string, changes: Based<Partial<WeeklyPlan> & { complete_review?: boolean }>, keepalive = false) =>
     request<WeeklyPlan>("PATCH", `/api/weeks/${day}`, changes, keepalive),
   weekReview: (day: string) => request<WeekReview>("GET", `/api/weeks/${day}/review`),
-  rollOverWeek: (day: string) => request<{ moved: number; kept_times: number; cleared_times: number; past_due: number; spread: number; held?: number; kept_routines?: string[]; target?: "this_week" | "next_week"; undo?: RollOverUndoItem[] }>("POST", `/api/weeks/${day}/roll-over`),
-  undoRollOverWeek: (items: RollOverUndoItem[]) => request<{ restored: number; skipped: number }>("POST", "/api/weeks/roll-over/undo", { items }),
+  rollOverWeek: (day: string) => request<WeekRolledOut>("POST", `/api/weeks/${day}/roll-over`),
+  undoRollOverWeek: (items: RollOverUndoItem[]) => request<RollOverUndoneOut>("POST", "/api/weeks/roll-over/undo", { items }),
 
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
@@ -413,20 +401,20 @@ export const api = {
   deleteMeeting: (id: string) => request<void>("DELETE", `/api/meetings/${id}`),
   meetingSeries: () => request<MeetingSeries[]>("GET", "/api/meeting-series"),
   scheduleMeeting: (body: { title: string; day: string; start_time: string; minutes: number; people: string[]; topic: string | null; location: string | null; kind: "meeting" | "call"; recurrence: RecurrenceRule | null; note?: string }) =>
-    request<{ meeting?: Meeting; series_key?: string; cadence?: string; title?: string }>("POST", "/api/meetings/schedule", body),
+    request<ScheduledOut>("POST", "/api/meetings/schedule", body satisfies SchemasScheduleIn),
   editSeriesPlan: (key: string, changes: Partial<Omit<SeriesPlan, "first_day">> & { title?: string }) =>
-    request<{ series_key: string; cadence: string; title: string; kept: number }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
+    request<SeriesPlanSavedOut>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
   restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
-  endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
+  endSeries: (key: string) => request<SeriesEndedOut>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
   openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
   takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
   minutes: (noteId: string) => request<Minutes | null>("GET", `/api/notes/${noteId}/minutes`),
   minutesSummary: (noteId: string, signal?: AbortSignal) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`, undefined, false, true, signal),
   meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
   updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
-    request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),
+    request<SeriesSavedOut>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
-  lastImport: () => request<{ filename: string; imported_at: string; events: number; series: number } | null>("GET", "/api/calendar/last-import"),
+  lastImport: () => request<CalendarImportOut | null>("GET", "/api/calendar/last-import"),
   people: () => request<Named[]>("GET", "/api/people"),
   topics: () => request<Named[]>("GET", "/api/topics"),
   insights: (days: number) => request<TimeInsights>("GET", `/api/insights/time${qs({ days })}`),
@@ -466,13 +454,13 @@ export const api = {
   improvePageStream: (id: string, style: string, body: string | undefined, onEvent: (e: ImproveEvent) => void, signal?: AbortSignal) =>
     streamEvents<ImproveEvent>(`/api/book-nodes/${id}/improve/stream`, { style, body }, onEvent, signal),
   explainChanges: (original: string, improved: string) => request<{ notes: string[]; model: string }>("POST", "/api/book/explain-changes", { original, improved }),
-  calendarMonth: (month: string) => request<{ day: string; meetings: number; planned: number; due: number; done: number }[]>("GET", `/api/calendar/month/${month}`),
+  calendarMonth: (month: string) => request<DayMarksOut[]>("GET", `/api/calendar/month/${month}`),
   peopleOverview: () => request<PersonRow[]>("GET", "/api/people-overview"),
   addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role } satisfies PersonIn),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
   updatePerson: (id: string, changes: Based<{ name?: string; role?: string; talking_points?: string }>, keepalive = false) =>
     request<void>("PATCH", `/api/people-overview/${id}`, changes satisfies PersonPatch, keepalive),
-  deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
+  deletePerson: (id: string) => request<ForgottenOut>("DELETE", `/api/people/${id}`),
   undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
   backUpNow: (passphrase?: string) => request<BackupMadeOut>("POST", "/api/backup", { passphrase: passphrase || null } satisfies BackupIn),
@@ -639,7 +627,7 @@ export const api = {
   assistantStatus: () => request<AssistantStatus>("GET", "/api/assistant/status"),
   assistantIndex: () => request<AssistantStatus>("POST", "/api/assistant/index"),
   assistantSearch: (q: string) => request<{ sources: AssistantSource[]; semantic: boolean }>("GET", `/api/assistant/search?q=${encodeURIComponent(q)}`),
-  captureAi: (text: string) => request<{ line: string; model: string; preview: CapturePreview; warning?: string }>("POST", "/api/capture/ai", { text }),
+  captureAi: (text: string) => request<CaptureReadByAiOut>("POST", "/api/capture/ai", { text } satisfies CaptureRequest),
   rewriteNote: (text: string, style: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[]; changes?: string[] }>("POST", "/api/assistant/rewrite", { text, style }),
   ask: (question: string) => request<AssistantAnswer>("POST", "/api/assistant/ask", { question }),
   planDay: (day?: string) => request<DayPlanProposal>("POST", "/api/assistant/plan-day", { day: day ?? null }),
@@ -705,7 +693,7 @@ export const api = {
   updateJob: () => request<UpdateJob>("GET", "/api/update/job"),
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
-  projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),
+  projectStats: () => request<Record<string, ProjectCountsOut>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone }),
   snippets: () => request<Snippet[]>("GET", "/api/snippets"),
   search: (q: string) => request<SearchHit[]>("GET", `/api/search${qs({ q })}`),

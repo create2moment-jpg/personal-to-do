@@ -125,6 +125,68 @@ def _backup(c: TestClient) -> Answers:
     yield ("POST", f"{copy}/check"), c.post(f"{copy}/check", json={"passphrase": phrase})
 
 
+def _planning(c: TestClient) -> Answers:
+    today, yesterday = "2026-11-24", "2026-11-23"
+    yield ("GET", "/api/tasks/count"), c.get("/api/tasks/count")
+    c.post("/api/tasks", json={"title": "No estimate"})
+    c.patch("/api/settings", json={"default_estimate_minutes": 25})
+    yield ("GET", "/api/tasks/without-estimate"), c.get("/api/tasks/without-estimate")
+    given = c.post("/api/tasks/default-estimate")
+    yield ("POST", "/api/tasks/default-estimate"), given
+    undo = {"minutes": 25, "items": given.json()["items"]}
+    yield (
+        ("POST", "/api/tasks/default-estimate/undo"),
+        c.post("/api/tasks/default-estimate/undo", json=undo),
+    )
+    gone = c.post("/api/tasks", json={"title": "Bin me"}).json()
+    c.delete(f"/api/tasks/{gone['id']}")
+    listed = c.get("/api/tasks/trash").json()
+    query = {"until": listed["snapshot"], "expect": listed["total"]}
+    yield ("DELETE", "/api/tasks/trash"), c.delete("/api/tasks/trash", params=query)
+
+    c.post("/api/tasks", json={"title": "Late", "scheduled_date": yesterday})
+    day = c.post(f"/api/days/{yesterday}/roll-over", json={"to": today})
+    yield ("POST", "/api/days/{day}/roll-over"), day
+    c.post("/api/tasks", json={"title": "Later still", "scheduled_date": "2026-11-18"})
+    week = c.post("/api/weeks/2026-11-18/roll-over")
+    yield ("POST", "/api/weeks/{day}/roll-over"), week
+    items = {"items": week.json()["undo"]}
+    yield ("POST", "/api/weeks/roll-over/undo"), c.post("/api/weeks/roll-over/undo", json=items)
+    yield ("GET", "/api/days/{day}/review-draft"), c.get(f"/api/days/{today}/review-draft")
+    yield ("GET", "/api/calendar/month/{month}"), c.get("/api/calendar/month/2026-11")
+    yield ("GET", "/api/projects/stats"), c.get("/api/projects/stats")
+
+    assistant = c.app.state.container.assistant  # type: ignore[attr-defined]
+    assistant.capture_line = lambda text: ("ring the bank tomorrow at 3", "a model")
+    read = c.post("/api/capture/ai", json={"text": "tomorrow ring the bank"})
+    yield ("POST", "/api/capture/ai"), read
+
+    path = "/api/meetings/schedule"
+    base = {"title": "Planning", "day": today, "start_time": "10:00", "minutes": 30}
+    yield ("POST", path), c.post(path, json=base)
+    weekly = base | {"title": "Sync", "recurrence": {"freq": "weekly"}}
+    series = c.post(path, json=weekly)
+    yield ("POST", path), series
+    key = series.json()["series_key"]
+    one = f"/api/meeting-series/{key}"
+    yield (
+        ("PATCH", "/api/meeting-series/{series_key}/plan"),
+        c.patch(f"{one}/plan", json={"title": "Sync two"}),
+    )
+    yield ("PATCH", "/api/meeting-series/{series_key:path}"), c.patch(one, json={"rating": 4})
+    yield ("DELETE", "/api/meeting-series/{series_key}"), c.delete(one)
+
+    yield ("GET", "/api/calendar/last-import"), c.get("/api/calendar/last-import")
+    ics = (
+        "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:a1\r\nSUMMARY:Review\r\n"
+        "DTSTART:20261125T100000Z\r\nDTEND:20261125T103000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+    )
+    c.post("/api/calendar/import", json={"filename": "a.ics", "content": ics})
+    yield ("GET", "/api/calendar/last-import"), c.get("/api/calendar/last-import")
+    person = c.get("/api/people").json()[0]
+    yield ("DELETE", "/api/people/{person_id}"), c.delete(f"/api/people/{person['id']}")
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -161,5 +223,28 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/backup/copy/check"),
         ],
         _backup,
+    ),
+    "planning": Area(
+        [
+            ("GET", "/api/tasks/count"),
+            ("GET", "/api/tasks/without-estimate"),
+            ("POST", "/api/tasks/default-estimate"),
+            ("POST", "/api/tasks/default-estimate/undo"),
+            ("DELETE", "/api/tasks/trash"),
+            ("POST", "/api/days/{day}/roll-over"),
+            ("POST", "/api/weeks/{day}/roll-over"),
+            ("POST", "/api/weeks/roll-over/undo"),
+            ("GET", "/api/days/{day}/review-draft"),
+            ("GET", "/api/calendar/month/{month}"),
+            ("GET", "/api/projects/stats"),
+            ("POST", "/api/capture/ai"),
+            ("POST", "/api/meetings/schedule"),
+            ("PATCH", "/api/meeting-series/{series_key}/plan"),
+            ("PATCH", "/api/meeting-series/{series_key:path}"),
+            ("DELETE", "/api/meeting-series/{series_key}"),
+            ("GET", "/api/calendar/last-import"),
+            ("DELETE", "/api/people/{person_id}"),
+        ],
+        _planning,
     ),
 }

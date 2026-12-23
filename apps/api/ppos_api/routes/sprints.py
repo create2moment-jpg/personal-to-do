@@ -9,6 +9,11 @@ from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
 
 from ppos.domain.planning import Commitment, Sprint
+from ppos_api.answers import declared
+from ppos_api.answers.planning import (
+    RollOverUndoneOut,
+    WeekRolledOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
     BurndownPointOut,
@@ -168,7 +173,7 @@ def week_review(day: date, c: ContainerDep) -> WeekReviewOut:
     return WeekReviewOut(**d)
 
 
-@router.post("/api/weeks/{day}/roll-over")
+@router.post("/api/weeks/{day}/roll-over", responses=declared(WeekRolledOut))
 def week_roll_over(day: date, c: ContainerDep) -> dict[str, Any]:
     r = c.weeks.roll_over_week(day)
     return {
@@ -188,7 +193,7 @@ class RollOverUndoRequest(BaseModel):
     items: list[dict[str, Any]] = Field(max_length=5000)
 
 
-@router.post("/api/weeks/roll-over/undo")
+@router.post("/api/weeks/roll-over/undo", responses=declared(RollOverUndoneOut))
 def week_roll_over_undo(body: RollOverUndoRequest, c: ContainerDep) -> dict[str, int]:
     """Undo a week roll-over: tasks changed since are left as they are and counted as skipped."""
     restored, skipped = c.weeks.undo_roll_over(body.items)
