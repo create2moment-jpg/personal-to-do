@@ -278,7 +278,7 @@ test("B-052: text changed both on screen and in the stored copy comes back once,
   await expect(gone(page)).toBeVisible({ timeout: 15_000 });
   await page.unroute(`**/api/boards/${id}/changes`);
   await page.getByRole("button", { name: "Restore this board" }).click();
-  await expect.poll(async () => (await rows(request, id)).find((i) => i.id === "a")?.text, { timeout: 15_000 }).toBe("older copy plus more");
+  await expect.poll(async () => (await rows(request, id))?.find((i) => i.id === "a")?.text, { timeout: 15_000 }).toBe("older copy plus more");
   const now = await rows(request, id);
   expect(now.length).toBe(2); // no extra copy of the sticky
   expect(now.find((i) => i.id === "v")?.style.votes).toBe(2); // one vote added to the one it had
