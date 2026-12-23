@@ -89,13 +89,14 @@ function noticeLocks(ids: string[]): void {
 }
 
 const askIfOpen = (qc: QueryClient) => void (qc.getQueryData<LockStatus>(["lock"])?.unlocked && qc.invalidateQueries({ queryKey: ["lock"] }));
-/** Asked often, also in a tab nobody looks at. That an open lock closed is only passed on: `useLockStatus` asks itself and acts. */
+/** Asked often, also in a tab nobody looks at. What it finds about the lock is only passed on: `useLockStatus` asks itself and acts. */
 export function useLocksElsewhere() {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus, refetchInterval: 3_000, refetchIntervalInBackground: true });
   useEffect(() => {
     if (q.data?.locked_notes) noticeLocks(q.data.locked_notes);
-    if (q.data?.unlocked === false) askIfOpen(qc);
+    // closed or opened elsewhere: only passed on
+    if (q.data && q.data.unlocked !== qc.getQueryData<LockStatus>(["lock"])?.unlocked) void qc.invalidateQueries({ queryKey: ["lock"] });
   }, [q.data, qc]);
   // closed in another window of this browser: what is open here goes at once, not at the next look
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && askIfOpen(qc))), [qc]);

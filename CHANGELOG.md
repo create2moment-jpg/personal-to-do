@@ -57,6 +57,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
+  waited for the password is saved sooner.
 - “Lock now” in one window takes a locked note that is open in another window off the screen at once.
   It could stay readable there for up to 15 seconds.
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for

@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { today } from "./weeks";
 
 const stamp = () => Date.now().toString(36);
 async function note(request: APIRequestContext, title: string, body: string) {
@@ -75,9 +76,7 @@ test("/template puts a filled template at the cursor, keeps the rest, and undoes
   await dialog.getByPlaceholder("Which template?").fill(`Meet ${s}`);
   await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
-  const d = new Date();
-  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  await expect(editor.locator("h2")).toHaveText(`Target ${s} on ${today}`);
+  await expect(editor.locator("h2")).toHaveText(`Target ${s} on ${today()}`);
   await expect(editor).toContainText("first line");
   await expect(editor).toContainText("last line");
   await expect(editor).toContainText("other {{thing}}");

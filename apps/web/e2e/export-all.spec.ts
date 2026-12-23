@@ -12,6 +12,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** The zip as Python reads it: every entry is checked, then names and texts. */
 const READ = `
 import json, sys, zipfile
+import { today } from "./weeks";
 z = zipfile.ZipFile(sys.argv[1])
 assert z.testzip() is None
 print(json.dumps({n: z.read(n).decode("utf-8", "replace") for n in z.namelist()}))
@@ -127,8 +128,7 @@ test("a note, a week and a review print as pages of their own", async ({ page, r
   await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect.poll(printed).toContain("Week ");
   // other tests share this week: leave its review empty, as it was found
-  const now = new Date();
-  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const day = today();
   await expect.poll(async () => (await (await request.get(`/api/weeks/${day}`)).json()).plan.review_wins).toContain("Printed a");
   expect((await request.patch(`/api/weeks/${day}`, { data: { review_wins: "" } })).ok()).toBeTruthy();
 

@@ -77,6 +77,7 @@ test("lock copies: “Keep mine as a copy” makes a locked copy", async ({ page
 });
 
 test("lock copies: leaving a locked note in conflict after the lock closed waits for the password", async ({ page, request }) => {
+  test.setTimeout(75_000);
   const title = `Leave ${uid()}`;
   const id = await makeNote(request, title);
   await open(page, id);

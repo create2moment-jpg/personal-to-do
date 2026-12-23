@@ -1,5 +1,6 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 import { join } from "node:path";
+import { today } from "./weeks";
 
 // Share view: one board on its own, to show to other people. The words that must never be seen in it all begin with "Zqx".
 test.use({ serviceWorkers: "block" });
@@ -27,7 +28,7 @@ async function post<T>(request: APIRequestContext, url: string, data: object): P
 
 /** Private things everywhere, and one board to show. */
 async function world(request: APIRequestContext) {
-  const day = new Date().toISOString().slice(0, 10);
+  const day = today();
   const hidden = await post<{ id: string }>(request, "/api/tasks", { title: "Zqxtask salary talk", scheduled_date: day, status: "planned" });
   const note = await post<{ id: string }>(request, "/api/notes", { title: "Zqxnote resignation", body: "Zqxbody" });
   const carded = await post<{ id: string }>(request, "/api/tasks", { title: "Oncard roadmap", scheduled_date: day, status: "planned" });
