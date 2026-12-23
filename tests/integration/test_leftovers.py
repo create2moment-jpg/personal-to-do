@@ -515,3 +515,130 @@ def test_an_older_backup_that_is_restored_is_cleaned(
     finish()
     assert left(settings, old) == set() and is_clean(settings)
     assert older.read_bytes() == kept  # older backups are never changed or deleted
+
+
+# ------------------------------------------------------------------ what it was called before
+def history(settings: Settings) -> str:
+    conn = connect(settings.db_path)
+    try:
+        return " ".join(r[0] for r in conn.execute("SELECT details FROM audit_log"))
+    finally:
+        conn.close()
+
+
+def renamed(c: Container, tag: str) -> tuple[str, str, list[str]]:
+    """A note named after its first line and a board, both renamed, deleted and put back since."""
+    first, second, third = words(f"titles {tag}", 3)
+    note = c.notes.create(title="", body=f"{first}\nmore")  # a quick idea
+    assert note.title == first
+    beside = c.notes.create(title="Beside", body=f"see [[{first}]]")
+    board = c.boards.create(title=second)
+    c.boards.delete(board.id)
+    c.boards.restore_deleted(board.id)
+    c.notes.delete(note.id)
+    c.notes.restore_deleted(note.id)
+    c.notes.update(note.id, {"title": third, "body": "other"}, force_snapshot=True)
+    c.notes.update(note.id, {"title": f"Note {tag}"}, force_snapshot=True)
+    c.boards.update(board.id, {"title": f"Board {tag}"})
+    assert '"from"' in history(c.settings)
+    c.notes.delete(beside.id)  # its text had the old title too, and it is not locked
+    c.notes.purge_deleted(beside.id)
+    assert {first, second, third} <= set(re.findall("q[0-9a-f]{14}", history(c.settings)))
+    return note.id, board.id, [first, second, third]
+
+
+def test_earlier_titles_go_when_a_note_or_board_is_locked(container: Container) -> None:
+    c = container
+    note, board, old_titles = renamed(c, "a")
+    kept = c.notes.create(title="Open", body="x")
+    c.notes.update(kept.id, {"title": "Still open"})
+    c.locks.setup(PW)
+    c.notes.lock(note)
+    c.boards.lock(board)
+    assert left(c.settings, old_titles) == set()
+    said = history(c.settings)
+    assert "Note a" in said and '"Open"' in said  # its present title; another note's history
+    # the person still sees what it was called, and has it back when the lock is taken off
+    first, _, third = old_titles
+    assert [v.title for v in c.notes.versions(note)] == ["Note a", third, first]
+
+    # a rename while it is locked leaves nothing either
+    secret = words("renamed", 2)
+    for name in (*secret, "Now"):
+        c.notes.update(note, {"title": name}, force_snapshot=True)
+        c.boards.update(board, {"title": name})
+        c.boards.delete(board)
+        c.boards.restore_deleted(board)
+    c.notes.delete(note)
+    assert left(c.settings, [*old_titles, *secret, *words("titles a", 3)]) == set()
+    c.notes.restore_deleted(note)
+    c.notes.remove_lock(note)
+    conn = connect(c.settings.db_path)
+    names = [r[0] for r in conn.execute("SELECT title FROM note_versions WHERE note_id = ?"
+                                        " ORDER BY version", (note,))]  # fmt: skip
+    conn.close()
+    assert names == [first, third, "Note a", *secret, "Now"]
+
+
+def test_earlier_titles_of_what_was_locked_before_go_once(
+    settings: Settings, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Locked by the version before: one note is in the trash, one was deleted for good."""
+    c = build_container(settings, clock)
+    c.locks.setup(PW)
+    with monkeypatch.context() as m:
+        m.setattr(sqlite_repos.SqliteAuditLog, "forget_titles", lambda *a: None)
+        m.setattr(type(c.notes), "_seal_titles", lambda *a: None)
+        made = [renamed(c, tag) for tag in ("a", "b", "c")]
+        for note, board, _ in made:
+            c.notes.lock(note)
+            c.boards.lock(board)
+        c.notes.delete(made[1][0])
+        c.notes.delete(made[2][0])
+        c.notes.purge_deleted(made[2][0])
+        c.boards.delete(made[2][1])
+    unlocked, _, open_titles = renamed(c, "open")
+    c.notes.lock(unlocked)
+    c.notes.remove_lock(unlocked)
+    c.boards.create(title="x")
+    conn = connect(settings.db_path)
+    conn.execute("PRAGMA user_version = 1")  # cleaned by that version
+    conn.close()
+    old_titles = [t for *_, titles in made for t in titles]
+    assert left(settings, old_titles) == set(old_titles)
+
+    ws = start(settings, clock)
+    assert is_clean(settings)
+    said = history(settings)
+    assert not [t for t in old_titles if t in said]
+    assert all(f"Note {tag}" in said for tag in "abc")
+    assert open_titles[1] in said  # that board is not locked
+    [backup_made] = settings.backups_dir.glob("ppos-*-pre-clean-up.tar.gz")
+    boards = [titles[1] for *_, titles in made]
+    assert left_in(database_in(backup_made), boards) == set()
+    assert ws.leftovers.start() is None
+
+    # the versions need the key: at the next unlock
+    ws.container.locks.unlock(PW)
+    for t in threading.enumerate():
+        if t.name == "ppos-pictures":
+            t.join(60)
+    finish()
+    assert left(settings, old_titles) == set()
+    first, _, third = made[1][2]
+    ws.container.notes.restore_deleted(made[1][0])
+    versions = ws.container.notes.versions(made[1][0])
+    assert [v.title for v in versions] == ["Note b", third, first]
+
+
+def test_the_history_of_an_unlocked_database_is_never_rewritten(
+    settings: Settings, clock: FixedClock
+) -> None:
+    c = build_container(settings, clock)
+    _, _, titles = renamed(c, "a")
+    conn = connect(settings.db_path)
+    conn.execute("PRAGMA user_version = 1")
+    conn.close()
+    start(settings, clock)
+    assert all(t in history(settings) for t in titles)
+    assert not list(settings.backups_dir.glob("ppos-*"))

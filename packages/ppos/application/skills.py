@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
-from ppos.application.bases import refuse_stale
+from ppos.application.bases import one_line, refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -130,7 +130,8 @@ class SkillService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, skill_id)
-            refuse_stale(uow, base, changes, s)
+            made = {"name": one_line, "category": lambda c: one_line(c) or "General"}
+            refuse_stale(uow, f"skill:{skill_id}", base, changes, s, made)
             other = uow.skills.by_name(str(changes["name"]).strip()) if "name" in changes else None
             if other is not None and other.id != s.id:
                 raise ConflictError("another skill already has that name")

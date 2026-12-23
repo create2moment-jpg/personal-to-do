@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
+
+- A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
+  newer one. The app now asks which one stays; what was typed is kept until you answer.
+- A save that arrives late, after a later one of the same field, changes nothing. A save key counts for one text in one field of one item.
+- A task title, project or board name with a line break is no longer taken for "changed elsewhere".
+- **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
+  Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
+  you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

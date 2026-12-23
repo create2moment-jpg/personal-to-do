@@ -66,6 +66,8 @@ export class NoteSaver<N extends { rev: number }> {
   retrying = false;
   /** The title of the note or page, so waiting text can be named after the page was purged (kept in the outbox entry). */
   label: string | undefined;
+  /** What the note held besides its text, at which revision. */
+  private held: { rev: number; values: Changes } | undefined;
   private pending: Changes = {};
   private rev: number | null = null;
   /** The body being sent right now, and the last one the server is known to hold (for the reload-time outbox). */
@@ -136,6 +138,11 @@ export class NoteSaver<N extends { rev: number }> {
   setRev(rev: number, body?: string) {
     this.rev = rev;
     if (body !== undefined) this.known = body;
+  }
+  /** The note as it is shown: its title, kind and tags are what the next ones are typed over. */
+  hold(note: { rev: number; title: string; kind?: string; tags?: string[]; rating?: number | null }) {
+    this.label = note.title;
+    this.held = { rev: note.rev, values: { title: note.title, kind: note.kind, tags: note.tags, rating: note.rating } };
   }
   /** What the server holds / is being sent, for an outbox entry. */
   get stored() {
@@ -234,7 +241,10 @@ export class NoteSaver<N extends { rev: number }> {
   // ---------------------------------------------------------------- the outbox mirror
   /** Everything typed or sent that the server has not confirmed (later text wins), with what the server held. */
   outboxEntry(): OutboxEntry {
-    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, ...(this.revision !== null ? { rev: this.revision } : {}), ...(this.label ? { label: this.label } : {}), at: Date.now() };
+    const pending = { ...this.sendingChanges, ...this.pending };
+    const was: Changes = {};
+    if (this.held && this.held.rev === this.rev) for (const k of ["title", "kind", "tags", "rating"] as const) if (pending[k] !== undefined) Object.assign(was, { [k]: this.held.values[k] });
+    return { pending, ...(Object.keys(was).length ? { was } : {}), ...this.stored, ...(this.revision !== null ? { rev: this.revision } : {}), ...(this.label ? { label: this.label } : {}), at: Date.now() };
   }
   /**
    * Keep this tab's outbox entry in step with the text that is not stored yet, a moment after each change: when the
@@ -399,6 +409,8 @@ export interface OutboxEntry {
   /** The body that was being sent when the page closed (it may have been stored), and the last one known to be stored. */
   sending?: string;
   known?: string;
+  /** The title, kind and tags the pending ones were typed over, as they were at `rev`. */
+  was?: Changes;
   /** The revision the server was last known to hold. */
   rev?: number;
   /** The title the note or page had (so its waiting text can be named when it no longer exists). */
@@ -558,6 +570,10 @@ export interface Recoverable {
   done: () => void;
   /** It could not be dealt with (the copy failed): leave it where it is, for the next time the note opens. */
   release: () => void;
+  /** Its text is dealt with; these are still to be asked about. Only they stay in the browser. */
+  narrow: (pending: Changes) => void;
+  /** Still in this browser (another window may have dealt with it). */
+  kept: () => boolean;
 }
 
 /**
@@ -619,6 +635,21 @@ export function claimOutboxes(id: string, opts: { ownIsLeftover: boolean }): Rec
       owner: who,
       key: at,
       release: () => void inRecovery.delete(at),
+      narrow: (pending) => {
+        const { known: _known, sending: _sending, ...rest } = entry;
+        try {
+          ls.setItem(at, JSON.stringify({ ...rest, pending }));
+        } catch {
+          /* storage full: the whole entry stays */
+        }
+      },
+      kept: () => {
+        try {
+          return ls.getItem(at) !== null;
+        } catch {
+          return true;
+        }
+      },
       done: () => {
         inRecovery.delete(at);
         try {

@@ -7,7 +7,7 @@ from dataclasses import asdict
 from datetime import date, datetime
 from typing import Any
 
-from ppos.application.bases import refuse_stale
+from ppos.application.bases import one_line, refuse_stale
 from ppos.application.idempotency import Request
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
@@ -225,7 +225,7 @@ class TaskService:
             raise ValidationError(f"fields not editable here: {sorted(unknown)}")
         with self._uow() as uow:
             task = _require_task(uow, task_id)
-            refuse_stale(uow, base, changes, task)
+            refuse_stale(uow, f"task:{task_id}", base, changes, task, {"title": one_line})
             before = asdict(task)
             _check_structure(uow, task, changes)
             for key, value in changes.items():
@@ -622,7 +622,7 @@ class ProjectService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             project = _require_project(uow, project_id)
-            refuse_stale(uow, base, changes, project)
+            refuse_stale(uow, f"project:{project_id}", base, changes, project, {"name": one_line})
             data = asdict(project) | dict(changes)
             data["status"] = ProjectStatus(data["status"])
             data["updated_at"] = self._clock.now()

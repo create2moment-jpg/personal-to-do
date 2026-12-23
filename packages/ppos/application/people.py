@@ -173,9 +173,11 @@ class PeopleService:
             changes = {"role": role, "talking_points": talking_points}
             refuse_stale(
                 uow,
+                f"person:{person_id}",
                 base,
                 {k: v for k, v in changes.items() if v is not None},
                 {"role": cur_role, "talking_points": cur_points},
+                {"role": lambda r: r.strip()[:120]},
             )
             if name is not None:
                 clean = " ".join(name.split())
