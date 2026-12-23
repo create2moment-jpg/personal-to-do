@@ -132,7 +132,7 @@ class SprintService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, sprint_id)
-            refuse_stale(base, changes, s)
+            refuse_stale(uow, base, changes, s)
             for k, v in changes.items():
                 setattr(s, k, v)
             s.updated_at = self._clock.now()
@@ -540,7 +540,7 @@ class WeekService:
         week_start = monday_of(week_start)
         with self._uow() as uow:
             plan = uow.weeks.get(week_start) or WeeklyPlan(week_start=week_start)
-            refuse_stale(base, changes, plan)
+            refuse_stale(uow, base, changes, plan)
             for k, v in changes.items():
                 if k == "objectives":
                     plan.objectives = [

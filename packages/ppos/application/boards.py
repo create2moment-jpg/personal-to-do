@@ -577,7 +577,7 @@ class BoardService:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()
-            refuse_stale(base, changes, b)
+            refuse_stale(uow, base, changes, b)
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()

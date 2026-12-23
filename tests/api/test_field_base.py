@@ -37,6 +37,8 @@ def fields(client: TestClient) -> dict[str, tuple[str, str, Any, Any, Any, Read]
     post("/api/capture", text="meeting: Sync @10:00 ~1h weekly")
     series = get("/api/meeting-series")[0]["series_key"]
 
+    rev = post("/api/reviews", kind="month", period="2026-12")["id"]
+
     def week() -> Any:
         return get(f"/api/weeks/{DAY}")["plan"]
 
@@ -73,6 +75,10 @@ def fields(client: TestClient) -> dict[str, tuple[str, str, Any, Any, Any, Read]
                        lambda: [{k: o[k] for k in ("text", "done")} for o in week()["objectives"]]),
         "topic": ("PATCH", f"/api/meeting-series/{series} topic", "a", "b", "c",
                   lambda: get("/api/meeting-series")[0]["topic"]),
+        "points": ("PATCH", f"/api/people-overview/{who} talking_points", "a", "b\nb", "c",
+                   lambda: get(f"/api/people-overview/{who}")["talking_points"]),
+        "review": ("PATCH", f"/api/reviews/{rev} highlights", "a", "b\nb", "c",
+                   lambda: get(f"/api/reviews/{rev}")["highlights"]),
         "role": ("PATCH", f"/api/people-overview/{who} role", "a", "b", "c",
                  lambda: get(f"/api/people-overview/{who}")["role"]),
     }  # fmt: skip
@@ -147,14 +153,82 @@ def test_the_same_quick_add_sent_again_makes_nothing_twice(
     assert add("key-00002")[who] != first[who]  # the same words typed again
 
 
-def test_a_repeat_after_a_restart_or_a_delete(client: TestClient) -> None:
+MADE = [
+    ("Milk", "task", "/api/tasks"),
+    ("idea: a lamp", "note", "/api/notes"),
+    ("meeting: Sync @10:00", "meeting", "/api/meetings"),
+    ("call: Priya / budget ~30m", "meeting", "/api/meetings"),
+    ("meeting: Weekly @10:00 weekly", "series", "/api/meeting-series"),
+]
+
+
+@pytest.mark.parametrize(("text", "kind", "url"), MADE)
+def test_a_repeat_after_a_restart_after_a_delete_and_with_another_text(
+    client: TestClient, text: str, kind: str, url: str
+) -> None:
     from ppos_api.main import create_app
 
-    body = {"text": "Milk", "client_key": "key-00001"}
-    first = client.post("/api/capture", json=body).json()["task"]["id"]
+    body = {"text": text, "client_key": "key-00001"}
+    who = "series_key" if kind == "series" else "id"
+    first = client.post("/api/capture", json=body).json()[kind][who]
     again = create_app(client.app.state.workspace.container.settings)  # type: ignore[attr-defined]
     with TestClient(again, base_url=str(client.base_url), headers=client.headers) as other:
-        assert other.post("/api/capture", json=body).json()["task"]["id"] == first
-    client.delete(f"/api/tasks/{first}")
-    assert client.post("/api/capture", json=body).json()["task"]["id"] != first
-    assert [t["title"] for t in tasks(client)] == ["Milk"]
+        assert other.post("/api/capture", json=body).json()[kind][who] == first
+    for change in ({"text": f"{text} more"}, {"original": "my words"}):
+        r = client.post("/api/capture", json=body | change)
+        assert r.status_code == 409 and "another text" in r.json()["detail"], r.text
+    assert client.delete(f"{url}/{first}").status_code < 300
+    for _ in range(2):
+        r = client.post("/api/capture", json=body)
+        assert (r.status_code, r.json()["error"]) == (410, "GoneError"), r.text
+    assert client.post("/api/capture", json=body | {"client_key": "key-00002"}).status_code == 201
+
+
+def test_a_save_that_arrived_is_known_whatever_came_after(client: TestClient) -> None:
+    """Its answer was lost, the old text was put back elsewhere: sent again, it changes nothing."""
+    for n, (name, (method, where, first, theirs, mine, read)) in enumerate(fields(client).items()):
+        url, field = where.split(" ")
+
+        def save(
+            value: Any, base: Any, key: str, *earlier: str, n=n, url=url, field=field, method=method
+        ) -> str:  # type: ignore[no-untyped-def]
+            keys = {"save_key": f"key-{n}-{key}", "earlier_keys": [f"key-{n}-{e}" for e in earlier]}
+            r = client.request(method, url, json={field: value, "base": {field: base}, **keys})
+            return "saved" if r.status_code < 300 else str(r.json()["error"])
+
+        def put(value: Any, url=url, field=field, method=method) -> None:  # type: ignore[no-untyped-def]
+            assert client.request(method, url, json={field: value}).status_code < 300
+
+        put(first)
+        assert save(mine, first, "one") == "saved", name
+        assert save(mine, first, "one") == "AlreadySavedError", name
+        put(first)  # as it was: the value alone cannot tell
+        assert save(mine, first, "one") == "AlreadySavedError", name
+        assert read() == first, name
+        # more of the same typing: it was typed over what arrived, not over the old text
+        assert save(theirs, first, "two", "one") == "ChangedElsewhereError", name
+        assert read() == first, name
+        put(mine)
+        assert save(theirs, first, "two", "zero", "one") == "saved", name
+        assert read() == theirs, name
+        # an earlier one that never arrived says nothing
+        assert save(mine, theirs, "three", "lost") == "saved", name
+
+
+def test_a_review_that_is_final_still_knows_what_it_saved(client: TestClient) -> None:
+    r = client.post("/api/reviews", json={"kind": "month", "period": "2026-12"}).json()
+    url = f"/api/reviews/{r['id']}"
+    body = {"highlights": "mine", "base": {"highlights": ""}, "save_key": "key-00001"}
+    assert client.patch(url, json=body).status_code == 200
+    client.post(f"{url}/finalize")
+    assert client.patch(url, json=body).json()["error"] == "AlreadySavedError"
+    other = body | {"save_key": "key-00002", "base": {"highlights": "mine"}}
+    assert client.patch(url, json=other).status_code == 422
+
+
+def test_a_refused_save_leaves_its_key_unused(client: TestClient) -> None:
+    a, b = (client.post("/api/projects", json={"name": n}).json()["id"] for n in ("A", "B"))
+    body = {"name": "B", "base": {"name": "A"}, "save_key": "key-00001"}
+    assert client.patch(f"/api/projects/{a}", json=body).status_code == 422  # taken
+    client.delete(f"/api/projects/{b}")
+    assert client.patch(f"/api/projects/{a}", json=body).status_code == 200

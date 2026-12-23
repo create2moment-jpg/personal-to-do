@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from ppos.application.bases import Base
 from ppos.domain.capture import CaptureKind
 from ppos.domain.meetings import Attendance, MeetingKind
 from ppos.domain.note_homes import NoteHome
@@ -82,6 +83,9 @@ class TaskCreate(BaseModel):
     outline_position: float | None = None  # its place among its siblings in the roadmap outline
 
 
+SaveKey = Annotated[str, Field(min_length=8, max_length=80)]
+
+
 class BasedOn(BaseModel):
     """A change of fields that people type into."""
 
@@ -92,10 +96,26 @@ class BasedOn(BaseModel):
         "refused (409) when another window has changed it since",
     )
 
-    def parts(self) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    save_key: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=80,
+        description="this save's own key: sent again after it arrived, it is answered with 409 "
+        "(AlreadySavedError) and writes nothing",
+    )
+    earlier_keys: list[SaveKey] = Field(
+        default=[],
+        max_length=50,
+        description="saves of the same typing whose answer never came, oldest first",
+    )
+
+    def parts(self) -> tuple[dict[str, Any], Base]:
         """(what was sent, its base)."""
         changes = self.model_dump(exclude_unset=True)
-        return changes, changes.pop("base", None)
+        base = Base(changes.pop("base", None), self.save_key, self.earlier_keys)
+        for name in ("save_key", "earlier_keys"):
+            changes.pop(name, None)
+        return changes, base
 
 
 class TaskUpdate(BasedOn):

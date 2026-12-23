@@ -130,7 +130,7 @@ class SkillService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, skill_id)
-            refuse_stale(base, changes, s)
+            refuse_stale(uow, base, changes, s)
             other = uow.skills.by_name(str(changes["name"]).strip()) if "name" in changes else None
             if other is not None and other.id != s.id:
                 raise ConflictError("another skill already has that name")

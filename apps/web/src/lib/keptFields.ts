@@ -9,19 +9,20 @@
  * None of these fields can be locked. Text of a locked thing must never be given to this module.
  */
 import { toast } from "sonner";
-import { api } from "./api";
+import { api, type SaveKeys } from "./api";
+import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
-import { errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
+import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { Task, WeeklyObjective } from "./types";
-import { registerUnsaved } from "./unsaved";
+import { askBeforeLosing, NOT_KEPT, registerUnsaved } from "./unsaved";
 
 interface Kind {
   label: string;
   /** The text the server has now. */
   read: (id: string) => Promise<string>;
   /** `base`: the text it was typed over. The server refuses it (409) when it holds another one by now. */
-  write: (id: string, value: string, base: string, keepalive: boolean) => Promise<unknown>;
+  write: (id: string, value: string, base: string, keepalive: boolean, keys: SaveKeys) => Promise<unknown>;
   /** One line of text: a changed server text is asked about instead of putting both into the field. */
   oneLine?: boolean;
   /** How the server stores it, for comparing. */
@@ -53,9 +54,9 @@ function taskKind(label: string, field: "title" | "area" | "tags" | "description
       const t = await api.task(id);
       return field === "tags" ? t.tags.join(" ") : (t[field] ?? "");
     },
-    write: async (id, v, base, keepalive) => {
+    write: async (id, v, base, keepalive, keep) => {
       const changes = (x: string): Partial<Task> => (field === "tags" ? { tags: tagList(x) } : field === "area" ? { area: x.trim() || null } : { [field]: x });
-      const saved = await api.updateTask(id, { ...changes(v), base: changes(base) }, keepalive);
+      const saved = await api.updateTask(id, { ...changes(v), base: changes(base), ...keep }, keepalive);
       queryClient.setQueryData<Task>(keys.task(id), saved);
       invalidateTasks(queryClient);
     },
@@ -72,8 +73,8 @@ function dayReview(label: string, field: "wins" | "learning" | "unfinished" | "b
   return {
     label,
     read: async (day) => (await api.today(day)).plan.review[field] ?? "",
-    write: async (day, v, base, keepalive) => {
-      await api.saveReview(day, { [field]: v, base: { [field]: base } }, keepalive);
+    write: async (day, v, base, keepalive, keep) => {
+      await api.saveReview(day, { [field]: v, base: { [field]: base }, ...keep }, keepalive);
       again("today");
     },
   };
@@ -83,8 +84,8 @@ function weekReview(label: string, field: "review_wins" | "review_lessons" | "re
   return {
     label,
     read: async (day) => (await api.week(day)).plan[field] ?? "",
-    write: async (day, v, base, keepalive) => {
-      await api.updateWeek(day, { [field]: v, base: { [field]: base } }, keepalive);
+    write: async (day, v, base, keepalive, keep) => {
+      await api.updateWeek(day, { [field]: v, base: { [field]: base }, ...keep }, keepalive);
       again("week");
     },
   };
@@ -100,8 +101,8 @@ export const KINDS = {
     label: "Daily objective",
     oneLine: true,
     read: async (day) => (await api.today(day)).plan.objective ?? "",
-    write: async (day, v, base, keepalive) => {
-      await api.updateDay(day, { objective: v, base: { objective: base } }, keepalive);
+    write: async (day, v, base, keepalive, keep) => {
+      await api.updateDay(day, { objective: v, base: { objective: base }, ...keep }, keepalive);
       again("today");
     },
   },
@@ -114,8 +115,8 @@ export const KINDS = {
     label: "Weekly objectives",
     oneLine: true,
     read: async (day) => objectivesText((await api.week(day)).plan.objectives),
-    write: async (day, v, base, keepalive) => {
-      await api.updateWeek(day, { objectives: objectiveList(v), base: { objectives: objectiveList(base) } }, keepalive);
+    write: async (day, v, base, keepalive, keep) => {
+      await api.updateWeek(day, { objectives: objectiveList(v), base: { objectives: objectiveList(base) }, ...keep }, keepalive);
       again("week");
     },
     show: (v) => objectiveList(v).map((o) => o.text).join(" · "),
@@ -128,16 +129,16 @@ export const KINDS = {
     label: "Sprint goal",
     oneLine: true,
     read: async (id) => found((await api.sprints()).find((s) => s.id === id)).goal,
-    write: async (id, v, base, keepalive) => {
-      await api.updateSprint(id, { goal: v, base: { goal: base } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateSprint(id, { goal: v, base: { goal: base }, ...keep }, keepalive);
       again("sprints");
     },
   },
   "sprint.review_lessons": {
     label: "Sprint notes",
     read: async (id) => found((await api.sprints()).find((s) => s.id === id)).review_lessons,
-    write: async (id, v, base, keepalive) => {
-      await api.updateSprint(id, { review_lessons: v, base: { review_lessons: base } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateSprint(id, { review_lessons: v, base: { review_lessons: base }, ...keep }, keepalive);
       again("sprints");
     },
   },
@@ -145,8 +146,8 @@ export const KINDS = {
     label: "Sprint name",
     oneLine: true,
     read: async (id) => found((await api.sprints()).find((s) => s.id === id)).name,
-    write: async (id, v, base, keepalive) => {
-      await api.updateSprint(id, { name: v.trim(), base: { name: base.trim() } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateSprint(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive);
       again("sprints");
     },
   },
@@ -154,8 +155,8 @@ export const KINDS = {
     label: "Project name",
     oneLine: true,
     read: async (id) => found((await api.projects()).find((p) => p.id === id)).name,
-    write: async (id, v, base, keepalive) => {
-      await api.updateProject(id, { name: v.trim(), base: { name: base.trim() } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateProject(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive);
       againProjects();
     },
   },
@@ -163,8 +164,8 @@ export const KINDS = {
     label: "Project area",
     oneLine: true,
     read: async (id) => found((await api.projects()).find((p) => p.id === id)).area ?? "",
-    write: async (id, v, base, keepalive) => {
-      await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null }, ...keep }, keepalive);
       againProjects();
     },
   },
@@ -172,8 +173,8 @@ export const KINDS = {
     label: "Topic",
     oneLine: true,
     read: async (key) => found((await api.meetingSeries()).find((s) => s.series_key === key)).topic ?? "",
-    write: async (key, v, base, keepalive) => {
-      await api.updateSeries(key, { topic: v || null, base: { topic: base || null } }, keepalive);
+    write: async (key, v, base, keepalive, keep) => {
+      await api.updateSeries(key, { topic: v || null, base: { topic: base || null }, ...keep }, keepalive);
       invalidateTime(queryClient);
     },
   },
@@ -181,8 +182,8 @@ export const KINDS = {
     label: "Board title",
     oneLine: true,
     read: async (id) => found((await api.boards()).find((b) => b.id === id)).title,
-    write: async (id, v, base, keepalive) => {
-      await api.updateBoard(id, { title: v, base: { title: base } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateBoard(id, { title: v, base: { title: base }, ...keep }, keepalive);
       again("boards");
       again("board", id);
     },
@@ -191,17 +192,27 @@ export const KINDS = {
     label: "Skill category",
     oneLine: true,
     read: async (id) => found((await api.skills()).categories.flatMap((c) => c.rows).find((r) => r.skill.id === id)).skill.category,
-    write: async (id, v, base, keepalive) => {
-      await api.updateSkill(id, { category: v, base: { category: base } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateSkill(id, { category: v, base: { category: base }, ...keep }, keepalive);
       again("skills");
+    },
+  },
+  "person.role": {
+    label: "Role",
+    oneLine: true,
+    read: async (id) => (await api.person(id)).role,
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updatePerson(id, { role: v, base: { role: base }, ...keep }, keepalive);
+      again("person", id);
+      again("people-overview");
     },
   },
   "document.title": {
     label: "Document title",
     oneLine: true,
     read: async (id) => (await api.document(id)).title,
-    write: async (id, v, base, keepalive) => {
-      await api.updateDocument(id, { title: v, base: { title: base } }, keepalive);
+    write: async (id, v, base, keepalive, keep) => {
+      await api.updateDocument(id, { title: v, base: { title: base }, ...keep }, keepalive);
       again("documents");
       again("document", id);
     },
@@ -238,8 +249,6 @@ function inTurn<T>(field: string, job: () => Promise<T>): Promise<T> {
   return next;
 }
 
-let asks = 0;
-
 export class Kept {
   readonly saver: FieldSaver;
   readonly listeners = new Set<(v: string) => void>();
@@ -263,15 +272,19 @@ export class Kept {
       {
         key,
         store: browserStore(),
-        send: (value, base, keepalive) => {
+        send: (value, base, keepalive, keys) => {
           const put = async () => {
             try {
-              await k.write(id, value, base, keepalive);
+              await k.write(id, value, base, keepalive, keys);
             } catch (e) {
+              if (errorCode(e) === "AlreadySavedError") {
+                void queryClient.invalidateQueries(); // nothing on the page saw it arrive
+                throw e;
+              }
               if (errorStatus(e) !== 409 || keepalive) throw e; // closing: what was refused is offered at the next start
               const now = same(await k.read(id));
               // the server's own refusal (a name that is taken) is not "changed elsewhere": it is said, not asked about
-              if (now === same(base)) throw Object.assign(new Error((e as Error).message), { status: 422 });
+              if (errorCode(e) !== "ChangedElsewhereError" && now === same(base)) throw Object.assign(new Error((e as Error).message), { status: 422 });
               if (now !== same(value)) throw e;
             }
             this.replaced = { text: same(base), until: Date.now() + 5000 };
@@ -281,37 +294,11 @@ export class Kept {
         },
         fetchServer: () => k.read(id),
         onValue: (v) => this.listeners.forEach((l) => l(v)),
-        ask: k.oneLine
-          ? (theirs, mine, choose) => {
-              toast.dismiss(toastId); // "not saved yet" gives way to the question
-              let answered = false;
-              const answer = (chosen: () => void) => () => {
-                answered = true;
-                chosen();
-              };
-              // nothing is sent until there is an answer: a question swiped away is asked again (under a new id)
-              const put = () =>
-                void toast.warning(`${k.label} was changed elsewhere`, {
-                  id: `${toastId}-ask-${(asks += 1)}`,
-                  duration: Infinity,
-                  description: `There it is now “${show(theirs)}”. You typed “${show(mine)}”.`,
-                  action: { label: "Use mine", onClick: answer(choose.mine) },
-                  cancel: { label: "Keep theirs", onClick: answer(choose.theirs) },
-                  onDismiss: () => void (answered || setTimeout(put, 300)),
-                });
-              put();
-            }
-          : undefined,
+        keepBoth: !k.oneLine,
+        ask: (theirs, mine, choose) => askWhich(k.label, toastId, show(theirs), show(mine), choose),
         notify: (e) => {
           if (e.kind === "error" && e.status === 404) {
-            const text = this.saver.value;
-            toast.error(`${k.label} not saved: it was deleted`, {
-              id: toastId,
-              duration: Infinity,
-              description: `You typed “${show(text)}”.`,
-              action: { label: "Copy", onClick: () => void navigator.clipboard.writeText(show(text)).catch(() => toast.error("Could not copy")) },
-              cancel: { label: "Discard", onClick: () => this.saver.discard() },
-            });
+            sayDeleted(k.label, toastId, show(this.saver.value), () => this.saver.discard());
             return;
           }
           if (e.kind === "error") {
@@ -319,7 +306,7 @@ export class Kept {
               id: toastId,
               duration: Infinity,
               closeButton: true,
-              description: e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
+              description: !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
               action: { label: "Retry", onClick: e.retry },
             });
             return;
@@ -362,6 +349,7 @@ function listen(): void {
     each((s) => (document.visibilityState === "hidden" ? !s.failing && s.dirty && s.flush(true) : s.failing ? s.resume() : s.dirty && s.flush()))();
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
+  askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk));
 }
 
 export function keptField(kind: KindName, id: string, server: string): Kept {
@@ -375,6 +363,23 @@ export function keptField(kind: KindName, id: string, server: string): Kept {
     k.saver.recover(server);
   }
   return k;
+}
+
+/** Copies of a person's role that a page from before the update left under another name. */
+const OLD_ROLE = "ppos.person-role.";
+function rolesFromBefore(store: FieldStore): string[] {
+  const moved: string[] = [];
+  try {
+    for (const old of Object.keys(window.localStorage).filter((key) => key.startsWith(OLD_ROLE))) {
+      const to = storageKey("person.role", old.slice(OLD_ROLE.length), "before");
+      store.setItem(to, store.getItem(old)!);
+      store.removeItem(old);
+      moved.push(to);
+    }
+  } catch {
+    /* it stays where it is */
+  }
+  return moved;
 }
 
 /**
@@ -391,6 +396,7 @@ export async function resumeKept(): Promise<void> {
   } catch {
     return;
   }
+  stored.push(...rolesFromBefore(store));
   const left: { key: string; kind: KindName; id: string; at: string }[] = [];
   for (const key of stored) {
     const [, kind, id, owner] = /^ppos:keep:([^|]+)\|(.*)@([^@]*)$/.exec(key) ?? [];

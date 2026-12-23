@@ -234,7 +234,7 @@ class DocumentService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             d = self._require(uow, doc_id)
-            refuse_stale(base, changes, d)
+            refuse_stale(uow, base, changes, d)
             for k, v in changes.items():
                 setattr(d, k, v)
             d.updated_at = self._clock.now()

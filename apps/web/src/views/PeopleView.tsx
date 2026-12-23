@@ -7,6 +7,7 @@ import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { EmptyState } from "../components/primitives";
 import { api, type PersonDetail } from "../lib/api";
 import { useUi } from "../lib/ui-store";
+import { useKeptField } from "../lib/useKeptField";
 import { useFieldSaver } from "../lib/useFieldSaver";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
@@ -95,28 +96,22 @@ function PersonPage({ id }: { id: string }) {
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editMeeting, setEditMeeting] = useState<string | null>(null);
-  // Talking points and role: kept on this device until the server has them, sent when the page hides or closes,
+  // Talking points: kept on this device until the server has them, sent when the page hides or closes,
   // refused (and both texts kept) when another tab changed them meanwhile.
-  const remember = (field: "talking_points" | "role") => (v: string) => {
-    qc.setQueryData<PersonDetail>(["person", id], (old) => (old ? { ...old, [field]: v } : old));
+  const remember = (v: string) => {
+    qc.setQueryData<PersonDetail>(["person", id], (old) => (old ? { ...old, talking_points: v } : old));
     void qc.invalidateQueries({ queryKey: ["people-overview"] });
   };
   const points = useFieldSaver({
     storageKey: `ppos.person-points.${id}`,
     label: "Talking points",
     server: p?.talking_points,
-    send: (v, base, keepalive) => api.updatePerson(id, { talking_points: v, base_talking_points: base }, keepalive),
+    send: (v, base, keepalive, keys) => api.updatePerson(id, { talking_points: v, base: { talking_points: base }, ...keys }, keepalive),
     fetchServer: async () => (await api.person(id)).talking_points,
-    onSaved: remember("talking_points"),
+    onSaved: remember,
+    limit: 20_000,
   });
-  const role = useFieldSaver({
-    storageKey: `ppos.person-role.${id}`,
-    label: "Role",
-    server: p?.role,
-    send: (v, base, keepalive) => api.updatePerson(id, { role: v, base_role: base }, keepalive),
-    fetchServer: async () => (await api.person(id)).role,
-    onSaved: remember("role"),
-  });
+  const role = useKeptField("person.role", id, p?.role ?? "");
   if ((isError && !p) || deletedPeople.has(id))
     return (
       <div className="wg-notfound">
@@ -136,7 +131,7 @@ function PersonPage({ id }: { id: string }) {
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
           <h2>{p.name}</h2>
-          <input className="person-role" value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
+          <input className="person-role" maxLength={120} value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
         </div>
         <div className="person-actions">
           <button className="btn sm" onClick={() => ui.openLogCall({ people: [p.name] })}>

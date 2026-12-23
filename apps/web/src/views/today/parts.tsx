@@ -1,5 +1,6 @@
 import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
+import { underWay } from "../../lib/addsUnderWay";
 import { dropDraft, putDraft, readDrafts, saveInTurn, sendKey, useDraft } from "../../lib/saveInTurn";
 import {
   
@@ -205,7 +206,8 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
             kept = readDrafts(lane).includes(text);
             return shows;
           };
-          void saveInTurn({ lane, text, save, putBack });
+          const settled = underWay({ lane, text, key });
+          void saveInTurn({ lane, text, save, putBack }).finally(settled);
         }}
       />
     </label>

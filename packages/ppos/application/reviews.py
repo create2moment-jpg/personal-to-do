@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meetings import MeetingService
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
@@ -162,18 +163,19 @@ class ReviewService:
         unknown = set(changes) - set(SECTIONS) - {"ai_model", "ai_template"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
-        r = self.get(review_id)
-        if r.status == "final":
-            raise ValidationError("reopen the review to edit it")
-        for k in changes:
-            if base and k in SECTIONS and k in base and getattr(r, k) != base[k]:
-                raise ConflictError(
-                    "this review text was changed elsewhere (another tab or device):"
-                    " reload before saving"
-                )
-        for k, v in changes.items():
-            setattr(r, k, str(v) if k in SECTIONS else v)
-        return self._save(r, "update")
+        with self._uow() as uow:
+            r = self._require(uow, review_id)
+            texts = {k: v for k, v in changes.items() if k in SECTIONS}
+            refuse_stale(uow, base, texts, r)  # first: what was saved before it was final stays
+            if r.status == "final":
+                raise ValidationError("reopen the review to edit it")
+            for k, v in changes.items():
+                setattr(r, k, str(v) if k in SECTIONS else v)
+            r.updated_at = self._clock.now()
+            uow.reviews.update(r)
+            uow.audit.record("review", r.id, "update")
+            uow.commit()
+        return r
 
     def finalize(self, review_id: str, final: bool = True) -> Review:
         r = self.get(review_id)

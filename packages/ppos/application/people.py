@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
@@ -17,7 +17,7 @@ from ppos.domain.notes import Note, NoteKind
 from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+from ppos.shared.errors import NotFoundError, ValidationError
 
 HISTORY_DAYS = 365
 UPCOMING_DAYS = 30
@@ -162,34 +162,27 @@ class PeopleService:
         role: str | None,
         talking_points: str | None,
         name: str | None = None,
-        base_points: str | None = None,
-        base_role: str | None = None,
+        base: Mapping[str, Any] | None = None,
     ) -> None:
-        """``base_points`` is the optimistic-concurrency guard: the talking points the caller's
-        text was based on (``base_role``: the same for the role). When they changed meanwhile
-        (another tab) the save is refused."""
+        """``base``: the role or talking points the caller's text was typed over. When they changed
+        meanwhile (another tab) the save is refused."""
         with self._uow() as uow:
             if uow.people.get(person_id) is None:
                 raise NotFoundError("person", person_id)
-            if (
-                base_points is not None
-                and talking_points is not None
-                and uow.people.profile(person_id)[1] != base_points
-            ):
-                raise ConflictError(
-                    "these talking points were changed elsewhere (another tab or device):"
-                    " reload before saving"
-                )
-            if role is not None and base_role is not None:
-                now = {"role": uow.people.profile(person_id)[0]}
-                refuse_stale({"role": base_role}, {"role": role}, now)
+            cur_role, cur_points = uow.people.profile(person_id)
+            changes = {"role": role, "talking_points": talking_points}
+            refuse_stale(
+                uow,
+                base,
+                {k: v for k, v in changes.items() if v is not None},
+                {"role": cur_role, "talking_points": cur_points},
+            )
             if name is not None:
                 clean = " ".join(name.split())
                 if not clean or len(clean) > 120:
                     raise ValidationError("a name of 1–120 characters, please")
                 if not uow.people.rename(person_id, clean):
                     raise ValidationError(f"someone called “{clean}” already exists")
-            cur_role, cur_points = uow.people.profile(person_id)
             new_points = cur_points if talking_points is None else talking_points
             if len(new_points) > 20_000:
                 raise ValidationError("talking points are too long")

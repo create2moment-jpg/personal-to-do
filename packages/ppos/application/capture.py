@@ -7,7 +7,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta, timezone, tzinfo
 
-from ppos.application.idempotency import RecentCreates, made_id
+from ppos.application.idempotency import Request
 from ppos.application.meetings import MeetingService
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWorkFactory
@@ -20,7 +20,7 @@ from ppos.domain.repeat import first_on_or_after, to_rule
 from ppos.domain.settings import WorkspaceSettings
 from ppos.domain.tasks import Task
 from ppos.shared.clock import Clock
-from ppos.shared.errors import NotFoundError, ValidationError
+from ppos.shared.errors import ConflictError, GoneError, NotFoundError, ValidationError
 
 
 @dataclass
@@ -54,7 +54,6 @@ class CaptureService:
         self._notes = notes
         self._meetings = meetings
         self._tz = tz
-        self._recent = RecentCreates()  # notes and meetings, as for copies of notes
         self._one_at_a_time = threading.Lock()
 
     def preview(self, text: str) -> tuple[ParsedCapture, str | None]:
@@ -123,7 +122,9 @@ class CaptureService:
         parsed.estimate_minutes = parsed.estimate_minutes or DEFAULT_MEETING_MINUTES
         return parsed
 
-    def _capture_meeting(self, parsed: ParsedCapture, note: str) -> CaptureResult:
+    def _capture_meeting(
+        self, parsed: ParsedCapture, note: str, request: Request | None
+    ) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("meetings are not available")
         if not parsed.title:
@@ -141,6 +142,7 @@ class CaptureService:
             topic=parsed.tags[0] if parsed.tags else None,
             note=note,
             recurrence=parsed.recurrence,
+            request=request,
         )
         if isinstance(out, Meeting):
             return CaptureResult(parsed, meeting=out, warnings=[])
@@ -157,43 +159,45 @@ class CaptureService:
     ) -> CaptureResult:
         """All of it in one step, or nothing. ``original``: your own words, when AI rewrote them.
         ``scheduled_date`` and ``project_id``: for a task whose text names none (the list it was
-        typed into). ``key``: sent again with the same one, nothing is made twice."""
+        typed into). ``key``: sent again with the same one, nothing is made twice, however much
+        later; what it made and was deleted since is not made anew."""
         if not text.strip():
             raise ValidationError("nothing to capture")
+        request = Request.of("capture", key, text, original, scheduled_date, project_id)
         with self._one_at_a_time:  # a repeat waits for the first
-            again = self._recent.get(key)
-            if again is not None:
-                found = self._made_before(text, *again.split(":", 1))
-                if found is not None:
-                    return found
-            out = self._capture(text, original, scheduled_date, project_id, key)
-            made = (
-                f"meeting:{out.meeting.id}"
-                if out.meeting
-                else f"note:{out.note.id}"
-                if out.note
-                else f"series:{out.series.series_key}"
-                if out.series
-                else None
+            return (request and self._made_before(text, request)) or self._capture(
+                text, original, scheduled_date, project_id, request
             )
-            if made:  # a task is found by its id
-                self._recent.remember(key, made)
-            return out
 
-    def _made_before(self, text: str, what: str, made: str) -> CaptureResult | None:
-        """None: it was deleted since, so it is made anew."""
-        parsed = parse_capture(text, self._clock.today(), self._last_workday())
-        try:
-            if what == "note":
-                return CaptureResult(parsed, note=self._notes.get(made), warnings=[])
-            assert self._meetings is not None
-            if what == "meeting":
-                return CaptureResult(parsed, meeting=self._meetings.get(made)[0], warnings=[])
-            with self._uow.read() as uow:
-                series = uow.meetings.get_series(made)
-            return CaptureResult(parsed, series=series, warnings=[]) if series else None
-        except NotFoundError:
+    def _made_before(self, text: str, request: Request) -> CaptureResult | None:
+        """What the first request with this key made; None: this is the first."""
+        with self._uow.read() as uow:
+            made = uow.audit.made_by(request.id)
+        if made is None:
             return None
+        what, asked = made
+        if asked != request.print:
+            raise ConflictError("this key was used for another text")
+        out = CaptureResult(
+            parse_capture(text, self._clock.today(), self._last_workday()), warnings=[]
+        )
+        try:
+            if what == "task":
+                out.task = self._tasks.get(request.id)
+            elif what == "note":
+                out.note = self._notes.get(request.id)
+            elif self._meetings is not None and what == "meeting":
+                out.meeting = self._meetings.get(request.id)[0]
+                if out.meeting.cancelled:  # deleted, and kept for Undo
+                    raise NotFoundError("meeting", request.id)
+            else:
+                with self._uow.read() as uow:
+                    out.series = uow.meetings.get_series(f"app:{request.id}")
+                if out.series is None:
+                    raise NotFoundError("meeting series", request.id)
+        except NotFoundError:
+            raise GoneError("this was added before, and deleted since") from None
+        return out
 
     def _capture(
         self,
@@ -201,18 +205,18 @@ class CaptureService:
         original: str,
         list_day: date | None,
         list_project: str | None,
-        key: str | None,
+        request: Request | None,
     ) -> CaptureResult:
         parsed = parse_capture(text, self._clock.today(), self._last_workday())
         warnings: list[str] = []
         if parsed.kind == CaptureKind.CALL:
-            return self._capture_call(parsed, original)
+            return self._capture_call(parsed, original, request)
         if parsed.kind == CaptureKind.MEETING:
-            return self._capture_meeting(parsed, original)
+            return self._capture_meeting(parsed, original, request)
         if parsed.kind in (CaptureKind.IDEA, CaptureKind.NOTE):
             kind = NoteKind.IDEA if parsed.kind == CaptureKind.IDEA else NoteKind.GENERAL
             body = f"{parsed.title}\n\nMy words: {original}" if original else parsed.title
-            note = self._notes.create(body=body, kind=kind, tags=parsed.tags)
+            note = self._notes.create(body=body, kind=kind, tags=parsed.tags, request=request)
             return CaptureResult(parsed, note=note, warnings=warnings)
 
         if not parsed.title:
@@ -244,7 +248,7 @@ class CaptureService:
             project_id=project_id or list_project,
             description=original,
             timebox_start=parsed.start_time if day is not None else None,
-            task_id=made_id("capture", key),
+            request=request,
         )
         return CaptureResult(parsed, task=task, warnings=warnings)
 
@@ -254,7 +258,9 @@ class CaptureService:
             return given
         return self._workspace().default_estimate_minutes or None
 
-    def _capture_call(self, parsed: ParsedCapture, note: str) -> CaptureResult:
+    def _capture_call(
+        self, parsed: ParsedCapture, note: str, request: Request | None
+    ) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("call logging is not available")
         if not parsed.people and not parsed.title:
@@ -274,5 +280,6 @@ class CaptureService:
             people=parsed.people,
             topic=parsed.tags[0] if parsed.tags else None,
             note=note,
+            request=request,
         )
         return CaptureResult(parsed, meeting=meeting, warnings=[])

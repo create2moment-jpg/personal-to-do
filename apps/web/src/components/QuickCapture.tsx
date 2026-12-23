@@ -1,3 +1,4 @@
+import { deletedSince } from "../lib/quickAdd";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
@@ -90,7 +91,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   }, [text]);
 
   const giveBack = useGiveBack(text, setText);
-  const lost = useRef<{ text: string; key: string } | null>(null);
+  const lost = useRef<{ text: string; own: string | null; key: string } | null>(null);
   const boxNow = useRef(text);
   boxNow.current = text;
   const submit = (keepOpen: boolean) => {
@@ -102,14 +103,20 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
     setBefore(null);
     setAiWarning(null);
     const putBack = giveBack(typed);
-    const key = lost.current?.text === typed ? lost.current.key : randomId(); // a try whose answer was lost is not made twice
+    const key = lost.current?.text === typed && lost.current.own === own ? lost.current.key : randomId(); // a try whose answer was lost is not made twice
     lost.current = null;
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), (lost.current = { text: typed, key }), true),
+      putBack: () => putBack() && (setBefore(own), (lost.current = { text: typed, own, key }), true),
       save: async () => {
-        const r = await api.capture(typed, { ...(own ? { original: own } : {}), client_key: key }); // your own words are kept with what is created
+        const send = (k: string) => api.capture(typed, { ...(own ? { original: own } : {}), client_key: k });
+        const r = await send(key).catch((e: unknown) => {
+          const again = () => void send(randomId()).then(() => (invalidateTasks(qc), invalidateTime(qc), qc.invalidateQueries({ queryKey: ["notes"] })), (err: unknown) => toast.error(errorText(err)));
+          if (deletedSince(e, typed, again)) return null;
+          throw e;
+        });
+        if (!r) return; // your own words are kept with what is created
         const label = r.series
           ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
           : r.meeting && r.kind === "meeting"

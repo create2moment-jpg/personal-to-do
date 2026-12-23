@@ -106,6 +106,8 @@ export interface ImportReport {
 export class ApiError extends Error {
   /** Set on a 409 from a board save: the items as they are on the server now. */
   conflicts?: { id: string; current: BoardItem }[];
+  /** The name of the server's error (several share one status). */
+  code?: string;
   constructor(
     public status: number,
     message: string,
@@ -116,15 +118,17 @@ export class ApiError extends Error {
 
 export async function apiError(res: Response): Promise<ApiError> {
   let message = res.statusText;
+  let code: string | undefined;
   try {
-    const data = (await res.json()) as { detail?: unknown };
+    const data = (await res.json()) as { detail?: unknown; error?: unknown };
+    if (typeof data.error === "string") code = data.error;
     if (typeof data.detail === "string") message = data.detail;
     else if (Array.isArray(data.detail)) message = data.detail.map((d: { msg: string }) => d.msg).join("; ");
   } catch {
     /* non-JSON error body */
   }
   if (res.status === 401) message = "Your session with the local app expired — reload the page.";
-  return new ApiError(res.status, friendlyMessage(message));
+  return Object.assign(new ApiError(res.status, friendlyMessage(message)), code ? { code } : {});
 }
 
 /** POST that answers newline-delimited JSON events; calls onEvent for each one. */
@@ -169,7 +173,12 @@ export interface TrashedNode {
 }
 
 /** What was typed over, for each field that is sent: the server refuses (409) a save over a newer text. */
-export type Based<T> = T & { base?: Partial<T> };
+export type Based<T> = T & { base?: Partial<T> } & Partial<SaveKeys>;
+/** `save_key`: this save's own, so that one sent twice is known (409, AlreadySavedError) however much later; `earlier_keys`: saves of the same typing whose answer never came. */
+export interface SaveKeys {
+  save_key: string;
+  earlier_keys: string[];
+}
 
 /** A `keepalive` request outlives its page, but the browser refuses one over 64 KB (bytes, all of them together). A bigger
  *  one goes without: if the page is gone too soon, the copy kept in this browser is offered at the next start. */
@@ -410,7 +419,7 @@ export const api = {
   peopleOverview: () => request<PersonRow[]>("GET", "/api/people-overview"),
   addPerson: (name: string, role = "") => request<PersonRow>("POST", "/api/people-overview", { name, role }),
   person: (id: string) => request<PersonDetail>("GET", `/api/people-overview/${id}`),
-  updatePerson: (id: string, changes: { name?: string; role?: string; talking_points?: string; base_talking_points?: string; base_role?: string }, keepalive = false) =>
+  updatePerson: (id: string, changes: Based<{ name?: string; role?: string; talking_points?: string }>, keepalive = false) =>
     request<void>("PATCH", `/api/people-overview/${id}`, changes, keepalive),
   deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
   undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
@@ -571,7 +580,7 @@ export const api = {
   reviews: () => request<Review[]>("GET", "/api/reviews"),
   review: (id: string) => request<Review>("GET", `/api/reviews/${id}`),
   openReview: (kind: ReviewKind, period: string) => request<Review>("POST", "/api/reviews", { kind, period }),
-  updateReview: (id: string, changes: Partial<Pick<Review, ReviewSection | "ai_model" | "ai_template">> & { base?: Partial<Record<ReviewSection, string>> }, keepalive = false) =>
+  updateReview: (id: string, changes: Based<Partial<Pick<Review, ReviewSection | "ai_model" | "ai_template">>>, keepalive = false) =>
     request<Review>("PATCH", `/api/reviews/${id}`, changes, keepalive),
   refreshReview: (id: string) => request<Review>("POST", `/api/reviews/${id}/refresh`),
   finalizeReview: (id: string, final = true) => request<Review>("POST", `/api/reviews/${id}/finalize?final=${final}`),

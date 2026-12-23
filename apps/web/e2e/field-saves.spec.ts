@@ -599,3 +599,140 @@ test("a quick add whose answer was lost is not made twice, also after a reload",
   const made = (await get(page.request, `/api/tasks?q=${encodeURIComponent(title)}`)) as unknown[];
   expect(made).toHaveLength(1);
 });
+
+// What the review of the second version found.
+const asks = (page: Page) => page.locator("[data-sonner-toast]").filter({ hasText: "changed elsewhere" });
+const keptCopies = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:keep:") || k.startsWith("ppos.person-") || k.startsWith("ppos.review.")));
+
+const person = async (page: Page) => {
+  const p = await post(page.request, "/api/people-overview", { name: `Person ${Date.now()}`, role: "Old role" });
+  await page.goto(`/#/people/${p.id}`);
+  const url = `/api/people-overview/${p.id}`;
+  return { url, box: page.getByLabel("Role", { exact: true }), role: async () => (await get(page.request, url)).role as string };
+};
+
+for (const later of ["A original", "B typed, and C"]) {
+  test(`a text that arrived as the page closed does not come back over “${later}”`, async ({ page }) => {
+    const x = await task(page);
+    const url = `/api/tasks/${x.t.id}`;
+    const box = page.locator(".sheet").getByLabel("Notes", { exact: true });
+    await box.fill("A original");
+    await box.press("Tab");
+    await expect.poll(x.server("notes")).toBe("A original");
+    await expect.poll(() => keptCopies(page)).toEqual([]);
+    await box.fill("B typed");
+    await close(page);
+    await expect.poll(x.server("notes")).toBe("B typed");
+    await page.request.patch(url, { data: { notes: later } }); // another device
+    await page.goto("/#/analytics");
+    await expect.poll(() => keptCopies(page), { timeout: 15_000 }).toEqual([]);
+    expect(await x.server("notes")()).toBe(later);
+    await expect(asks(page)).toHaveCount(0);
+  });
+}
+
+test("a role changed elsewhere is asked about, never written together with yours", async ({ page }) => {
+  const { url, box, role } = await person(page);
+  await expect(box).toHaveValue("Old role");
+  await page.request.patch(url, { data: { role: "Their role" } });
+  await box.fill("My role");
+  await page.evaluate(() => (location.hash = "#/analytics")); // left at once: the question comes on any page
+  await expect(asks(page)).toContainText("Their role");
+  expect(await role()).toBe("Their role");
+  await asks(page).getByRole("button", { name: "Use mine" }).click();
+  await expect.poll(role).toBe("My role");
+});
+
+test("a role typed while the server is away is sent later, also when its page was left or closed", async ({ page }) => {
+  const { box, role } = await person(page);
+  const state = await breakServer(page, "saves");
+  await box.fill("Typed offline");
+  await page.evaluate(() => (location.hash = "#/analytics"));
+  await expect(failure(page)).toBeVisible();
+  state.on = false;
+  await expect.poll(role, { timeout: 15_000 }).toBe("Typed offline");
+});
+
+test("talking points that failed are sent from another page too", async ({ page }) => {
+  const { url } = await person(page);
+  const box = page.getByLabel("Talking points");
+  await box.waitFor();
+  const state = await breakServer(page, "saves");
+  await box.fill("ask about the budget");
+  await page.evaluate(() => (location.hash = "#/analytics"));
+  await expect(failure(page)).toBeVisible();
+  state.on = false;
+  await expect.poll(async () => (await get(page.request, url)).talking_points, { timeout: 15_000 }).toBe("ask about the budget");
+});
+
+test("with the browser’s storage full it says so, and closing asks first", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith("ppos:keep:")) throw new DOMException("full", "QuotaExceededError");
+      real.call(this, k, v);
+    };
+  });
+  const x = await task(page);
+  const state = await breakServer(page, "saves");
+  await page.locator(".sheet-title").fill("Nowhere but here");
+  await expect(failure(page)).toContainText("cannot keep a copy");
+  await expect(failure(page)).not.toContainText("kept on this device");
+  const asked = page.waitForEvent("dialog");
+  const leaving = page.goto("about:blank").catch(() => undefined);
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await leaving;
+  state.on = false;
+  await failure(page).getByRole("button", { name: "Retry" }).click();
+  await expect.poll(x.server("title")).toBe("Nowhere but here");
+});
+
+test("a quick add whose page was closed before the answer is back in its row, and makes one task", async ({ page }) => {
+  const title = `Closed ${Date.now()}`;
+  await page.goto("/#/backlog");
+  const box = page.getByLabel("Add to backlog — press Enter");
+  await box.waitFor();
+  let arrived = false;
+  await page.route("**/api/capture", async (route) => {
+    await route.fetch();
+    arrived = true; // no answer ever comes
+  });
+  await box.fill(title);
+  await box.press("Enter");
+  await expect.poll(() => arrived).toBe(true);
+  await close(page);
+  await page.unroute("**/api/capture");
+  await page.goto("/#/backlog");
+  await expect(box).toHaveValue(title, { timeout: 15_000 });
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  expect(await get(page.request, `/api/tasks?q=${encodeURIComponent(title)}`)).toHaveLength(1);
+});
+
+test("a quick add that was made and deleted is not made again by itself", async ({ page }) => {
+  const title = `Gone ${Date.now()}`;
+  const made = async () => (await get(page.request, `/api/tasks?q=${encodeURIComponent(title)}`)) as { id: string }[];
+  await page.goto("/#/backlog");
+  const box = page.getByLabel("Add to backlog — press Enter");
+  await box.waitFor();
+  let lost = false;
+  await page.route("**/api/capture", async (route) => {
+    if (lost) return route.fallback();
+    lost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+  await box.fill(title);
+  await box.press("Enter");
+  await expect(box).toHaveValue(title);
+  await page.request.delete(`/api/tasks/${(await made())[0]!.id}`);
+  await box.press("Enter");
+  const said = page.locator("[data-sonner-toast]").filter({ hasText: "deleted since" });
+  await expect(said).toBeVisible();
+  await expect(box).toHaveValue("");
+  expect(await made()).toHaveLength(0);
+  await said.getByRole("button", { name: "Add it again" }).click();
+  await expect.poll(async () => (await made()).length).toBe(1);
+});

@@ -13,6 +13,7 @@ import threading
 import time
 import unicodedata
 from collections.abc import Callable
+from dataclasses import dataclass
 
 WINDOW_SECONDS = 15 * 60
 MAX_KEYS = 2000
@@ -65,7 +66,29 @@ def made_id(what: str, key: str | None) -> str | None:
     much later (what is made from a board has its ids this way too)."""
     if not key:
         return None
-    return hashlib.sha256(json.dumps([what, key]).encode()).hexdigest()[:32]
+    return _hash(what, key)
+
+
+@dataclass(frozen=True)
+class Request:
+    """One quick add: its id comes from the key, and what was asked for is noted in the history with
+    it. So a repeat is known after a restart too, and also when what it made was deleted since."""
+
+    id: str
+    print: str
+
+    @classmethod
+    def of(cls, what: str, key: str | None, *contents: object) -> Request | None:
+        made = made_id(what, key)
+        return cls(made, _hash(key, *contents)) if made else None
+
+    @property
+    def details(self) -> dict[str, str]:
+        return {"request": self.id, "print": self.print}
+
+
+def _hash(*parts: object) -> str:
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:32]
 
 
 class RecentCreates:

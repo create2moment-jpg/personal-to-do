@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "./errors";
 import { randomId } from "./noteSaver";
+import { askBeforeLosing } from "./unsaved";
 
 /**
  * Typing ahead of a slow save. A quick-add box clears at once and hands its text over here: the saves of one box run
@@ -151,6 +152,16 @@ export function readDrafts(key: string): string[] {
   }
 }
 
+/** Rows whose waiting text this browser could not keep: it is only on the page. */
+const notKept = new Set<string>();
+let asking = false;
+function markNotKept(key: string) {
+  notKept.add(key);
+  if (asking) return;
+  asking = true;
+  askBeforeLosing(() => [...notKept].some((k) => boxes.get(k)?.size));
+}
+
 function writeDrafts(key: string, list: string[]) {
   for (const text of readDrafts(key))
     if (!list.includes(text)) {
@@ -160,8 +171,9 @@ function writeDrafts(key: string, list: string[]) {
   try {
     if (list.length) window.localStorage.setItem(DRAFT + key, JSON.stringify(list));
     else window.localStorage.removeItem(DRAFT + key);
+    notKept.delete(key);
   } catch {
-    /* storage blocked: the box still shows it */
+    markNotKept(key); // the box still shows it
   }
 }
 
@@ -201,6 +213,7 @@ export const given = (key: string, typed = ""): BoxState => {
 
 /** The person changed the box to `v` (empty also: it was sent). */
 export function typedInBox(key: string, box: BoxState, v: string): BoxState {
+  if (!v) notKept.delete(key); // sent or cleared
   const list = readDrafts(key);
   const at = box.draft === null ? -1 : list.indexOf(box.draft);
   if (at < 0) return v ? { text: v, draft: null } : given(key);
