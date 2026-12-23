@@ -105,21 +105,37 @@ folder of their own in it, `Personal OS copies`. With copies already set up: **F
   not deleted. To restore one, choose "Always keep on this device" first, or let the restore wait for the download.
 - **Second versions** such as `ppos-copy-…-LAPTOP.enc`, made by a sync program, are left alone and can be restored like the others.
 
+*The commands, options and file places below were checked against the projects' own documentation and source on 2026-12-23, not run.*
+
 **Linux, with the client "onedrive" (abraunegg):**
 
-1. Install it (`sudo apt install onedrive` or `sudo dnf install onedrive`; the version of the distribution can be too old, see the
-   project's page) and sign in once: run `onedrive` and follow what it says.
-2. See which folder it uses: `onedrive --display-config | grep sync_dir`. The standard is `~/OneDrive`.
-3. Try it without changing anything: `onedrive --sync --dry-run`. Then once for real: `onedrive --sync`.
-4. Let it run by itself: `systemctl --user enable --now onedrive`.
-5. Set up the copies in Personal OS as above. In `~/.config/onedrive/config`, `download_only` must not be `"true"`, and `skip_size` must be
-   `"0"` or above the size of a copy. With a `sync_list`, add `/Personal OS copies/` to it.
-6. After the first copy: `onedrive --display-sync-status` says whether something still waits, `systemctl --user status onedrive`
-   whether it runs. Then look in the browser.
+1. Install it the way [its install page](https://github.com/abraunegg/onedrive/blob/master/docs/install.md) says for your system. On Debian,
+   Ubuntu and Mint **not** with plain `apt install onedrive`: the project calls that version outdated and names another package source.
+   Fedora's own package (`sudo dnf install onedrive`) is fine.
+2. Sign in once: run `onedrive` without options and follow what it says.
+3. See which folder it uses: `onedrive --display-config`, the line `sync_dir`. The standard is `~/OneDrive`. Settings are in
+   `~/.config/onedrive/config` (or `/etc/onedrive/config` when there is no file of your own).
+4. Try it without changing anything: `onedrive --sync --verbose --dry-run`. Then once for real: `onedrive --sync --verbose`.
+5. Let it run by itself: `systemctl --user enable --now onedrive.service`.
+6. Set up the copies in Personal OS as above. Three settings can keep them on this computer: `download_only` must be `"false"`; `skip_size`
+   (in MB) `"0"` or above the size of a copy; with a file `sync_list` next to the settings, add the line `/Personal OS copies/` to it, below
+   all lines that exclude something. After a change of `skip_size` or `sync_list` the client wants a new
+   start once: `systemctl --user stop onedrive.service`, `onedrive --sync --resync --dry-run`, the same without `--dry-run`, then start
+   the service again. It forgets what it knew about both sides; where a file differs, the one online stays and the local one is kept as a
+   second version. Read its own warning first.
+7. After the first copy: `onedrive --display-sync-status` says `IN SYNC` when nothing waits any more, and
+   `systemctl --user status onedrive.service` whether it runs. Then look in the browser.
 
-**Linux, with rclone:** `rclone config` (type `onedrive`), then
-`mkdir -p ~/OneDrive && rclone mount onedrive: ~/OneDrive --vfs-cache-mode writes --daemon`. Without `--vfs-cache-mode writes` the copy cannot
-be read back and fails. If the mount is gone, the app notices the missing note file and writes nothing into the empty folder.
+The unfinished file of a copy ends in `.partial`, which this client leaves out by itself. Its second versions are called
+`…-<computer>-safeBackup-0001.enc`.
+
+**Linux, with rclone:** `rclone config` (type `onedrive`; here named `onedrive`), then
+`mkdir -p ~/OneDrive && rclone mount onedrive: ~/OneDrive --vfs-cache-mode writes --daemon`. It uploads a few seconds after a file is
+closed. **Without `--vfs-cache-mode writes`** each copy is downloaded again to check it, and a failed upload is not repeated. After a
+restart of the computer it has to be started again; until then the app sees an empty folder without its note and writes nothing.
+
+**Linux, with onedriver:** it fetches files when they are opened and has no mark for those it already has. So only the newest copy is
+counted, and a limit deletes nothing there. It takes no files while the computer is offline.
 
 ### Never keep the data itself in a synced folder
 

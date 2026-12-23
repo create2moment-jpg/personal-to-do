@@ -25,8 +25,13 @@ T = TypeVar("T")
 
 SYSTEM = platform.system()
 MOUNTS = Path("/proc/self/mounts")
+SYSTEM_CONFIG = Path("/etc/onedrive/config")  # used by an account without settings of its own
 ONEDRIVE = "OneDrive"
 SUBFOLDER = "Personal OS copies"
+# without it rclone sends the file at once and reads it from the cloud again
+_RCLONE_CACHE = (
+    "Start rclone with --vfs-cache-mode writes, or each copy is downloaded again for its check."
+)
 _ANSWER = 3.0  # seconds: a mount whose program died can block a file call for ever
 
 # what the programs call their folders
@@ -37,7 +42,8 @@ _NAMES = (
     ("iCloud Drive", re.compile(r"^(iCloud ?Drive|com~apple~CloudDocs|Mobile Documents)")),
     ("Nextcloud", re.compile(r"^Nextcloud($|[ -]?\d*$)", re.IGNORECASE)),
 )
-# Windows: opening the file calls it back from the cloud. macOS: "dataless".
+# Windows: opening the file calls it back from the cloud (RECALL_ON_DATA_ACCESS, RECALL_ON_OPEN,
+# OFFLINE). macOS: SF_DATALESS.
 _RECALLED = 0x0040_0000 | 0x0004_0000 | 0x0000_1000
 _DATALESS = 0x4000_0000
 
@@ -111,8 +117,9 @@ def _linux_client() -> Iterator[Found]:
     """The OneDrive client for Linux (abraunegg): one settings folder for each account."""
     for folder in sorted(_config_home().glob("onedrive*")):
         config = folder / "config"
-        if not (config.is_file() or (folder / "refresh_token").exists()):
+        if not any((folder / n).exists() for n in ("config", "refresh_token", "items.sqlite3")):
             continue
+        config = config if config.is_file() else SYSTEM_CONFIG
         values = dict(re.findall(r'^\s*(\w+)\s*=\s*"(.*)"', _text(config), re.MULTILINE))
         text = values.get("sync_dir") or "~/OneDrive"
         with suppress(RuntimeError):  # "~someone" that does not exist
@@ -143,8 +150,8 @@ def _candidates() -> Iterator[Found]:
             if m.kind == "fuse.onedriver":
                 yield Found(m.path, "onedriver")
             else:
-                note = "" if "onedrive" in m.source.lower() else "Only if this one is OneDrive."
-                yield Found(m.path, f"rclone, “{m.source}”", note)
+                note = "" if "onedrive" in m.source.lower() else "Only if this one is OneDrive. "
+                yield Found(m.path, f"rclone, “{m.source}”", note + _RCLONE_CACHE)
     for path in sorted(home.glob("OneDrive*")):
         yield Found(path, "a folder with that name")
 
@@ -206,14 +213,16 @@ def service_of(path: Path) -> str | None:
 
 
 def read_means_download(folder: Path) -> bool:
-    """onedriver fetches a whole file when it is opened, and does not say which ones are here."""
+    """onedriver fetches a whole file when it is opened, unless it has it already, and has no mark
+    that says which ones it has."""
     mount = _mount_of(folder)
     return mount is not None and mount.kind == "fuse.onedriver"
 
 
-def is_rclone(folder: Path) -> bool:
+def mount_kind(folder: Path) -> str | None:
+    """ "fuse.rclone", "fuse.onedriver" or None."""
     mount = _mount_of(folder)
-    return mount is not None and mount.kind == "fuse.rclone"
+    return mount.kind if mount else None
 
 
 def online_only(st: os.stat_result) -> bool:

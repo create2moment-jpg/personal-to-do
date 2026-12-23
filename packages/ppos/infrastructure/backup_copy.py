@@ -61,7 +61,7 @@ from ppos.infrastructure.backup_crypto import (
 )
 from ppos.infrastructure.config import REPO_ROOT, Settings, is_inside
 from ppos.infrastructure.synced_folders import (
-    is_rclone,
+    mount_kind,
     online_only,
     read_means_download,
     service_of,
@@ -524,7 +524,7 @@ class BackupCopier:
         folder, keys = config.folder, config.keys
         self._at("looking")
         state["service"] = service = service_of(folder)
-        state["rclone"] = is_rclone(folder)
+        state["mount"] = mount_kind(folder)
         if not folder.is_dir():
             raise FolderMissingError(
                 f"The {service} folder is not there. Is {service} running and signed in on this "
@@ -779,8 +779,11 @@ def _fsync(fd: int) -> None:
 def _hint(exc: OSError, state: dict[str, Any]) -> str:
     """What else it can be in a folder of a sync program."""
     service = state.get("service")
-    if state.get("rclone") and (exc.errno in _NOT_ALLOWED or exc.errno == errno.EINVAL):
-        return " A folder shown by rclone needs its option --vfs-cache-mode writes (or full)."
+    mount = state.get("mount")
+    if mount == "fuse.rclone" and (exc.errno in _NOT_ALLOWED or exc.errno == errno.EINVAL):
+        return " For a folder shown by rclone, start rclone with --vfs-cache-mode writes."
+    if mount == "fuse.onedriver" and exc.errno == errno.EROFS:
+        return " onedriver takes no files while the computer is offline."
     if service and exc.errno in _FULL:
         return f" It can also be your space at {service} that is used up."
     return ""

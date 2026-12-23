@@ -53,6 +53,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     monkeypatch.setattr(synced_folders, "SYSTEM", "Linux")
     monkeypatch.setattr(synced_folders, "MOUNTS", tmp_path / "mounts")
+    monkeypatch.setattr(synced_folders, "SYSTEM_CONFIG", tmp_path / "none")
     return folder
 
 
@@ -98,6 +99,17 @@ def test_the_folders_of_the_linux_client_are_found_whatever_they_are_called(home
     assert service_of(home / "Work files 2") is None
 
 
+def test_an_account_without_settings_uses_those_of_the_computer(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    system = _file(tmp_path / "etc", 'sync_dir = "~/Shared place"\n')
+    monkeypatch.setattr(synced_folders, "SYSTEM_CONFIG", system)
+    (home / "Shared place").mkdir()
+    assert find_onedrive() == []  # nobody signed in
+    _file(home / ".config" / "onedrive" / "refresh_token")
+    assert [f.path.name for f in find_onedrive()] == ["Shared place"]
+
+
 def test_mounts_are_found_and_one_that_hangs_holds_nothing_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -119,7 +131,8 @@ def test_mounts_are_found_and_one_that_hangs_holds_nothing_up(
     found = {f.path: f for f in find_onedrive()}
     never.set()
     assert list(found) == [good, other]
-    assert found[good].note == "" and "Only if" in found[other].note
+    assert "Only if" in found[other].note and "Only if" not in found[good].note
+    assert "--vfs-cache-mode writes" in found[good].note
     assert service_of(good / "x") == "OneDrive" and service_of(other / "x") == "rclone"
 
 
@@ -324,13 +337,18 @@ def test_conflict_copies_are_said_kept_and_can_be_restored(
 
 
 @pytest.mark.parametrize(
-    ("number", "words"),
-    [(errno.EACCES, "--vfs-cache-mode writes"), (errno.ENOSPC, "your space at OneDrive")],
+    ("number", "kind", "words"),
+    [
+        (errno.EACCES, "fuse.rclone", "--vfs-cache-mode writes"),
+        (errno.ENOSPC, "fuse.rclone", "your space at OneDrive"),
+        (errno.EROFS, "fuse.onedriver", "while the computer is offline"),
+    ],
 )
 def test_what_a_mount_answers_is_explained(
-    copier: BackupCopier, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int, words: str
-) -> None:
-    folder = _mount(tmp_path, "onedrive:", "cloud")
+    copier: BackupCopier, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    number: int, kind: str, words: str,
+) -> None:  # fmt: skip
+    folder = _mount(tmp_path, "onedrive:", "cloud", kind)
     copier.set_up(str(folder), WORDS)
 
     def fail(step: str) -> None:
