@@ -14,17 +14,31 @@ migrations (`ppos migrate up`); a backup is taken first.
   looks at least a day apart; the app looks by itself once a day when idle, after the daily backup. A long removal goes in
   portions, so saving goes on meanwhile, and a file that cannot be deleted is named and does not stop the others.
 
-### Added: a drawing inside a note
+### Fixed
 
-- **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc
-  closes it. The note shows its picture, and the board says which note and home it comes from.
-- In a locked note the board is locked from the start. Taking the link out of the note never deletes the board.
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
 
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
   local AI went to that proxy. Now the app talks to a model on this computer directly, always. If a model server sends to another
   address, this is not followed any more: the API key would go along.
+
+### Added: a drawing inside a note
+
+- **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc
+  closes it. The note shows its picture, and the board says which note and home it comes from.
+- In a locked note the board is locked from the start. Taking the link out of the note never deletes the board.
 
 ### Added: mark up a screenshot (notes and boards)
 

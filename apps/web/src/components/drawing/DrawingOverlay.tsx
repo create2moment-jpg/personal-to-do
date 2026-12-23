@@ -2,13 +2,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { api } from "../../lib/api";
 import { settleOpenBoard } from "../../lib/shareView";
 import { UiContext, useUi } from "../../lib/ui-store";
 import { BoardCanvas } from "../board/BoardCanvas";
 import { InPlace } from "./inPlace";
 import { drawing, openDrawing, subscribeDrawing, type Drawing } from "./store";
 import "../../styles/drawing.css";
+
+const SAVE_WAIT_MS = 3000;
 
 export function DrawingOverlay() {
   const shown = useSyncExternalStore(subscribeDrawing, drawing);
@@ -24,13 +25,11 @@ function Over({ shown }: { shown: Drawing }) {
   close.current = async () => {
     if (closing.current) return;
     closing.current = true;
-    await settleOpenBoard()?.catch(() => undefined);
+    // a save that never answers must not hold the page: the board keeps what is unsent, as on the Boards screen
+    await Promise.race([settleOpenBoard()?.catch(() => undefined), new Promise((done) => setTimeout(done, SAVE_WAIT_MS))]);
     openDrawing(null);
     void qc.invalidateQueries({ queryKey: ["boards"] });
     void qc.invalidateQueries({ queryKey: ["board", shown.board] });
-    // a board deleted or locked away meanwhile has no name to follow
-    const now = await api.board(shown.board).catch(() => null);
-    if (now) shown.onClose?.(now.board.title);
   };
   const inner = useMemo(
     () => ({
@@ -63,8 +62,6 @@ function Over({ shown }: { shown: Drawing }) {
       tabIndex={-1}
       role="region"
       aria-label="Drawing"
-      // the board hears Escape once something on it has the keys; until then it is heard here
-      onKeyDown={(e) => e.key === "Escape" && e.target === box.current && void close.current()}
     >
       <UiContext.Provider value={inner}>
         <InPlace.Provider value={true}>

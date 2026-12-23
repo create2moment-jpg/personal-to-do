@@ -3,8 +3,6 @@ export interface Drawing {
   board: string;
   /** Its name when it was opened. */
   title: string;
-  /** It was closed; `title` is its name now (the link in the note follows a rename). */
-  onClose?: (title: string) => void;
 }
 
 let open: Drawing | null = null;

@@ -337,6 +337,7 @@ def build_container(
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
     boards = BoardService(uow, clock, tasks, board_files, locks, pictures)
+    boards.on_retitle = notes.follow_board_rename
 
     goals = GoalService(uow, clock, tasks)
     days = DayService(

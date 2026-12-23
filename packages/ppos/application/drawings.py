@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ppos.application.idempotency import made_id
 from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.boards import Board
@@ -32,9 +33,9 @@ class DrawingService:
         self._clock = clock
         self._locks = locks
 
-    def create(self, note_id: str) -> Board:
+    def create(self, note_id: str, client_key: str | None = None) -> Board:
         """A new empty board for this note; locked from the start when the note is (423 while the
-        lock is closed)."""
+        lock is closed). The same ``client_key`` again (a lost answer) returns the same board."""
         now = self._clock.now()
         with self._uow() as uow:
             note = uow.notes.get(note_id)
@@ -42,7 +43,12 @@ class DrawingService:
                 raise NotFoundError("note", note_id)
             if note.locked:
                 self._locks.key()
-            board = Board(new_id(), _free_title(uow, note), now, now, locked=note.locked)
+            made = made_id("drawing", f"{note_id}:{client_key}" if client_key else None)
+            if made and (again := uow.boards.get(made)):
+                return again
+            if made and uow.boards.get(made, trashed=True):
+                made = None  # thrown away since: this is a new one
+            board = Board(made or new_id(), _free_title(uow, note), now, now, locked=note.locked)
             uow.boards.add(board)
             uow.boards.reindex(board.id)
             uow.links.add(Link(new_id(), EntityType.NOTE, note.id, EntityType.BOARD, board.id, now))
@@ -51,6 +57,16 @@ class DrawingService:
                 uow.audit.record("board", board.id, "lock")
             uow.commit()
         return board
+
+    def of_note(self, note_id: str) -> list[Board]:
+        """The drawings made for this note that are still readable (not locked, not deleted)."""
+        with self._uow.read() as uow:
+            found = [
+                uow.boards.get(k.target_id)
+                for k in uow.links.for_entity(EntityType.NOTE, note_id)
+                if k.source_type is EntityType.NOTE and k.target_type is EntityType.BOARD
+            ]
+        return sorted((b for b in found if b and not b.locked), key=lambda b: b.title.casefold())
 
     def origin(self, board_id: str) -> Origin | None:
         """The note a board was drawn in, if that note is still there."""

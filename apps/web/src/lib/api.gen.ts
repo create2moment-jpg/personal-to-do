@@ -190,6 +190,9 @@ export interface BoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
 }
 
 export interface BoardOutcomesKeptOut {
@@ -606,6 +609,9 @@ export interface DeletedBoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
   deleted_at: string;
 }
 
@@ -683,6 +689,10 @@ export interface DrawSuggestOut {
 export interface DrawTextOut {
   text: string;
   model: string;
+}
+
+export interface DrawingIn {
+  client_key?: string | null;
 }
 
 export interface DrawingOut {

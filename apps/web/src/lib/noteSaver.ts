@@ -9,6 +9,7 @@
  *   title to the final one, never through the half-typed ones in between.
  */
 
+import { applyRenames, linkRename, type Renames } from "./linkRename";
 import { keepUntilStored } from "./recoveryCopy";
 
 export type SaveState = "saved" | "saving" | "dirty" | "error" | "conflict" | "deleted";
@@ -290,6 +291,29 @@ export class NoteSaver<N extends { rev: number }> {
     }
   }
 
+  /** Makes a rename's link changes in the editor that shows this note; its new text, or null when it cannot. */
+  follower?: (renames: Renames) => string | null;
+
+  /** Refused only because a rename rewrote links in the stored text: make the same change here and send again. */
+  private async followRenamed(): Promise<boolean> {
+    const only = () => Object.keys(this.pending).join() === "body";
+    if (!this.deps.stored || this.known === undefined || this.rev === null || !only()) return false;
+    try {
+      const now = await this.deps.stored();
+      const renames = now.rev > this.rev && only() ? linkRename(this.known, now.body) : null;
+      if (!renames) return false;
+      const body = this.follower ? this.follower(renames) : applyRenames(this.pending.body!, renames);
+      if (body === null) return false;
+      this.pending = { body };
+      this.rev = now.rev;
+      this.known = now.body;
+      this.mirror();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async attempt(snapshot: boolean, unloading: boolean): Promise<boolean> {
     if (this.state === "conflict" && !this.overwrite) return false;
     const changes = this.pending;
@@ -337,6 +361,10 @@ export class NoteSaver<N extends { rev: number }> {
         succeeded = true;
         if (!this.hasPending) clearOutbox(this.noteId);
         return true;
+      }
+      if (why.conflict && !unloading && !this.overwrite && (await this.followRenamed())) {
+        this.set("dirty");
+        return await this.attempt(snapshot, unloading);
       }
       if (why.conflict) this.set("conflict", why.message);
       else if (why.deleted) this.set("deleted", why.message);

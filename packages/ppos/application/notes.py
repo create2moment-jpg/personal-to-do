@@ -14,7 +14,7 @@ from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
-from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
+from ppos.domain.boards import MAX_IMAGE, MIME, Board, image_ext
 from ppos.domain.note_content import closed_box, closer
 from ppos.domain.note_homes import NoteHome, Placement, placement
 from ppos.domain.note_refresh import Fresh, add_news, write
@@ -31,8 +31,10 @@ from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
     link_first_mention,
+    linkable,
     mention_finder,
     parse_links,
+    rename_board_links,
     rename_links,
     render_template,
     snippet,
@@ -770,6 +772,86 @@ class NoteService:
                 "note", note.id, "rename_links", details={"from": old_title, "notes": changed}
             )
         return changed
+
+    def follow_board_rename(self, uow: UnitOfWork, board: Board, old: str) -> None:
+        """``[[board:Old]]`` follows a board's new name, in the rename's own transaction. A locked
+        note keeps no link index: only the one the board was drawn in can be rewritten, while the
+        lock is open. When some could not follow, the board remembers the name they have, and the
+        next rename takes them along. Sets ``links_left`` and ``links_why``."""
+        new = board.title
+        if title_key(old) == title_key(new):
+            return
+        names = [n for n in dict.fromkeys((old, board.links_name)) if n]
+        # a name another board has by now: links with it are that board's
+        names = [n for n in names if not uow.boards.title_taken(n, board.id)]
+        if not names:
+            return
+        why = ""
+        if not linkable(new):
+            why = "unlinkable"
+        elif uow.boards.title_taken(new, board.id):
+            why = "taken"
+        sources: set[str] = set()
+        for name in names:
+            sources.update(uow.notes.sources_linking(title_key(f"board:{name}")))
+        drawn = {
+            k.source_id
+            for k in uow.links.for_entity(EntityType.BOARD, board.id)
+            if k.source_type is EntityType.NOTE
+        }
+        unlocked_keep: set[str] = set()  # names that readable notes go on holding
+        readable = self._locks is not None and self._locks.key_if_open() is not None
+        unread = set(uow.notes.locked_ids())  # locked ones that may link by hand
+        waiting = False  # the note it was drawn in could not be read
+        now = self._clock.now()
+        left = 0
+        for source_id in sorted(sources | drawn):
+            note = uow.notes.get(source_id)
+            if note is None:
+                continue
+            if note.locked:
+                if source_id not in drawn:
+                    continue
+                if not readable:
+                    waiting = True
+                    continue
+                unread.discard(source_id)
+                note = self._open(uow, note)
+            body, found = note.body, []
+            for name in names:
+                body, count = rename_board_links(body, name, new)
+                found += [name] * bool(count)
+            if not found:
+                continue
+            if why:
+                left += 1
+                unlocked_keep.update(found if not note.locked else [])
+                continue
+            if body == note.body:
+                continue
+            note.body = body
+            note.version += 1
+            note.last_snapshot_at = now
+            note.updated_at = now
+            note.rev += 1
+            uow.notes.update(note)
+            if note.locked:
+                self._save_locked(uow, note, now, "link rename")
+            else:
+                uow.notes.add_version(_snapshot(note, now, "link rename"))
+                _index_links(uow, note)
+        keep = None
+        if why and (left or waiting):
+            keep = old if old in unlocked_keep else (board.links_name or old)
+        elif waiting:
+            keep = board.links_name or old
+        if board.locked and keep not in unlocked_keep:
+            keep = None  # a locked board's earlier name is kept only where it is readable anyway
+        if unread and not why:
+            why, left = "locked", len(unread)
+        board.links_name = keep
+        uow.boards.set_links_name(board.id, keep)
+        board.links_left, board.links_why = left, why if left else ""
 
     def data_replaced(self) -> None:
         """After a restore: an old backup may hold notes from before links and #tags were kept."""

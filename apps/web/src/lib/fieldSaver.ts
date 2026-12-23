@@ -108,6 +108,8 @@ export class FieldSaver {
   /** What the server last confirmed (or was last known to hold). */
   base: string;
   failing = false;
+  /** Typed in a field that sends only when it is left, and not left yet. */
+  held = false;
   private shownError = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -147,6 +149,7 @@ export class FieldSaver {
     this.autoRetries = 0;
     this.persist();
     clearTimeout(this.timer);
+    this.held = hold;
     // hold: kept at once, sent when the field is left
     if (!hold) this.timer = setTimeout(() => void this.flush(), this.d.debounceMs ?? 600);
   }
@@ -191,6 +194,7 @@ export class FieldSaver {
 
   /** Save now (the person left the field, the page is hiding, or a retry). `unloading`: use a request that outlives the page. */
   async flush(unloading = false): Promise<void> {
+    this.held = false;
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
     if (this.asking) return;
