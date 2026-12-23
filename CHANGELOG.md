@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the last words typed before a page is closed
+
+- **A newer text of another window is never overwritten** when you close the page right after typing in a field (a task, day, week, sprint,
+  project, board or document title, a meeting topic, a skill category, a person's role). The save says what it was typed over; what is
+  refused is kept in this browser, and at the next start you are asked, or both texts are kept.
+- **Every such field** is now sent with a request that outlives its page; before, only task fields and reviews were. A text over 64 KB is
+  saved at the next start.
+- **Quick add is one step:** the task with the day and project of its list, or nothing. "Try again" never makes a second one, also when only
+  the answer was lost, and after a reload.
+
 ### Added: daily helps on boards
 
 - **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
