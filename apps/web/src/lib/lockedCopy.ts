@@ -156,6 +156,7 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
       }
       if (!note.locked || note.sealed || shown.has(id)) continue; // shown: opened since the list was made
       setSecretNote(id, true);
+      const copied = new Set<string>(); // two pages that left the same text make one copy
       for (const r of claimOutboxes(id, { ownIsLeftover: true })) {
         try {
           const plan = planRecovery(r.entry, note, false);
@@ -163,7 +164,10 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
             note = await api.updateNote(id, { ...(plan.changes as Partial<Note>), base_rev: note.rev });
             changed(id);
           }
-          else if (plan.kind === "copy") await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
+          else if (plan.kind === "copy" && !copied.has(plan.body)) {
+            await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
+            copied.add(plan.body);
+          }
           if (plan.ask) askOlder(r, id, note, plan.ask, { read: () => api.note(id), save: (c, rev) => api.updateNote(id, { ...(c as Partial<Note>), base_rev: rev }).then(() => changed(id)) });
           else r.done();
         } catch {

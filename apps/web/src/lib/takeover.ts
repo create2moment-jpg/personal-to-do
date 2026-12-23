@@ -57,12 +57,39 @@ function mapped(pos: number, start: number, oldEnd: number, newEnd: number): num
   return Math.min(pos, newEnd);
 }
 
-export function moveCaret(old: string, next: string, pos: number): number {
+function spanCaret(old: string, next: string, pos: number): number {
   let a = 0;
   while (a < old.length && a < next.length && old[a] === next[a]) a++;
   let z = 0;
   while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++;
   return mapped(pos, a, old.length - z, next.length - z);
+}
+
+/**
+ * The caret of a text box whose text changes from `old` to `next`: beside the words it was beside. By what changed
+ * around it, and, when lines were added both above and below it, by the line it was in (lines that read the same are
+ * told apart by their order).
+ */
+export function moveCaret(old: string, next: string, pos: number): number {
+  const guess = spanCaret(old, next, pos);
+  const start = old.slice(0, pos).lastIndexOf("\n") + 1;
+  const end = old.indexOf("\n", pos);
+  const line = old.slice(start, end < 0 ? old.length : end);
+  if (!line) return guess;
+  const alike = (text: string) => {
+    const found: number[] = [];
+    let at = 0;
+    for (const l of text.split("\n")) {
+      if (l === line) found.push(at);
+      at += l.length + 1;
+    }
+    return found;
+  };
+  const [before, now] = [alike(old), alike(next)];
+  if (!now.length || now.length < before.length) return guess; // the line itself changed
+  const column = pos - start;
+  const same = before.length === now.length ? now[before.indexOf(start)]! : now.reduce((x, y) => (Math.abs(y + column - guess) < Math.abs(x + column - guess) ? y : x));
+  return same + column;
 }
 
 /** A controlled input or textarea that is about to get `next`: set it now and put the caret back beside its words. */
@@ -124,8 +151,8 @@ export function typedOnto(base: string, mine: string, theirs: string): string {
   const typed = ends(base, mine);
   const other = ends(base, theirs);
   const clash = typed.from < other.oldEnd && other.from < typed.oldEnd;
-  // text added right where the typing replaces something (´ becomes é) goes before it: `moveCaret` would stay in front of it
-  const from = !clash && other.oldEnd <= typed.from ? typed.from + theirs.length - base.length : moveCaret(base, theirs, typed.from);
+  // text added right where the typing replaces something (´ becomes é) goes before it: `spanCaret` would stay in front of it
+  const from = !clash && other.oldEnd <= typed.from ? typed.from + theirs.length - base.length : spanCaret(base, theirs, typed.from);
   const to = clash ? from : from + (typed.oldEnd - typed.from);
   return theirs.slice(0, from) + mine.slice(typed.from, typed.newEnd) + theirs.slice(to);
 }

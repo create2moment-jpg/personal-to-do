@@ -34,7 +34,7 @@ import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, LEAS
 import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
 import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
-import { planRecovery } from "../lib/noteRecover";
+import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
@@ -283,6 +283,7 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
         <Lock size={28} />
         <h2>{note.title}</h2>
         <p className="faint">This note is locked. Its text is encrypted on this computer.</p>
+        {peekOutboxes(noteId).length > 0 && <p role="status">Text you typed earlier is waiting. Unlock the note to get it back.</p>}
         <button
           className="btn primary"
           onClick={async () => {
@@ -350,7 +351,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           save: (c, rev) => api.updateNote(noteId, { ...(c as Partial<Note>), base_rev: rev }).then((n) => afterSave(qc, n)),
         }, (c) => c.title !== undefined && titleDraft.current === null && setTitle(c.title));
       };
-      if (plan.kind === "drop") settled();
+      if (plan.kind === "copy" && onItsWay(r.entry.pending, saver.unsaved)) saver.whenSaved(r.done);
+      else if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
         if (!note.locked) settled();
@@ -365,7 +367,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         let lockIt = false; // once a try asked for a locked copy, every later one does
         void keepUntilStored({
           cancelled: () => !stillKept(r.key),
-          id: `recover:${r.key}`,
+          id: `recover:${copyKey(noteId, plan.body)}`, // two pages that left the same text make one copy
           scope: noteId,
           what: "a new note",
           create: () => {
@@ -376,7 +378,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           if (!stored) return r.release();
           settled();
           void qc.invalidateQueries({ queryKey: ["notes"] });
-          toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
+          toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { id: `recovered:${copyKey(noteId, plan.body)}`, duration: 10_000 });
         });
       }
     }

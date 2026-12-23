@@ -352,8 +352,17 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
     [noteId, qc],
   );
   useEvery(win, 5000, () => {
-    if (locked) void lock.refetch(); // asking about the lock does not count as using it
-    else if (!locked) void query.refetch();
+    if (!locked) return void query.refetch();
+    void lock.refetch(); // asking about the lock does not count as using it
+    // reading a locked note does: it is read again only when the list of titles says it changed elsewhere
+    if (!note || closed) return;
+    void api.noteTitles().then(
+      (all) => {
+        const listed = all.find((n) => n.id === noteId);
+        if (listed && Date.parse(listed.updated_at) !== Date.parse(note.updated_at)) void query.refetch();
+      },
+      () => undefined,
+    );
   });
 
   // made after the pane's editor has let go of it, so that the saver stays on the list of those to save on leaving
@@ -394,7 +403,7 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
   });
 
   const gone = query.error instanceof ApiError && query.error.status === 404;
-  if (closed || (!note && last.current?.locked)) return <Shut icon={<Lock size={28} />} text={saver && !saver.idle ? "This note is locked. What you typed last is saved once you unlock it: leave the app open until then." : "This note is locked. Unlock it in the app."} onBack={toNote} />;
+  if (closed || (!note && last.current?.locked)) return <Shut icon={<Lock size={28} />} text={saver && !saver.idle ? "This note is locked. What you typed last is saved once you unlock it: leave the app open until then." : peekOutboxes(noteId).length ? "This note is locked. Text you typed earlier is waiting: unlock the note in the app to get it back." : "This note is locked. Unlock it in the app."} onBack={toNote} />;
   if (gone && (!saver || saver.idle)) return <Shut text="This note doesn’t exist (any more)." onBack={toNote} />;
   if (!note || !saver) return <Shut text={query.isError ? "Couldn’t reach Personal OS to open this note." : "Loading…"} onBack={toNote} />;
   return <NoteText key={noteId} small={small} note={note} saver={saver} state={state} message={message} onBack={toNote} />;

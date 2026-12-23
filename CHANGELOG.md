@@ -10,6 +10,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - Quick capture: closed while what you entered was still being saved, it is offered again at the next start (**Open** puts it back
   in the box). Sent once more, nothing is made twice. Nothing is kept for a locked note.
+- A locked note open in the small window follows changes made elsewhere. Two pages that crashed with the same text leave no extra
+  copy. A locked note says when earlier text is waiting. The cursor stays in its line when lines are added above and below at once.
 
 ### Changed: saving is quick with years of data
 
