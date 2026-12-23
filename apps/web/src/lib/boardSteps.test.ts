@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { BoardItem, ItemKind } from "./board";
 import { copyItems } from "./boardCopy";
 import { applyStep, diffStep } from "./boardHistory";
-import { clearSteps, giveNext, moveShow, moveStep, notYet, propose, sequence, slidePlan, stepOf, toggleAlways, toggleTogether, unitsOf } from "./boardSteps";
+import { clearSteps, giveNext, moveShow, moveStep, notYet, propose, sequence, type ShowMove, slidePlan, stepOf, toggleAlways, toggleTogether, unitsOf } from "./boardSteps";
 
 const item = (id: string, x: number, y: number, extra: Partial<BoardItem> = {}): BoardItem => ({
   id, kind: "sticky" as ItemKind, x, y, w: 100, h: 80, z: 1, text: id, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, ...extra,
@@ -103,7 +103,7 @@ describe("what is shown", () => {
   it("shows a slide without steps as before", () => expect(notYet(two, ["f", "g"], 0, 0).hidden.size).toBe(0));
   it("goes forwards and backwards", () => {
     const counts = [2, 0, 1];
-    const run = (from: [number, number], ...moves: Parameters<typeof moveShow>[2][]) => moves.reduce((p, m) => moveShow(p, counts, m), { slide: from[0], step: from[1] });
+    const run = (from: [number, number], ...moves: ShowMove[]) => moves.reduce((p, m) => moveShow(p, counts, m), { slide: from[0], step: from[1] });
     expect(run([0, 0], "next")).toEqual({ slide: 0, step: 1 });
     expect(run([0, 2], "next")).toEqual({ slide: 1, step: 0 });
     expect(run([1, 0], "back")).toEqual({ slide: 0, step: 2 }); // complete
@@ -136,7 +136,7 @@ describe("copies, groups and broken values", () => {
     const odd = stepped(grid, { a: "2", b: -1, c: Number.NaN, d: 1.5, out: null });
     expect(slidePlan(odd, "f").count).toBe(0);
     expect(order(stepped(grid, { a: 7, b: 90, c: 7, d: {} }))).toBe("a+c b");
-    expect(() => slidePlan([...grid, arrow("z", "nothing", "gone"), item("loose", 0, 0, { kind: "connector", style: { fromAt: "x", step: 2 } })], "f")).not.toThrow();
+    expect(() => slidePlan([...grid, arrow("z", "nothing", "gone"), item("loose", 0, 0, { kind: "connector", style: { fromAt: "x", step: 2 } as never })], "f")).not.toThrow();
     expect(slidePlan(grid, null).count).toBe(0);
     expect(slidePlan(grid, "missing").count).toBe(0);
   });
