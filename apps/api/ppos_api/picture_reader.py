@@ -11,6 +11,7 @@ from ppos_api.maintenance import Maintenance
 log = logging.getLogger("ppos.picture_text")
 
 PAUSE_S = 5.0  # between two looks
+NEXT_S = 1.0  # between two pictures, while some are waiting
 QUIET_S = 3.0  # this long after the last save
 
 
@@ -20,18 +21,16 @@ def start(
     stop = stop or threading.Event()
 
     def run() -> None:
-        while not stop.wait(PAUSE_S):
+        read: list[bool] = [False]
+        while not stop.wait(NEXT_S if read[0] else PAUSE_S):
+            read[0] = False
             if maintenance.quiet_for() < QUIET_S:
                 continue
             try:
-                maintenance.write_later(lambda: void(service.step()))
+                maintenance.write_later(lambda: read.__setitem__(0, service.step()))
             except Exception:
                 log.warning("pictures are read at a later try", exc_info=True)
 
     thread = threading.Thread(target=run, name="ppos-picture-text", daemon=True)
     thread.start()
     return thread
-
-
-def void(_: object) -> None:
-    return None

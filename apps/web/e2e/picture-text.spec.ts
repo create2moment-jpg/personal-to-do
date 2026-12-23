@@ -37,10 +37,11 @@ test("off at first; a picture is read by hand or in the background, and search o
   await page.getByRole("option", { name: /in a picture/ }).click();
   await expect(page.locator(".note-pic img")).toBeInViewport();
 
+  test.setTimeout(180_000); // pictures other tests left are read too, one at a time
   await note("WALNUT ORCHARD");
   await page.goto("/#/settings/notes");
   await page.getByRole("switch", { name: "Words in pictures" }).click();
-  await expect.poll(async () => ((await (await request.get("/api/search/find?q=walnut")).json()) as { pictures: unknown[] }).pictures.length, { timeout: 30_000 }).toBe(1);
+  await expect.poll(async () => ((await (await request.get("/api/search/find?q=walnut")).json()) as { pictures: unknown[] }).pictures.length, { timeout: 150_000 }).toBe(1);
   await page.getByRole("switch", { name: "Words in pictures" }).click();
   await expect.poll(async () => ((await (await request.get("/api/search/find?q=walnut")).json()) as { pictures: unknown[] }).pictures.length).toBe(0);
 });

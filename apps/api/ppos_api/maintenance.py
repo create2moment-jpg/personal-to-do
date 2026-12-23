@@ -61,9 +61,10 @@ class Maintenance:
         """Seconds since something was last written; 0 while it is."""
         return 0.0 if self._writers else time.monotonic() - self._wrote
 
-    def end_write(self) -> None:
+    def end_write(self, request: bool = True) -> None:
         with self._cond:
-            self._wrote = time.monotonic()
+            if request:
+                self._wrote = time.monotonic()
             self._writers -= 1
             self._cond.notify_all()
 
@@ -75,7 +76,7 @@ class Maintenance:
         try:
             write()
         finally:
-            self.end_write()
+            self.end_write(request=False)
 
     def begin_read(self, timeout: float = 30.0) -> None:
         """Reads wait for a running restore instead of touching a half-swapped folder; the
