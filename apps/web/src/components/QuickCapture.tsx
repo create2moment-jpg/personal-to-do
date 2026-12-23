@@ -16,7 +16,7 @@ import { imageFiles } from "../lib/noteImages";
 import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
-import { whereText } from "../lib/noteLine";
+import { isNoteLine, whereText } from "../lib/noteLine";
 import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
@@ -272,9 +272,13 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
             setText(value);
             const was = held.current;
             if (was && value !== was.text) {
-              // cleared: thrown away. Changed: another line, kept in its place
-              release();
-              if (value) keep((held.current = { text: value, key: randomId(), own: was.own }));
+              // cleared: thrown away. A capture changed: kept in its place. A line for a note is not stored before its
+              // note is known not to be locked: what was kept before stays until this one is sent or thrown away
+              if (!value) release();
+              else if (!isNoteLine(value) && !isNoteLine(was.text)) {
+                release();
+                keep((held.current = { text: value, key: randomId(), own: was.own }));
+              }
             }
             if (before !== null && e.target.value === "") setBefore(null);
           }}

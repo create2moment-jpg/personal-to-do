@@ -1,13 +1,15 @@
 /**
  * Lines sent from quick capture (B-127) are written one after the other, outside the box. A line that is refused stays
  * in sight (in the box, or in a message), and closing the tab asks while it waits. Until it is answered or thrown away
- * it is also kept in this browser (captureKept, B-148), except a line for a locked note.
+ * a line is also kept in this browser (captureKept, B-148), but only from the moment the server has said that its note is
+ * not locked. Before that it is in memory only.
  */
 import type { QueryClient } from "@tanstack/react-query";
+import { createElement } from "react";
 import { toast } from "sonner";
 import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineShown } from "./api.gen";
 import { api } from "./api";
-import { forget, keep, type Kept } from "./captureKept";
+import { forget, isKept, keep, type Kept } from "./captureKept";
 import { errorText } from "./errors";
 import { errorStatus } from "./fieldSaver";
 import { requestUnlock } from "./lock";
@@ -91,7 +93,6 @@ export interface LineJob {
 export function sendLine(job: LineJob) {
   waiting++;
   const { line } = job;
-  if (!job.seen?.locked) keep(line);
   void saveInTurn({
     lane: LANE,
     text: line.text,
@@ -104,6 +105,7 @@ export function sendLine(job: LineJob) {
         if (now.status === "locked") void requestUnlock();
         if (now.locked) forget(line.key); // its words are not left in the browser
         if (now.status !== "ready") throw new Error(now.message || "Choose where the line goes.");
+        if (!now.locked) keep(line);
         if (job.seen && moved(job.seen, now)) throw new Error("Where the line goes has changed. Look at it, then press Enter again.");
         const added = await addNoteLine(job.qc, { ...job.ask, key: line.key, shown: shownOf(now) }, now, () => (sent = true));
         if (now.new_note) notes.set(noteKey(now), added.note.id);
@@ -115,6 +117,7 @@ export function sendLine(job: LineJob) {
       } catch (e) {
         waiting--;
         const status = errorStatus(e);
+        if (status === 423) forget(line.key); // locked since it was asked about
         refuse(job, e, sent && (status === undefined || status >= 500));
         return false;
       }
@@ -135,12 +138,20 @@ function refuse(job: LineJob, e: unknown, lost: boolean) {
   offer(line, lost ? `It may have been added: ${words}` : `Not added: ${words}`, job.reopen);
 }
 
-/** A message that stays until the text is opened in quick capture again, or thrown away by closing it. */
-export function offer(line: Line, message: string, reopen: () => void) {
+/**
+ * A message that stays until the text is opened in quick capture again. Only "Throw away" drops it: closing the message
+ * (or swiping it off) puts it away, and what this browser keeps is offered again at the next start. A text that is kept
+ * nowhere else (the lock) comes straight back.
+ */
+export function offer(line: Line, message: string, reopen: () => void, round = 0) {
+  const words = line.text.length > 200;
   toast.error(message, {
-    id: `capture-${line.key}`,
+    id: `capture-${line.key}-${round}`,
     duration: Infinity,
     closeButton: true,
+    // all of it can be read before it is thrown away
+    ...(words ? { description: createElement("div", { className: "offered-text" }, line.text) } : {}),
+    cancel: { label: "Throw away", onClick: () => letGo(line) },
     action: {
       label: "Open",
       onClick: (event) => {
@@ -153,7 +164,10 @@ export function offer(line: Line, message: string, reopen: () => void) {
         reopen();
       },
     },
-    onDismiss: () => letGo(line),
+    onDismiss: () => {
+      if (isKept(line.key)) refused.get(line.key)?.(), refused.delete(line.key);
+      else setTimeout(() => offer(line, message, reopen, round + 1));
+    },
   });
 }
 

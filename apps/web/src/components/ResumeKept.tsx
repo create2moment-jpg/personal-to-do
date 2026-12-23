@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { resumeAdds } from "../lib/addsUnderWay";
 import { orphans } from "../lib/captureKept";
-import { holdRefused, offer } from "../lib/lineQueue";
+import { offer } from "../lib/lineQueue";
 import { useUi } from "../lib/ui-store";
 import { resumeKept } from "../lib/keptFields";
 
@@ -20,7 +20,6 @@ export function ResumeKept() {
       resume();
       void orphans().then((found) => {
         for (const line of found) {
-          holdRefused(line);
           offer(line, `It may not have been saved: “${line.text.slice(0, 200)}”`, () => open.current(line.text));
         }
       });

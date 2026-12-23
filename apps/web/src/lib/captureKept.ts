@@ -26,6 +26,14 @@ export function keep(line: Kept) {
   }
 }
 
+export function isKept(key: string): boolean {
+  try {
+    return window.localStorage.getItem(PREFIX + key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function forget(key: string) {
   try {
     window.localStorage.removeItem(PREFIX + key);

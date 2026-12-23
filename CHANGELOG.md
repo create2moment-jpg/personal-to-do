@@ -9,7 +9,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Fixed: text left on the way
 
 - Quick capture: closed while what you entered was still being saved, it is offered again at the next start (**Open** puts it back
-  in the box). Sent once more, nothing is made twice. Nothing is kept for a locked note.
+  in the box). Sent once more, nothing is made twice. Only **Throw away** drops it. A line for a note is kept only once its note
+  is known not to be locked; until then the browser asks before closing.
 - A locked note open in the small window follows changes made elsewhere. Two pages that crashed with the same text leave no extra
   copy. A locked note says when earlier text is waiting. The cursor stays in its line when lines are added above and below at once.
 
