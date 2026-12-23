@@ -1,9 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, ClipboardList, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, Users } from "lucide-react";
+import { CalendarClock, ClipboardList, ListTodo, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog, TextPromptDialog } from "../components/ConfirmDialog";
 import { EditMeetingDialog } from "../components/MeetingDialogs";
+import { OpenPoints } from "../components/notes/OpenPoints";
 import { EmptyState } from "../components/primitives";
 import { api, type PersonDetail } from "../lib/api";
 import { useUi } from "../lib/ui-store";
@@ -288,6 +289,12 @@ function PersonPage({ id }: { id: string }) {
               ))}
             </ul>
           )}
+        </section>
+        <section className="card person-card wide">
+          <h3>
+            <ListTodo size={15} /> Open points
+          </h3>
+          <OpenPoints person={p.id} />
         </section>
         <section className="card person-card wide">
           <h3>

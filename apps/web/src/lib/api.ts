@@ -2,6 +2,8 @@ import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
   NoteLine,
+  OpenPoints,
+  PointRef,
   TaskRef,
   Crumb,
   Rollup,
@@ -268,6 +270,9 @@ export const api = {
     return (await Promise.all(calls)).flat();
   },
   taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
+  openPoints: (person?: string) => request<OpenPoints>("GET", `/api/notes/points${person ? `?person=${encodeURIComponent(person)}` : ""}`),
+  tickPoint: (ref: PointRef) => request<{ rev: number }>("POST", "/api/notes/points/tick", ref),
+  taskForPoint: (ref: PointRef) => request<{ task_id: string; title: string }>("POST", "/api/notes/points/task", ref),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
   updateTask: (id: string, changes: Partial<Task> & { unschedule?: boolean }, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>

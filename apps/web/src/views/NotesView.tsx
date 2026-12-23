@@ -28,6 +28,7 @@ import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from 
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
 import { NoteTrashButton } from "../components/noteTrash";
@@ -36,6 +37,7 @@ import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
   History,
+  ListTodo,
   Lock,
   LockOpen,
   NotebookPen,
@@ -58,12 +60,13 @@ import { useUi } from "../lib/ui-store";
 import { cx, relativeTime, wordDiff } from "../lib/util";
 
 const GRAPH = "~graph";
+const POINTS = "~points";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
-  const noteId = routeId === "graph" ? GRAPH : routeId; // `#/notes/graph` is the graph
+  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
@@ -73,14 +76,14 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const [beside, setBeside] = useState<string | null>(() => loadBeside());
   const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
   const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
-  const besideId = effectiveBeside(noteId, besideRaw, GRAPH);
+  const besideId = effectiveBeside(noteId === POINTS ? GRAPH : noteId, besideRaw, GRAPH);
   useEffect(() => {
     if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
     else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
     else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
   }, [swap, beside, noteId]);
   useEffect(() => saveBeside(beside), [beside]);
-  const canBeside = !!noteId && noteId !== GRAPH;
+  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
   useOpened(canBeside && !notFound ? noteId : undefined);
@@ -114,6 +117,9 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           <button className={cx("btn sm", noteId === GRAPH ? "primary" : "ghost")} onClick={() => ui.navigate("notes", GRAPH)} title="Graph of linked notes">
             <Network /> Graph
           </button>
+          <button className={cx("btn sm", noteId === POINTS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", "open-points")} title="Unticked checklist lines of all notes">
+            <ListTodo /> Open points
+          </button>
           <TemplateMenu />
           <NoteTrashButton />
           <VaultMenu />
@@ -128,6 +134,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
             </h1>
             <p className="faint" style={{ marginTop: 0 }}>Every note and the [[links]] between them. Hover to highlight neighbours; click to open; drag to pin, double-click to release.</p>
             <NoteGraph height={620} onOpen={(id, ghost) => (id ? ui.navigate("notes", id) : ghost && void openByTitle(ghost))} />
+          </div>
+        </div>
+      ) : noteId === POINTS ? (
+        <div className="editor-wrap">
+          <div className="doc">
+            <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 12 }}>
+              Open points
+            </h1>
+            <OpenPoints />
           </div>
         </div>
       ) : notFound ? (
@@ -240,7 +255,7 @@ const freshNotes = new Map<string, number>();
 function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
   void qc.cancelQueries({ queryKey: keys.note(n.id) }); // a refetch that started before this save would bring the older text back
   qc.setQueryData(keys.note(n.id), n);
-  for (const k of ["notes", "note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["notes", "note-titles", "note-connections", "note-graph", "open-points"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
   if (n.links_updated) {
     void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them

@@ -6,10 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: open points
+
+- **Notes → Open points** (also in Ctrl+K) lists every unticked checklist line of your notes, by note, person or project, with a filter.
+  A person's page shows theirs. Notes not saved for 90 days are folded away, never dropped.
+- A tick there changes that one box in the note, as your own save with a version. Nothing is written when the note has changed since
+  the list was read, or has text that is not saved yet. **Make a task** works there too; a tied line's tick completes the task.
+- Locked and archived notes and templates are not listed. Search no longer shows the characters of task links.
+- Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
+
 ### Added: a task tied to its line in a note
 
 - **Make a task** on a checklist line (selected text, the `/` menu or the block menu) makes the task and ties it to that line with a small
-  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. One Undo takes back both.
+  chip. A plain line stays as it is, unless you choose **Make a task and keep it here**. The Undo in the message takes back both.
 - The box of a tied line is the task: tick it in the note, in Today, Week or the board, and the other follows. The chip shows the planned day and opens the task.
 - The task says **From note**, with the line and the way back to it.
 - In the note's text the tie is a plain link, `[task](#/task/…)`. The app never writes to a note for it: the `[x]` is brought up to date
