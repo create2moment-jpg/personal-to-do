@@ -171,3 +171,26 @@ test("M and a drag make room: items move, the cut frame grows, pinned stay, one 
   await expect.poll(async () => (await by(request, id)).a!.y).toBe(210);
   expect((await by(request, id)).f).toMatchObject({ y: 100, h: 320 });
 });
+
+test("B while presenting blacks the screen; the key or click that returns does nothing else", async ({ page, request }) => {
+  await open(page, request, [...ROW, item("g", "frame", 700, 100, 520, 260, { text: "Two" })]);
+  await page.getByRole("button", { name: "Present" }).click();
+  const at = page.locator(".b-present-pos");
+  await expect(at).toContainText("1 / 2");
+  const black = page.locator(".b-blackout");
+  for (const key of ["b", "ArrowRight", "Escape", " "]) {
+    await page.keyboard.press("b");
+    await expect(black).toBeVisible();
+    await page.keyboard.press("Shift");
+    await expect(black).toBeVisible();
+    await page.keyboard.press(key);
+    await expect(black).toHaveCount(0);
+    await expect(at).toContainText("1 / 2");
+  }
+  await page.keyboard.press("b");
+  await black.click();
+  await expect(black).toHaveCount(0);
+  await expect(at).toContainText("1 / 2");
+  await page.keyboard.press("ArrowRight");
+  await expect(at).toContainText("2 / 2");
+});

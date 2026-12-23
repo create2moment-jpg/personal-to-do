@@ -17,6 +17,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   group, comments, votes) and grows taller when the words need it. One Undo.
 - **Make room:** hold *M* and drag on empty canvas (also inside a frame). Everything right of the line, or below it, moves along;
   a frame the line cuts grows; pinned items stay. A line shows where. One Undo; Esc cancels.
+- **Black screen while presenting:** *B*; any key or a click brings the slide back as it was.
 
 ### Added: a pointer while presenting
 
