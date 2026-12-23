@@ -1073,6 +1073,44 @@ export interface MadeTask {
   title: string;
 }
 
+export interface MarkDone {
+  note_id: string;
+  position: number;
+  digest: string;
+  rev: number;
+  kind: "question" | "follow up";
+  done: boolean;
+}
+
+export interface MarkOut {
+  kind: string;
+  done: boolean;
+}
+
+export interface MarkedLineOut {
+  position: number;
+  digest: string;
+  heading: string;
+  text: string;
+  marks: MarkOut[];
+  people: string[];
+}
+
+export interface MarkedNoteOut {
+  note_id: string;
+  title: string;
+  rev: number;
+  date: string;
+  meeting_id: string | null;
+  meeting: string | null;
+  lines: MarkedLineOut[];
+}
+
+export interface MarksOut {
+  notes: MarkedNoteOut[];
+  people: Record<string, string>;
+}
+
 export interface MeetingBlockOut {
   start: string;
   end: string;

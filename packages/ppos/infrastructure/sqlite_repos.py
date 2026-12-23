@@ -25,6 +25,7 @@ from ppos.application.ports import (
 )
 from ppos.domain.daily import DailyPlan, DailyReview
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.note_marks import marked
 from ppos.domain.note_points import points
 from ppos.domain.notes import (
     EntityType,
@@ -695,6 +696,19 @@ class SqliteNoteRepository:
                     json.dumps(p.names),
                 )
                 for p in points(body)
+            ]
+            + [
+                (
+                    note_id,
+                    -p.position - 1,  # a marked line (B-155), see domain/note_marks
+                    p.heading,
+                    "".join("{" + m + "}" for m in p.marks) + p.text,
+                    int(p.checklist),
+                    None,
+                    p.digest,
+                    json.dumps(p.names),
+                )
+                for p in marked(body)
             ],
         )
         if "](#/task/" in body:  # the trigger has written the row with the links
@@ -734,7 +748,7 @@ class SqliteNoteRepository:
         lines: dict[str, list[sqlite3.Row]] = {}
         for r in self._c.execute(
             "SELECT note_id, position, heading, text, done, task, digest, names FROM note_points"
-            " WHERE done = 0 OR task IS NOT NULL ORDER BY note_id, position"
+            " WHERE position >= 0 AND (done = 0 OR task IS NOT NULL) ORDER BY note_id, position"
         ):
             lines.setdefault(r[0], []).append(r)
         out: list[PointRow] = []
@@ -767,9 +781,46 @@ class SqliteNoteRepository:
                 )
         return out
 
-    def names_in_points(self) -> list[tuple[str, str]]:
-        """(note id, title key) for every [[link]] inside a checklist line."""
-        rows = self._c.execute("SELECT note_id, names FROM note_points WHERE names <> '[]'")
+    def marked_lines(self) -> list[PointRow]:
+        """The rows of marked lines (B-155), of notes that count, newest note first."""
+        rows = self._c.execute(
+            "SELECT p.note_id, p.position, p.heading, p.text, p.done, p.digest, p.names, n.title,"
+            " n.project_id, n.updated_at, n.rev, n.note_date FROM note_points p"
+            " JOIN notes n ON n.id = p.note_id"
+            " WHERE p.position < 0 AND n.locked = 0 AND n.home <> 'archive'"
+            " AND n.kind <> 'template' ORDER BY n.updated_at DESC, n.rowid DESC, p.position DESC"
+        ).fetchall()
+        out: list[PointRow] = []
+        for r in rows:
+            updated = _dt(r[9])
+            assert updated is not None
+            names = tuple(json.loads(r[6]))
+            out.append(
+                PointRow(
+                    r[0],
+                    -r[1] - 1,
+                    r[2],
+                    r[3],
+                    bool(r[4]),
+                    None,
+                    r[5],
+                    names,
+                    r[7],
+                    r[8],
+                    updated,
+                    r[10],
+                    r[11],
+                )
+            )
+        return out
+
+    def names_in_points(self, marks: bool = False) -> list[tuple[str, str]]:
+        """(note id, title key) for every [[link]] inside a checklist line; with ``marks`` also
+        inside a marked line that has no box."""
+        which = "(position >= 0 OR done = 0)" if marks else "position >= 0"
+        rows = self._c.execute(
+            f"SELECT note_id, names FROM note_points WHERE names <> '[]' AND {which}"
+        )
         read: dict[str, list[str]] = {}
         out: list[tuple[str, str]] = []
         for note_id, raw in rows:

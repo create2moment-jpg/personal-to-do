@@ -53,6 +53,13 @@ def front_matter_end(text: str) -> int:
     return m.end() if m else 0
 
 
+_MD_MARKS = re.compile(
+    r"^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?)"
+    r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:[ \t]+|$))+",
+    re.MULTILINE,
+)
+
+
 def preview(text: str, title: str = "", limit: int = 240) -> str:
     """The first words of a note as plain text (``text`` may be only its beginning)."""
     text = text.removeprefix("\ufeff")
@@ -61,6 +68,7 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
     elif re.match(r"---\r?\n[A-Za-z_][\w-]*[ \t]*:", text):
         return ""  # front matter longer than what was read
     text = _MD_TASK.sub("", text)  # the chip of a tied line is not words
+    text = _MD_MARKS.sub(r"\1", text)  # nor are the marks at the start of a line (B-155)
     text = _MD_ESCAPED.sub(r"\1", words_of_start(text))
     text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     text = _MD_LINK.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))

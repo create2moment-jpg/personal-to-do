@@ -314,6 +314,54 @@ def undo_task_for_point(body: PointUndo, c: ContainerDep) -> PointTicked:
     return PointTicked(rev=rev)
 
 
+class MarkOut(Out):
+    kind: str
+    done: bool
+
+
+class MarkedLineOut(Out):
+    position: int
+    digest: str
+    heading: str
+    text: str
+    marks: list[MarkOut]
+    people: list[str]
+
+
+class MarkedNoteOut(Out):
+    note_id: str
+    title: str
+    rev: int
+    date: str
+    meeting_id: str | None
+    meeting: str | None
+    lines: list[MarkedLineOut]
+
+
+class MarksOut(Out):
+    notes: list[MarkedNoteOut]
+    people: dict[str, str]
+
+
+class MarkDone(PointRef):
+    kind: Literal["question", "follow up"]
+    done: bool
+
+
+@router.get("/api/notes/marks", response_model=MarksOut)
+def note_marks(c: ContainerDep) -> MarksOut:
+    """Every marked line of the notes; locked and archived notes are not looked at."""
+    return MarksOut.model_validate(c.note_marks.list())
+
+
+@router.post("/api/notes/marks/done", response_model=PointTicked)
+def mark_done(body: MarkDone, c: ContainerDep) -> PointTicked:
+    rev = c.note_marks.done(
+        body.note_id, body.position, body.digest, body.rev, body.kind, body.done
+    )
+    return PointTicked(rev=rev)
+
+
 @router.get("/api/notes/titles")
 def note_titles(c: ContainerDep) -> list[dict[str, str]]:
     """Every note's id and title, for [[link]] autocomplete and resolving."""
