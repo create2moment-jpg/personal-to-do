@@ -11,7 +11,9 @@ import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
-import { addNoteLine, undoNoteLine, whereText } from "../lib/noteLine";
+import { whereText } from "../lib/noteLine";
+import { keyFor, letGo, linesWaiting, sendLine, undoLine } from "../lib/lineQueue";
+import { useUi } from "../lib/ui-store";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
@@ -32,14 +34,14 @@ export function QuickCapture({ open, initial, onClose }: { open: boolean; initia
   };
   return (
     <Dialog open={open} onClose={guardedClose} label="Quick capture" width={680}>
-      {open && <CaptureBody initial={initial} onClose={onClose} onDraft={(t) => {
+      {open && <CaptureBody open={open} initial={initial} onClose={onClose} onDraft={(t) => {
         draft.current = t;
       }} asking={asking} onKeep={() => setAsking(false)} />}
     </Dialog>
   );
 }
 
-function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
+function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open: boolean; initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
   const qc = useQueryClient();
   const [text, setText] = useState(initial ?? "");
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
@@ -96,43 +98,65 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const giveBack = useGiveBack(text, setText);
   const boxNow = useRef(text);
   boxNow.current = text;
-  const asking4Line = useRef(false);
-  const submitLine = async (keepOpen: boolean) => {
-    if (asking4Line.current) return;
-    asking4Line.current = true;
+  const ui = useUi();
+  const refusedHere = useRef(new Set<string>()); // refused lines that are in this box
+  const mounted = useRef(true);
+  const openNow = useRef(open);
+  openNow.current = open;
+  const letGoAll = () => {
+    refusedHere.current.forEach(letGo);
+    refusedHere.current.clear();
+  };
+  useEffect(() => {
+    if (!open || !text) letGoAll(); // discarded or cleared
+  }, [open, text]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      letGoAll();
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const submitLine = (keepOpen: boolean) => {
     const typed = text;
-    const ask = line.ask(typed);
-    try {
-      // where it goes is asked once more: nothing is made or written that the preview does not show
-      const plan = await api.noteLinePlan(ask);
-      line.show(plan);
-      if (plan.status === "locked") void requestUnlock().then(() => ref.current?.focus());
-      if (plan.status !== "ready" || boxNow.current !== typed) return;
-      setText("");
-      const putBack = giveBack(typed);
-      void saveInTurn({
-        lane: "capture",
-        text: typed,
-        putBack,
-        save: async () => {
-          const added = await addNoteLine(qc, ask, plan);
-          const [title, under] = whereText(plan);
-          const label = `Line added · ${title!.replace(" (new)", "")} · ${under}`;
-          const undo = { label: "Undo", onClick: () => void undoNoteLine(qc, added).then(() => toast.success("Line taken out again")).catch((e) => toast.error(errorText(e))) };
-          if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: label }, ...l].slice(0, 4));
-          toast.success("Line added", { description: label.slice("Line added · ".length), action: undo, duration: 8000 });
-          if (!keepOpen && !boxNow.current) onClose();
-        },
-      });
-    } catch (e) {
-      toast.error(errorText(e));
-    } finally {
-      asking4Line.current = false;
+    // the preview says it cannot be sent as it is: the box keeps it
+    if (line.current && line.current.status !== "ready") {
+      if (line.current.status === "locked") void requestUnlock().then(() => ref.current?.focus());
+      return;
     }
+    const ask = line.ask(typed);
+    const seen = line.seen;
+    // the box clears at once, so the next line can be typed; this one is asked about and written in turn
+    boxNow.current = "";
+    setText("");
+    letGoAll();
+    sendLine({
+      qc,
+      text: typed,
+      ask: { ...ask, key: keyFor(typed) },
+      seen,
+      takeBack: () => {
+        if (!mounted.current || !openNow.current || boxNow.current) return false;
+        boxNow.current = typed;
+        refusedHere.current.add(typed);
+        setText(typed);
+        return true;
+      },
+      reopen: () => ui.openCapture(typed),
+      done: (added, plan) => {
+        const [title, under] = whereText(plan);
+        const label = `${title!.replace(" (new)", "")} · ${under}`;
+        const head = added.repeated ? "This line had been added already" : "Line added";
+        if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: `${head} · ${label}` }, ...l].slice(0, 4));
+        toast.success(head, { description: label, action: { label: "Undo", onClick: () => undoLine(qc, added) }, duration: 8000 });
+        // the box stays while another line is on its way, so that a refused one has a place to come back to
+        if (!keepOpen && !boxNow.current && !linesWaiting() && openNow.current) onClose();
+      },
+    });
   };
   const submit = (keepOpen: boolean) => {
     if (!text.trim()) return;
-    if (line.on) return void submitLine(keepOpen);
+    if (line.on) return submitLine(keepOpen);
     const typed = text;
     const own = before; // your own words, when your local AI rewrote the line
     // the box clears at once, so the next line can be typed and entered while this one is still being saved

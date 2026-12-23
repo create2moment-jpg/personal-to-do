@@ -21,17 +21,29 @@ They are written from quick capture (`C`), or from Ctrl+K which opens quick capt
 Note, heading, **first** or **last**, and the line as it will be written. The heading can be picked from a list,
 First or Last by a switch. A journal or a "Log" heading that is not there yet is shown as *new* and made with the line.
 A note or heading named after `>` that does not exist is **offered** with a button; Enter alone makes nothing.
-Two notes with one title: the one changed last, and both are shown to pick from.
+Two notes with one title: the one changed last, and both are shown to pick from. Half a title that holds a colon
+(`>Proj: Al`) lists the matching notes instead of offering a new one.
 
 ## Writing
 
+- **Only what was shown is written.** Enter sends the note, heading and place of the preview; when they differ by then
+  (another note of that title was changed since, the heading has appeared), nothing is written, the line comes back into
+  the box with the new preview, and a second Enter writes it.
+- Lines are sent **one after the other**, so the next can be typed at once. A refused line stays in the box; when the box
+  is closed or holds other text, a message with *Open* stays. Closing the tab asks while such a line waits.
+- A line carries a **key**: sent again after an answer that was lost, it is not written twice ("had been added already"),
+  however much later, also when it was deleted since. The same key with other words is refused.
 - Through the normal note save, with the revision the text was read at (tried again if the note was saved in between).
-- An editor of this browser holding unsaved text for the note: in this window it is saved first; if text is still unsaved
-  (another window, a save that failed) nothing is written and the line stays in the box. The note is read-only for the
-  moment of the save, then shows the new text.
-- **Undo** (in the toast): the note as it was when nothing else changed since; else only that line is removed, and if it
-  was changed meanwhile nothing is removed and this is said. A note or heading made for the line stays when other text
-  was added since.
+- An editor of this browser holding unsaved text for the note is waited for (this window saves at once); after eight
+  seconds nothing is written. The note is read-only for the moment of the save, then shows the new text.
+- What the note would refuse (a code block or comment never closed, its 2 MB limit) is said in the preview. A line that
+  itself opens a comment or code block is written so that it stays words. `[x](url)` is a link, not a task.
+
+## Undo
+
+The note as it was when nothing changed since. Else only that line is removed, found by its place; when it is not certain
+which of two equal lines is yours, nothing is removed and this is said. A note made for the line goes to the trash when
+it holds nothing else. A heading made for it stays when other text was added. A failed Undo keeps *Undo again*.
 
 ## Locked notes
 

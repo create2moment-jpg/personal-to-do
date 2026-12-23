@@ -80,7 +80,7 @@ import type {
   TaskStatus,
   Today,
 } from "./types";
-import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn } from "./api.gen";
+import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
 import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
@@ -298,7 +298,7 @@ export const api = {
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId }),
   noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title }),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
-  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string }, keepalive = false) =>
+  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string; keep_stored?: boolean }, keepalive = false) =>
     request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
   /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
@@ -387,7 +387,7 @@ export const api = {
   nodeState: (id: string) =>
     request<{ state: "live" | "trashed" | "gone"; id: string; title?: string; kind?: string; book_id?: string; root_id?: string; root_kind?: string; root_title?: string }>("GET", `/api/book-nodes/${id}/state`),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); null/absent overwrites on purpose. */
-  updateNode: (id: string, changes: Partial<Pick<Page, "title" | "emoji" | "body" | "tags" | "rating">> & { base_rev?: number | null }, keepalive = false) =>
+  updateNode: (id: string, changes: Partial<Pick<Page, "title" | "emoji" | "body" | "tags" | "rating">> & { base_rev?: number | null; keep_stored?: boolean }, keepalive = false) =>
     request<Page>("PATCH", `/api/book-nodes/${id}`, changes, keepalive),
   moveNode: (id: string, parent_id: string | null, position?: number) =>
     request<Page>("POST", `/api/book-nodes/${id}/move`, { parent_id, position }),
@@ -609,7 +609,7 @@ export const api = {
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
   noteLinePlan: (ask: NoteLineIn) => request<NoteLinePlanOut>("POST", "/api/note-lines/plan", ask),
   addNoteLine: (ask: NoteLineIn) => request<AddedLineOut>("POST", "/api/note-lines", ask),
-  undoNoteLine: (ask: NoteLineUndoIn) => request<Note>("POST", "/api/note-lines/undo", ask),
+  undoNoteLine: (ask: NoteLineUndoIn) => request<NoteLineUndoneOut>("POST", "/api/note-lines/undo", ask),
   health: () => request<Health>("GET", "/api/health"),
   updateProject: (id: string, changes: Partial<Project>) => request<Project>("PATCH", `/api/projects/${id}`, changes),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),

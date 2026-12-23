@@ -279,7 +279,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         () =>
           new NoteSaver<Note>(noteId, {
             stored: () => api.note(noteId),
-            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
+            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading),
             onSaved: (n) => afterSave(qc, n),
           }),
       ),
@@ -1207,6 +1207,7 @@ const REASONS: Record<string, string> = {
   "before raw delete": "before raw delete",
   "before raw convert": "before convert",
   "before rewrite": "original, before first edit",
+  "before overwrite": "written over by another window",
   "link rename": "link rename",
   "linked a mention": "linked a mention",
   imported: "imported",

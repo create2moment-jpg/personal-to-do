@@ -684,7 +684,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
             send: (changes, o) => {
               // a title over the limit is cut, never the reason the text of the page cannot be saved
               const c = typeof changes.title === "string" && titleLength(changes.title) > MAX_TITLE ? { ...changes, title: cutTitle(changes.title, MAX_TITLE) } : changes;
-              return api.updateNode(pageId, { ...(c as Partial<Page>), base_rev: o.baseRev }, o.unloading);
+              return api.updateNode(pageId, { ...(c as Partial<Page>), base_rev: o.baseRev, keep_stored: o.overwrite }, o.unloading);
             },
             onSaved: (p) => {
               qc.cancelQueries({ queryKey: ["page", pageId] }).catch(() => undefined); // an older refetch would bring older text back

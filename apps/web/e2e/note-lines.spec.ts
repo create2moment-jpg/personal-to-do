@@ -8,6 +8,7 @@ const bodyOf = async (request: APIRequestContext, id: string) => ((await (await 
 
 async function capture(page: Page, text: string) {
   if (!(await page.getByRole("dialog", { name: "Quick capture" }).isVisible())) {
+    await page.getByRole("heading", { level: 1 }).waitFor(); // the keys are heard once the page is up
     await page.locator("body").click({ position: { x: 5, y: 5 } });
     await page.keyboard.press("c");
   }
@@ -137,4 +138,162 @@ test("note lines: a locked note is offered only while the lock is open", async (
   await page.keyboard.press("Enter");
   await expect.poll(() => bodyOf(request, note.id)).toContain("more");
   expect(await page.evaluate(() => localStorage.getItem("ppos-line-targets") ?? "")).not.toContain(note.id);
+});
+
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const count = (text: string, part: string) => text.split(part).length - 1;
+/** Would closing the tab ask first? */
+const asksToLeave = (page: Page) =>
+  page.evaluate(() => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+
+test("note lines: two lines typed ahead of a slow save both arrive, in order", async ({ page, request }) => {
+  const title = `Slow ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  await page.route("**/api/note-lines", async (route) => {
+    await wait(700);
+    await route.continue();
+  });
+  await page.goto(`/#/notes/${note.id}`); // the note is open in this window too
+  await expect(page.locator(".ProseMirror")).toContainText("start");
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill(`>${title}: first`);
+  await page.getByRole("option", { name: /Add a line to a note/ }).click();
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Capture text").fill(`>${title}: second`);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodyOf(request, note.id), { timeout: 10_000 }).toBe("start\n\n- first\n- second\n");
+  await closed(page);
+  await expect(page.locator(".ProseMirror")).toContainText("second");
+
+  // two first lines of a day, the same way: one heading, both lines
+  const word = `twice${Date.now()}`;
+  await capture(page, `log: ${word} one`);
+  await expect(where(page)).toContainText("Log");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Capture text").fill(`log: ${word} two`);
+  await page.keyboard.press("Enter");
+  await closed(page);
+  const titles = (await (await request.get("/api/notes/titles")).json()) as { id: string; kind: string }[];
+  const journal = await bodyOf(request, titles.find((n) => n.kind === "journal")!.id);
+  expect(count(journal, word)).toBe(2);
+  expect(journal.indexOf(`${word} one`)).toBeLessThan(journal.indexOf(`${word} two`));
+});
+
+test("note lines: a lost answer, Enter again, and the line stands there once", async ({ page, request }) => {
+  const title = `Lost ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  let lose = true;
+  await page.route("**/api/note-lines", async (route) => {
+    if (!lose) return route.continue();
+    lose = false;
+    await route.fetch(); // it arrives
+    await route.abort(); // the answer does not
+  });
+  await page.goto("/");
+  await capture(page, `>${title}: only once`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  // refused as far as this window knows: the line is in the box, and leaving asks
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: only once`);
+  await expect(page.getByText("Failed to fetch").or(page.getByText(/reach|fetch|network/i)).first()).toBeVisible();
+  expect(await asksToLeave(page)).toBe(true);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("This line had been added already")).toBeVisible();
+  await closed(page);
+  expect(count(await bodyOf(request, note.id), "only once")).toBe(1);
+  expect(await asksToLeave(page)).toBe(false);
+});
+
+test("note lines: a refused line is never gone without a trace", async ({ page, request }) => {
+  const title = `Refused ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  await page.route("**/api/note-lines", async (route) => {
+    await wait(800);
+    await route.fulfill({ status: 500, json: { detail: "no room" } });
+  });
+  await page.goto("/");
+  await capture(page, `>${title}: keep me`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Capture text")).toHaveValue("");
+  await page.keyboard.press("Escape"); // the box is closed before the answer
+  await closed(page);
+  await expect(page.getByText(`Not added: “>${title}: keep me”`)).toBeVisible();
+  expect(await asksToLeave(page)).toBe(true);
+  await page.unroute("**/api/note-lines");
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: keep me`);
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodyOf(request, note.id)).toContain("keep me");
+});
+
+test("note lines: what the preview showed is what is written, or nothing", async ({ page, request }) => {
+  const title = `Shown ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  await page.goto("/");
+  await capture(page, `>${title} #Later: x marks`);
+  await where(page).getByRole("button", { name: "Add the heading “Later”" }).click();
+  await expect(where(page).getByRole("button", { name: "Add the heading “Later”" })).toHaveCount(0);
+  await expect(where(page)).toContainText("new heading “Later”");
+  await request.patch(`/api/notes/${note.id}`, { data: { body: "start\n\n## Later\n\nby someone else\n" } });
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Where the line goes has changed")).toBeVisible();
+  await expect(where(page)).not.toContainText("new heading");
+  expect(await bodyOf(request, note.id)).not.toContain("x marks");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => bodyOf(request, note.id)).toContain("x marks");
+});
+
+test("note lines: Undo right after typing in the note takes the line out and keeps the typing", async ({ page, request }) => {
+  const title = `Typing ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  await page.goto(`/#/notes/${note.id}`);
+  const editor = page.locator(".ProseMirror");
+  await expect(editor).toContainText("start");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill(`>${title}: undo me`);
+  await page.getByRole("option", { name: /Add a line to a note/ }).click();
+  await expect(where(page)).toContainText(title);
+  await page.keyboard.press("Enter");
+  await expect(editor).toContainText("undo me");
+  await editor.getByText("start").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" and typed after");
+  await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo" }).click(); // not saved yet
+  await expect(page.getByText("Line taken out again")).toBeVisible();
+  await expect.poll(() => bodyOf(request, note.id)).toContain("typed after");
+  expect(await bodyOf(request, note.id)).not.toContain("undo me");
+  await expect(editor).not.toContainText("undo me");
+});
+
+test("notes: Overwrite with mine keeps the other window's text in History", async ({ page, context, request }) => {
+  const title = `Two windows ${Date.now()}`;
+  const note = await make(request, title, "start\n");
+  const other = await context.newPage();
+  await page.goto(`/#/notes/${note.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("start");
+  // this window does not hear of the other one's save
+  await page.route(`**/api/notes/${note.id}`, (route) => (route.request().method() === "GET" ? route.abort() : route.continue()));
+  await other.goto(`/#/notes/${note.id}`);
+  await other.locator(".ProseMirror").click();
+  await other.keyboard.press("End");
+  await other.keyboard.type(" words of the other window");
+  await expect.poll(() => bodyOf(request, note.id)).toContain("other window");
+  await page.locator(".ProseMirror").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" mine");
+  await page.getByRole("button", { name: "Overwrite with mine" }).click();
+  await expect.poll(() => bodyOf(request, note.id)).toContain("start mine");
+  const versions = (await (await request.get(`/api/notes/${note.id}/versions`)).json()) as { body: string; reason: string }[];
+  expect(versions.find((v) => v.reason === "before overwrite")?.body).toContain("words of the other window");
+  await other.close();
 });

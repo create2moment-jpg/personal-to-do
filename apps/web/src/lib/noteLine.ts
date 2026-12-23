@@ -30,38 +30,60 @@ export function keepTargets(ids: string[]) {
   }
 }
 
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const WAIT_MS = 8000;
+
 /**
- * Change a note from outside its editor: text waiting in an editor of this window is saved first, any text that
- * can't be is left alone (the change waits), and nobody types into the note until the answer is shown in it.
+ * Wait until no editor of this browser holds text of the note that is not stored: an editor of this window is asked to
+ * save now, one of another window saves by itself. After a while the change is refused.
  */
-async function withNote(qc: QueryClient, id: string | null, title: string, work: () => Promise<Api.NoteOut>) {
+async function whenSaved(id: string, title: string) {
+  const until = Date.now() + WAIT_MS;
+  for (;;) {
+    const here = allSavers().filter((s) => s.noteId === id && !s.idle);
+    const stuck = here.some((s) => s.state === "conflict" || s.state === "deleted");
+    if (!stuck) for (const s of here) await s.flush();
+    if (!hasUnsavedText(id)) return;
+    if (stuck || Date.now() > until) throw new Error(`“${title}” has text that is not saved yet. Open it so it is saved, then try again.`);
+    await pause(150);
+  }
+}
+
+/** Change a note from outside its editor: nobody types into it until the answer is shown there. */
+async function withNote<T extends { note: Api.NoteOut | null }>(qc: QueryClient, id: string | null, title: string, work: () => Promise<T>): Promise<T> {
   let release = () => undefined as void;
   if (id) {
-    for (const s of allSavers()) if (s.noteId === id && !s.idle) await s.flush();
-    if (hasUnsavedText(id)) throw new Error(`“${title}” has text that is not saved yet. Open it so it is saved, then try again.`);
+    await whenSaved(id, title);
     release = holdNote(id);
   }
   try {
-    const note = await work();
-    await qc.cancelQueries({ queryKey: keys.note(note.id) }); // a read that started before this would bring the older text back
-    qc.setQueryData(keys.note(note.id), note);
+    const answer = await work();
+    const note = answer.note;
+    if (note) {
+      await qc.cancelQueries({ queryKey: keys.note(note.id) }); // a read that started before this would bring the older text back
+      qc.setQueryData(keys.note(note.id), note);
+      void qc.invalidateQueries({ queryKey: keys.versions(note.id) });
+    } else if (id) void qc.invalidateQueries({ queryKey: keys.note(id) });
     for (const k of ["notes", "note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-    void qc.invalidateQueries({ queryKey: keys.versions(note.id) });
-    return note;
+    return answer;
   } finally {
-    setTimeout(release); // the editor has taken the new text by then
+    await pause(0); // the editor has taken the new text by then, and the next line finds the note free
+    release();
   }
 }
 
 export async function addNoteLine(qc: QueryClient, ask: Api.NoteLineIn, plan: Api.NoteLinePlanOut): Promise<Api.AddedLineOut> {
-  let added: Api.AddedLineOut | undefined;
-  await withNote(qc, plan.note_id, plan.title, async () => (added = await api.addNoteLine(ask)).note);
-  if (!added!.note.locked) keepTargets([added!.note.id, ...recentTargets().filter((i) => i !== added!.note.id)]);
-  return added!;
+  const added = await withNote(qc, plan.note_id, plan.title, () => api.addNoteLine(ask));
+  if (!added.note.locked) keepTargets([added.note.id, ...recentTargets().filter((i) => i !== added.note.id)]);
+  return added;
 }
 
-export const undoNoteLine = (qc: QueryClient, a: Api.AddedLineOut) =>
-  withNote(qc, a.note.id, a.title, () => api.undoNoteLine({ note_id: a.note.id, rev: a.note.rev, before: a.before, line: a.line }));
+/** True when the note made for the line went with it. */
+export async function undoNoteLine(qc: QueryClient, a: Api.AddedLineOut): Promise<boolean> {
+  const { line, at, above, count, made_note, made_heading, before } = a;
+  const undone = await withNote(qc, a.note.id, a.title, () => api.undoNoteLine({ note_id: a.note.id, rev: a.note.rev, before, line, at, above, count, made_note, made_heading }));
+  return undone.note === null;
+}
 
 /** Where the line goes, in words. */
 export function whereText(p: Api.NoteLinePlanOut): string[] {

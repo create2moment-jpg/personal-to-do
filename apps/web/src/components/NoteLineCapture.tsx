@@ -24,7 +24,7 @@ export function useNoteLine(text: string) {
   const [kept, setKept] = useState<{ target: string; choices: LineChoices }>({ target: "", choices: {} });
   // what was picked belongs to the target it was picked for; First or Last stays
   const choices: LineChoices = kept.target === target ? kept.choices : { first: kept.choices.first };
-  const [plan, setPlan] = useState<{ text: string; plan: Api.NoteLinePlanOut } | null>(null);
+  const [plan, setPlan] = useState<{ text: string; key: string; plan: Api.NoteLinePlanOut } | null>(null);
   const [again, setAgain] = useState(0);
   const ask = (line: string, c: LineChoices = choices): Api.NoteLineIn => ({ text: line, ...c, recent: recentTargets() });
   const askRef = useRef(ask);
@@ -42,7 +42,7 @@ export function useNoteLine(text: string) {
         .then((p) => {
           if (!live) return;
           if (!text.replace(/^\s*>/, "").trim()) keepTargets(p.recent.map((r) => r.id)); // what is locked or gone is forgotten
-          setPlan({ text, plan: p });
+          setPlan({ text, key, plan: p });
         })
         .catch(() => live && setPlan(null));
     }, 90);
@@ -59,7 +59,10 @@ export function useNoteLine(text: string) {
     ask,
     choose: (c: LineChoices, line = text) => setKept({ target: lineTarget(line), choices: { ...choices, ...c } }),
     pick: (line: string, noteId: string) => setKept({ target: lineTarget(line), choices: { first: choices.first, note_id: noteId } }),
-    show: (p: Api.NoteLinePlanOut) => setPlan({ text, plan: p }),
+    /** What is on screen for this target and these choices: what Enter means. */
+    seen: plan && lineTarget(plan.text) === target && plan.key === key && plan.plan.status === "ready" ? plan.plan : null,
+    /** The answer for exactly this text, ready or not. */
+    current: plan && plan.text === text && plan.key === key ? plan.plan : null,
   };
 }
 
@@ -68,7 +71,10 @@ export function NoteLinePreview({ text, line, setText, focus }: { text: string; 
   if (!p) return null;
   const toTarget = !/^\s*log\s*:/i.test(text);
   const pick = (ref: Api.NoteLineRefOut) => {
-    const next = `>${ref.title}: ${lineWords(text)}`;
+    const rest = text.replace(/^\s*>\s*/, "");
+    const after = rest.toLowerCase().startsWith(ref.title.toLowerCase()) ? rest.slice(ref.title.length).replace(/^[^:]*:?/, "") : null;
+    const words = after !== null ? after.trim() : ref.title.toLowerCase().startsWith(rest.trim().toLowerCase()) ? "" : lineWords(text);
+    const next = `>${ref.title}: ${words}`;
     line.pick(next, ref.id);
     setText(next);
     focus();
