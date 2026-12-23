@@ -1125,6 +1125,12 @@ export interface LockUnlockIn {
   recovery_key?: string | null;
 }
 
+export interface MadeFromOut {
+  id: string;
+  title: string;
+  is_template: boolean;
+}
+
 export interface MadeTask {
   item_id: string;
   task_id: string;
@@ -1304,6 +1310,7 @@ export interface NoteHomesUndoIn {
   renamed?: Record<string, string>;
   new_areas?: string[];
   new_project?: string | null;
+  boards?: PlacedNote[];
 }
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
@@ -1855,6 +1862,7 @@ export interface RestructuredOut {
   renamed: Record<string, string>;
   new_areas: string[];
   new_project: string | null;
+  boards: PlacedNote[];
 }
 
 export interface RevealIn {

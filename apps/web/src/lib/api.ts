@@ -483,6 +483,7 @@ export const api = {
   boardSketch: (id: string) => request<{ items: SketchItem[] }>("GET", `/api/boards/${id}/sketch`),
   searchBoards: (q: string) => request<{ id: string; snippet: string }[]>("GET", `/api/boards/search?q=${encodeURIComponent(q)}`),
   fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes),
+  boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
   copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template }),
   createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),

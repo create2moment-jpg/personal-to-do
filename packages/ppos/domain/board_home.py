@@ -1,4 +1,4 @@
-"""The boards home: a board drawn small, without any of its words.
+"""The boards home: a board drawn small, without its typed text.
 
 A sketch is made from the items when asked for and kept only in memory, so a locked board leaves
 nothing behind on disk or in the database. It says where things stand and what colour they are;

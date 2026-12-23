@@ -1,6 +1,7 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
+import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { type AreaRow, areaRows, destinations, type Homes, homesApi } from "../../lib/noteHomes";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -21,6 +22,8 @@ export function AreaDelete({ area, homes, onClose, onDeleted }: { area: AreaRow;
   const target = options.find((d) => d.id === to);
   const n = area.total;
   const folders = gone.size - 1;
+  const { data: all } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 0 });
+  const boards = all?.filter((b) => !b.is_template && b.area_id && gone.has(b.area_id)).length ?? 0;
 
   const refresh = () => {
     refreshHomes(qc);
@@ -65,6 +68,7 @@ export function AreaDelete({ area, homes, onClose, onDeleted }: { area: AreaRow;
       ) : (
         <span>No notes live here.</span>
       )}
+      {boards > 0 && <span>{boards === 1 ? "One board filed here is kept" : `${boards} boards filed here are kept`} in Boards, without a folder. Undo files {boards === 1 ? "it" : "them"} here again.</span>}
     </ConfirmDialog>
   );
 }

@@ -362,6 +362,21 @@ async def import_board(filename: str, request: Request, c: ContainerDep) -> dict
     }
 
 
+class MadeFromOut(BaseModel):
+    id: str
+    title: str
+    is_template: bool
+
+
+@router.get("/{board_id}/copies", response_model=list[MadeFromOut])
+def board_copies(board_id: str, c: ContainerDep) -> list[MadeFromOut]:
+    """Readable copies and templates of this board: said before it is locked."""
+    return [
+        MadeFromOut(id=b.id, title=b.title, is_template=b.is_template)
+        for b in c.boards.made_from(board_id)
+    ]
+
+
 @router.post("/{board_id}/lock", response_model=BoardOut)
 def lock_board(board_id: str, response: Response, c: ContainerDep) -> BoardOut:
     """Encrypt this board's text and pictures with the lock password (the lock must be open)."""

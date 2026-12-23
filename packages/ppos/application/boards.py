@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -303,6 +304,7 @@ class BoardService:
         pictures: LockedPictures | None = None,
     ) -> None:
         self._sketches: dict[str, tuple[tuple[int, datetime], list[dict[str, Any]]]] = {}
+        self._sketch_lock = threading.Lock()  # keeping a picture and dropping it, one at a time
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
@@ -505,12 +507,12 @@ class BoardService:
             board.version += 1
             uow.boards.update(board)
             uow.boards.reindex(board.id)
-            self._sketches.pop(board.id, None)
             if locked:
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
             uow.commit()
+        self._drop_sketch(board_id)
         if not locked:
             self.on_change(board_id)
         return board
@@ -559,16 +561,38 @@ class BoardService:
         with self._uow.read() as uow:
             board = self._require(uow, board_id)
             if board.locked:  # whoever locked it: nothing stays in memory either
-                self._sketches.pop(board_id, None)
+                self._drop_sketch(board_id)
                 return []
             state = (board.version, board.updated_at)
             kept = self._sketches.get(board_id)
-            if kept is None or kept[0] != state:
+            if kept is not None and kept[0] == state:
+                return kept[1]
+            items = self._items(uow, board)
+        drawn = sketch(items)
+        # locked or changed while it was drawn: looked at again, and only then kept. A lock that
+        # comes after this look drops it, since it waits for the same guard.
+        with self._sketch_lock, self._uow.read() as uow:
+            now = self._require(uow, board_id)
+            if now.locked:
+                self._sketches.pop(board_id, None)
+                return []
+            if (now.version, now.updated_at) == state:
                 if len(self._sketches) >= MAX_KEPT_SKETCHES:
                     self._sketches.pop(next(iter(self._sketches)), None)
-                kept = (state, sketch(self._items(uow, board)))
-                self._sketches[board_id] = kept
-            return kept[1]
+                self._sketches[board_id] = (state, drawn)
+        return drawn
+
+    def _drop_sketch(self, board_id: str) -> None:
+        with self._sketch_lock:
+            self._sketches.pop(board_id, None)
+
+    def made_from(self, board_id: str) -> list[Board]:
+        """The boards and templates copied from this one that can be read now (not locked,
+        not in the trash): they stay as they are when it is locked."""
+        with self._uow.read() as uow:
+            self._require(uow, board_id)
+            found = (uow.boards.get(i) for i in uow.audit.made_from(board_id))
+            return [b for b in found if b is not None and not b.locked]
 
     def template_sketches(self) -> dict[str, list[dict[str, Any]]]:
         now = self._clock.now()
@@ -777,10 +801,10 @@ class BoardService:
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
             uow.boards.trash(board_id, now)
-            self._sketches.pop(board_id, None)
             uow.embeddings.delete_board(board_id)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()
+        self._drop_sketch(board_id)
 
     def trashed(self) -> list[tuple[Board, int]]:
         with self._uow.read() as uow:

@@ -39,3 +39,7 @@ ul.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(m
 .board-move h3 { margin: 0 0 8px; font-size: 1.0714rem; }
 .board-move .btn { justify-content: flex-start; }
 .board-move .btn[aria-current] { font-weight: 650; }
+
+/* the lock question: what stays readable, each a way to open it */
+.board-copies { display: flex; flex-wrap: wrap; gap: 6px; }
+.board-copies .btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }

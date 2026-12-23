@@ -61,3 +61,24 @@ test("a locked board shows a lock, no picture, and its words are not found", asy
   await expect(page.getByText("No board here")).toBeVisible();
   await request.post("/api/lock/lock"); // other specs start locked
 });
+
+test("locking a board with a copy says what stays readable and opens it", async ({ page, request }) => {
+  const t = Date.now();
+  const id = await make(request, `Source ${t}`);
+  await note(request, id, "synthetic");
+  expect((await request.post(`/api/boards/${id}/copy`, { data: { template: true } })).ok()).toBe(true);
+  const status = await (await request.get("/api/lock")).json();
+  if (!status.configured && !status.set_up) await request.post("/api/lock/setup", { data: { password: "office secret 42" } });
+  await request.post("/api/lock/unlock", { data: { password: "office secret 42" } });
+  await page.goto(`/#/boards/${id}`);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  const ask = page.getByRole("dialog", { name: "Lock this board?" });
+  await expect(ask).toContainText("stays readable");
+  await ask.getByRole("button", { name: `Source ${t} (template)` }).click();
+  await expect(page.getByRole("textbox", { name: "Board title" })).toHaveValue(`Source ${t} (template)`);
+  await page.goto(`/#/boards/${id}`);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await ask.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect(page.getByText("Board locked")).toBeVisible();
+  await request.post("/api/lock/lock"); // other specs start locked
+});
