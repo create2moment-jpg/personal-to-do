@@ -10,6 +10,8 @@
 export interface EscapeContext {
   /** The text starts a line (a block start), where `# `, `- `, `1. `, `>` would turn into block syntax. */
   startOfLine: boolean;
+  /** The line has `__name__`: with only its outer signs escaped the inner ones would still make it italic (see `hasDunder`). */
+  dunder?: boolean;
 }
 
 const PUNCT = /[!-/:-@[-`{-~]/;
@@ -37,6 +39,17 @@ function safeBracket(s: string, i: number, startOfLine: boolean): number {
   return 0;
 }
 
+/** `__init__`: two or more `_` before a word, and later two or more behind one. */
+export const hasDunder = (line: string) => /(?<!\w)_{2,}(?=[A-Za-z0-9])[^]*(?<=[A-Za-z0-9])_{2,}(?!\w)/.test(line);
+/** Is this `_` part of a run with a letter or digit on both sides (`a__b`)? Such a run is never a sign. */
+function insideWord(s: string, i: number): boolean {
+  let a = i;
+  let b = i;
+  while (s[a - 1] === "_") a--;
+  while (s[b + 1] === "_") b++;
+  return /[A-Za-z0-9]/.test(s[a - 1] ?? "") && /[A-Za-z0-9]/.test(s[b + 1] ?? "");
+}
+
 /** Escape one text run (no newlines handled specially beyond line starts). */
 export function escapeText(str: string, ctx: EscapeContext): string {
   let out = "";
@@ -55,6 +68,7 @@ export function escapeText(str: string, ctx: EscapeContext): string {
       out += next === undefined || next === "\n" || PUNCT.test(next) ? "\\\\" : "\\";
     } else if ((c === "*" || c === "_" || c === "~") && /\s/.test(str[i - 1] ?? "x") && /\s/.test(str[i + 1] ?? "x")) out += c; // "a * b" cannot start emphasis
     else if (c === "`" || c === "*" || c === "~") out += "\\" + c;
+    else if (c === "_" && ctx.dunder && !insideWord(str, i)) out += "\\_";
     else if (c === "_") out += i > 0 && i + 1 < str.length && /\w/.test(str[i - 1]!) && /\w/.test(str[i + 1]!) ? "_" : "\\_";
     else if (c === "<") out += /[A-Za-z/!?]/.test(str[i + 1] ?? "") ? "&lt;" : "<";
     else if (c === "&") out += /^&(#\d+|#x[\da-f]+|\w+);/i.test(str.slice(i)) ? "&amp;" : "&";
