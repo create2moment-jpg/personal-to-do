@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type BoardItem, toSvg } from "./board";
 import { arrowShape } from "./boardArrows";
-import { canFit, fitArrows, fitRoutes } from "./boardFit";
+import { canFit, fitArrows, fitCounts, fitRoutes } from "./boardFit";
 import { applyStep, diffStep } from "./boardHistory";
 
 const box = (id: string, x: number, y: number, w = 100, h = 60, extra: Partial<BoardItem> = {}): BoardItem => ({ id, kind: "sticky", x, y, w, h, z: 1, text: id, color: null, style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null, ...extra });
@@ -117,15 +117,27 @@ describe("fitting an arrow", () => {
     expect(svg).toContain(`x="${s.mid.x}" y="${s.mid.y - 6}"`);
   });
 
-  it("stays quick with 500 items and 250 fitted arrows", () => {
+  it("works a board out once per change, and only near what moved (500 items, 200 fitted arrows)", () => {
     const boxes = Array.from({ length: 500 }, (_, n) => box(`b${n}`, (n % 25) * 220, Math.floor(n / 25) * 140, 160, 90));
-    const arrows = Array.from({ length: 250 }, (_, n) => arrow(`c${n}`, `b${n}`, `b${n + (n % 7) * 26 + 1}`, { text: n % 5 ? "" : "yes" }));
+    const arrows = Array.from({ length: 200 }, (_, n) => arrow(`c${n}`, `b${2 * n}`, `b${2 * n + (n % 7) * 26 + 1}`, { text: n % 5 ? "" : "yes" }));
     const items = fitArrows([...boxes, ...arrows])!;
-    fitRoutes(mapOf(items));
+    const first = mapOf(items);
+    for (const c of items.filter((i) => i.style.fit)) arrowShape(c, first); // a screen asks for every arrow
+    const frames = Array.from({ length: 20 }, (_, n) => mapOf(items.map((i) => (i.id === "b0" ? { ...i, x: n + 1 } : i))));
+    const before = { ...fitCounts };
     const t = performance.now();
-    for (let n = 0; n < 10; n++) fitRoutes(mapOf(items.map((i) => (i.id === "b0" ? { ...i, x: n } : i))));
-    const each = (performance.now() - t) / 10;
-    console.log(`fitting 250 arrows among 500 items: ${each.toFixed(1)} ms`);
-    expect(each).toBeLessThan(150);
+    for (const byId of frames) for (const c of byId.values()) if (c.style.fit) arrowShape(c, byId);
+    const each = (performance.now() - t) / frames.length;
+    console.log(`200 fitted arrows among 500 items: ${each.toFixed(1)} ms a frame, ${(fitCounts.chosen - before.chosen) / frames.length} ways chosen again`);
+    expect(fitCounts.layouts - before.layouts).toBe(frames.length);
+    expect((fitCounts.chosen - before.chosen) / frames.length).toBeLessThan(20);
+    expect(each).toBeLessThan(60);
+  });
+
+  it("costs nothing on a board without fitted arrows", () => {
+    const items = [box("a", 0, 0), box("b", 300, 0), arrow("c", "a", "b")];
+    const before = { ...fitCounts };
+    arrowShape(items[2]!, mapOf(items));
+    expect(fitCounts).toEqual(before);
   });
 });

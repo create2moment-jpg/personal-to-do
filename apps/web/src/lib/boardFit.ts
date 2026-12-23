@@ -192,6 +192,9 @@ function inLine(a: Box, b: Box, sideways: boolean): number | null {
 const clear = (of: Box, other: Box, side: FitSide) =>
   side === "r" ? other.x >= of.x + of.w : side === "l" ? other.x + other.w <= of.x : side === "d" ? other.y >= of.y + of.h : other.y + other.h <= of.y;
 
+/** How often whole boards were laid out and single ways chosen (the tests hold the screen to it). */
+export const fitCounts = { layouts: 0, chosen: 0 };
+
 /** Routes already chosen: an arrow keeps its way while its items and what stands around them are the same. */
 const chosenBefore = new WeakMap<BoardItem, { around: BoardItem[]; plan: Plan | null }>();
 const REACH = 240;
@@ -201,6 +204,7 @@ function chooseAgain(c: BoardItem, a: BoardItem, b: BoardItem, ix: Index): Plan 
   const around = [a, b, ...near(ix, x, y, Math.max(a.x + a.w, b.x + b.w) + REACH - x, Math.max(a.y + a.h, b.y + b.h) + REACH - y)];
   const was = chosenBefore.get(c);
   if (was && was.around.length === around.length && was.around.every((i, n) => i === around[n])) return was.plan;
+  fitCounts.chosen++;
   const plan = choose(a, b, ix);
   chosenBefore.set(c, { around, plan });
   return plan;
@@ -353,6 +357,7 @@ export function fitRoutes(byId: ReadonlyMap<string, BoardItem>): Map<string, Fit
   const items = [...byId.values()];
   routes = done.find((d) => d.of.length === items.length && d.of.every((i, n) => i === items[n]))?.routes;
   if (!routes) {
+    fitCounts.layouts++;
     routes = layout(items.filter(isFitted), byId);
     done.unshift({ of: items, routes });
     done.length = Math.min(done.length, 3);
