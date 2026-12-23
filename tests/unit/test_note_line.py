@@ -1,4 +1,13 @@
-from ppos.domain.note_line import as_line, log_text, place, split_target, take_out, to_rest
+from ppos.domain.note_line import (
+    Spot,
+    as_line,
+    log_text,
+    place,
+    place_at,
+    split_target,
+    take_out,
+    to_rest,
+)
 
 TITLES = ["Project", "Project: Alpha", "Alpha #1", "Calls"]
 HEADS = {"calls": ["Open: today", "Done"], "project: alpha": ["Notes"]}
@@ -55,9 +64,33 @@ def test_first_and_last() -> None:
     assert place("a\n", "- z", None, False, "Log") == "a\n\n## Log\n\n- z\n"
 
 
+def test_links_stay_links_and_an_open_comment_stays_words() -> None:
+    assert as_line("[x](url) read") == "- [x](url) read"
+    assert as_line("[](u)") == "- [](u)"
+    assert as_line("[] buy") == "- [ ] buy"
+    assert as_line("<!-- x", "09:00") == "- 09:00 &lt;!-- x"
+    assert as_line("a <!-- b --> c") == "- a <!-- b --> c"
+    assert as_line("``` y") == "- \\``` y"
+    body = place("## A\n\ntext\n", as_line("<!-- x"), 0, True)
+    assert place(body, "- next", 0, False).endswith("- next\n")
+
+
+def test_where_the_line_was_written() -> None:
+    for body, under, first in (("- z\n", None, False), ("## A\n\n- z\n", 0, True)):
+        new, at = place_at(body, "- z", under, first)
+        assert new[at : at + 3] == "- z" and new.count("- z") == 2
+        assert at == (new.index("- z") if first else new.rindex("- z"))
+
+
 def test_taking_the_line_out_again() -> None:
-    assert take_out("- a\n- z\n- b\n", "- z", 4) == "- a\n- b\n"
-    assert take_out("a\n\n- z\n\nb\n", "- z", 3) == "a\n\nb\n"
-    assert take_out("a\n\n- z", "- z", 3) == "a"
-    assert take_out("- z\nmid\n- z\n", "- z", 9) == "- z\nmid\n"
-    assert take_out("- z and more\n", "- z", 0) is None
+    def out(body: str, at: int) -> str | None:
+        return take_out(body, "- z", Spot.of(body, "- z", at))
+
+    assert out("- a\n- z\n- b\n", 4) == "- a\n- b\n"
+    assert out("a\n\n- z\n\nb\n", 3) == "a\n\nb\n"
+    assert out("a\n\n- z", 3) == "a"
+    assert out("- z\nmid\n- z\n", 8) == "- z\nmid\n"
+    spot = Spot.of("- z\nmid\n- z\n", "- z", 8)
+    assert take_out("typed\n- z\nmid\n- z\n", "- z", spot) is None
+    assert take_out("- z\nmid\n", "- z", spot) is None
+    assert take_out("- z and more\n", "- z", Spot.of("- z\n", "- z", 0)) is None

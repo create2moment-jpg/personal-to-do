@@ -13,10 +13,16 @@ export interface ActionOut {
 
 export interface AddedLineOut {
   note: NoteOut;
-  before: string;
+  before: string | null;
   line: string;
   title: string;
   heading: string | null;
+  at: number;
+  above: string;
+  count: number;
+  made_note: boolean;
+  made_heading: string | null;
+  repeated: boolean;
 }
 
 export interface AddressIn {
@@ -1179,6 +1185,7 @@ export interface NodePatch {
   tags?: string[] | null;
   rating?: number | null;
   base_rev?: number | null;
+  keep_stored?: boolean;
 }
 
 export interface NoteCreate {
@@ -1222,6 +1229,8 @@ export interface NoteLineIn {
   create_note?: boolean;
   create_heading?: boolean;
   recent?: string[];
+  key?: string | null;
+  shown?: NoteLineShown | null;
 }
 
 export interface NoteLineOut {
@@ -1243,6 +1252,7 @@ export interface NoteLinePlanOut {
   new_heading: boolean;
   first: boolean;
   line: string;
+  line_clock: string | null;
   locked: boolean;
   headings: string[];
   suggestions: NoteLineRefOut[];
@@ -1255,11 +1265,28 @@ export interface NoteLineRefOut {
   locked: boolean;
 }
 
+export interface NoteLineShown {
+  note_id?: string | null;
+  new_note?: boolean;
+  heading?: string | null;
+  new_heading?: boolean;
+  first?: boolean;
+}
+
 export interface NoteLineUndoIn {
   note_id: string;
   rev: number;
-  before: string;
+  before?: string | null;
   line: string;
+  at: number;
+  above: string;
+  count: number;
+  made_note?: boolean;
+  made_heading?: string | null;
+}
+
+export interface NoteLineUndoneOut {
+  note: NoteOut | null;
 }
 
 export interface NoteMadeOut {
@@ -1334,6 +1361,7 @@ export interface NoteUpdate {
   base_rev?: number | null;
   propagate_links?: boolean;
   reason?: "autosave" | "saved" | "before improve" | "before restore" | "before raw delete" | "before raw convert" | "before rewrite" | "improved" | null;
+  keep_stored?: boolean;
 }
 
 export interface NoteVersionOut {

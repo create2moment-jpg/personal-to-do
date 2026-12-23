@@ -9,11 +9,12 @@ Titles and headings may hold ":" or "#" themselves: the longest one that exists 
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from ppos.domain.note_content import front_matter_end, insert, parts
+from ppos.domain.note_content import front_matter_end, insert, open_at_end, parts
 from ppos.shared.errors import ValidationError
 
 LOG_HEADING = "Log"
@@ -23,6 +24,9 @@ _TO = re.compile(r"^\s*>\s*(.*)$", re.DOTALL)
 _COLON = re.compile(r"\s*:(.*)$", re.DOTALL)
 _HASH = re.compile(r"\s+#\s*(.*)$", re.DOTALL)
 _UNDERLINE = re.compile(r" {0,3}(=+|-+)[ \t]*$")
+# "[ ]", "[x]" or "[]" at the start, and only when a space follows: "[x](url)" is a link
+_BOX = re.compile(r"^(?:[-*+]\s+)?\[( |x|X)?\](?=\s|$)\s*(.*)$")
+_MARK = "\ue000"
 
 
 @dataclass(frozen=True)
@@ -84,14 +88,26 @@ def split_target(rest: str, titles: Sequence[str], headings_of: dict[str, list[s
 
 
 def as_line(text: str, clock: str | None = None) -> str:
-    """One list line. A task stays a task; a line that brings its own marker keeps it."""
+    """One list line. A task stays a task; a line that brings its own marker keeps it. A comment or
+    code block it opens and never closes is written so that it stays words: it must not swallow
+    the lines after it."""
     text = " ".join(text.split())
-    box = re.match(r"^(?:[-*+]\s+)?\[( |x|X)?\]\s*(.*)$", text)
-    if box:
-        mark, words = box.group(1) or " ", box.group(2)
-        return f"- [{mark}] {clock + ' ' if clock else ''}{words}"
-    text = re.sub(r"^[-*+]\s+", "", text)
-    return f"- {clock + ' ' if clock else ''}{text}"
+    stamp = f"{clock} " if clock else ""
+    box = _BOX.match(text)
+    words = box.group(2) if box else re.sub(r"^[-*+]\s+", "", text)
+    if words.startswith(("```", "~~~")):
+        words = "\\" + words
+    line = f"- [{box.group(1) or ' '}] {stamp}{words}" if box else f"- {stamp}{words}"
+    return line.replace("<!--", "&lt;!--") if open_at_end(line) else line
+
+
+def place_at(
+    body: str, line: str, under: int | None, first: bool, new_heading: str = ""
+) -> tuple[str, int]:
+    """``place``, and where in the result the line begins."""
+    marked = place(body, line + _MARK, under, first, new_heading)
+    at = marked.index(line + _MARK)
+    return marked[: at + len(line)] + marked[at + len(line) + 1 :], at
 
 
 def place(body: str, line: str, under: int | None, first: bool, new_heading: str = "") -> str:
@@ -139,12 +155,39 @@ def _after_heading(body: str, start: int) -> int:
     return at
 
 
-def take_out(body: str, line: str, near: int) -> str | None:
-    """``body`` without the one whole line ``line`` (the one nearest ``near``), or None."""
-    spots = [m.start() for m in re.finditer(rf"^{re.escape(line)}\r?$", body, re.MULTILINE)]
-    if not spots:
+def _whole_lines(body: str, line: str) -> list[int]:
+    return [m.start() for m in re.finditer(rf"^{re.escape(line)}\r?$", body, re.MULTILINE)]
+
+
+def stamp_of(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Spot:
+    """Where a line was written: its place, what was above it, and how often those words stood
+    in the note then. No words of the note are kept."""
+
+    at: int
+    above: str
+    count: int
+
+    @classmethod
+    def of(cls, body: str, line: str, at: int) -> Spot:
+        return cls(at, stamp_of(body[:at]), len(_whole_lines(body, line)))
+
+
+def take_out(body: str, line: str, spot: Spot) -> str | None:
+    """``body`` without that very line, or None when it is not certain which one it is."""
+    spots = _whole_lines(body, line)
+    if len(spots) < spot.count:
+        return None  # it, or a twin of it, is gone: which one cannot be told
+    if spot.at in spots and stamp_of(body[: spot.at]) == spot.above:
+        at = spot.at
+    elif spot.count == 1 and len(spots) == 1:
+        at = spots[0]
+    else:
         return None
-    at = min(spots, key=lambda s: abs(s - near))
     nl = body.find("\n", at)
     if nl < 0:
         return body[:at].rstrip("\r\n")

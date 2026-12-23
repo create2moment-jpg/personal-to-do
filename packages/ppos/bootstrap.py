@@ -360,7 +360,7 @@ def build_container(
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
-        note_lines=NoteLineService(notes, clock, workspace.tz),
+        note_lines=NoteLineService(uow, notes, clock, workspace.tz),
         note_tidy=NoteTidyService(
             uow,
             lambda: ai.name != "none",

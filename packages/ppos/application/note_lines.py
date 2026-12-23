@@ -6,26 +6,58 @@ never overwritten. A closed locked note is neither suggested nor written to.
 
 from __future__ import annotations
 
+import hashlib
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import tzinfo
 
 from ppos.application.notes import NoteService
+from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_content import parts
 from ppos.domain.note_line import (
     LOG_HEADING,
+    Spot,
     as_line,
     log_text,
-    place,
+    place_at,
     split_target,
     take_out,
     to_rest,
 )
-from ppos.domain.notes import Note, NoteKind
+from ppos.domain.notes import MAX_NOTE_BYTES, Note, NoteKind
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
+from ppos.shared.errors import (
+    ConflictError,
+    GoneError,
+    LockedError,
+    NotFoundError,
+    ValidationError,
+)
 
 SUGGESTIONS = 6
+_AUDIT = ("note_line", "add")  # what the history keeps of a line sent with a key: no words of it
+
+
+@dataclass
+class Shown:
+    """Where the preview said the line would go. Anything else is not written."""
+
+    note_id: str | None = None
+    new_note: bool = False
+    heading: str | None = None
+    new_heading: bool = False
+    first: bool = False
+
+    def matches(self, plan: LinePlan) -> bool:
+        return (
+            self.note_id == plan.note_id
+            and self.new_note == plan.new_note
+            and (self.heading or "").casefold() == (plan.heading or "").casefold()
+            and (self.heading is None) == (plan.heading is None)
+            and self.new_heading == plan.new_heading
+            and self.first == plan.first
+        )
 
 
 @dataclass
@@ -38,6 +70,8 @@ class LineRequest:
     create_note: bool = False
     create_heading: bool = False
     recent: list[str] = field(default_factory=list)
+    key: str | None = None  # sent again with the same one, the line is not written twice
+    shown: Shown | None = None
 
 
 @dataclass
@@ -49,7 +83,8 @@ class NoteRef:
 
 @dataclass
 class LinePlan:
-    """Where the line would go. ``status``: ready, typing, no_note, no_heading, locked."""
+    """Where the line would go. ``status``: ready, typing, no_note, no_heading, locked,
+    blocked (the note would refuse it)."""
 
     status: str
     message: str = ""
@@ -62,6 +97,7 @@ class LinePlan:
     new_heading: bool = False
     first: bool = False
     line: str = ""
+    line_clock: str | None = None
     locked: bool = False
     headings: list[str] = field(default_factory=list)
     suggestions: list[NoteRef] = field(default_factory=list)
@@ -71,27 +107,61 @@ class LinePlan:
 @dataclass
 class LineAdded:
     note: Note
-    before: str
     line: str
     title: str
     heading: str | None
+    spot: Spot
+    before: str | None = None  # None: told again about a line added earlier
+    made_note: bool = False
+    made_heading: str | None = None
+    repeated: bool = False
 
 
 class NoteLineService:
-    def __init__(self, notes: NoteService, clock: Clock, tz: Callable[[], tzinfo]) -> None:
+    def __init__(
+        self,
+        uow_factory: UnitOfWorkFactory,
+        notes: NoteService,
+        clock: Clock,
+        tz: Callable[[], tzinfo],
+    ) -> None:
+        self._uow = uow_factory
         self._notes = notes
         self._clock = clock
         self._tz = tz
+        # one line at a time: two first "log:" lines make one journal, and a repeat waits
+        self._one_at_a_time = threading.Lock()
 
     # ------------------------------------------------------------ preview
     def plan(self, ask: LineRequest) -> LinePlan:
         logged = log_text(ask.text)
-        if logged is not None:
-            return self._plan_log(logged, ask.first)
         rest = to_rest(ask.text)
-        if rest is None:
+        if logged is not None:
+            plan = self._plan_log(logged, ask.first)
+        elif rest is not None:
+            plan = self._plan_to(rest, ask)
+        else:
             raise ValidationError('a line for a note begins with "log:" or ">"')
-        return self._plan_to(rest, ask)
+        if plan.status == "ready" and (why := self._refusal(plan)):
+            plan.status, plan.message = "blocked", why
+        return plan
+
+    def _refusal(self, plan: LinePlan) -> str:
+        """Why the note would not take the line, found before Enter."""
+        body = self._notes.get(plan.note_id).body if plan.note_id else ""
+        try:
+            new, _ = self._placed(plan, body)
+        except ValidationError as e:
+            return str(e)
+        if len(new.encode()) > MAX_NOTE_BYTES:
+            return "The note would be over its 2 MB limit: shorten the line or choose another."
+        return ""
+
+    @staticmethod
+    def _placed(plan: LinePlan, body: str) -> tuple[str, int]:
+        under = plan.under if plan.under >= 0 else None
+        make = (plan.heading or "") if plan.new_heading else ""
+        return place_at(body, plan.line, under, plan.first, make)
 
     def _plan_log(self, text: str, first: bool) -> LinePlan:
         now = self._clock.now().astimezone(self._tz())
@@ -105,6 +175,7 @@ class NoteLineService:
             heading=LOG_HEADING,
             first=first,
             line=as_line(text, now.strftime("%H:%M")),
+            line_clock=now.strftime("%H:%M"),
         )
         if journal is not None:
             journal = self._notes.get(journal.id)
@@ -140,6 +211,13 @@ class NoteLineService:
         if not rest.strip():
             plan.recent = self._recent(ask.recent)
         if not read.known:
+            # half a title that holds a colon is not a new note with the rest as its line
+            typed = rest.strip().casefold()
+            titled = ":" in typed and any(n["title"].casefold().startswith(typed) for n in known)
+            if titled and (found := self._suggest(known, rest.strip())):
+                plan.title, plan.line, plan.suggestions = rest.strip(), "", found
+                plan.message = "Go on with the title, or pick a note."
+                return plan
             plan.suggestions = self._suggest(known, read.title) if read.title else []
             if not read.title or read.text is None:
                 plan.message = "Name a note, then a colon and the line."
@@ -220,26 +298,61 @@ class NoteLineService:
 
     # ------------------------------------------------------------ write
     def add(self, ask: LineRequest) -> LineAdded:
-        for attempt in range(3):
-            plan = self.plan(ask)
-            if plan.status == "locked":
-                raise LockedError(plan.message)
-            if plan.status != "ready":
-                raise ValidationError(plan.message or "choose where the line goes")
-            try:
-                return self._write(plan)
-            except ConflictError:  # saved in between: read the newer text
-                if attempt == 2:
-                    raise
-        raise AssertionError("unreachable")
+        with self._one_at_a_time:
+            request = _hash(ask.key)[:32] if ask.key else None
+            print_ = _hash(ask.key or "", ask.text)
+            if request and (earlier := self._added_before(request, print_, ask)):
+                return earlier
+            for attempt in range(3):
+                plan = self.plan(ask)
+                if plan.status == "locked":
+                    raise LockedError(plan.message)
+                if plan.status != "ready":
+                    raise ValidationError(plan.message or "choose where the line goes")
+                if ask.shown is not None and not ask.shown.matches(plan):
+                    raise ConflictError(
+                        "where the line goes has changed: look at it, then press Enter again"
+                    )
+                try:
+                    return self._write(plan, request, print_)
+                except ConflictError:  # saved in between: read the newer text
+                    if attempt == 2:
+                        raise
+            raise AssertionError("unreachable")
 
-    def _write(self, plan: LinePlan) -> LineAdded:
+    def _added_before(self, request: str, print_: str, ask: LineRequest) -> LineAdded | None:
+        """What the first request with this key did; None: this is the first. A line deleted since
+        is not written again."""
+        with self._uow.read() as uow:
+            kept = uow.audit.request_details(_AUDIT[0], request, _AUDIT[1], request)
+        if kept is None:
+            return None
+        if kept["print"] != print_:
+            raise ConflictError("this key was used for another text")
+        try:
+            note = self._notes.get(kept["note_id"])
+        except NotFoundError:
+            raise GoneError("this line was added before, and its note is deleted since") from None
+        logged = log_text(ask.text)  # the words come from the request, never from the history
+        line = as_line(logged, kept["clock"]) if logged is not None else self.plan(ask).line
+        return LineAdded(
+            note,
+            line,
+            note.title,
+            kept["heading"],
+            Spot(kept["at"], kept["above"], kept["count"]),
+            made_note=kept["made_note"],
+            made_heading=kept["made_heading"],
+            repeated=True,
+        )
+
+    def _write(self, plan: LinePlan, request: str | None, print_: str) -> LineAdded:
         heading = plan.heading if plan.under >= 0 or plan.new_heading else None
+        made = plan.note_id is None
         if plan.note_id is None:
+            today = self._clock.now().astimezone(self._tz()).date()
             note = (
-                self._notes.journal_for(
-                    self._clock.now().astimezone(self._tz()).date(), create=True
-                )
+                self._notes.journal_for(today, create=True)
                 if plan.journal
                 else self._notes.create(title=plan.title, kind=NoteKind.GENERAL)
             )
@@ -248,21 +361,73 @@ class NoteLineService:
             note = self._notes.get(plan.note_id)
         if note.sealed:
             raise LockedError(f"the note “{note.title}” is locked: unlock it first")
-        under = plan.under if plan.under >= 0 else None
-        make = (heading or "") if plan.new_heading else ""
-        body = place(note.body, plan.line, under, plan.first, make)
-        saved = self._notes.update(note.id, {"body": body}, base_rev=note.rev)
-        return LineAdded(saved, note.body, plan.line, saved.title, heading)
+        body, at = self._placed(plan, note.body)
+        spot = Spot.of(body, plan.line, at)
+        made_heading = plan.heading if plan.new_heading else None
 
-    def undo(self, note_id: str, rev: int, before: str, line: str) -> Note:
-        """Take exactly that line out again. Nothing else typed since is touched."""
-        note = self._notes.get(note_id)
-        if note.sealed:
-            raise LockedError(f"the note “{note.title}” is locked: unlock it first")
-        if note.rev == rev:
-            body: str | None = before
-        else:
-            body = take_out(note.body, line, len(before))
-        if body is None:
-            raise ConflictError("the line was changed since: nothing was taken out")
-        return self._notes.update(note.id, {"body": body}, base_rev=note.rev)
+        def keep(uow: UnitOfWork) -> None:
+            if request is None:
+                return
+            uow.audit.record(
+                _AUDIT[0],
+                request,
+                _AUDIT[1],
+                details={
+                    "request": request,
+                    "print": print_,
+                    "note_id": note.id,
+                    "heading": heading,
+                    "clock": plan.line_clock,
+                    "at": spot.at,
+                    "above": spot.above,
+                    "count": spot.count,
+                    "made_note": made,
+                    "made_heading": made_heading,
+                },
+            )
+
+        saved = self._notes.update(note.id, {"body": body}, base_rev=note.rev, also=keep)
+        return LineAdded(
+            saved,
+            plan.line,
+            saved.title,
+            heading,
+            spot,
+            before=note.body,
+            made_note=made,
+            made_heading=made_heading,
+        )
+
+    def undo(
+        self,
+        note_id: str,
+        rev: int,
+        before: str | None,
+        line: str,
+        spot: Spot,
+        made_note: bool = False,
+        made_heading: str | None = None,
+    ) -> Note | None:
+        """Take exactly that line out again. Nothing else typed since is touched. A note made for
+        the line that then holds nothing else goes to the trash: None."""
+        with self._one_at_a_time:
+            note = self._notes.get(note_id)
+            if note.sealed:
+                raise LockedError(f"the note “{note.title}” is locked: unlock it first")
+            if note.rev == rev and before is not None:
+                body: str | None = before
+            else:
+                body = take_out(note.body, line, spot)
+            if body is None:
+                raise ConflictError(
+                    "it is not certain which line is yours any more: nothing was taken out"
+                )
+            empty = body.strip() in ("", f"## {made_heading}" if made_heading else "")
+            if made_note and empty:
+                self._notes.delete(note.id)
+                return None
+            return self._notes.update(note.id, {"body": body}, base_rev=note.rev)
+
+
+def _hash(*parts: str) -> str:
+    return hashlib.sha256("\0".join(parts).encode("utf-8", "surrogatepass")).hexdigest()
