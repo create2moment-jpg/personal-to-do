@@ -37,13 +37,7 @@ main() {
   cd "$PPOS_ROOT"
 
   # 1. the newest version first: when this fails, the running app is left alone
-  local changed; changed="$(git status --porcelain --untracked-files=no)"
-  if [ -n "$changed" ]; then
-    printf '%s\n' "$changed" >&2
-    die "not updated: these files were changed in this folder. Nothing was stopped or deleted."
-  fi
-  say "getting the latest version"
-  git pull --ff-only || die "the latest version could not be fetched. Nothing was stopped."
+  get_latest || die "not updated. Nothing was stopped or deleted."
 
   # 2. the port: the one asked for, else the one in use so far, else 9876 (8765 is often taken)
   if [ -z "$port" ]; then

@@ -22,11 +22,15 @@ Updating runs the code from the address `origin` names, with your rights: whoeve
 It does not move the folder when a tracked file was changed, a commit was made meanwhile, or a file of yours (ignored ones too) is
 where the new version writes. If the new version cannot be installed or does not start and the data was not changed, code, build and
 packages go back (`read-tree -m` and `update-ref`, which refuse to overwrite anything); if the packages cannot be installed again,
-run `commands/update.sh`. The new server runs in the background: `ppos stop` ends it. Logs are in `<data folder>/cache/update/`.
+run `commands/update.sh`. A file of yours that appears in the instant before the old files are written is renamed to
+`<name>.yours-<time>`, not replaced. The new server runs in the background: `ppos stop` ends it. Logs are in `<data folder>/cache/update/`.
 If it was cut off, the page offers **Finish the update**; `ppos serve` or `ppos refresh` in a terminal work too.
 
 It runs with the lock closed too (nothing locked is read in clear text). It needs a git copy on `main`, macOS or Linux, a browser on
 the same computer, `origin` readable without typing a password, and 500 MB free in the data folder plus the room of a backup.
+
+`ppos update` and `ppos refresh` take new versions the same way: only `origin`'s `main` (on another branch they say so and
+change nothing), hooks off, and they stop, naming the file, rather than write over one of yours.
 
 Every script accepts `--data-dir DIR`. Without it they use `$PPOS_LOCAL_DATA_DIR`, else `~/PersonalProductivityData`.
 

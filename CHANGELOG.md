@@ -19,7 +19,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
   `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
 - An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
-- `ppos refresh` also stops, naming the file, when git would replace a file of yours that it ignores.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
 - Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
   says only "Reload to go on".
 - Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this

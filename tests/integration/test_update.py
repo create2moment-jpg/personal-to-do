@@ -25,7 +25,14 @@ import ppos
 from ppos.infrastructure import updater as updater_module
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.disk_space import MB
-from ppos.infrastructure.updater import STEPS, Updater, fetch_problem, origin_address
+from ppos.infrastructure.updater import (
+    HIDDEN_ADDRESS,
+    STEPS,
+    Updater,
+    fetch_problem,
+    origin_address,
+    shown_address,
+)
 from ppos.shared.errors import ConflictError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the update scripts are bash")
@@ -71,6 +78,13 @@ def db():
     return conn
 
 wanted = int((root / "migrations.txt").read_text())
+if cmd == "serve":
+    from ppos.infrastructure.updater import finish_go_back  # as the real "ppos serve" does
+
+    if said := finish_go_back(root, data):
+        print(said, file=sys.stderr)
+    wanted = int((root / "migrations.txt").read_text())
+
 if cmd == "backup":
     if (data / "DISK_FULL").exists():
         sys.exit("error: no space left")
@@ -162,9 +176,13 @@ class World:
         self.server: subprocess.Popen[bytes] | None = None
         (self.work / "apps" / "web").mkdir(parents=True)
         (self.work / "commands").mkdir()
-        for name in ("_lib.sh", "update.sh", "backup.sh", "serve.sh"):
+        for name in ("_lib.sh", "update.sh", "backup.sh", "serve.sh", "refresh.sh", "stop.sh"):
             shutil.copy(SOURCE / "commands" / name, self.work / "commands" / name)
             (self.work / "commands" / name).chmod(0o755)
+        # refresh.sh also stops the app on 8765: never somebody's server from a test
+        refresh = self.work / "commands/refresh.sh"
+        assert '"$PPOS_PORT" 8765 |' in refresh.read_text()
+        refresh.write_text(refresh.read_text().replace('"$PPOS_PORT" 8765 |', '"$PPOS_PORT" |'))
         (self.work / "apps/web/version.txt").write_text("one\n")
         (self.work / "apps/web/package.json").write_text("{}\n")
         (self.work / "migrations.txt").write_text("1\n")
@@ -224,11 +242,14 @@ class World:
     def updater(self, launcher: list[str] | None = None) -> Updater:
         return Updater(self.root, self.data, prefix=str(self.root / ".venv"), launcher=launcher)
 
-    def serve(self) -> int:
+    def serve(self, script: str = "serve.sh", *more: str) -> int:
+        if self.server and self.server.poll() is None and script == "serve.sh":
+            raise AssertionError("already serving")
         self.server = subprocess.Popen(
             [
                 "bash",
-                str(self.root / "commands/serve.sh"),
+                str(self.root / "commands" / script),
+                *more,
                 "--data-dir",
                 str(self.data),
                 "--port",
@@ -240,7 +261,7 @@ class World:
             start_new_session=True,
         )
         end = time.monotonic() + 30
-        while time.monotonic() < end:
+        while time.monotonic() < end and self.server.poll() is None:
             if self.answer() and self.server_pid() == self.server.pid:
                 return self.server.pid
             time.sleep(0.1)
@@ -601,13 +622,16 @@ def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
     assert world.head() == old and world.server_pid() == pid and not world.leftovers()
 
     # "ppos refresh" says the same
-    done = subprocess.run(
-        ["bash", str(world.root / "commands/update.sh"), "--data-dir", str(world.data)],
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode != 0 and mine in done.stderr, done.stderr
-    assert (world.root / mine).read_text() == "MINE\n" and world.head() == old
+    for script, more in (("update.sh", ()), ("refresh.sh", ("--no-shell",))):
+        done = subprocess.run(
+            ["bash", str(world.root / "commands" / script), *more, "--data-dir", str(world.data)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode != 0 and mine in done.stderr, done.stderr
+        assert (world.root / mine).read_text() == "MINE\n" and world.head() == old
+        assert world.server_pid() == pid and world.answer()
 
 
 @pytest.mark.parametrize(
@@ -813,16 +837,10 @@ def test_killed_at_any_step_the_app_starts_again(
     job = world.update(launcher=[sys.executable, str(killer), at])
     assert job["status"] == "failed" and "interrupted" in str(job["message"]), job
 
-    if then == "refresh":
-        done = subprocess.run(
-            ["bash", str(world.root / "commands/update.sh"), "--data-dir", str(world.data)],
-            capture_output=True,
-            text=True,
-            timeout=60,
-        )
-        assert done.returncode == 0, done.stderr
+    if then == "refresh":  # "ppos refresh": stops what runs, takes the newest, starts it
+        world.serve("refresh.sh", "--no-shell")
         assert world.head() == new
-    if world.answer() is None:
+    elif world.answer() is None:
         world.serve()
 
     assert world.answer()
@@ -830,8 +848,8 @@ def test_killed_at_any_step_the_app_starts_again(
     assert not run(world.root, "status", "--porcelain", "--untracked-files=no")
     version = (world.root / "apps/web/version.txt").read_text().strip()
     assert world.built() == version
-    stopped = at in ("switch", "migrate", "start")  # otherwise the old server never went away
-    if stopped:
+    # otherwise the old server never went away
+    if then == "refresh" or at in ("switch", "migrate", "start"):
         assert world.answer()["version"] == version  # type: ignore[index]
         assert world.schema() == int((world.root / "migrations.txt").read_text())
 
@@ -850,3 +868,165 @@ def test_the_folder_a_killed_job_built_in_is_removed_by_the_next(
 
     assert world.update()["status"] == "done"
     assert other.is_dir() and [x for x in world.leftovers() if str(other) not in x] == []
+
+
+# the job, ended between putting the old files back and moving the name of the version
+KILL_GOING_BACK = """\
+import os, signal, sys
+from ppos.infrastructure import update_job
+
+real = update_job.git
+
+def killing(root, *args, **more):
+    if args[0] == "update-ref":
+        os.kill(os.getpid(), signal.SIGKILL)
+    return real(root, *args, **more)
+
+update_job.git = killing
+raise SystemExit(update_job.main(sys.argv[1:]))
+"""
+
+
+def cut_off_going_back(world: World, tmp_path: Path) -> tuple[str, str]:
+    world.serve()
+    old = world.head()
+    world.publish("Cannot start", **{"apps__web__version.txt": "two\n", "SERVER_BROKEN": ""})
+    killer = tmp_path / "killer.py"
+    killer.write_text(KILL_GOING_BACK)
+    job = world.update(launcher=[sys.executable, str(killer)])
+    assert job["status"] == "failed" and "interrupted" in str(job["message"]), job
+    new = run(world.work, "rev-parse", "HEAD")
+    assert world.head() == new and run(world.root, "status", "--porcelain", "-uno")
+    assert (world.data / "cache/update/goback.json").is_file()
+    return old, new
+
+
+@pytest.mark.parametrize("then", ["serve", "check", "update.sh", "refresh"])
+def test_cut_off_while_going_back_is_finished(world: World, tmp_path: Path, then: str) -> None:
+    old, _ = cut_off_going_back(world, tmp_path)
+    assert "Press Check for updates" in str(world.updater().status()["problem"])
+    if then in ("update.sh", "refresh"):  # something that works has been published since
+        run(world.work, "rm", "-q", "SERVER_BROKEN")
+        world.publish("Mended")
+    newest = run(world.work, "rev-parse", "HEAD")
+
+    if then == "serve":
+        world.serve()
+        assert world.head() == old
+    elif then == "check":
+        said = world.updater().check()
+        assert not said["problem"] and said["new_count"] == 1 and world.head() == old
+    elif then == "update.sh":
+        done = subprocess.run(
+            ["bash", str(world.root / "commands/update.sh"), "--data-dir", str(world.data)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode == 0 and world.head() == newest, done.stderr
+    else:
+        world.serve("refresh.sh", "--no-shell")
+        assert world.head() == newest
+
+    assert not run(world.root, "status", "--porcelain", "-uno")
+    assert not (world.data / "cache/update/goback.json").exists()
+
+
+def test_cut_off_and_then_changed_says_what_to_do(world: World, tmp_path: Path) -> None:
+    _, new = cut_off_going_back(world, tmp_path)
+    (world.root / "CHANGELOG.md").write_text("my own words\n")
+
+    said = world.updater().check()
+
+    assert "git stash" in str(said["problem"]) and "Nothing was changed" in str(said["problem"])
+    assert world.head() == new and (world.root / "CHANGELOG.md").read_text() == "my own words\n"
+    done = subprocess.run(
+        ["bash", str(world.root / "commands/refresh.sh"), "--no-shell", "--port", str(world.port)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "PPOS_LOCAL_DATA_DIR": str(world.data)},
+    )
+    assert done.returncode != 0 and "git stash" in done.stderr, done.stderr
+    assert world.head() == new and (world.root / "CHANGELOG.md").read_text() == "my own words\n"
+
+
+@pytest.mark.parametrize("script", ["update.sh", "refresh.sh"])
+def test_the_commands_update_only_main_of_origin_without_hooks(world: World, script: str) -> None:
+    hook = world.root / ".git/hooks/post-merge"
+    hook.write_text(f"#!/bin/sh\ntouch {world.root}/HOOK_RAN\n")
+    hook.chmod(0o755)
+    run(world.root, "checkout", "-qb", "mine")
+    world.publish("Newer")
+    old = world.head()
+    command = ["bash", str(world.root / "commands" / script), "--data-dir", str(world.data)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+    assert done.returncode != 0 and "not on main" in done.stderr, done.stderr
+    assert world.head() == old
+
+    if script == "update.sh":  # (refresh goes on to start the app)
+        run(world.root, "checkout", "-q", "main")
+        run(world.root, "branch", "-q", "--unset-upstream")
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 0, done.stderr
+        assert world.head() == run(world.work, "rev-parse", "HEAD")
+        assert not (world.root / "HOOK_RAN").exists()
+
+
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        ("https://example.invalid/x.git?token=SECRET", "https://example.invalid/x.git"),
+        ("https://u:SEC/RET@example.invalid/x.git", "https://example.invalid"),
+        ("https://u:SEC?RET@example.invalid/x.git", "https://example.invalid"),
+        ("https://u:p@SECRET@example.invalid/x.git#f", "https://example.invalid/x.git"),
+        ("https://u:SEC/RET@localhost/x.git", HIDDEN_ADDRESS),
+        ("u:SECRET@example.invalid:x.git?token=SECRET", "example.invalid:x.git"),
+        ("/srv/git/x.git", "/srv/git/x.git"),
+    ],
+)
+def test_nothing_secret_in_the_shown_address(url: str, shown: str) -> None:
+    assert shown_address(url) == shown and "SEC" not in shown_address(url)
+
+
+# the job, with a file that appears right after the last check before the old files are written
+LATE_FILE = """\
+import sys
+from pathlib import Path
+from ppos.infrastructure import update_job
+
+real = update_job.switch_problem
+
+def check(root, old, new):
+    said = real(root, old, new)
+    if (Path(root) / "gone-ahead").exists() and said is None:
+        (Path(root) / "goes.txt").write_text("MINE\\n")
+    return said
+
+update_job.switch_problem = check
+raise SystemExit(update_job.main(sys.argv[1:]))
+"""
+
+
+def test_a_file_that_appears_just_before_going_back_is_renamed(
+    world: World, tmp_path: Path
+) -> None:
+    (world.work / "goes.txt").write_text("old\n")
+    world.publish("Has a file")
+    run(world.root, "pull", "-q")
+    world.serve()
+    old = world.head()
+    run(world.work, "rm", "-q", "goes.txt")
+    ignore = (world.work / ".gitignore").read_text() + "goes.txt\ngone-ahead\n*.yours-*\n"
+    world.publish(
+        "Drops it", **{".gitignore": ignore, "SERVER_BROKEN": f"touch {world.root}/gone-ahead"}
+    )
+    late = tmp_path / "late.py"
+    late.write_text(LATE_FILE)
+
+    job = world.update(launcher=[sys.executable, str(late)])
+
+    assert job["status"] == "failed" and "was renamed: goes.txt is now" in str(job["message"]), job
+    kept = list(world.root.glob("goes.txt.yours-*"))
+    assert [k.read_text() for k in kept] == ["MINE\n"]
+    assert world.head() == old and (world.root / "goes.txt").read_text() == "old\n"

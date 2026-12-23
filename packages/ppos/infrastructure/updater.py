@@ -80,14 +80,31 @@ def git(root: Path, *args: str, timeout: float = 20.0) -> tuple[int, str]:
     return done.returncode, (done.stdout if done.returncode == 0 else done.stderr).rstrip()
 
 
+HIDDEN_ADDRESS = "(an address that cannot be shown safely)"
+
+
+def shown_address(url: str) -> str:
+    """An address without anything secret in it: no user name, password, or ``?token=…``. Where
+    it cannot be read for certain (a password with a ``/`` in it), only the host."""
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        if url.startswith(("/", ".")):
+            return url  # a folder on this computer
+        return re.split(r"[?#]", url.rsplit("@", 1)[-1])[0]  # user@host:path
+    authority = re.split(r"[/?#]", rest, maxsplit=1)[0]
+    before, at, after = rest.rpartition("@")
+    if not at:
+        return f"{scheme}://" + re.split(r"[?#]", rest)[0]
+    if "@" in authority and before == authority.rpartition("@")[0]:
+        return f"{scheme}://" + re.split(r"[?#]", after)[0]
+    host = re.match(r"[\w-]+(\.[\w-]+)+(:\d+)?(?=[/?#]|$)", after)
+    return f"{scheme}://{host[0]}" if host else HIDDEN_ADDRESS
+
+
 def origin_address(root: Path) -> str:
-    """Where new versions come from, without a user name or password ('' when not set)."""
+    """Where new versions come from, fit to be shown ('' when not set)."""
     code, url = git(root, "remote", "get-url", "origin")
-    if code != 0:
-        return ""
-    if "://" in url:
-        return re.sub(r"^([A-Za-z][\w+.-]*://)[^/]*@", r"\1", url)
-    return re.sub(r"^[^/:]*@", "", url)  # user@host:path
+    return shown_address(url) if code == 0 else ""
 
 
 def blocking_paths(root: Path, old: str, new: str) -> list[str]:
@@ -122,6 +139,71 @@ def blocking_paths(root: Path, old: str, new: str) -> list[str]:
             found.add(prefix)
             break
     return sorted(found)
+
+
+# written by the job before it moves the folder back to the previous version, removed when done
+GO_BACK = "goback.json"
+
+
+def is_at(root: Path, commit: str) -> bool:
+    """Do the tracked files and the index hold exactly this version?"""
+    return all(
+        git(root, "diff", "--quiet", *cached, commit, "--", timeout=120)[0] == 0
+        for cached in ((), ("--cached",))
+    )
+
+
+def go_back_left(root: Path, note: Path) -> tuple[str, str, str]:
+    """What is left of a go-back that was noted: ('none' | 'finish' | 'unclear', from, to)."""
+    asked = read_json(note)
+    frm, to = str(asked.get("from", "")), str(asked.get("to", ""))
+    if not all(re.fullmatch(r"[0-9a-f]{40,64}", x) for x in (frm, to)):
+        return "none", "", ""
+    git(root, "update-index", "-q", "--refresh", timeout=120)
+    head = git(root, "rev-parse", "HEAD")[1]
+    branch = git(root, "rev-parse", "--abbrev-ref", "HEAD")[1]
+    if head in (frm, to) and is_at(root, head):
+        return "none", frm, to  # not begun, or done
+    if branch == MAIN_BRANCH and head == frm and is_at(root, to):
+        return "finish", frm, to
+    return "unclear", frm, to
+
+
+def go_back_advice(frm: str, to: str) -> str:
+    return (
+        "An update was cut off while it put the previous version back, and the app folder is now "
+        f"neither version {frm[:10]} nor {to[:10]}. Nothing was changed about it. In a terminal, "
+        "in the app folder: git status shows what differs; git stash puts that aside without "
+        "deleting it; then ppos refresh."
+    )
+
+
+def finish_go_back(root: Path, data_dir: Path) -> str | None:
+    """Finish a go-back that was cut off, if the folder is exactly in that state (only the name
+    of the version is left to move). Returns what to tell the person when it is not."""
+    note = data_dir / "cache" / "update" / GO_BACK
+    code, git_dir = git(root, "rev-parse", "--absolute-git-dir")
+    if not note.is_file() or code != 0 or os.name != "posix":
+        return None
+    import fcntl
+
+    fd = os.open(Path(git_dir) / "ppos-update.lock", os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            return None  # the job that wrote the note still runs
+        left, frm, to = go_back_left(root, note)
+        if left == "finish":
+            ref = f"refs/heads/{MAIN_BRANCH}"
+            if git(root, "update-ref", ref, to, frm)[0] != 0:  # only if it is still there
+                left = "unclear"
+        if left == "unclear":
+            return go_back_advice(frm, to)
+        note.unlink(missing_ok=True)
+        return None
+    finally:
+        os.close(fd)
 
 
 def switch_problem(root: Path, old: str, new: str) -> str | None:
@@ -272,6 +354,16 @@ class Updater:
             "source": origin_address(self.root) if disk else "",
             "new_source": False,
         }
+        if disk and (self.state_dir / GO_BACK).is_file() and not self._busy():
+            left, frm, to = go_back_left(self.root, self.state_dir / GO_BACK)
+            if left != "none":
+                out["problem"] = (
+                    go_back_advice(frm, to)
+                    if left == "unclear"
+                    else "An update was cut off while putting the previous version back. Press "
+                    "Check for updates to finish it."
+                )
+                return out
         if not disk:
             out["problem"] = (
                 "This copy of Personal OS was not installed with git, so it cannot update itself. "
@@ -348,6 +440,7 @@ class Updater:
     def check(self) -> dict[str, Any]:
         """Ask for what is new (the only place that goes to the network), then :meth:`status`."""
         with self._fetching:
+            finish_go_back(self.root, self.data_dir)  # status() says it when it cannot
             if build_id(self.root):
                 code, said = git(self.root, *FETCH, timeout=60.0)
                 write_json(
@@ -491,3 +584,14 @@ class Updater:
         finally:
             os.close(fd)
         return self.job()
+
+
+def main(argv: list[str]) -> int:
+    """``python -m ppos.infrastructure.updater <app folder>``, for the scripts in commands/."""
+    if said := finish_go_back(Path(argv[0]), Settings().local_data_dir):
+        print(said, file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

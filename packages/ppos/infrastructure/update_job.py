@@ -34,9 +34,12 @@ from typing import Any
 from ppos.infrastructure.backup import carried_files
 from ppos.infrastructure.updater import (
     FETCH,
+    GO_BACK,
     UPSTREAM,
+    blocking_paths,
     git,
     git_env,
+    is_at,
     read_json,
     switch_problem,
     write_json,
@@ -92,6 +95,7 @@ class Job:
         self.target = ""  # the commit that gets built, and then moved to
         self.tree: Path | None = None
         self.moved = False  # did this job move the app folder
+        self.aside: list[str] = []  # files of the person's that were moved out of the way
 
     # ------------------------------------------------------------------ telling
 
@@ -284,6 +288,17 @@ class Job:
         if code != 0:
             raise StepError(said)
 
+    def move_aside(self) -> None:
+        """Immediately before the old files are written: rename whatever sits where they go."""
+        for name in blocking_paths(self.root, self.target, self.old):
+            there = self.root / name
+            kept = there.with_name(f"{there.name}.yours-{time.strftime('%Y%m%d-%H%M%S')}")
+            while os.path.lexists(kept):
+                kept = kept.with_name(f"{kept.name}x")
+            there.rename(kept)
+            self.aside.append(f"{name} is now {kept.relative_to(self.root).as_posix()}")
+            self.say(f"moved aside: {self.aside[-1]}")
+
     def code_back(self) -> bool:
         """Move the app folder from the new version to the one it had. ``read-tree -m`` refuses to
         write over anything that differs, and ``main`` moves only if it is still exactly where this
@@ -297,16 +312,30 @@ class Job:
             print(exc, flush=True)
             return False
         git(self.root, "update-index", "-q", "--refresh", timeout=120)
+        # noted first: cut off between the two commands below, the next start finishes the move
+        note = self.state_dir / GO_BACK
+        write_json(note, {"from": self.target, "to": self.old})
+        try:
+            self.move_aside()  # what appeared since the check: read-tree replaces an ignored file
+        except Exception as exc:
+            print(exc, flush=True)
+            note.unlink(missing_ok=True)
+            return False
         code, said = git(self.root, "read-tree", "-m", "-u", self.target, self.old, timeout=300)
         if code != 0:
             print(said, flush=True)
+            if is_at(self.root, self.target):  # refused: nothing was written
+                note.unlink(missing_ok=True)
             return False
         ref = "refs/heads/main"
         code, said = git(self.root, "update-ref", ref, self.old, self.target)
         if code != 0:
             print(said, flush=True)
             git(self.root, "read-tree", "-m", "-u", self.old, self.target, timeout=300)
+            if is_at(self.root, self.target):
+                note.unlink(missing_ok=True)
             return False
+        note.unlink(missing_ok=True)
         self.moved = False
         self.say(f"the app folder is back on the previous version ({self.old[:10]})")
         return True
@@ -496,11 +525,13 @@ class Job:
             )
             return
         parts = ""
+        if self.aside:
+            parts = f" A file of yours was in the way and was renamed: {'; '.join(self.aside)}."
         if moved and python:
             try:
                 self.install_python()
             except StepError:
-                parts = (
+                parts += (
                     " The previous packages could not all be installed again; if the app does "
                     "not start, run commands/update.sh in the app folder."
                 )
