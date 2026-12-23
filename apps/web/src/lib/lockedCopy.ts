@@ -3,6 +3,8 @@
  * what has to happen to browser copies when a note is locked or the lock is opened.
  */
 import { api } from "./api";
+import { keptLines, type Kept as Line } from "./captureKept";
+import { lineSettled } from "./lineQueue";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { askOlder } from "./askOlder";
@@ -51,6 +53,46 @@ export async function readableCopiesGone(id: string, recover: () => void, ms = 6
     if (!peekOutboxes(id).length) return true;
     if (Date.now() > until) return false;
     await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** The note a kept line is for; one that was still to be made is asked for by name. */
+export const noteOfLine = async (line: Line): Promise<string | null> => line.note_id ?? (await api.noteLinePlan({ text: line.text })).note_id;
+
+/**
+ * A kept line of a locked note (or one about to be locked) must not stay readable in the browser. When it was written,
+ * it is forgotten; else it becomes a locked note of its own, and is forgotten only once the server has that.
+ */
+export async function putLineAway(line: Line, noteId: string): Promise<void> {
+  if (!(await api.noteLineSent({ key: line.key, text: line.text })).arrived) {
+    const { title } = await api.note(noteId);
+    await api.createNote({ title, copy_label: "unsaved copy", body: line.text, client_key: copyKey(`line:${line.key}`, line.text), locked: true });
+  }
+  lineSettled(line);
+}
+
+/** Before a note is locked: its kept lines are put away. False when one could not be: the caller must not lock then. */
+export async function keptLinesGone(noteId: string): Promise<boolean> {
+  try {
+    for (const line of keptLines()) if ((await noteOfLine(line)) === noteId) await putLineAway(line, noteId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** The lock is open: kept lines of locked notes are put away. */
+export async function putLockedLinesAway(): Promise<void> {
+  const lines = keptLines();
+  if (!lines.length) return;
+  const locked = new Set((await api.lockStatus()).locked_notes);
+  for (const line of lines) {
+    try {
+      const id = await noteOfLine(line);
+      if (id && locked.has(id)) await putLineAway(line, id);
+    } catch {
+      /* still there for the next time */
+    }
   }
 }
 
@@ -145,6 +187,7 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
   if (running) return;
   running = true;
   try {
+    await putLockedLinesAway().catch(() => undefined);
     const open = new Set(allSavers().map((s) => s.noteId));
     const ids = storedNoteIds().filter((id) => !open.has(id)); // dismissed ones too: they are still readable
     for (const id of ids) {

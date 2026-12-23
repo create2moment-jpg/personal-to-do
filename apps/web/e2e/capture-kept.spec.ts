@@ -113,3 +113,18 @@ test("quick capture: only Throw away drops an offered text, which can be read wh
   await expect(offered(page)).toHaveCount(0);
   expect(await storageHolds(page, "ZqEnd")).toBe(false);
 });
+
+test("quick capture: an offered text typed back to what it was keeps its key, and is made once", async ({ page, request }) => {
+  const title = `Back ${Date.now()}`;
+  await page.goto("/#/today");
+  await loseAnswer(page, "**/api/capture", title);
+  await page.locator("[data-sonner-toast]").filter({ hasText: title }).getByRole("button", { name: "Open" }).click({ timeout: 10_000 });
+  const box = page.getByLabel("Capture text");
+  await expect(box).toHaveValue(title);
+  await box.press("End");
+  await box.press("x");
+  await box.press("Backspace");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Quick capture" })).toBeHidden();
+  expect(await tasks(request, title)).toBe(1);
+});

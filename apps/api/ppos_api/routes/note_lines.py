@@ -124,6 +124,21 @@ def add_line(body: NoteLineIn, c: ContainerDep) -> AddedLineOut:
     return _added(c.note_lines.add(body.request()))
 
 
+class NoteLineSentIn(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    text: str = Field(max_length=MAX_NOTE_BYTES)
+
+
+class NoteLineSentOut(BaseModel):
+    arrived: bool
+
+
+@router.post("/api/note-lines/sent", response_model=NoteLineSentOut)
+def line_sent(body: NoteLineSentIn, c: ContainerDep) -> NoteLineSentOut:
+    """Whether the line with this key is written already. Nothing is written."""
+    return NoteLineSentOut(arrived=c.note_lines.arrived(body.key, body.text))
+
+
 @router.post("/api/note-lines/undo", response_model=NoteLineUndoneOut)
 def undo_line(body: NoteLineUndoIn, c: ContainerDep) -> NoteLineUndoneOut:
     spot = Spot(body.at, body.above, body.count)

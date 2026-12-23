@@ -12,7 +12,8 @@ import { api } from "./api";
 import { forget, isKept, keep, type Kept } from "./captureKept";
 import { errorText } from "./errors";
 import { errorStatus } from "./fieldSaver";
-import { requestUnlock } from "./lock";
+import { onUnlocked, requestUnlock } from "./lock";
+import { onLockSignal } from "./lockSignal";
 import { addNoteLine, undoNoteLine } from "./noteLine";
 import { randomId } from "./noteSaver";
 import { holdUnload, saveInTurn } from "./saveInTurn";
@@ -53,6 +54,70 @@ const refused = new Map<string, () => void>();
 export function holdRefused({ key }: Line) {
   if (!refused.has(key)) refused.set(key, holdUnload());
 }
+/** The messages that show a text, or wait to show it again. */
+interface Shown {
+  line: Line;
+  id: string;
+  /** The words are on screen. */
+  hide?: () => void;
+  /** The words are hidden until the lock opens. */
+  unlocked?: () => void;
+}
+const shown = new Map<string, Shown>();
+function leave(key: string) {
+  const s = shown.get(key);
+  shown.delete(key);
+  if (s) toast.dismiss(s.id);
+}
+/** A kept line was put away elsewhere (its note is locked): its message and hold go with it. */
+export function lineSettled(line: Line) {
+  leave(line.key);
+  letGo(line);
+}
+
+let listening = false;
+function listen() {
+  if (listening) return;
+  listening = true;
+  onLockSignal((s) => {
+    if (s.type === "lock-closed") for (const m of [...shown.values()]) if (m.line.secret) m.hide?.();
+  });
+  onUnlocked(() => [...shown.values()].forEach((m) => m.unlocked?.()));
+}
+
+/**
+ * Words of a locked note are off the screen: a message says only that a line waits. After unlocking `then` shows or
+ * saves them.
+ */
+export function hidden(line: Line, then: () => void | Promise<void>, round = 0) {
+  listen();
+  leave(line.key);
+  const id = `capture-hidden-${line.key}-${round}`;
+  let done = false;
+  const open = () => {
+    if (done) return;
+    done = true;
+    leave(line.key);
+    void (async () => then())().catch(() => hidden(line, then, round + 1));
+  };
+  shown.set(line.key, { line, id, unlocked: open });
+  toast.error("A line for a locked note is waiting", {
+    id,
+    duration: Infinity,
+    closeButton: true,
+    action: {
+      label: "Unlock",
+      onClick: (event) => {
+        event.preventDefault();
+        void requestUnlock().then((ok) => ok && open());
+      },
+    },
+    onDismiss: () => {
+      if (!done && shown.get(line.key)?.id === id) setTimeout(() => hidden(line, then, round + 1));
+    },
+  });
+}
+
 /** It was sent, discarded or cleared. */
 export function letGo({ key }: Line) {
   forget(key);
@@ -104,8 +169,9 @@ export function sendLine(job: LineJob) {
         const now = await api.noteLinePlan(job.ask);
         if (now.status === "locked") void requestUnlock();
         if (now.locked) forget(line.key); // its words are not left in the browser
+        if (now.locked) line.secret = true;
         if (now.status !== "ready") throw new Error(now.message || "Choose where the line goes.");
-        if (!now.locked) keep(line);
+        if (!now.locked) keep(Object.assign(line, { note: true, note_id: now.note_id }));
         if (job.seen && moved(job.seen, now)) throw new Error("Where the line goes has changed. Look at it, then press Enter again.");
         const added = await addNoteLine(job.qc, { ...job.ask, key: line.key, shown: shownOf(now) }, now, () => (sent = true));
         if (now.new_note) notes.set(noteKey(now), added.note.id);
@@ -117,7 +183,10 @@ export function sendLine(job: LineJob) {
       } catch (e) {
         waiting--;
         const status = errorStatus(e);
-        if (status === 423) forget(line.key); // locked since it was asked about
+        if (status === 423) {
+          line.secret = true;
+          forget(line.key); // locked since it was asked about
+        }
         refuse(job, e, sent && (status === undefined || status >= 500));
         return false;
       }
@@ -145,26 +214,40 @@ function refuse(job: LineJob, e: unknown, lost: boolean) {
  */
 export function offer(line: Line, message: string, reopen: () => void, round = 0) {
   const words = line.text.length > 200;
+  listen();
+  leave(line.key);
+  const id = `capture-${line.key}-${round}`;
+  shown.set(line.key, {
+    line,
+    id,
+    hide: () =>
+      hidden(line, () => {
+        if (!box?.(line)) offer(line, message, reopen, round + 1);
+      }),
+  });
   toast.error(message, {
-    id: `capture-${line.key}-${round}`,
+    id,
     duration: Infinity,
     closeButton: true,
     // all of it can be read before it is thrown away
     ...(words ? { description: createElement("div", { className: "offered-text" }, line.text) } : {}),
-    cancel: { label: "Throw away", onClick: () => letGo(line) },
+    cancel: { label: "Throw away", onClick: () => (shown.delete(line.key), letGo(line)) },
     action: {
       label: "Open",
       onClick: (event) => {
-        if (box?.(line)) return;
+        if (box?.(line)) return void shown.delete(line.key);
         if (box) {
           event.preventDefault(); // the box holds other words: the message stays
           return void toast.info("Send or clear what is in quick capture first.");
         }
         handed = line;
+        shown.delete(line.key);
         reopen();
       },
     },
     onDismiss: () => {
+      if (shown.get(line.key)?.id !== id) return; // taken away by us, not by the person
+      shown.delete(line.key);
       if (isKept(line.key)) refused.get(line.key)?.(), refused.delete(line.key);
       else setTimeout(() => offer(line, message, reopen, round + 1));
     },

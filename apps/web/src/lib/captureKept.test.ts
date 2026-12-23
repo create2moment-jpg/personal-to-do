@@ -28,3 +28,18 @@ describe("what quick capture keeps until it is answered", () => {
     expect(Object.keys(window.localStorage).filter((k) => k.startsWith("ppos:capture:"))).toEqual([]);
   });
 });
+
+describe("the workspace a kept text belongs to", () => {
+  it("is the only one it is offered in; elsewhere it stays stored", async () => {
+    const before = await load();
+    before.setWorkspace("one");
+    before.keep({ text: "for one", key: "w1" });
+    vi.resetModules();
+    const other = await load();
+    other.setWorkspace("two");
+    expect(await other.orphans(async () => false)).toEqual([]);
+    expect(window.localStorage.getItem("ppos:capture:w1")).toContain("for one");
+    other.setWorkspace("one");
+    expect((await other.orphans(async () => false)).map((l) => l.key)).toEqual(["w1"]);
+  });
+});

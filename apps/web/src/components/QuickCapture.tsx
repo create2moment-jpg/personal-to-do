@@ -17,7 +17,8 @@ import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
 import { isNoteLine, whereText } from "../lib/noteLine";
-import { handedTo, holdRefused, type Line, letGo, linesWaiting, newLine, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { handedTo, hidden, holdRefused, type Line, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
+import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
 import { spaced } from "../lib/speaking";
@@ -124,6 +125,30 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const openNow = useRef(open);
   openNow.current = open;
   const held = useRef<Line | null>(null); // the line in this box that was sent before, with its key
+  const original = useRef<Line | null>(null); // that line as the box was given it: typed back, it keeps its key
+  const take = (l: Line) => {
+    held.current = original.current = l;
+  };
+  // the lock closed: words for a locked note leave the box, and wait in a message
+  const hideNow = useRef(() => {});
+  hideNow.current = () => {
+    const value = boxNow.current;
+    if (!value || !(held.current?.secret || (line.on && line.current?.locked))) return;
+    const away = held.current?.text === value ? held.current : newLine(value);
+    away.secret = true;
+    held.current = original.current = null;
+    holdRefused(away);
+    boxNow.current = "";
+    setText("");
+    hidden(away, () => {
+      if (mounted.current && openNow.current && !boxNow.current) {
+        boxNow.current = away.text;
+        take(away);
+        setText(away.text);
+      } else offer(away, `Not added: “${away.text.slice(0, 200)}”`, () => ui.openCapture(away.text));
+    });
+  };
+  useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && hideNow.current())), []);
   const release = () => {
     if (held.current) letGo(held.current);
     held.current = null;
@@ -135,13 +160,13 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     mounted.current = true;
     const back = handedTo(initial ?? "");
     if (back) {
-      held.current = back;
+      take(back);
       setBefore(back.own ?? null);
     }
     const close = openBox((l) => {
       if (!mounted.current || !openNow.current || boxNow.current) return false;
       boxNow.current = l.text;
-      held.current = l;
+      take(l);
       holdRefused(l);
       setText(l.text);
       setBefore(l.own ?? null);
@@ -165,7 +190,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     // a refused line sent again keeps its key; words typed anew are a new line
     const sent = held.current?.text === typed ? held.current : newLine(typed);
     if (held.current && held.current !== sent) letGo(held.current);
-    held.current = null;
+    held.current = original.current = null;
     // the box clears at once, so the next line can be typed; this one is asked about and written in turn
     boxNow.current = "";
     setText("");
@@ -203,12 +228,12 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     const was = held.current;
     const sending: Line = was && was.text === typed && (was.own ?? null) === own ? was : { text: typed, own, key: randomId() };
     if (was && was !== sending) letGo(was);
-    held.current = null;
+    held.current = original.current = null;
     keep(sending);
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), (held.current = sending), true),
+      putBack: () => putBack() && (setBefore(own), take(sending), true),
       save: async () => {
         const send = (k: string) => api.capture(typed, { ...(own ? { original: own } : {}), client_key: k });
         const r = await send(sending.key).catch((e: unknown) => {
@@ -271,10 +296,21 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
             const value = e.target.value;
             setText(value);
             const was = held.current;
-            if (was && value !== was.text) {
+            const first = original.current;
+            if (first && value === first.text && before === (first.own ?? null)) {
+              // typed back to what it was: the same line, so it is not made twice
+              if (was !== first) {
+                release();
+                if (!first.note && !isNoteLine(value)) keep(first);
+                held.current = first;
+              }
+            } else if (was && value !== was.text) {
               // cleared: thrown away. A capture changed: kept in its place. A line for a note is not stored before its
               // note is known not to be locked: what was kept before stays until this one is sent or thrown away
-              if (!value) release();
+              if (!value) {
+                release();
+                original.current = null;
+              }
               else if (!isNoteLine(value) && !isNoteLine(was.text)) {
                 release();
                 keep((held.current = { text: value, key: randomId(), own: was.own }));

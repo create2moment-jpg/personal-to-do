@@ -41,6 +41,11 @@ test("two crashed pages with the same text on a note that changed since: one cop
 
 const PASSWORD = "office secret 42"; // the same as lock.spec.ts
 
+// the specs share one server: others expect to find the lock closed
+test.afterEach(async ({ request }) => {
+  await request.post("/api/lock/lock");
+});
+
 async function lockOpen(request: APIRequestContext) {
   const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });

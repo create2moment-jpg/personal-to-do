@@ -35,7 +35,9 @@ import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
 import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
-import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
+import { keptLines } from "../lib/captureKept";
+import { lineSettled } from "../lib/lineQueue";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
 import { insertImages, isPicture, wordsWithPicture } from "../lib/noteImages";
@@ -1019,14 +1021,17 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
               if (!(await ensureUnlocked())) return;
               locking.current = !note.locked;
-              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await saver.flush()))) {
+              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await keptLinesGone(noteId)) && (await saver.flush()))) {
                 locking.current = false;
                 const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
+                const lines: ReturnType<typeof keptLines> = [];
+                for (const l of keptLines()) if ((await noteOfLine(l).catch(() => null)) === noteId) lines.push(l);
+                const said = [firstLines(kept), ...lines.map((l) => `“${l.text.slice(0, 160)}”`)].filter(Boolean).join("; ");
                 // nothing readable may be left behind a lock: show what is in the way, and how to drop it
                 return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
-                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${firstLines(kept) ? `, which holds ${firstLines(kept)}` : ""}.`,
+                  description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${said ? `, which holds ${said}` : ""}.`,
                   duration: 20_000,
-                  action: { label: "Discard copy", onClick: () => discardSeen(kept) },
+                  action: { label: "Discard copy", onClick: () => (discardSeen(kept), lines.forEach(lineSettled)) },
                 });
               }
               try {

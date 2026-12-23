@@ -320,6 +320,17 @@ class NoteLineService:
                         raise
             raise AssertionError("unreachable")
 
+    def arrived(self, key: str, text: str) -> bool:
+        """Whether a line sent with this key was written. Waits for one that is being written now;
+        reads no note, so it needs no open lock."""
+        with self._one_at_a_time:
+            request = Request.of("note-line", key, text)
+            if request is None:
+                return False
+            with self._uow.read() as uow:
+                kept = uow.audit.request_details(_AUDIT[0], request.id, _AUDIT[1], request.id)
+        return kept is not None and kept["print"] == request.print
+
     def _added_before(self, request: Request, ask: LineRequest) -> LineAdded | None:
         """What the first request with this key did; None: this is the first. A line deleted since
         is not written again. What it says is read from the note as it is now: the history keeps

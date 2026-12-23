@@ -944,6 +944,7 @@ export interface HealthOut {
   ai: Record<string, unknown>;
   restore_epoch: number;
   restoring: boolean;
+  workspace: string;
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
@@ -1428,6 +1429,15 @@ export interface NoteLineRefOut {
   id: string;
   title: string;
   locked: boolean;
+}
+
+export interface NoteLineSentIn {
+  key: string;
+  text: string;
+}
+
+export interface NoteLineSentOut {
+  arrived: boolean;
 }
 
 export interface NoteLineShown {
