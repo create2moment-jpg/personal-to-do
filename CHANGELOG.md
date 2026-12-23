@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: daily helps on boards
+
+- **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
+  right-click menu, or *More actions* (for touch). White or the slide's background. A locked board asks first. Where the browser
+  refuses the clipboard, the file is offered instead.
+- **Copy and paste the look** (*Ctrl+Alt+C*, *Ctrl+Alt+V*, or the menu): fill, line, font, text size and alignment, also between
+  kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
+- **Change type** in the menu: sticky, rectangle, ellipse, diamond, text. It stays the same item (words with their format, arrows,
+  group, comments, votes) and grows taller when the words need it. One Undo.
+- **Make room:** hold *M* and drag on empty canvas (also inside a frame). Everything right of the line, or below it, moves along;
+  a frame the line cuts grows; pinned items stay. A line shows where. One Undo; Esc cancels.
+- **Black screen while presenting:** *B*; any key or a click brings the slide back as it was.
+
 ### Added: a pointer while presenting
 
 - **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.

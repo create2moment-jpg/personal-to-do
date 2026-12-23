@@ -96,6 +96,11 @@ replace faded) and one pill-shaped chip beside the items: the words, a primary *
 A key hint is shown only while the key really does that: Tab never changes its meaning.
 At most one at a time, never while the person is typing, dragging or presenting, and it can be switched off entirely.
 
+### Context menu on the board
+
+Right-click, the menu key, or *More actions* in the selection toolbar open the same menu (`.menu-pop.b-menu`): short verbs, the
+keys on the right (hidden on touch), arrows move through it, Esc closes. A text box keeps the browser's own menu.
+
 ## Interaction rules
 
 - Every action is keyboard reachable; shortcuts are shown where the action lives.

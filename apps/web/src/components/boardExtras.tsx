@@ -39,10 +39,11 @@ async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
   return out;
 }
 
-async function svgToPng(svg: string, scale = 2): Promise<Blob> {
+async function svgToPng(svg: string, want = 2): Promise<Blob> {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await img.decode();
+  const scale = Math.min(want, 16000 / Math.max(img.width, img.height), Math.sqrt(1e8 / (img.width * img.height || 1))); // a canvas has limits
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(img.width * scale));
   canvas.height = Math.max(1, Math.round(img.height * scale));
@@ -60,6 +61,20 @@ export async function exportSvg(items: BoardItem[], refs: Record<string, CardRef
 /** The whole board as a PNG (2× for sharp text). */
 export async function exportPng(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
   download(await svgToPng(toSvg(items, refs, title, { images: await imageData(items) })), fileName(title, "png"));
+}
+
+/** A picture of part of the board on the clipboard, drawn like the export (2×). Where the browser refuses, `file` saves it instead. */
+export async function copyPicture(items: BoardItem[], refs: Record<string, CardRef>, title: string, box: Box | undefined, background?: string): Promise<{ copied: true } | { copied: false; file: () => void }> {
+  const png = (async () => svgToPng(toSvg(items, refs, title, { box, background, images: await imageData(items) })))();
+  png.catch(() => undefined); // reported below
+  try {
+    // the promise itself goes in: some browsers allow the clipboard only right at the key press
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    return { copied: true };
+  } catch {
+    const blob = await png;
+    return { copied: false, file: () => download(blob, fileName(title, "png")) };
+  }
 }
 
 /** The print page: one landscape page per frame (or the whole board), each scaled to fit. */

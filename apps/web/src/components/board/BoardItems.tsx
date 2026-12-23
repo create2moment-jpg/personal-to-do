@@ -1,6 +1,7 @@
 import { ListTodo, Pin, StickyNote } from "lucide-react";
+import type { Drag } from "./tools";
 import { type CSSProperties, useRef } from "react";
-import { alignOf, type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned, valignNow, fontOf, sizeOf, defaultValign, hasFormat } from "../../lib/board";
+import { alignOf, type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBox, isKanbanColumn, isPinned, valignNow, fontOf, sizeOf, defaultValign, hasFormat, type Box, visibleBox } from "../../lib/board";
 import { isColor } from "../../lib/textFormat";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { tick } from "../../lib/boardFormat";
@@ -45,7 +46,7 @@ function textStyle(i: BoardItem): CSSProperties | undefined {
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, show, slideList, update,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, screen, vp, commitText, endCell, tool, presenting, show, slideList, update,
   } = board;
   /** A box in a text is ticked: only while the board is being edited with the arrow tool. */
   const onTick = tool === "select" && !voting && presenting === null ? (id: string, at: number) => update([id], (i) => ({ text: tick(i.text, at) })) : undefined;
@@ -213,9 +214,17 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       <GroupOutlines items={items} sel={sel} zoom={vp.zoom} />
       {board.steps ? <StepsLayer board={board} /> : <QuickDots board={board} />}
       {presenting === null && <DrawGhost boardId={board.boardId} items={items} />}
+      {drag?.mode === "room" && drag.axis && <RoomLine drag={drag} view={visibleBox(liveView.current, screen.w, screen.h)} zoom={vp.zoom} />}
       {drag?.mode === "marquee" && (
         <div className="b-marquee" style={{ left: Math.min(drag.start.x, drag.now.x), top: Math.min(drag.start.y, drag.now.y), width: Math.abs(drag.now.x - drag.start.x), height: Math.abs(drag.now.y - drag.start.y) }} />
       )}
     </div>
   );
+}
+
+/** Where the make-room line was put, and how much room it has made so far. */
+function RoomLine({ drag, view, zoom }: { drag: Extract<Drag, { mode: "room" }>; view: Box; zoom: number }) {
+  const at = drag.start[drag.axis!];
+  const style = drag.axis === "x" ? { left: at, top: view.y, width: drag.by, height: view.h } : { left: view.x, top: at, width: view.w, height: drag.by };
+  return <div className={cx("b-room", drag.axis)} style={{ ...style, ["--px" as string]: `${1 / zoom}px` }} aria-hidden />;
 }

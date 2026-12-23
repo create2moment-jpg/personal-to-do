@@ -97,6 +97,13 @@ export function useBoardState(boardId: string) {
   const kbdEdit = useRef<string | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const space = useRef(false);
+  /** M is held: a drag on empty canvas makes room. The state is for the cursor. */
+  const roomKey = useRef(false);
+  const [roomReady, setRoomReady] = useState(false);
+  const setRoomKey = (held: boolean) => {
+    roomKey.current = held;
+    setRoomReady(held);
+  };
   const history = useRef(new History());
   /** Items edited as text while a conflict replaced them: where the typed text goes when the editor closes (item id -> its copy). */
   const staleEdit = useRef(new Map<string, string>());
@@ -124,7 +131,7 @@ export function useBoardState(boardId: string) {
     boardId, ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft,
     editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, smart, cardPicker, setCardPicker, steps, setSteps, penColor, setPenColor,
     imageInput, saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef,
-    goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
+    goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, roomKey, roomReady, setRoomKey, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
     openComment, setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen,
     votingRef, resultsRef,
   };

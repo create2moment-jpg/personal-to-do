@@ -121,6 +121,8 @@ export interface SvgOptions {
   box?: Box;
   /** Image file name → data URL, so images are embedded (needed for PNG/PDF). */
   images?: Record<string, string>;
+  /** The colour behind it all; white when not given. */
+  background?: string;
 }
 
 /** A table as a grid of cells with clipped text (header row tinted and bold). */
@@ -254,7 +256,7 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
   const top = opts.box ? 0 : 20;
   const heads = arrowHeads(items.filter((i) => i.kind === "connector")).map(({ key, color, scale }) => `<marker id="arrow-${key}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="${8 * scale}" markerHeight="${8 * scale}" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color ?? "#55555c"}"/></marker>`).join("");
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker>${heads}</defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker>${heads}</defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="${opts.background ?? "#ffffff"}"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */

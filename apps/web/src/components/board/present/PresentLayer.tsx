@@ -4,6 +4,7 @@ import { framesOfItems } from "../../../lib/boardSteps";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
+import { Blackout } from "./Blackout";
 import { Pointer } from "./Pointer";
 import { usePreload } from "./usePreload";
 import "../../../styles/board-present.css";
@@ -123,6 +124,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
         onStep={(d) => tap(d < 0)}
         onExit={stopPresent}
       />
+      <Blackout />
     </div>
   );
 }
