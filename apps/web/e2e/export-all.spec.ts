@@ -125,6 +125,11 @@ test("a note, a week and a review print as pages of their own", async ({ page, r
   await page.getByRole("tab", { name: "Plan" }).click();
   await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect.poll(printed).toContain("Week ");
+  // other tests share this week: leave its review empty, as it was found
+  const now = new Date();
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  await expect.poll(async () => (await (await request.get(`/api/weeks/${day}`)).json()).plan.review_wins).toContain("Printed a");
+  expect((await request.patch(`/api/weeks/${day}`, { data: { review_wins: "" } })).ok()).toBeTruthy();
 
   const review = (await (await request.post("/api/reviews", { data: { kind: "month", period: "2026-11" } })).json()) as { id: string };
   await request.patch(`/api/reviews/${review.id}`, { data: { highlights: "Shipped the export" } });
