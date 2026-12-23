@@ -2,18 +2,18 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
-import { withArrowsBetween } from "../../lib/boardCopy";
+import { forClipboard, withArrowsBetween } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
 import type { WithActions } from "./useBoardActions";
-import { boardClip } from "./useBoardState";
+import { boardClip, boardClipFrom } from "./useBoardState";
 
 /** Keyboard shortcuts and pasting. */
 export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook,
+    liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -31,10 +31,13 @@ export function useBoardKeyboard(board: WithActions) {
       }
       if (presentingRef.current !== null) {
         if (e.type !== "keydown") return;
-        if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) stepSlide(1);
-        else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) stepSlide(-1);
-        else if (e.key === "Home") setPresenting(0);
-        else if (e.key === "End") setPresenting(slideList.length - 1);
+        if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys (print is not "pointer")
+        // a button of the bar reached with Tab is pressed by these keys, as everywhere
+        if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button")) return;
+        if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) present(e.shiftKey && e.key === "ArrowRight" ? "nextSlide" : "next");
+        else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) present(e.shiftKey && e.key === "ArrowLeft" ? "prevSlide" : "back");
+        else if (e.key === "Home") present("home");
+        else if (e.key === "End") present("end");
         else if (e.key === "Escape") stopPresent();
         else return;
         e.preventDefault();
@@ -95,12 +98,12 @@ export function useBoardKeyboard(board: WithActions) {
         e.preventDefault(); // while something is selected this is not the browser's element picker
         copyAsPicture();
       } else if (mod && k === "c" && sel.size) {
-        setClip(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items));
+        setClip(forClipboard(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items), items));
         const words = boardClip.map((i) => i.text).filter((t) => t && !/^\d+(\.\d+)?,/.test(t)).join("\n");
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
       } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
         e.preventDefault();
-        duplicate(k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current);
+        duplicate(k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current, k === "d" || boardClipFrom === board.boardId);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
         removeSelection();

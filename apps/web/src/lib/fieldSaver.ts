@@ -40,6 +40,11 @@ export interface FieldSaverDeps {
   onSaved?: (value: string) => void;
   /** Tell the person: a failure (with a retry) or a conflict that was resolved by keeping both texts. */
   notify: (event: { kind: "error"; message: string; retry: () => void; status?: number } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
+  /**
+   * For a field where two texts cannot be kept in one (a name, a title): when the server holds another one than the
+   * text typed over, nothing is sent until the person has chosen.
+   */
+  ask?: (theirs: string, mine: string, choose: { mine: () => void; theirs: () => void }) => void;
   store?: FieldStore | null;
   now?: () => Date;
   debounceMs?: number;
@@ -84,6 +89,8 @@ export class FieldSaver {
   private inflight: Promise<void> | null = null;
   private autoRetries = 0;
   private closed = false;
+  /** A question is open (`ask`): nothing is sent until it is answered. */
+  private asking = false;
   /** Texts sent whose outcome is unknown: the server may hold one of them already. Newest last. */
   private maybeSent: string[] = [];
 
@@ -97,16 +104,17 @@ export class FieldSaver {
 
   /** Unsaved text exists (typed, or being sent, or failed). */
   get dirty(): boolean {
-    return this.value !== this.base || this.inflight !== null;
+    return this.value !== this.base || this.inflight !== null || this.maybeSent.length > 0;
   }
 
   /** The text came from the person typing. */
-  change(value: string): void {
+  change(value: string, hold = false): void {
     this.value = value;
     this.autoRetries = 0;
     this.persist();
     clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), this.d.debounceMs ?? 600);
+    // hold: kept at once, sent when the field is left
+    if (!hold) this.timer = setTimeout(() => void this.flush(), this.d.debounceMs ?? 600);
   }
 
   /**
@@ -125,7 +133,8 @@ export class FieldSaver {
     this.value = server;
     this.base = server;
     if (!p) return false;
-    if (p.value === server) {
+    // (typed back to what it was after a save that may have arrived: it still has to be sent)
+    if (p.value === server && !(p.value === p.base && p.sent?.length)) {
       this.clear();
       return false;
     }
@@ -145,12 +154,17 @@ export class FieldSaver {
   async flush(unloading = false): Promise<void> {
     clearTimeout(this.timer);
     clearTimeout(this.retryTimer);
+    if (this.asking) return;
     if (this.inflight) {
       await this.inflight;
-      if (this.value !== this.base && !this.failing) return this.flush(unloading);
+      if ((this.value !== this.base || this.maybeSent.length) && !this.failing) return this.flush(unloading);
       return;
     }
-    if (this.value === this.base) {
+    if (this.value === this.base && !this.maybeSent.length) {
+      if (this.shownError) {
+        this.shownError = this.failing = false;
+        this.d.notify({ kind: "ok" });
+      }
       this.clear();
       return;
     }
@@ -161,12 +175,23 @@ export class FieldSaver {
       this.inflight = null;
     });
     await this.inflight;
-    if (this.value !== this.base && !this.failing && !this.closed) await this.flush(unloading);
+    if ((this.value !== this.base || this.maybeSent.length) && !this.failing && !this.closed) await this.flush(unloading);
   }
 
   /** The field is on screen (again). */
   open(): void {
     this.closed = false;
+  }
+
+  /** The person gave the unsaved text up. */
+  discard(): void {
+    clearTimeout(this.timer);
+    clearTimeout(this.retryTimer);
+    this.asking = this.failing = this.shownError = false;
+    this.maybeSent = [];
+    this.value = this.base;
+    this.clear();
+    this.d.onValue(this.base);
   }
 
   /** Stop timers (the field is gone). Pending text stays in storage. */
@@ -228,10 +253,32 @@ export class FieldSaver {
     }
     if (server === mine) {
       this.base = server; // the other side saved the very same text
+      this.maybeSent = [];
       if (this.value === mine) this.clear();
       return;
     }
     const typedSince = this.value !== mine ? this.value : mine;
+    if (this.d.ask) {
+      this.failing = true; // waits for the answer
+      this.asking = true;
+      this.d.ask(server, typedSince, {
+        mine: () => {
+          this.asking = false;
+          this.base = server;
+          this.maybeSent = [];
+          void this.retry();
+        },
+        theirs: () => {
+          this.asking = false;
+          this.failing = false;
+          this.value = this.base = server;
+          this.maybeSent = [];
+          this.clear();
+          this.d.onValue(server);
+        },
+      });
+      return;
+    }
     const merged = conflictCopy(server, typedSince, (this.d.now ?? (() => new Date()))());
     this.base = server;
     this.value = merged;

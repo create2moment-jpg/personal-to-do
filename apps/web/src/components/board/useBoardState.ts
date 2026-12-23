@@ -7,11 +7,14 @@ import type { ConflictPair, SaveStatus } from "../../lib/boardSync";
 import { useMiscPrefs } from "../../lib/miscPrefs";
 import { useUi } from "../../lib/ui-store";
 import type { CellPos } from "../boardTable";
+import type { StepsOpen } from "./steps/Steps";
 import type { Drag, Tool } from "./tools";
 
 
 /** Copied items: kept across boards (and put on the system clipboard as plain text). */
 export let boardClip: BoardItem[] = [];
+/** The board they were copied on. */
+export let boardClipFrom = "";
 
 /** What a board's screen remembers: its items, the selection, what is being edited, and the messages it raised. */
 export function useBoardState(boardId: string) {
@@ -48,6 +51,8 @@ export function useBoardState(boardId: string) {
   /** Smart drawing (Settings → Boards, and beside Snap): off means none of it runs. */
   const smart = useMiscPrefs().smart;
   const [cardPicker, setCardPicker] = useState(false);
+  /** The frame whose steps (shown one by one while presenting) are being set. */
+  const [steps, setSteps] = useState<StepsOpen | null>(null);
   const [penColor, setPenColor] = useState("#3b3b45");
   const imageInput = useRef<HTMLInputElement>(null);
   const [saveState, setSaveStateRaw] = useState<SaveStatus>("saved");
@@ -109,6 +114,7 @@ export function useBoardState(boardId: string) {
   const clipboard = useRef<BoardItem[]>(boardClip);
   const setClip = (c: BoardItem[]) => {
     clipboard.current = boardClip = c;
+    boardClipFrom = boardId;
   };
 
   // ---- comments and dot-voting (B-045)
@@ -123,7 +129,7 @@ export function useBoardState(boardId: string) {
   resultsRef.current = resultsOpen;
   return {
     boardId, ui, qc, meta, setMeta, items, setItems, refs, setRefs, tool, setTool, sel, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft,
-    editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, smart, cardPicker, setCardPicker, penColor, setPenColor,
+    editDraft, commentDraft, flushDraftsRef, setCellBoth, drag, setDrag, gridSnap, setGridSnap, smart, cardPicker, setCardPicker, steps, setSteps, penColor, setPenColor,
     imageInput, saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef,
     goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, roomKey, roomReady, setRoomKey, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
     openComment, setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen,

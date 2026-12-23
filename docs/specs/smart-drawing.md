@@ -53,5 +53,17 @@ turns it all off, and the local model on top.
 
 ## Step 4: presenting to others
 
-Frames are slides already. To be chosen by the owner: show the items of a slide one after another; a pointer that fades; speaker notes with a clock on
-a second window; a clean look for a slide (one font, sizes and colours in line), as a preview first; PDF and pictures with the same look.
+Frames are slides already. Chosen by the owner on 2026-12-23: step by step and the pointer first. Both belong to presenting, not to
+the switch "Smart drawing": they are there without it, and a slide without steps is shown as today.
+
+- **Step by step.** A slide can show its items one after another. In the frame's toolbar: *Steps* → *Show one by one*, which proposes an order
+  (reading order, along the arrows where there are some; an arrow comes with the item it leads to; a group comes as one). Small numbers at the items while
+  *Steps* is open; click items in the order wanted to change it, *Together with the one before* joins two, *Always there* takes an item out. Kept in the items'
+  `style`, no migration; copying a frame copies its steps; new items are always there until they get a step.
+- While presenting: → / Space / click shows the next step, then the next slide; ← goes one back; Shift with → or ← goes a whole slide; Home and End.
+  Going back to a slide shows it complete. A calm fade, none with reduced motion. The counter shows slide and step. Items that have not come yet are not in the page at all,
+  so nothing gives them away. Exports show every slide complete.
+- **Pointer.** Hold or toggle with `P` while presenting (and a button in the bar): a soft bright dot that follows the mouse with a short fading trail; well visible on
+  light and dark; the mouse arrow is hidden meanwhile. Holding the button draws a line that fades after about two seconds and is never saved. The bar and
+  the mouse arrow go away after a few seconds without movement.
+- Later, if wanted: speaker notes with a clock in a second window; a clean look for a slide as a preview; PDF and pictures with the same look.

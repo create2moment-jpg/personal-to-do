@@ -50,7 +50,7 @@ test("set up: the guide, what is wrong with the login in plain words, the warnin
   await expect(page.getByRole("heading", { name: "Garden club" })).toBeVisible(SLOW);
 
   await settings(page);
-  await page.getByRole("button", { name: "Set up…" }).click();
+  await page.getByRole("region", { name: "Sync with Git" }).getByRole("button", { name: "Set up…" }).click();
   await page.getByText("How to make an empty private repository").click();
   await expect(page.getByText(/no README, no licence/)).toBeVisible();
   const address = page.getByLabel(/^Address of the repository/);
@@ -188,7 +188,7 @@ test("a place that is gone is said outside the settings too; pause and disconnec
   await page.getByRole("button", { name: "Look", exact: true }).click();
   await page.getByRole("button", { name: "Disconnect…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
+  await expect(page.getByRole("region", { name: "Sync with Git" }).getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
   await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible();
   execFileSync("mv", [`${repo}-away`, repo]);
 });

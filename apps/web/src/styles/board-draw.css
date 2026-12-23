@@ -1,0 +1,41 @@
+/* The Draw panel of a board and its preview on the canvas. It stands where the Ideas panel stands (board-outcome.css). */
+.b-draw-panel p { margin: 0; }
+.bd-write { --bd-pad: 8px; box-sizing: border-box; --bd-line: 20px; position: relative; flex: 0 1 18rem; min-height: 8rem; }
+.bd-write .textarea { position: relative; width: 100%; height: 100%; resize: none; padding: var(--bd-pad) 10px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; line-height: var(--bd-line); tab-size: 2; background: transparent; white-space: pre; }
+.bd-marks { position: absolute; inset: 1px; overflow: hidden; border-radius: var(--radius-sm); pointer-events: none; }
+.bd-marks i { position: absolute; left: 0; right: 0; height: var(--bd-line); background: color-mix(in srgb, var(--orange) 18%, transparent); border-left: 3px solid var(--orange); }
+.bd-status { font-size: 0.84rem; color: var(--text-2); }
+.bd-status:empty { display: none; }
+.bd-problems { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; flex: 0 1 auto; min-height: 3rem; overflow-y: auto; }
+.bd-problems button { all: unset; box-sizing: border-box; display: block; width: 100%; cursor: pointer; padding: 5px 8px; border-radius: var(--radius-sm); border-left: 3px solid var(--orange); background: color-mix(in srgb, var(--orange) 9%, transparent); font-size: 0.8rem; overflow-wrap: anywhere; }
+.bd-problems button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.bd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.84rem; }
+.bd-help { display: grid; gap: 8px; font-size: 0.82rem; }
+.bd-help ul { margin: 0; padding-left: 1.1rem; display: grid; gap: 3px; }
+.bd-help code { font-size: 0.78rem; }
+.bd-foot { margin-top: auto; }
+.bd-moved { font-size: 0.82rem; padding: 5px 8px; border-radius: var(--radius-sm); border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+
+/* the preview: dashed until it is placed */
+.b-draw-ghost { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }
+.b-draw-ghost-box .face { fill: color-mix(in srgb, var(--fill) 55%, var(--surface)); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+:root[data-theme="dark"] .b-draw-ghost-box .face { fill: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); }
+.b-draw-ghost-box text { fill: var(--text); text-anchor: middle; dominant-baseline: central; }
+.b-draw-ghost-arrow path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.b-draw-ghost-arrow text { fill: var(--text); font-size: 13px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.b-draw-ghost marker path { fill: var(--accent); }
+.b-draw-ghost marker.gone path { fill: var(--red); }
+.b-draw-ghost-arrow.gone path { stroke: var(--red); stroke-width: 3; stroke-dasharray: 4 4; }
+.b-draw-ghost-gone .face { fill: color-mix(in srgb, var(--red) 10%, transparent); stroke: var(--red); stroke-width: 2; stroke-dasharray: 5 4; }
+.b-draw-ghost-gone path:not(.face) { stroke: var(--red); stroke-width: 1.5; opacity: 0.6; }
+.board-shell.presenting :is(.b-draw-ghost, .b-draw-panel) { display: none; }
+
+.board-stage:has(.b-draw-panel) .b-hint { display: none; }
+
+@media (max-width: 640px) {
+  .b-draw-panel.b-ideas { height: 58%; gap: 6px; }
+  .b-draw-panel .bo-draw-about, .b-draw-panel .bd-help ul { display: none; }
+  .bd-write { flex: 1 1 4rem; min-height: 4rem; }
+  .bd-write .textarea { font-size: 16px; } /* smaller would make a phone zoom in */
+  .bd-foot { margin-top: 0; }
+}

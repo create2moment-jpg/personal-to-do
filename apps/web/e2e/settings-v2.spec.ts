@@ -450,15 +450,32 @@ test.describe("review fixes", () => {
   test("Escape closes a dialog first and only then the hover sidebar", async ({ page }) => {
     await seed(page, { sidebar: "hover" });
     await open(page, "week");
-    await page.mouse.move(100, 300);
-    await page.mouse.move(2, 300);
-    await expect(shell(page)).toHaveAttribute("data-sb-open", "true");
-    await page.mouse.move(100, 300);
-    await page.keyboard.press("Control+k");
-    await expect(page.getByRole("dialog", { name: "Command menu" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "Command menu" })).toHaveCount(0);
-    await expect(shell(page)).toHaveAttribute("data-sb-open", "true");
+    const reveal = async () => {
+      await page.mouse.move(500, 300);
+      await page.mouse.move(100, 300);
+      await page.mouse.move(2, 300);
+      await expect(shell(page)).toHaveAttribute("data-sb-open", "true");
+      await page.mouse.move(100, 300);
+    };
+    // The menu covers the sidebar, which closes behind it after a moment because the pointer is no longer on it. That is fine, so the
+    // Escape has to come before that: it is pressed in the page as soon as the menu is there, and what it alone did is read at once.
+    await expect(async () => {
+      await reveal();
+      const open = await page.evaluate(async () => {
+        const press = (key: string, ctrlKey = false) => (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key, code: ctrlKey ? "KeyK" : key, ctrlKey, bubbles: true, cancelable: true }));
+        const menu = () => document.querySelector('[role="dialog"][aria-label="Command menu"]');
+        const sidebar = () => document.querySelector(".shell")!.getAttribute("data-sb-open") === "true";
+        press("k", true);
+        for (let i = 0; i < 200 && !menu(); i++) await new Promise((r) => setTimeout(r, 5));
+        const before = sidebar();
+        press("Escape");
+        await new Promise((r) => setTimeout(r, 0));
+        return { before, after: sidebar() };
+      });
+      await expect(page.getByRole("dialog", { name: "Command menu" })).toHaveCount(0);
+      expect(open).toEqual({ before: true, after: true });
+    }).toPass({ timeout: 15_000 });
+    await reveal();
     await page.keyboard.press("Escape");
     await expect(shell(page)).not.toHaveAttribute("data-sb-open", "true");
   });

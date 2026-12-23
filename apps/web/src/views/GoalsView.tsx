@@ -300,6 +300,7 @@ function GoalDetails({ node, career }: { node: GoalNode; career?: CareerMatrix }
         ))}
         {done.length > 5 && <div className="faint" style={{ fontSize: "0.85rem" }}>+{done.length - 5} more done</div>}
         <AddRow
+          box={g.id}
           placeholder={g.progress_mode === "auto" ? "Add a task that moves this goal — e.g. Draft the plan ~1h" : "Add a task for this goal"}
           onAdd={async (title, est) => {
             await api.addGoalTask(g.id, title, est);

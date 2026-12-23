@@ -9,12 +9,15 @@ import { BoardTopBar } from "./BoardTopBar";
 import { CardPicker } from "./CardPicker";
 import { loadTextEditor } from "./Editor";
 import { DotGrid } from "./DotGrid";
+import { DrawPanel } from "./draw/DrawPanel";
+import { forgetDraw } from "./draw/store";
 import { IdeasPanel } from "./outcome/IdeasPanel";
 import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
 import { SmartChip } from "./SmartDrawing";
 import { useSmart } from "./useSmart";
 import { useBoardActions } from "./useBoardActions";
+import { StepsBar } from "./steps/Steps";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
 import { useBoardGestures } from "./useBoardGestures";
@@ -34,6 +37,12 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const withGestures = { ...withEditing, ...useBoardGestures(withEditing) };
   const withActions = { ...withGestures, ...useBoardActions(withGestures) };
   useBoardKeyboard(withActions);
+  // what was written for a drawing on a locked board is as private as the board: it goes with the lock and with the screen
+  const secret = !!withGestures.meta?.locked || withGestures.lockedOut;
+  useEffect(() => {
+    if (withGestures.lockedOut) forgetDraw(boardId);
+  }, [withGestures.lockedOut, boardId]);
+  useEffect(() => () => void (secret && forgetDraw(boardId)), [secret, boardId]);
   const board = { ...withActions, ...useSmart(withActions) };
   const {
     meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
@@ -90,12 +99,13 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <DotGrid board={loaded} />
         <BoardItems board={loaded} />
 
-        <SelectionToolbar board={loaded} />
+        {loaded.steps ? <StepsBar board={loaded} /> : <SelectionToolbar board={loaded} />}
 
         <BoardOverlays board={loaded} />
         <SmartChip board={loaded} />
         <BoardTools board={loaded} />
         <IdeasPanel board={loaded} />
+        <DrawPanel board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
             Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · Alt+drag to copy · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan

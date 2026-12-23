@@ -1,3 +1,4 @@
+import { ResumeKept } from "./components/ResumeKept";
 import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
@@ -404,6 +405,7 @@ export function App() {
         <RightRail view={view} />
         <ReminderRunner />
         <TidyInbox />
+        <ResumeKept />
         <ScheduledWorkflowRunner />
         <UnlockDialog />
         <RecoveryNotice />

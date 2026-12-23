@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Search, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X } from "lucide-react";
+import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
 import { apiFetch } from "../lib/bind";
@@ -215,18 +216,30 @@ export function FindBar({ query, onQuery, count, index, onStep, onClose }: { que
 
 // ---------------------------------------------------------------- present (B-046)
 
-export function PresentBar({ index, total, title, onStep, onExit }: { index: number; total: number; title: string; onStep: (d: 1 | -1) => void; onExit: () => void }) {
+export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit }: {
+  index: number; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
+  onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void;
+}) {
   return (
-    <div className="b-present-bar" role="toolbar" aria-label="Presentation" onPointerDown={(e) => e.stopPropagation()}>
-      <button className="btn icon sm ghost" aria-label="Previous slide" disabled={index === 0} onClick={() => onStep(-1)}>
+    // a click with the mouse leaves the focus where it was: the space bar goes on showing the next step
+    <div className="b-present-bar" role="toolbar" aria-label="Presentation" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.preventDefault()}>
+      <button className="btn icon sm ghost" aria-label={steps ? "Back" : "Previous slide"} disabled={atStart} onClick={() => onStep(-1)}>
         <ChevronLeft />
       </button>
       <span className="b-present-pos" aria-live="polite">
         {index + 1} / {total}
         {title ? ` · ${title}` : ""}
       </span>
-      <button className="btn icon sm ghost" aria-label="Next slide" disabled={index >= total - 1} onClick={() => onStep(1)}>
+      {steps > 0 && (
+        <span className="b-present-step" aria-live="polite">
+          Step {step} of {steps}
+        </span>
+      )}
+      <button className="btn icon sm ghost" aria-label={steps ? "Next" : "Next slide"} disabled={atEnd} onClick={() => onStep(1)}>
         <ChevronRight />
+      </button>
+      <button className={cx("btn icon sm ghost", pointer && "on")} aria-label="Pointer" aria-pressed={pointer} title="Pointer (P): press for on and off, or hold it. Drag to draw a line that fades" onClick={onPointer}>
+        <CircleDot />
       </button>
       <button className="btn sm ghost" onClick={onExit}>
         Exit

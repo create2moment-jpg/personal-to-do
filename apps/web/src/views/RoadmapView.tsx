@@ -30,6 +30,7 @@ import {
   type RoadmapFilters,
   type RNode,
 } from "../lib/roadmap";
+import { keptField } from "../lib/keptFields";
 import { holdUnload, offerAgain } from "../lib/saveInTurn";
 import { COLUMNS, type ColId, clampRem, MIN_COL_REM, useRoadmapPrefs } from "../lib/roadmapPrefs";
 import type { Task, TaskKind } from "../lib/types";
@@ -128,16 +129,14 @@ export function RoadmapView() {
     }
   };
 
-  const rename = async (id: string, title: string | null) => {
+  const rename = (id: string, title: string | null) => {
     setRenaming(null);
     pendingFocus.current = id;
     if (title === null) return setFocusId(id);
-    try {
-      await api.updateTask(id, { title });
-      invalidateTasks(qc);
-    } catch (e) {
-      toast.error(errorText(e));
-    }
+    // kept and sent again when the save fails (keptFields.ts says so)
+    const field = keptField("task.title", id, tasks.find((t) => t.id === id)?.title ?? "");
+    field.saver.change(title);
+    void field.saver.flush();
   };
 
   const changeKind = async (t: Task, kind: TaskKind) => {

@@ -2,6 +2,7 @@ import { NotebookText, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { putDraft, useDraft } from "../lib/saveInTurn";
 import { appendBullet, bulletLine, hasPlainText, parseBullets, removeLastLine, toggleBullet } from "../lib/bullets";
 import { errorText } from "../lib/errors";
 import { invalidateTasks } from "../lib/queries";
@@ -24,6 +25,18 @@ export function useDescription(task: Task) {
   const inflight = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const savedAt = useRef(0); // when the server stored our newest save
+  const stored = useRef<string | null>(null); // what that save stored, while others wait
+  const failed = useRef<((stored: string) => void)[]>([]);
+  /** The queue has ended: only now is it known which of the changes that failed did not arrive with a later one. */
+  const ended = () => {
+    if (inflight.current > 0) return;
+    const text = stored.current ?? server.current;
+    stored.current = null;
+    if (!failed.current.length) return;
+    latest.current = text;
+    setLocal(null);
+    failed.current.splice(0).forEach((tell) => tell(text));
+  };
   // the server's text replaces ours once it is the same, or once nothing is being saved and it is not older than our newest
   // save (an edit made elsewhere); an answer that was asked for before that save would take a tick back
   useEffect(() => {
@@ -39,7 +52,7 @@ export function useDescription(task: Task) {
    * Changes the text with `fn` (applied to the newest text) and saves it, one request after the other. The toast's Undo applies
    * `undo` to the newest text then, so a later tick or edit stays; `undo` returns null when the line is not as it was left.
    */
-  const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null): void => {
+  const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null, onFail?: (stored: string) => void): void => {
     const next = fn(latest.current);
     if (next === latest.current) return;
     latest.current = next;
@@ -50,8 +63,10 @@ export function useDescription(task: Task) {
       .then(
         (saved) => {
           savedAt.current = Date.parse(saved.updated_at);
+          stored.current = saved.description;
           inflight.current--;
           invalidateTasks();
+          ended();
           if (!undo) return;
           toast(message, {
             description: task.title,
@@ -68,9 +83,9 @@ export function useDescription(task: Task) {
         },
         (e: unknown) => {
           inflight.current--;
-          latest.current = server.current;
-          setLocal(null);
           toast.error(errorText(e));
+          failed.current.push(onFail ?? (() => undefined));
+          ended();
         },
       );
   };
@@ -79,7 +94,8 @@ export function useDescription(task: Task) {
 
 export function CardBullets({ task, desc, apply, adding, setAdding, show }: { task: Task; desc: string; apply: ReturnType<typeof useDescription>["apply"]; adding: boolean; setAdding: (v: boolean) => void; show: boolean }) {
   const [open, setOpen] = useState(false);
-  const [text, setText] = useState("");
+  const box = `point:${task.id}`;
+  const [text, setText] = useDraft(box);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (adding) input.current?.focus();
@@ -87,10 +103,19 @@ export function CardBullets({ task, desc, apply, adding, setAdding, show }: { ta
   const bullets = parseBullets(desc);
   const shown = open ? bullets : bullets.slice(0, SHOWN);
   const add = (checkbox: boolean) => {
-    const t = text.trim();
+    // "[ ] " in front is a checkbox too: a point put back into the box says so
+    const t = text.trim().replace(/^\[ \]\s*/, "");
     if (!t) return;
+    checkbox ||= t !== text.trim();
     setText("");
-    apply((d) => appendBullet(d, t, checkbox), checkbox ? "Added a checklist item" : "Added a bullet point", (d) => removeLastLine(d, bulletLine(t, checkbox)));
+    const line = bulletLine(t, checkbox);
+    apply(
+      (d) => appendBullet(d, t, checkbox),
+      checkbox ? "Added a checklist item" : "Added a bullet point",
+      (d) => removeLastLine(d, line),
+      // not saved: back into its box, and kept there
+      (now) => void (now.split(/\r?\n/).includes(line) || putDraft(box, checkbox ? `[ ] ${t}` : t)),
+    );
   };
   return (
     <>
@@ -119,7 +144,7 @@ export function CardBullets({ task, desc, apply, adding, setAdding, show }: { ta
           )}
         </ul>
       )}
-      {show && adding && (
+      {show && (adding || text) && (
         <input
           ref={input}
           className="wk-point-input"
@@ -145,7 +170,7 @@ export function CardBullets({ task, desc, apply, adding, setAdding, show }: { ta
           {...stop}
         />
       )}
-      {show && !adding && (
+      {show && !adding && !text && (
         <button type="button" className="wk-addpoint" aria-label={`Add a bullet point to ${task.title}`} title="Add a bullet point (press . on the card)" onKeyDown={(e) => e.stopPropagation()} {...stop} onClick={(e) => (e.stopPropagation(), setAdding(true))}>
           <Plus /> point
         </button>

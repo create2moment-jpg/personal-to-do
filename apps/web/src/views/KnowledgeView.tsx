@@ -1,3 +1,4 @@
+import { useKeptField } from "../lib/useKeptField";
 import { snippetParts } from "../lib/highlight";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronLeft, ExternalLink, FileText, Library, Loader2, RefreshCw, ScanText, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
@@ -47,7 +48,11 @@ export function KnowledgeView({ arg }: { arg?: string }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState("other");
   const [over, setOver] = useState(false);
-  const { data: hits = [] } = useQuery({ queryKey: ["doc-search", q], queryFn: () => api.searchDocuments(q), enabled: q.trim().length > 1 });
+  // asked again when a document has been read, renamed or deleted: an answer from before that may miss its passages
+  const library = docs.map((d) => `${d.id}:${d.status}:${d.processed_at}:${d.title}`).join();
+  const search = useQuery({ queryKey: ["doc-search", q, library], queryFn: () => api.searchDocuments(q), enabled: q.trim().length > 1, placeholderData: (old, prev) => (prev?.queryKey[1] === q ? old : undefined) });
+  const hits = search.data ?? [];
+  const reading = docs.some((d) => d.status === "queued" || d.status === "processing");
   const fileRef = useRef<HTMLInputElement>(null);
   const selected = docs.find((d) => d.id === docId) ?? (q ? undefined : docs[0]);
 
@@ -121,7 +126,7 @@ export function KnowledgeView({ arg }: { arg?: string }) {
                 </button>
               ))
             : docs.map((d) => <DocRow key={d.id} d={d} active={d.id === selected?.id} onOpen={() => ui.navigate("knowledge", d.id)} />)}
-          {q.trim().length > 1 && hits.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>No passages match.</div>}
+          {q.trim().length > 1 && hits.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>{search.isError ? "The search failed. Change a word to try again." : search.isPending ? "Searching…" : reading ? "No passages match yet. A document is still being read." : "No passages match."}</div>}
           {!isLoading && docs.length === 0 && !q && <div className="faint" style={{ padding: 14, fontSize: "0.93rem" }}>No documents yet.</div>}
         </div>
       </aside>
@@ -167,7 +172,7 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
   const ui = useUi();
   const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ["document", doc.id, doc.status, doc.processed_at], queryFn: () => api.document(doc.id) });
-  const [title, setTitle] = useState(doc.title);
+  const title = useKeptField("document.title", doc.id, doc.title, { required: true });
   const target = useRef<HTMLDivElement>(null);
   useEffect(() => {
     target.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -228,10 +233,10 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
       <article className="doc">
         <input
           className="doc-title"
-          value={title}
+          value={title.value}
           aria-label="Document title"
-          onChange={(e) => setTitle(e.target.value)}
-          onBlur={() => title !== doc.title && api.updateDocument(doc.id, { title }).then(refresh)}
+          onChange={(e) => title.change(e.target.value)}
+          onBlur={() => void title.flush()}
         />
         <div className="doc-props">
           <select className="prop-select" value={doc.kind} aria-label="Document type" onChange={(e) => api.updateDocument(doc.id, { kind: e.target.value }).then(refresh)}>

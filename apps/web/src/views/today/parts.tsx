@@ -1,5 +1,6 @@
+import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
-import { saveInTurn, useGiveBack } from "../../lib/saveInTurn";
+import { dropDraft, putDraft, readDrafts, saveInTurn, useDraft } from "../../lib/saveInTurn";
 import {
   
   
@@ -27,13 +28,13 @@ import {
   Sparkles,
   Wand2,
   X } from "lucide-react";
-import { useEffect,  useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { MeetingRow } from "../../components/meetings";
 import { Kbd } from "../../components/primitives";
 import { api } from "../../lib/api";
 import { invalidateTasks, queryClient } from "../../lib/queries";
-import { useAutosave } from "../../lib/autosave";
+import { useKeptField } from "../../lib/useKeptField";
 import { type AddDefaults, quickAdd, whereItWent } from "../../lib/quickAdd";
 import { STATUS_LABEL,  type DailyReview, type Meeting, type Task, type TaskStatus } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
@@ -114,29 +115,15 @@ export function DroppablePanel({ id, active, children }: { id: string; active: b
 }
 
 export function ObjectiveInput({ day, value }: { day: string; value: string }) {
-  const [v, setV] = useState(value);
-  // the day can change under a half-typed objective (midnight): the remount saves it to the day it was typed for
-  const pending = useRef({ v, value, day });
-  pending.current = { v, value, day };
-  useEffect(
-    () => () => {
-      const p = pending.current;
-      if (p.v !== p.value) void api.updateDay(p.day, { objective: p.v }).then(() => queryClient.invalidateQueries({ queryKey: ["today"] }));
-    },
-    [],
-  );
+  const field = useKeptField("day.objective", day, value);
   return (
     <input
       className="objective-input"
-      value={v}
+      value={field.value}
       placeholder="Set today’s objective — what would make today a win?"
       aria-label="Daily objective"
-      onChange={(e) => setV(e.target.value)}
-      onBlur={() => {
-        if (v === value) return;
-        pending.current = { v, value: v, day }; // saved: the unmount flush has nothing left to do
-        void api.updateDay(day, { objective: v }).then(() => queryClient.invalidateQueries({ queryKey: ["today"] }));
-      }}
+      onChange={(e) => field.change(e.target.value)}
+      onBlur={() => void field.flush()}
       onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
     />
   );
@@ -167,10 +154,10 @@ export function CapacityInput({ day, value }: { day: string; value: number }) {
  * Quick add. The text goes through quick capture, so #tags, !priority, ~estimate, @day and
  * +project work here too; `defaults` (the day or project of the list it sits in) fill the rest.
  */
-export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }: { defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
+export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, box = "" }: { box?: string; defaults?: AddDefaults; placeholder?: string; autoFocus?: boolean; onAdd?: (title: string, estimate: number | null) => Promise<unknown> }) {
   const ui = useUi();
-  const [value, setValue] = useState("");
-  const giveBack = useGiveBack(value, setValue);
+  const lane = `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}:${box}`;
+  const [value, setValue] = useDraft(lane);
   const add = async (text: string): Promise<boolean> => {
     if (onAdd) {
       // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
@@ -198,14 +185,33 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus }:
           if (e.key !== "Enter" || e.nativeEvent.isComposing || !value.trim()) return;
           const text = value;
           setValue("");
-          void saveInTurn({ lane: `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}`, text, save: () => add(text), putBack: giveBack(text) });
+          let failed = false;
+          let kept = false; // the text waits in this browser
+          const save = async () => {
+            if (kept && !readDrafts(lane).includes(text)) return true; // sent or cleared meanwhile, here or in another window
+            const ok = await add(text).catch((err: unknown) => {
+              failed = true;
+              throw err;
+            });
+            if (!ok) failed = true;
+            else if (failed) dropDraft(lane, text); // "Try again" saved what waits in the box
+            return ok;
+          };
+          // back into its box (unless something else is in it), and kept there; a box that is gone is also offered again
+          const putBack = () => {
+            failed = true;
+            const shows = putDraft(lane, text);
+            kept = readDrafts(lane).includes(text);
+            return shows;
+          };
+          void saveInTurn({ lane, text, save, putBack });
         }}
       />
     </label>
   );
 }
 
-const REVIEW_FIELDS: { key: keyof Omit<DailyReview, "completed_at">; label: string; placeholder: string; full?: boolean }[] = [
+const REVIEW_FIELDS: { key: "wins" | "learning" | "unfinished" | "blockers" | "tomorrow_first_task"; label: string; placeholder: string; full?: boolean }[] = [
   { key: "wins", label: "Wins", placeholder: "What went well? What are you proud of?" },
   { key: "learning", label: "What I learned", placeholder: "Insights, techniques, surprises…" },
   { key: "unfinished", label: "Unfinished", placeholder: "What didn’t get done, and why?" },
@@ -214,17 +220,24 @@ const REVIEW_FIELDS: { key: keyof Omit<DailyReview, "completed_at">; label: stri
 ];
 
 export function ReviewCard({ day, review, tasks }: { day: string; review: DailyReview; tasks: Task[] }) {
-  const [form, setForm] = useState<Omit<DailyReview, "completed_at">>(review);
   const completed = tasks.filter((t) => t.status === "done");
-  // What you type is kept: saved a moment after you stop, and when the card closes or you leave.
-  const autosave = useAutosave(form, async (f) => {
-    await api.saveReview(day, f);
-    void queryClient.invalidateQueries({ queryKey: ["today"] }); // so reopening the card shows what was saved
-  });
+  // What you type is kept: saved a moment after you stop, and sent again if that fails.
+  const fields = {
+    wins: useKeptField("day.wins", day, review.wins),
+    learning: useKeptField("day.learning", day, review.learning),
+    unfinished: useKeptField("day.unfinished", day, review.unfinished),
+    blockers: useKeptField("day.blockers", day, review.blockers),
+    tomorrow_first_task: useKeptField("day.tomorrow_first_task", day, review.tomorrow_first_task),
+  };
 
   const save = async (complete: boolean) => {
-    await api.saveReview(day, { ...form, complete });
-    autosave.markSaved();
+    await Promise.all(Object.values(fields).map((f) => f.flush()));
+    try {
+      await api.saveReview(day, { complete });
+    } catch (e) {
+      toast.error(errorText(e));
+      return;
+    }
     void queryClient.invalidateQueries({ queryKey: ["today"] });
     toast.success(complete ? "🌙 Day closed. See you tomorrow." : "Review saved");
   };
@@ -246,12 +259,7 @@ export function ReviewCard({ day, review, tasks }: { day: string; review: DailyR
           className="btn"
           onClick={async () => {
             const d = await api.reviewDraft(day);
-            setForm((f) => ({
-              ...f,
-              unfinished: f.unfinished || d.unfinished,
-              blockers: f.blockers || d.blockers,
-              tomorrow_first_task: f.tomorrow_first_task || d.tomorrow_first_task,
-            }));
+            for (const k of ["unfinished", "blockers", "tomorrow_first_task"] as const) if (!fields[k].value && d[k]) fields[k].change(d[k]);
             toast("Pre-filled from today’s board");
           }}
         >
@@ -263,9 +271,9 @@ export function ReviewCard({ day, review, tasks }: { day: string; review: DailyR
           <label key={key} className={full ? "full" : undefined}>
             {label}
             {full ? (
-              <input className="input" value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              <input className="input" value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
             ) : (
-              <textarea className="textarea" rows={3} value={form[key]} placeholder={placeholder} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+              <textarea className="textarea" rows={3} value={fields[key].value} placeholder={placeholder} onChange={(e) => fields[key].change(e.target.value)} onBlur={() => void fields[key].flush()} />
             )}
           </label>
         ))}

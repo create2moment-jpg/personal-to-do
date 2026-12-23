@@ -111,6 +111,13 @@ keys on the right (hidden on touch), arrows move through it, Esc closes. A text 
 - Unbuilt features are clearly labelled "Soon" with an honest preview — no dead
   buttons.
 
+## Boards: previews of a drawing
+
+A preview on the canvas is dashed in the accent colour and cannot be touched; what would be removed is dashed red with a cross.
+Nothing is added or changed before the button in the side panel (*Place*, *Update*), which is one undo step. The panel is the
+*Ideas* sheet: at the right, at the bottom on a phone. A line that is not understood is marked orange in the text and named below it.
+Drawn boxes are blue, decisions yellow, round ends green.
+
 ## Checklist for new UI
 
 - [ ] Works in light and dark, all six accents, both densities.
@@ -118,3 +125,13 @@ keys on the right (hidden on touch), arrows move through it, Esc closes. A text 
 - [ ] Loading, empty and error states designed.
 - [ ] No horizontal scroll at 390 px width.
 - [ ] Covered by a Playwright test of the main interaction.
+
+## Presenting a board
+
+- Nothing of the editor on a slide: no dots, toolbars, pins, comments or toasts. What has not come yet is not in the page.
+- A step fades in over 0.28 s, only when going forwards; not with reduced motion. Going back is instant.
+- While an order is set, small accent numbers sit on the items' corners (constant screen size), "–" with a dashed ring for "always
+  there", and one toolbar like the selection toolbar.
+- The pointer is red with a white rim (seen on light, dark and red items), grows with screens taller than 1080 px, and has a 0.18 s
+  trail (none with reduced motion). The bar and the mouse arrow go away after 3 s of rest; the bar stays for keyboard focus.
+
