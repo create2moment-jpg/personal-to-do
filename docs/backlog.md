@@ -172,7 +172,6 @@ with a reason).
 | B-108 | Vault: ask before a set-aside way-back file put back by hand is used; clear the notice after a new set-up; measure the lock timer while typing with "lock after 1 minute"; sync over a real ssh server; a full walk through the screens | 2026-12-22 | idea — night review of 2026-12-22; nothing above low, the rest was not tested | — |
 | B-109 | Notes prepared again: talking points with a table or code are added as a whole when one line is new; the evidence intro stays beside the new one; say so when three objectives leave no room; "save a version" keeps the app's label | 2026-12-22 | idea — no text is lost | — |
 | B-110 | "Back up now" runs the integrity check too | 2026-12-22 | idea | — |
-| B-111 | Inline fields: closing the page right after typing sends without looking at the server first, so a newer text of another window can be overwritten; a quick add whose day or project step fails after the task was made is offered again and would make a second one | 2026-12-23 | idea — found in the field-save review | — |
 
 ## Next up (proposed order, updated 2026-12-22)
 
