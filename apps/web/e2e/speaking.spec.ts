@@ -94,7 +94,8 @@ test("the Scratchpad, in the dark", async ({ page }) => {
   await expect(page).not.toHaveTitle(/\u{1F534}/u);
   await page.screenshot({ path: test.info().outputPath("scratch-proposal.png") });
   await page.getByRole("button", { name: "Insert" }).click();
-  await expect(pad).toHaveValue(`note:\n${HEARD}`);
+  // at the end: a pad other tests filled may load after the first typing, which then stands after it
+  await expect(pad).toHaveValue(new RegExp(`note:\\n${HEARD}$`));
 });
 
 test("Cancel while the words are being made gives the request up; the small window has no microphone", async ({ page }) => {
