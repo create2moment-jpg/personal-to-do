@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Generator
 from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -86,12 +87,21 @@ class ChoicesOut(BaseModel):
     notes: list[NoteChoice]
 
 
-def _stream(events: Iterator[Event]) -> StreamingResponse:
-    """One JSON object a line, as things happen. A reader that stops also stops the work."""
+def _stream(request: Request, events: Generator[Event]) -> StreamingResponse:
+    """One JSON object a line, as things happen. A reader that stops also stops the work: the
+    model call under way ends by itself, and nothing more is asked or looked up."""
 
-    def lines() -> Iterator[bytes]:
-        for e in events:
-            yield (json.dumps(e, default=str) + "\n").encode()
+    async def lines() -> AsyncIterator[bytes]:
+        try:
+            # asked before and after each step: behind the app's middleware a stream that nobody
+            # reads is not cancelled by itself, and would go on calling the model
+            while not await request.is_disconnected():
+                e = await run_in_threadpool(next, events, None)
+                if e is None or await request.is_disconnected():
+                    break
+                yield (json.dumps(e, default=str) + "\n").encode()
+        finally:
+            events.close()
 
     return StreamingResponse(
         lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}
@@ -105,13 +115,13 @@ def status(c: ContainerDep) -> AskStatusOut:
 
 
 @router.post("/question")
-def question(body: QuestionIn, c: ContainerDep) -> StreamingResponse:
-    return _stream(c.ask.ask(body.question))
+def question(body: QuestionIn, request: Request, c: ContainerDep) -> StreamingResponse:
+    return _stream(request, c.ask.ask(body.question))
 
 
 @router.post("/prepare")
-def prepare(body: PrepareIn, c: ContainerDep) -> StreamingResponse:
-    return _stream(c.ask.prepare(body.job, body.meeting_id, body.note_ids))
+def prepare(body: PrepareIn, request: Request, c: ContainerDep) -> StreamingResponse:
+    return _stream(request, c.ask.prepare(body.job, body.meeting_id, body.note_ids))
 
 
 @router.post("/choices", response_model=ChoicesOut)

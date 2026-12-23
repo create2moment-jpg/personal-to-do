@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta, tzinfo
 from typing import Any
@@ -168,7 +168,7 @@ class AskService:
             raise AIUnavailableError(why)
 
     # -- a question ----------------------------------------------------------------------
-    def ask(self, question: str) -> Iterator[Event]:
+    def ask(self, question: str) -> Generator[Event]:
         """Events as they happen. Stopping to read them stops the work: no further model call
         or lookup is made."""
         self.require()
@@ -177,18 +177,25 @@ class AskService:
             raise ValidationError("ask in a sentence or two (up to 500 characters)")
         return self._guarded(self._ask(question))
 
-    def _guarded(self, events: Iterator[Event]) -> Iterator[Event]:
-        if not self._busy.acquire(blocking=False):
-            yield {"type": "error", "message": "The model is still busy with earlier questions. Try again in a moment."}
-            return
+    def _guarded(self, events: Generator[Event]) -> Generator[Event]:
         try:
             yield from events
         except (AIOutputError, AIUnavailableError, ValidationError, NotFoundError) as exc:
             yield {"type": "error", "message": str(exc)}
+
+    def _model(self, template: str, values: dict[str, str]) -> tuple[str, str, str, int]:
+        """One model call. The place is held only while the model works, never while a reader
+        is waited for."""
+        if not self._busy.acquire(blocking=False):
+            raise AIOutputError(
+                "The model is still busy with earlier questions. Try again in a moment."
+            )
+        try:
+            return self._run(template, values)
         finally:
             self._busy.release()
 
-    def _ask(self, question: str) -> Iterator[Event]:
+    def _ask(self, question: str) -> Generator[Event]:
         with self._uow.read() as uow:
             seen = _Seen(Veil(uow))
         looks_made: list[dict[str, Any]] = []
@@ -201,7 +208,7 @@ class AskService:
             if time.monotonic() > deadline:
                 raise AIOutputError("The model took too long. Nothing was changed.")
             yield {"type": "thinking", "round": round_}
-            text, model, _ref, _ms = self._run(
+            text, model, _ref, _ms = self._model(
                 AGENT,
                 {
                     "today": self._today_words(),
@@ -553,7 +560,7 @@ class AskService:
     # -- the three jobs -------------------------------------------------------------------
     def prepare(
         self, job: str, meeting_id: str | None = None, note_ids: list[str] | None = None
-    ) -> Iterator[Event]:
+    ) -> Generator[Event]:
         self.require()
         if job == "week":
             return self._guarded(self._prepare_week())
@@ -568,7 +575,7 @@ class AskService:
         model, dropped = "", 0
         steps: list[Written] = []
         for attempt in (1, 2):
-            text, model, _ref, _ms = self._run(
+            text, model, _ref, _ms = self._model(
                 JOBS[job], {"today": self._today_words(), "found": "\n\n".join(seen.blocks)}
             )
             steps, dropped = parse_steps(strip_think(text), refs)
@@ -632,7 +639,7 @@ class AskService:
             return self._settings.get().default_task_minutes
         return t.estimate_minutes
 
-    def _prepare_week(self) -> Iterator[Event]:
+    def _prepare_week(self) -> Generator[Event]:
         with self._uow.read() as uow:
             seen = _Seen(Veil(uow))
         days, first = self._week_days()
@@ -695,7 +702,7 @@ class AskService:
             "why": why or due,
         }
 
-    def _prepare_meeting(self, meeting_id: str) -> Iterator[Event]:
+    def _prepare_meeting(self, meeting_id: str) -> Generator[Event]:
         with self._uow.read() as uow:
             seen = _Seen(Veil(uow))
         meeting, _series = self._meetings.get(meeting_id)
@@ -757,7 +764,7 @@ class AskService:
             "priority": w.priority,
         }
 
-    def _prepare_notes(self, note_ids: list[str]) -> Iterator[Event]:
+    def _prepare_notes(self, note_ids: list[str]) -> Generator[Event]:
         with self._uow.read() as uow:
             seen = _Seen(Veil(uow))
             notes = [uow.notes.get(i) for i in dict.fromkeys(note_ids)]
