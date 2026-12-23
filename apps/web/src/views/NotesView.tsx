@@ -8,8 +8,10 @@ import { MeetingPanel } from "../components/notes/MeetingPanel";
 import { PictureViewer } from "../components/editor/PictureViewer";
 import { rememberNote } from "../lib/pictureTarget";
 import { FormatBar } from "../components/editor/FormatBar";
+import { NoteFind } from "../components/editor/NoteFind";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
+import { fitsCell } from "../components/editor/tableKeys";
 import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
@@ -688,8 +690,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => dom.removeEventListener("keydown", onKey, true);
   });
 
-  // a template is blocks: in a table cell it would be squashed into one line
-  const slashItems = slash ? filterSlash(slash.query).filter((c) => c.id !== "template" || !editor?.isActive("table")) : [];
+  // a table cell holds text, not blocks
+  const slashItems = slash ? filterSlash(slash.query).filter((c) => !editor?.isActive("table") || fitsCell(c.id)) : [];
   const runSlash = (cmd: SlashCommand) => {
     if (!editor || !slash) return;
     editor.chain().focus().deleteRange({ from: slash.from, to: slash.to }).run();
@@ -1037,6 +1039,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         <fieldset className="hold" disabled={held}>
           {editor && <FormatBar editor={editor} />}
         </fieldset>
+        {editor && <NoteFind key={noteId} editor={editor} />}
       </div>
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">
