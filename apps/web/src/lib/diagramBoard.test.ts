@@ -219,3 +219,16 @@ describe("a drawing on a board", () => {
     expect(next.added.filter(isBox).map((i) => i.text)).toEqual(["New"]);
   });
 });
+
+describe("boxes that say what they are", () => {
+  it("a database and a cloud get their shape, and keep it when the text is applied again", () => {
+    const p = make("App -> Orders database\nApp -> Cloud storage");
+    expect(box(p.items, "Orders database").style.shape).toBe("cylinder");
+    expect(box(p.items, "Cloud storage").style.shape).toBe("cloud");
+    expect(box(p.items, "App").style.shape).toBe("rect");
+    const own = edit(p.items, "App", { style: { ...box(p.items, "App").style, shape: "person" } });
+    const next = change({ items: own, ids: p.ids }, "App -> Orders database\nApp -> Cloud storage\nApp -> Mail");
+    expect(box(next.items, "App").style.shape).toBe("person");
+    expect(box(next.items, "Orders database").style.shape).toBe("cylinder");
+  });
+});

@@ -1006,7 +1006,7 @@ export interface Item {
   h?: number;
   type: "shape" | "line" | "table" | "picture";
   id?: string | null;
-  geom?: "rect" | "round" | "ellipse" | "diamond" | "none" | null;
+  geom?: "rect" | "round" | "ellipse" | "diamond" | "cylinder" | "cloud" | "document" | "hexagon" | "parallelogram" | "triangle" | "callout" | "none" | null;
   fill?: string | null;
   line?: string | null;
   line_width?: number;
@@ -1027,6 +1027,7 @@ export interface Item {
   header?: boolean;
   header_fill?: string;
   name?: string | null;
+  data?: string | null;
 }
 
 export interface ItemsOut {

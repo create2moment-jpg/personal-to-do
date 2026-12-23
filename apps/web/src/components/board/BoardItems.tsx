@@ -7,6 +7,7 @@ import { inShareView } from "../../lib/shareView";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
 import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
+import { textRoom } from "../../lib/boardShapes";
 import { notYet } from "../../lib/boardSteps";
 import { reducedMotion } from "../../lib/motion";
 import { cx } from "../../lib/util";
@@ -20,6 +21,7 @@ import { MadeLink } from "./outcome/MadeLink";
 import { GroupOutlines } from "./GroupControls";
 import { QuickDots } from "./QuickDots";
 import { ResizeHandles } from "./ResizeHandles";
+import { ShapeArt } from "./ShapeArt";
 import { replacedArrows, SmartGhost } from "./SmartDrawing";
 import { StepsLayer } from "./steps/Steps";
 import { isStale, useFollowView } from "./useLiveView";
@@ -42,6 +44,12 @@ function textStyle(i: BoardItem): CSSProperties | undefined {
     ...(alignOf(i) && { ["--text-at" as string]: alignOf(i) }),
     ...(v !== defaultValign(i) && { alignItems: v === "top" ? "flex-start" : v === "bottom" ? "flex-end" : "center" }),
   };
+}
+
+/** The padding that puts the words of a shape where its room for them is. */
+function roomStyle(i: BoardItem): CSSProperties | undefined {
+  const r = textRoom(i);
+  return r ? { padding: `${r.y}px ${Math.max(0, i.w - r.x - r.w)}px ${Math.max(0, i.h - r.y - r.h)}px ${r.x}px` } : undefined;
 }
 
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
@@ -178,9 +186,10 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             key={i.id}
             data-item={i.id}
             {...itemA11y(i)}
-            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing", coming(i.id) && "b-come")}
-            style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow"), ...textStyle(i) }}
+            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, textRoom(i) && "shape-own", `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing", coming(i.id) && "b-come")}
+            style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow"), ...textStyle(i), ...roomStyle(i) }}
           >
+            {i.kind === "shape" && <ShapeArt item={i} editing={editing === i.id} />}
             {i.kind === "drawing" ? (
               <svg className="b-draw" viewBox={`0 0 ${i.style.vw || i.w} ${i.style.vh || i.h}`} preserveAspectRatio="none" aria-hidden>
                 <polyline points={i.text.replace(/ /g, " ")} style={{ stroke: i.color ?? "#3b3b45", strokeWidth: i.style.stroke ?? 3 }} vectorEffect="non-scaling-stroke" />

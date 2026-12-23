@@ -16,6 +16,7 @@ import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
 import { refreshWikiLinks, titleKey, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
+import { useIcons } from "../lib/boardIcons";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
@@ -1381,6 +1382,7 @@ function BoardEmbeds({ body }: { body: string }) {
 
 function BoardPreview({ id, onOpen, locked }: { id: string; onOpen: () => void; locked?: boolean }) {
   const { data, isError } = useQuery({ queryKey: ["board", id], queryFn: () => api.board(id), staleTime: 30_000, retry: !locked });
+  useIcons(!!data?.items.some((i) => i.style.icon)); // drawn again once the icons are here
   if (isError && locked)
     return (
       <button className="board-embed" onClick={onOpen}>

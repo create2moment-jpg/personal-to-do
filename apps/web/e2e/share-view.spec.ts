@@ -107,7 +107,7 @@ test("the share view shows the board and nothing else, through the usual actions
   await clean(view, "with the right-click menu open");
   await view.keyboard.press("Escape");
   await view.getByRole("button", { name: "Insert" }).click();
-  await expect(view.getByRole("menuitem")).toHaveText(["Insert kanban"]);
+  await expect(view.getByRole("menuitem")).toHaveText(["Icon", "Insert kanban"]);
   await clean(view, "with Insert open");
   await view.keyboard.press("Escape");
   // find

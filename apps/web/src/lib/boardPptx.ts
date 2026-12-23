@@ -1,7 +1,9 @@
 /** What a PowerPoint export holds: the board's own geometry written as shapes, lines, tables and pictures (no React).
  *  The server (infrastructure/pptx_export.py) turns this into the file. */
 import { type Box, type BoardItem, type CardRef, bounds, columnFractions, fill, parseTable, slides } from "./board";
-import { arrowLook, arrowShape, type Point } from "./boardArrows";
+import { arrowLook, arrowShape, LINE_COLORS, type Point } from "./boardArrows";
+import { iconSvg } from "./boardIcons";
+import { iconPlace, isIconItem, type MoreShape, moreShapeOf, textRoom } from "./boardShapes";
 import { parseFormat, type Para } from "./boardFormat";
 import { alignNow, EXPORT_FONT, fitInBox, fitItemText, fontOf, inFont, textDir, textSpec, textWidth, valignNow, withFont } from "./boardText";
 import { COLORS } from "./textFormat";
@@ -22,10 +24,10 @@ export interface Words {
   rtl?: boolean;
 }
 export type Element =
-  | ({ type: "shape"; id?: string; geom: "rect" | "round" | "ellipse" | "diamond" | "none"; fill?: string; line?: string; line_width?: number; radius?: number; text?: Words; /** Written after the arrows, to lie on top of them. */ label?: true } & Box)
+  | ({ type: "shape"; id?: string; geom: "rect" | "round" | "ellipse" | "diamond" | "none" | Exclude<MoreShape, "person">; fill?: string; line?: string; line_width?: number; radius?: number; text?: Words; /** Written after the arrows, to lie on top of them. */ label?: true } & Box)
   | { type: "line"; points: [number, number][]; arrow?: boolean; color: string; width: number; dash?: boolean; start_arrow?: boolean; end_arrow?: boolean; from?: string; to?: string }
   | ({ type: "table"; rows: string[][]; widths: number[]; header: boolean; header_fill: string } & Box)
-  | ({ type: "picture"; name: string } & Box);
+  | ({ type: "picture"; name: string; /** An icon, still as SVG: the export makes a PNG of it. */ svg?: string; data?: string } & Box);
 export interface DeckSlide {
   title: string;
   notes?: string;
@@ -105,8 +107,32 @@ function elements(i: BoardItem, refs: Record<string, CardRef>, byId: ReadonlyMap
     case "sticky":
       return [{ type: "shape", id: i.id, geom: "rect", ...box, fill: fill(i.color), text: words(i) }];
     case "shape": {
+      const more = moreShapeOf(i);
+      const at = iconPlace(i);
+      const ink = LINE_COLORS[i.style.lineColor ?? ""] ?? INK;
+      const icon: Element[] = at && typeof i.style.icon === "string" ? [{ type: "picture", name: "", svg: `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 ${at.size} ${at.size}">${iconSvg(i.style.icon, 0, 0, at.size, ink)}</svg>`, x: i.x + at.x, y: i.y + at.y, w: at.size, h: at.size }] : [];
+      const said = words(i);
+      if (isIconItem(i)) {
+        const room = textRoom(i)!;
+        return [...icon, ...(said ? [{ type: "shape", geom: "none", x: i.x, y: i.y + room.y, w: i.w, h: room.h, text: said } as const] : [])];
+      }
+      const text = said && at ? { ...said, valign: "bottom" as const } : said;
+      const look = { ...box, fill: fill(i.color, "white"), line: EDGE };
+      if (more === "person") {
+        // PowerPoint has no such shape: a head and a body
+        const room = textRoom(i)!;
+        const d = Math.min(i.w * 0.44, i.h * 0.4);
+        const top = d + i.h * 0.04;
+        return [
+          { type: "shape", geom: "ellipse", ...look, x: i.x + (i.w - d) / 2, w: d, h: d },
+          { type: "shape", id: i.id, geom: "round", radius: Math.min(i.w / 2, (i.h - top) * 0.45), ...look, y: i.y + top, h: i.h - top, text: text && { ...text, inset: Math.max(2, room.y - top) / 2 } },
+          ...icon,
+        ];
+      }
       const kind = i.style.shape ?? "rect";
-      return [{ type: "shape", id: i.id, geom: kind === "rect" ? "round" : kind, ...box, fill: fill(i.color, "white"), line: EDGE, text: words(i) }];
+      // a shape from a newer version is a rectangle here, as on the board
+      const geom = more ?? (kind === "ellipse" || kind === "diamond" ? kind : "round");
+      return [{ type: "shape", id: i.id, geom, ...look, text }, ...icon];
     }
     case "text":
       return [{ type: "shape", id: i.id, geom: "none", ...box, text: words(i) }];

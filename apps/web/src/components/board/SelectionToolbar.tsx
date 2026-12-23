@@ -14,6 +14,8 @@ import { EditDrawingButton } from "./draw/DrawPanel";
 import { TurnIntoButton } from "./outcome/TurnInto";
 import { EditingTools, FormatPanel, leftBar, MoreText } from "./FormatControls";
 import { GroupButtons } from "./GroupControls";
+import { isIconItem } from "../../lib/boardShapes";
+import { ShapeSelectionControls } from "./ShapeControls";
 import { StepsButton } from "./steps/Steps";
 import { activeEditor, useEditorOpen } from "./activeEditor";
 import { useFollowView } from "./useLiveView";
@@ -93,11 +95,11 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
           {!inShareView && <TurnIntoButton board={board} />}
           {one?.kind === "frame" && <StepsButton board={board} frame={one} />}
           <EditDrawingButton board={board} />
-          {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing") &&
+          {selected.some((i) => i.kind === "sticky" || i.kind === "shape" || i.kind === "frame" || i.kind === "table") && !selected.some((i) => i.kind === "drawing" || isIconItem(i)) &&
             Object.entries(PALETTE).map(([name, hex]) => (
               <button key={name} className="b-swatch" style={{ background: hex }} aria-label={`Colour ${name}`} onClick={() => update(sel, { color: name })} />
             ))}
-          {one?.kind === "shape" && (
+          {one?.kind === "shape" && !isIconItem(one) && (
             <>
               <span className="b-sep" />
               <button className="btn icon sm ghost" aria-label="Rectangle" onClick={() => update(sel, (i) => ({ style: { ...i.style, shape: "rect" } }))}>
@@ -111,6 +113,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
               </button>
             </>
           )}
+          <ShapeSelectionControls board={board} selected={selected} />
           {selected.some((i) => i.kind === "sticky" || i.kind === "text" || i.kind === "shape") && (
             <>
               <span className="b-sep" />

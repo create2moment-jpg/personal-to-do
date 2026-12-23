@@ -19,6 +19,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When a note or page had been changed elsewhere and you chose **Overwrite with mine**, the text it replaced was gone. It is
   now kept in History first.
 
+### Added: more shapes and an icon search on boards
+
+- Database, cloud, person, document, hexagon, parallelogram, triangle and callout: choose one under the Shape tool, or change a selected
+  shape with "More shapes". Arrows end on their outline and the words stay inside.
+- **Icons**, offline, found by everyday English words, the last used first: on their own (Insert → Icon) or small inside a shape; colour
+  and size like other items. The icon set is loaded only when you open the search or show a board that has icons.
+- A diagram made from words gives a box that says "database" or "cloud" that shape.
+- They are in PNG, SVG, PDF, copy as picture and PowerPoint (native shapes; a person is two shapes, an icon a small picture).
+
 ### Added: a full disk is said in plain words
 
 - **When the disk is full,** `ppos serve`, `ppos doctor` and one banner in the page say which folder's disk it is, that what was saved is

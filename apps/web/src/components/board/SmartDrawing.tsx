@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { type BoardItem, bounds, isBox } from "../../lib/board";
 import { arrowShape, type ArrowShape } from "../../lib/boardArrows";
+import { moreShapeOf, outlinePaths } from "../../lib/boardShapes";
 import { useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 import type { Proposal } from "./useSmart";
@@ -24,7 +25,9 @@ export function SmartGhost({ proposal, arrows }: { proposal: Proposal; arrows: M
   return (
     <g className="b-ghost">
       {proposal.changed.filter(isBox).map((i) =>
-        i.kind === "shape" && i.style.shape === "ellipse" ? (
+        moreShapeOf(i) ? (
+          <path key={i.id} d={outlinePaths(moreShapeOf(i)!, i.w, i.h, i.x, i.y).d} />
+        ) : i.kind === "shape" && i.style.shape === "ellipse" ? (
           <ellipse key={i.id} cx={i.x + i.w / 2} cy={i.y + i.h / 2} rx={i.w / 2} ry={i.h / 2} />
         ) : i.kind === "shape" && i.style.shape === "diamond" ? (
           <path key={i.id} d={`M${i.x + i.w / 2},${i.y} l${i.w / 2},${i.h / 2} l${-i.w / 2},${i.h / 2} l${-i.w / 2},${-i.h / 2} z`} />

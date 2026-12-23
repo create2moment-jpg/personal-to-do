@@ -189,7 +189,7 @@ with a reason).
 | B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | done — tests `e2e/search-operators.spec.ts` | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
 | B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | done — [spec](specs/note-lines.md); three independent reviews | Capture, Notes |
-| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
+| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | done: eight shapes, icons on their own or in a shape, search by everyday words | Boards |
 | B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
 | B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
@@ -229,7 +229,7 @@ with a reason).
 |---|---|---|
 | Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
-| 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
+| 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
 | 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
 | 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |

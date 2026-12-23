@@ -125,6 +125,21 @@ def test_the_words_of_a_drawing_are_encrypted_with_the_board(container: Containe
             boards.apply_changes(b.id, [bad], [])
 
 
+def test_the_name_of_an_icon_is_encrypted_with_the_board(container: Container) -> None:
+    """It says what the board shows, like the words do."""
+    boards, locks = container.boards, container.locks
+    b = boards.create()
+    style = {"shape": "icon", "icon": "Skull"}
+    boards.apply_changes(b.id, [{"id": "i1", "kind": "shape", "style": style}], [])
+    locks.setup(PW)
+    boards.lock(b.id)
+    stored = str(_raw(container, "SELECT style FROM board_items WHERE board_id = ?", b.id))
+    assert "Skull" not in stored and '"shape": "icon"' in stored
+    assert boards.get(b.id).items[0].style == style
+    with pytest.raises(ValidationError, match="icon"):
+        boards.apply_changes(b.id, [{"id": "i1", "style": style | {"icon": "x" * 81}}], [])
+
+
 def test_password_rules_change_attempts_and_idle_timeout(
     container: Container, clock: FixedClock
 ) -> None:
