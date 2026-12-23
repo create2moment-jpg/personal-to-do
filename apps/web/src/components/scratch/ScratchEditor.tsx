@@ -1,15 +1,16 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, Clipboard, Copy, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Archive, Clipboard, Copy, PictureInPicture2, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { api } from "../../lib/api";
 import { askToFill } from "../../lib/blankEvents";
 import { blankTarget, parseBlanks } from "../../lib/blanks";
 import { errorText } from "../../lib/errors";
-import { invalidateTasks } from "../../lib/queries";
+import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
 import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
+import { useBoxFollows } from "../../lib/useBoxFollows";
+import { openSmallWindow } from "../../lib/smallWindow";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import { addTextToNote } from "../editor/moveTextTo";
@@ -26,14 +27,6 @@ const readWrap = () => {
     return true;
   }
 };
-
-/** First line = title, the rest = description (empty lines at the top are skipped). */
-function splitTitle(text: string): { title: string; rest: string } {
-  const t = text.replace(/^\s*\n/, "");
-  const nl = t.indexOf("\n");
-  const first = (nl < 0 ? t : t.slice(0, nl)).trim();
-  return { title: first.slice(0, 200) || "Scratch", rest: nl < 0 ? "" : t.slice(nl + 1).replace(/^\n+/, "") };
-}
 
 /** The pad: tabs, the text, clean-up tools, and the honest save state. Used by the slide-over panel and by the page. */
 export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClose?: () => void }) {
@@ -55,13 +48,13 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   hadFocus.current = !!document.activeElement?.closest("[data-scratch-editor]");
 
   // The text box shows the stored text; a change that came from elsewhere (another window) keeps the cursor where it was.
-  useLayoutEffect(() => {
-    const el = ta.current;
-    if (!el || !pad || el.value === pad.body) return;
-    const { selectionStart: s, selectionEnd: e } = el;
-    el.value = pad.body;
-    el.setSelectionRange(Math.min(s, pad.body.length), Math.min(e, pad.body.length));
-  }, [pad]);
+  const boxTyped = useBoxFollows(ta, pad?.body, slot);
+  /** The box's text into the store, keeping what arrived from elsewhere while a letter was being composed. */
+  const keep = (el: HTMLTextAreaElement, padId: string) => {
+    const stored = store.getSnapshot().pads.find((p) => p.id === padId)?.body ?? el.value;
+    const next = boxTyped(el, stored);
+    store.setBody(padId, next, next === el.value ? el.selectionStart : undefined);
+  };
 
   // Focus lands in the text at the last cursor position of this pad.
   const placeCaret = useCallback(() => {
@@ -212,26 +205,13 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     const sel = el && el.selectionStart !== el.selectionEnd ? el.value.slice(el.selectionStart, el.selectionEnd) : (el?.value ?? body);
     return sel.trim() === "" ? null : sel;
   };
-  const make = async (kind: "note" | "task" | "prompt") => {
+  const make = async (kind: MakeKind) => {
     const text = textToUse();
     if (!text) return void toast("The pad is empty");
-    const { title, rest } = splitTitle(text);
     try {
-      if (kind === "note") {
-        const n = await api.createNote({ title, body: rest, kind: "general" });
-        void qc.invalidateQueries({ queryKey: ["notes"] });
-        toast.success("Note made", { action: { label: "Open", onClick: () => ui.navigate("notes", n.id) } });
-      } else if (kind === "task") {
-        const t = await api.createTask({ title, description: rest });
-        invalidateTasks(qc);
-        toast.success("Task made", { action: { label: "Open", onClick: () => ui.openTask(t.id) } });
-      } else {
-        const books = await api.books();
-        const book = books[0] ?? (await api.createBook({ title: "Prompt Book" }));
-        const page = await api.createNode({ book_id: book.id, kind: "page", title, body: text });
-        void qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0]).startsWith("book") });
-        toast.success("Added to the Prompt Book", { action: { label: "Open", onClick: () => ui.navigate("book", page.id) } });
-      }
+      const made = await makeFrom(kind, text, qc);
+      const open = () => (kind === "note" ? ui.navigate("notes", made) : kind === "task" ? ui.openTask(made) : ui.navigate("book", made));
+      toast.success(MADE[kind], { action: { label: "Open", onClick: open } });
     } catch (e) {
       toast.error(errorText(e));
     }
@@ -276,6 +256,9 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         <ScratchTabs snap={snap} store={store} renaming={renaming} setRenaming={setRenaming} onClose={closeTab} />
         <button type="button" className={cx("btn ghost icon sm", showArchive && "on")} aria-pressed={showArchive} aria-label="Archive and recently deleted" title="Archive" onClick={() => setShowArchive((v) => !v)}>
           <Archive />
+        </button>
+        <button type="button" className="btn ghost icon sm" aria-label="Open in a small window" title="Small window, beside other programs (Alt Shift W)" onClick={() => (openSmallWindow({ kind: "scratch" }), onClose?.())}>
+          <PictureInPicture2 />
         </button>
         {mode === "panel" && (
           <button type="button" className="btn ghost icon sm" aria-label="Close Scratchpad" title="Close (Esc)" onClick={onClose}>
@@ -354,7 +337,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               wrap={wrap ? "soft" : "off"}
               placeholder="Type or paste here. It is saved as you type."
               onChange={(e) => {
-                store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart);
+                keep(e.currentTarget, pad.id);
                 follow(e.currentTarget);
               }}
               onSelect={(e) => follow(e.currentTarget)}

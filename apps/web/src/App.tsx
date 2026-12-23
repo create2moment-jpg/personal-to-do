@@ -53,7 +53,9 @@ import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
 import { layoutForPress, switchToLayout } from "./lib/layoutEdit";
-import { comboOf, SHARE_COMBO } from "./lib/layoutKeys";
+import { comboOf, SHARE_COMBO, SMALL_COMBO } from "./lib/layoutKeys";
+import { SmallWindowHost } from "./components/small/SmallWindow";
+import { targetHere, toggleSmallWindow } from "./lib/smallWindow";
 import { openShare } from "./lib/shareView";
 import { parseBoardArg } from "./lib/boardAt";
 import { SeasonDecor } from "./components/SeasonDecor";
@@ -229,6 +231,12 @@ export function App() {
       if (comboOf(e) === SHARE_COMBO) {
         e.preventDefault();
         if (!e.repeat && !isEditing() && !document.querySelector('[role="dialog"], .board-shell.presenting')) void openShare(view === "boards" && arg ? parseBoardArg(arg).boardId! : null);
+        return;
+      }
+      // the small window: from a click or a key press only, so at once
+      if (comboOf(e) === SMALL_COMBO) {
+        e.preventDefault();
+        if (!e.repeat && !document.querySelector('[role="dialog"], .board-shell.presenting')) toggleSmallWindow(targetHere(window.location.hash));
         return;
       }
       // a layout's own shortcut: also while typing (it needs two modifiers), not over a dialog or while editing a layout
@@ -446,6 +454,7 @@ export function App() {
       <SeasonDecor />
       {view !== "scratch" && <ScratchPanel />}
       <BlanksHost />
+      <SmallWindowHost />
 
       <nav className="mobile-bar" aria-label="Mobile navigation">
         {(

@@ -9,10 +9,19 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 
 /** Where the composition that is open now is being written. */
 let composing: EventTarget | null = null;
-if (typeof document !== "undefined") {
-  document.addEventListener("compositionstart", (e) => (composing = e.target), true);
-  document.addEventListener("compositionend", () => (composing = null), true);
+const began = (e: Event) => (composing = e.target);
+const ended = () => (composing = null);
+
+/** Compositions are seen per document: the small window has one of its own. Returns a function that stops watching. */
+export function watchCompositions(doc: Document): () => void {
+  doc.addEventListener("compositionstart", began, true);
+  doc.addEventListener("compositionend", ended, true);
+  return () => {
+    doc.removeEventListener("compositionstart", began, true);
+    doc.removeEventListener("compositionend", ended, true);
+  };
 }
+if (typeof document !== "undefined") watchCompositions(document);
 
 /** True when a composition is open: `then` is called once it is over and its last letters have been read. */
 export function afterComposition(then: () => void): boolean {
@@ -22,19 +31,20 @@ export function afterComposition(then: () => void): boolean {
     composing = null; // the field went away in the middle of it: no end will come
     return false;
   }
+  const view = at.ownerDocument?.defaultView ?? globalThis; // that window's clock: a hidden tab has slow timers
   // Over: at compositionend or when the field loses the focus. A field taken off the page may say neither.
   let over = false;
   const end = () => {
     if (over) return;
     over = true;
-    clearInterval(watch);
+    view.clearInterval(watch);
     at.removeEventListener("compositionend", end);
     at.removeEventListener("focusout", end);
     if (composing === at) composing = null;
     // a moment later: the editor reads the composed text after compositionend, and it must be queued for saving first
-    setTimeout(then, 80);
+    view.setTimeout(then, 80);
   };
-  const watch = setInterval(() => !at.isConnected && end(), 300);
+  const watch = view.setInterval(() => !at.isConnected && end(), 300);
   at.addEventListener("compositionend", end);
   at.addEventListener("focusout", end);
   return true;
@@ -57,7 +67,9 @@ export function moveCaret(old: string, next: string, pos: number): number {
 
 /** A controlled input or textarea that is about to get `next`: set it now and put the caret back beside its words. */
 export function replaceFocusedText(el: Element | null, old: string, next: string): void {
-  if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) || el !== document.activeElement || el.value !== old || old === next) return;
+  // the field may be in the small window, whose elements are of that window's kinds
+  const view = el?.ownerDocument.defaultView;
+  if (!el || !view || !(el instanceof view.HTMLTextAreaElement || el instanceof view.HTMLInputElement) || el !== el.ownerDocument.activeElement || el.value !== old || old === next) return;
   const [from, to] = [el.selectionStart, el.selectionEnd];
   if (from === null || to === null) return; // a number, date or e-mail field has no caret to move (and throws if asked)
   el.value = next; // React finds the value it was going to set, and leaves the caret where it is put
@@ -93,4 +105,27 @@ export function moveDocPos(old: PMNode, next: PMNode, pos: number): number {
   if (!now.length) return guess;
   const same = before.length === now.length ? now[before.indexOf($pos.start())] : undefined;
   return (same ?? now.reduce((x, y) => (Math.abs(y + offset - guess) < Math.abs(x + offset - guess) ? y : x))) + offset;
+}
+
+/**
+ * `mine` was typed on top of `base` while the text became `theirs` elsewhere (a box that waits for a composed letter
+ * has not taken it yet): what was typed goes into `theirs` beside the words it was typed next to. Where both changed
+ * the same stretch, the other text stays whole and the typed letters are added to it.
+ */
+export function typedOnto(base: string, mine: string, theirs: string): string {
+  if (theirs === base) return mine;
+  const ends = (x: string, y: string) => {
+    let a = 0;
+    while (a < x.length && a < y.length && x[a] === y[a]) a++;
+    let z = 0;
+    while (z < x.length - a && z < y.length - a && x[x.length - 1 - z] === y[y.length - 1 - z]) z++;
+    return { from: a, oldEnd: x.length - z, newEnd: y.length - z };
+  };
+  const typed = ends(base, mine);
+  const other = ends(base, theirs);
+  const clash = typed.from < other.oldEnd && other.from < typed.oldEnd;
+  // text added right where the typing replaces something (´ becomes é) goes before it: `moveCaret` would stay in front of it
+  const from = !clash && other.oldEnd <= typed.from ? typed.from + theirs.length - base.length : moveCaret(base, theirs, typed.from);
+  const to = clash ? from : from + (typed.oldEnd - typed.from);
+  return theirs.slice(0, from) + mine.slice(typed.from, typed.newEnd) + theirs.slice(to);
 }

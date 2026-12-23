@@ -18,7 +18,7 @@ export function ScratchMenu({ label, icon, items, align = "left" }: { label: str
     const pop = root.current?.querySelector<HTMLElement>(".scratch-menu-pop");
     if (!pop) return;
     const { left, right } = pop.getBoundingClientRect();
-    const edge = document.documentElement.clientWidth - 8;
+    const edge = pop.ownerDocument.documentElement.clientWidth - 8; // the small window has a document of its own
     const by = right > edge ? Math.max(edge - right, 8 - left) : left < 8 ? 8 - left : 0;
     if (by) pop.style.translate = `${Math.round(by)}px 0`;
   }, [open]);
@@ -26,9 +26,10 @@ export function ScratchMenu({ label, icon, items, align = "left" }: { label: str
   useEffect(() => {
     if (!open) return;
     const away = (e: PointerEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    document.addEventListener("pointerdown", away);
+    const doc = root.current?.ownerDocument ?? document;
+    doc.addEventListener("pointerdown", away);
     root.current?.querySelector<HTMLElement>('[role="menuitem"]:not([disabled])')?.focus();
-    return () => document.removeEventListener("pointerdown", away);
+    return () => doc.removeEventListener("pointerdown", away);
   }, [open]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -41,7 +42,7 @@ export function ScratchMenu({ label, icon, items, align = "left" }: { label: str
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const all = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])') ?? [])];
-      const at = all.indexOf(document.activeElement as HTMLElement);
+      const at = all.indexOf(root.current?.ownerDocument.activeElement as HTMLElement);
       all[(at + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length]?.focus();
     } else if (e.key === "Tab") setOpen(false);
   };
