@@ -96,7 +96,9 @@ export function UpdateSettings() {
     setChecking(true);
     setError(null);
     try {
-      qc.setQueryData(["update-status"], await api.updateCheck());
+      const looked = await api.updateCheck();
+      await qc.cancelQueries({ queryKey: ["update-status"] }); // an older read must not undo it
+      qc.setQueryData(["update-status"], looked);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not look for updates.");
     } finally {

@@ -302,7 +302,7 @@ def test_nothing_is_fetched_until_asked_and_then_the_news_is_listed(world: World
     updater = world.updater()
     world.publish(
         "Merge: boards open faster",
-        **{"CHANGELOG.md": "# Changelog\n\n- boards open faster\n- first\n"},
+        **{"CHANGELOG.md": "# Changelog\n\n### Faster\n- boards open faster\n- first\n"},
     )
     world.publish("A second change")
 
@@ -311,8 +311,8 @@ def test_nothing_is_fetched_until_asked_and_then_the_news_is_listed(world: World
 
     after = updater.check()
     assert after["new_count"] == 2 and after["check_problem"] is None
-    assert [c["title"] for c in after["changes"]] == ["A second change", "boards open faster"]
-    assert after["notes"] == ["- boards open faster"]
+    assert [c["title"] for c in after["changes"]] == ["A second change", "Boards open faster"]
+    assert after["notes"] == ["Faster", "- boards open faster"]
     assert after["stale"] is False
 
 

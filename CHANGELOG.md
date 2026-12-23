@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, installs, builds, then
+  restarts on the same port and data folder; the page reloads itself. Until the restart the version you use keeps running; if a step
+  fails, or the new one does not start and your data was not changed, you are back on the version you had. Changed files in the app
+  folder stop it; nothing is stashed or thrown away. After an update the app runs in the background: stop it with `ppos stop`.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first.
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

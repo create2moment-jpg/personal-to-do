@@ -241,8 +241,9 @@ class Updater:
         for line in text.splitlines() if code == 0 else []:
             parts = line.split("\x1f", 2)
             if len(parts) == 3:
+                title = parts[2].removeprefix("Merge: ")
                 out.append(
-                    {"id": parts[0], "date": parts[1], "title": parts[2].removeprefix("Merge: ")}
+                    {"id": parts[0], "date": parts[1], "title": title[:1].upper() + title[1:]}
                 )
         return out
 
@@ -252,7 +253,8 @@ class Updater:
         if code != 0:
             return []
         added = [x[1:] for x in text.splitlines() if x.startswith("+") and not x.startswith("+++")]
-        return [x for x in added if x.strip()][:MAX_NOTES]
+        # headings without their Markdown marks
+        return [x.lstrip("# ") if x.startswith("#") else x for x in added if x.strip()][:MAX_NOTES]
 
     def check(self) -> dict[str, Any]:
         """Ask for what is new (the only place that goes to the network), then :meth:`status`."""
