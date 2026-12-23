@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
-import { captionFor, checkPicture, clipboardPictures, explainUnsupported, imageFiles, pickPictures, unsupportedImages } from "../lib/noteImages";
+import { captionFor, checkPicture, clipboardPictures, explainUnsupported, imageFiles, isSvg, pickPictures, unsupportedImages } from "../lib/noteImages";
 import { randomId } from "../lib/noteSaver";
 import { pictureMarkdown } from "../lib/pictureText";
 import { boardTarget, lastNote, offerPictures, PICTURES_EVENT, type PictureTarget, preselect, rememberChoice } from "../lib/pictureTarget";
@@ -44,29 +44,46 @@ export function ShotHost({ view }: { view: ViewId }) {
       const odd = unsupportedImages(e.clipboardData);
       if (!pictures.length && !odd.length) return;
       const { view: here, open: shown } = now.current;
+      // left to whoever has the focus; if nothing takes it (a pad, a field, Quick capture), it is still said
+      const unless = () => void (odd.length && !pictures.length && !e.clipboardData?.getData("text/plain") && setTimeout(() => !e.defaultPrevented && explainUnsupported(odd), 0));
       if (!shown) {
         const target = e.target instanceof Element ? e.target : null;
-        if (NEVER.includes(here) || target?.closest(".scratch-panel")) return;
+        if (NEVER.includes(here) || target?.closest(".scratch-panel")) return unless();
         if (isTypingTarget(e.target)) {
+          unless();
           // a field that takes no pictures (a title, a note on a board): say so; editors that do take them stop the paste
-          if (target?.matches("input, textarea") && !target.closest('[aria-label="Quick capture"]') && !e.clipboardData?.getData("text/plain"))
+          if (pictures.length && target?.matches("input, textarea") && !target.closest('[aria-label="Quick capture"]') && !e.clipboardData?.getData("text/plain"))
             setTimeout(() => !e.defaultPrevented && toast("A picture can’t go into this field", { description: "Click outside it and paste again to choose where it goes." }), 0);
           return;
         }
         const dialog = document.querySelector('[role="dialog"]');
-        if (dialog && dialog.getAttribute("aria-label") !== "Quick capture") return;
+        if (dialog && dialog.getAttribute("aria-label") !== "Quick capture") return unless();
         if (!dialog && document.querySelector(".board-stage")) return; // on an open board it goes straight onto it
       }
       e.preventDefault();
       e.stopImmediatePropagation();
       if (pictures.length) add(pictures);
-      else explainUnsupported(odd);
+      if (odd.length) explainUnsupported(odd); // a mixed paste: the ones left out are named too
     };
+    // a file dropped where nothing takes it would be opened by the browser in place of the app
+    const files = (e: DragEvent) => !e.defaultPrevented && !!e.dataTransfer?.types.includes("Files") && !(e.target instanceof HTMLInputElement && e.target.type === "file");
+    const onDragOver = (e: DragEvent) => void (files(e) && e.preventDefault());
+    const onDrop = (e: DragEvent) => {
+      if (!files(e)) return;
+      e.preventDefault();
+      const odd = [...e.dataTransfer!.files].filter((f) => isSvg(f));
+      if (odd.length) explainUnsupported(odd);
+      else toast.warning("Nothing was added", { description: "A file can’t be dropped here. Drop it into a note’s text or onto a board." });
+    };
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("drop", onDrop);
     window.addEventListener(PICTURES_EVENT, onOffer);
     window.addEventListener("paste", onPaste, true);
     return () => {
       window.removeEventListener(PICTURES_EVENT, onOffer);
       window.removeEventListener("paste", onPaste, true);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("drop", onDrop);
     };
   }, []);
 

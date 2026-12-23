@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed
+
+- An SVG pasted, dropped or picked into a note is kept as a file and said so (it was added without a
+  word); it is never shown or opened in the app. Where no file can be kept (boards, pads, a mixed
+  paste outside a note) the reason is said, and a file dropped on nothing no longer makes the browser
+  open it in place of the app.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
