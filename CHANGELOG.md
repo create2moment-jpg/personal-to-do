@@ -40,6 +40,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A very long paragraph of task links is saved quickly.
 - Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
 
+### Fixed: a smart drawing suggestion that sometimes did not come
+
+- After a move that was let go very quickly, mostly on a busy or slow computer, nothing was suggested. It now comes every time.
+
+### Fixed: the first letters typed after a click could land at the start of the note
+
+- Click into a note that did not have the cursor, at the place where the cursor last was (often the end, after the note was changed
+  in another window), and type at once: the first letters went to the **start** of the note. They now go where you clicked. Nothing
+  was removed: if you miss the first letters of a word, look at the top of the note or in its History.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
