@@ -2,19 +2,16 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import AsyncIterator, Generator
 from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Request
-from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ppos.application.ask import Event
 from ppos.application.ask_steps import MAX_APPLY, Step
 from ppos_api.deps import ContainerDep
+from ppos_api.streaming import ndjson
 
 router = APIRouter(prefix="/api/ask", tags=["ask"])
 
@@ -87,27 +84,6 @@ class ChoicesOut(BaseModel):
     notes: list[NoteChoice]
 
 
-def _stream(request: Request, events: Generator[Event]) -> StreamingResponse:
-    """One JSON object a line, as things happen. A reader that stops also stops the work: the
-    model call under way ends by itself, and nothing more is asked or looked up."""
-
-    async def lines() -> AsyncIterator[bytes]:
-        try:
-            # asked before and after each step: behind the app's middleware a stream that nobody
-            # reads is not cancelled by itself, and would go on calling the model
-            while not await request.is_disconnected():
-                e = await run_in_threadpool(next, events, None)
-                if e is None or await request.is_disconnected():
-                    break
-                yield (json.dumps(e, default=str) + "\n").encode()
-        finally:
-            events.close()
-
-    return StreamingResponse(
-        lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}
-    )
-
-
 @router.get("/status", response_model=AskStatusOut)
 def status(c: ContainerDep) -> AskStatusOut:
     on, why = c.ask.status()
@@ -116,12 +92,12 @@ def status(c: ContainerDep) -> AskStatusOut:
 
 @router.post("/question")
 def question(body: QuestionIn, request: Request, c: ContainerDep) -> StreamingResponse:
-    return _stream(request, c.ask.ask(body.question))
+    return ndjson(request, c.ask.ask(body.question))
 
 
 @router.post("/prepare")
 def prepare(body: PrepareIn, request: Request, c: ContainerDep) -> StreamingResponse:
-    return _stream(request, c.ask.prepare(body.job, body.meeting_id, body.note_ids))
+    return ndjson(request, c.ask.prepare(body.job, body.meeting_id, body.note_ids))
 
 
 @router.post("/choices", response_model=ChoicesOut)

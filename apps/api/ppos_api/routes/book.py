@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ppos.domain.book import Book, BookNode, NodeKind, PromptVersion, VersionSource
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
+from ppos_api.streaming import ndjson
 
 router = APIRouter(tags=["prompt-book"])
 
@@ -313,17 +312,12 @@ def improve(node_id: str, body: ImproveIn, c: ContainerDep) -> dict[str, object]
 
 
 @router.post("/api/book-nodes/{node_id}/improve/stream")
-def improve_stream(node_id: str, body: ImproveIn, c: ContainerDep) -> StreamingResponse:
+def improve_stream(
+    node_id: str, body: ImproveIn, request: Request, c: ContainerDep
+) -> StreamingResponse:
     """Newline-delimited JSON: ``delta`` events while the model writes, then ``done``."""
     events = c.book.improve_stream(node_id, body.style, body.body)  # validates before streaming
-
-    def lines() -> Iterator[bytes]:
-        for e in events:
-            yield (json.dumps(e) + "\n").encode()
-
-    return StreamingResponse(
-        lines(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"}
-    )
+    return ndjson(request, events)
 
 
 class ExplainIn(BaseModel):

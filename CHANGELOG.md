@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Stop on "Improve" stops the model
+
+- Leaving or stopping while a prompt was being improved did not reach the model: it went on writing to the end and a suggestion was
+  stored that nobody had waited for. It stops now, and nothing is stored.
+
 ### Added: ask in your own words, and let it prepare steps (local model only)
 
 - **Ask and prepare** on the Assistant page (and `ask …` in Ctrl+K): the local model looks things up itself (search, tasks, a note, a
