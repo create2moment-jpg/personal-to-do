@@ -10,6 +10,7 @@ import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor } from "../components/NoteTags";
+import { NoteTemplatePicker } from "../components/NoteTemplatePicker";
 import { filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -1120,6 +1121,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             ))}
           </div>
         )}
+        <NoteTemplatePicker editor={editor} note={note} title={title ?? note.title} />
         <NoteEmbeds
           editor={editor}
           selfId={note.id}

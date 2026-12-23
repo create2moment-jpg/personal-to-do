@@ -67,6 +67,12 @@ class ContentMoved:
 
 
 @dataclass
+class ContentAdded:
+    target: Note
+    undo: ContentUndo
+
+
+@dataclass
 class _Texts:
     piece: str
     left: str | None
@@ -153,6 +159,28 @@ class NoteContentService:
                     "links_locked": out.links_locked, "request": m.key, "undo": asdict(undo),
                 },
             )  # fmt: skip
+            uow.commit()
+            return out
+
+    def add(self, target_id: str, target_rev: int, piece: str, key: str = "") -> ContentAdded:
+        """Text from outside any note (the Scratchpad) goes at the end of one, with the same
+        check of the revision, a version of what was there, and the same Undo as a move."""
+        if not piece.strip():
+            raise ValidationError("there is nothing to add")
+        with self._uow() as uow:
+            was = key and uow.audit.request_details("note", target_id, "add_text", key)
+            if was:
+                undo = ContentUndo(target=Step(**was["undo"]["target"]), key=key)
+                return ContentAdded(self._notes.get(target_id), undo)
+            target = self._at(uow, target_id, target_rev)
+            body = insert(target.body, piece)
+            version = self._notes.rewrite_in(uow, target, body, "added text here")
+            out = ContentAdded(
+                target, ContentUndo(target=Step(target.id, target.rev, version), key=key)
+            )
+            uow.audit.record(
+                "note", target.id, "add_text", details={"request": key, "undo": asdict(out.undo)}
+            )
             uow.commit()
             return out
 

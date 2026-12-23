@@ -90,6 +90,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - New backups hold none of it. **Backups made before you locked something still hold its text;** none is deleted. Delete them yourself if
   that matters to you.
 
+### Added: small daily helps in notes
+
+- **Copy a code block:** a button in its corner on hover or keyboard focus, always there on touch, also in embedded and read-only
+- **Insert a template here:** "Template" in the `/` menu puts one in at the cursor, with {{date}}, {{time}}, {{weekday}} and {{title}} filled in. One Undo takes it out; nothing is replaced.
+- **Scratchpad into a note:** "Add to an existing note" puts the pad's text (or the selected part) at the end of the note you pick. The pad stays as it is, and the message offers Undo.
+- **Decision callout:** "Decision" in the `/` menu (`> [!decision]`), with a calm teal look in light and dark. In the file and in exports it is plain Markdown.
+  notes. It copies exactly the block's text.
+- **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
+  what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
