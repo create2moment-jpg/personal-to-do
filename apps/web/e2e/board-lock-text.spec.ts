@@ -231,7 +231,8 @@ test("adding a card while saves fail does not drop what was typed on a locked bo
   await type(page, "SECRET before a card");
   await away(page);
   await expect(page.getByText("Board not saved")).toBeVisible();
-  await page.getByRole("button", { name: "Card", exact: true }).click();
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Card" }).click();
   await page.getByRole("dialog", { name: "Add a card" }).locator("button").first().click();
   await page.waitForTimeout(1500);
   await expect(page.locator('[data-item="a"]')).toContainText("SECRET before a card");
