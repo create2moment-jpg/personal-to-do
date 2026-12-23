@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: changing the days of a series threw away what you had written on coming meetings
+
+- A coming meeting with text in its notes box, a rating or a status now stays on its old day when the series moves, and the
+  message says how many stayed. Meetings already removed this way are not brought back.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

@@ -162,7 +162,7 @@ def edit_series_plan(series_key: str, body: SeriesPlanPatch, c: ContainerDep) ->
     if body.recurrence is not None:
         changes["recurrence"] = Recurrence(**body.recurrence.model_dump())
     s = c.meetings.edit_series(series_key, changes)
-    return {"series_key": s.series_key, "cadence": s.cadence, "title": s.title}
+    return {"series_key": s.series_key, "cadence": s.cadence, "title": s.title, "kept": s.kept}
 
 
 @router.delete("/api/meeting-series/{series_key}", status_code=status.HTTP_200_OK)
