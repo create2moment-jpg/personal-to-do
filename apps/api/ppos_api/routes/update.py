@@ -35,6 +35,8 @@ class UpdateStatusOut(BaseModel):
     folder: str
     problem: str | None = None  # why this folder cannot be updated from here
     changed_files: list[str]
+    source: str = ""  # where new versions come from, without user name or password
+    new_source: bool = False  # not where the last update came from: ask first
     new_count: int
     changes: list[UpdateChangeOut]
     notes: list[str]
@@ -60,6 +62,7 @@ class UpdateJobOut(BaseModel):
 
 class UpdateRunIn(BaseModel):
     confirm: bool
+    source: str | None = None  # the new address the person agreed to
 
 
 def _local(request: Request) -> Updater:
@@ -111,4 +114,6 @@ def run(body: UpdateRunIn, request: Request) -> dict[str, Any]:
     if not getattr(request.app.state, "served_by_cli", False):
         raise HTTPException(409, "Start the app with ppos to update it from here.")
     settings = request.app.state.workspace.settings
-    return updater.start(host=settings.host, port=settings.port, server_pid=os.getpid())
+    return updater.start(
+        host=settings.host, port=settings.port, server_pid=os.getpid(), source=body.source
+    )

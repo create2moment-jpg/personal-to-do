@@ -8,22 +8,25 @@ They work from any directory and only touch this checkout and your data folder.
 | `serve.sh` | **The one you want.** Sets up the Python environment and web dependencies if missing, rebuilds the web app if the source changed, upgrades the database if needed (a backup is written first), then starts the app and opens your browser. If it is already running, it just opens the browser. |
 | `refresh.sh` | **Everything in one:** repairs the `ppos` command, gets the latest version, stops the running app, builds, upgrades the database, starts again. Uses port 9876 the first time and remembers it; `--port N` changes it. If another program has the port, the next free one is taken. |
 | `install-shell.sh` | Adds a `ppos` command to `~/.zshrc` (or `~/.bashrc`). Run it once. |
-| `update.sh` | `git pull`, then dependencies, build and database upgrade. **Settings → About → Updates** uses the same script, one step at a time (`--step get\|deps\|build\|migrate`), while the app keeps running. |
-| `build.sh` | Rebuild the web app now. |
-| `setup.sh` | First-time setup without starting the app. |
-| `stop.sh` | Stop the running server (only a Personal OS process on that port). |
-| `migrate.sh` | Show and apply database upgrades. |
-| `backup.sh`, `doctor.sh`, `import.sh` | Shortcuts for `ppos backup`, `ppos doctor`, `ppos import`. |
-| `demo.sh` | The app with made-up demo data in `~/PersonalProductivityDemo`, on port 8766. |
+| `update.sh` | `git pull`, then dependencies, build and database upgrade. **Settings → About → Updates**: **Check for updates** (nothing is looked up before you press it), then **Update now**.
 
-## Updating from the app
+Updating runs the code from the address `origin` names, with your rights: whoever can push to its `main` decides what runs.
 
-**Settings → About → Updates**: **Check for updates** (nothing is looked up before you press it), then **Update now**. It saves your
-open text, backs up (`backup.sh`), runs the `update.sh` steps, stops the server, prepares the data, swaps in the new build and starts
-`serve.sh` again with the same port, address and data folder. The new server runs in the background: `ppos stop` ends it. Its output
-and the update's are in `<data folder>/cache/update/`. It needs a git copy on `main` with no changed files, on macOS or Linux, in a
-browser on the same computer. A private repository must be readable without typing a password (`git fetch` in the folder). It does not start with less than 500 MB free for the app folder, plus the room a
-backup needs where backups go.
+1. It saves your open text and backs up (`backup.sh`; a second try keeps the same backup while nothing changed, and no old
+   backup is deleted).
+2. It fetches `origin`'s `main` and builds that commit in a folder of its own (`git worktree`, in `<data folder>/cache/update/`),
+   with its own web packages, and its own Python environment when the Python packages changed. The app folder stays as it is.
+3. It stops the server, moves the app folder forward to exactly that commit (`merge --ff-only`, git hooks off), installs changed
+   Python packages into `.venv`, prepares the data, swaps in the build and starts `serve.sh` with the same port, address and data folder.
+
+It does not move the folder when a tracked file was changed, a commit was made meanwhile, or a file of yours (ignored ones too) is
+where the new version writes. If the new version cannot be installed or does not start and the data was not changed, code, build and
+packages go back (`read-tree -m` and `update-ref`, which refuse to overwrite anything); if the packages cannot be installed again,
+run `commands/update.sh`. The new server runs in the background: `ppos stop` ends it. Logs are in `<data folder>/cache/update/`.
+If it was cut off, the page offers **Finish the update**; `ppos serve` or `ppos refresh` in a terminal work too.
+
+It runs with the lock closed too (nothing locked is read in clear text). It needs a git copy on `main`, macOS or Linux, a browser on
+the same computer, `origin` readable without typing a password, and 500 MB free in the data folder plus the room of a backup.
 
 Every script accepts `--data-dir DIR`. Without it they use `$PPOS_LOCAL_DATA_DIR`, else `~/PersonalProductivityData`.
 

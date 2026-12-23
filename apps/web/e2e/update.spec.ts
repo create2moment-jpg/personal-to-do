@@ -59,7 +59,7 @@ test("looks only when asked, then lists what is new", async ({ page }) => {
   const fake = await fakeServer(page);
   await page.goto("/#/settings/about");
   await expect(section(page).getByRole("status")).toContainText("until you press Check for updates");
-  await expect(page.locator('[data-setting="about-version"]')).toContainText("version 1234567 from ");
+  await expect(page.locator('[data-row-id="about-version"]')).toContainText("version 1234567 from ");
   await expect(section(page).getByRole("button", { name: "Update now" })).toHaveCount(0);
   expect(fake.posts).toEqual([]);
 
@@ -116,6 +116,25 @@ test("a failure says what happened and what to type", async ({ page }) => {
   await expect(section(page).getByRole("alert")).toContainText("keeps running");
   await expect(section(page)).toContainText("commands/serve.sh");
   await expect(section(page).getByRole("button", { name: "Update now" })).toBeVisible();
+});
+
+test("a folder ahead of the server offers to finish, and a new address is asked about", async ({ page }) => {
+  const fake = await fakeServer(page, 0);
+  let extra: Record<string, unknown> = { stale: true };
+  await page.route("**/api/update/status", (route) => route.fulfill({ json: { ...status(fake), source: "https://example.invalid/app.git", ...extra } }));
+  let sent: unknown = null;
+  await page.route("**/api/update/run", (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: job("running", 1) });
+  });
+  await page.goto("/#/settings/about");
+  await expect(section(page)).toContainText("Updating runs the code from there with your rights");
+  await expect(section(page).getByRole("button", { name: "Finish the update" })).toBeVisible();
+  extra = { stale: true, new_source: true };
+  await page.reload();
+  await expect(section(page)).toContainText("another address than last time: https://example.invalid/app.git");
+  await section(page).getByRole("button", { name: "Yes, update from there" }).click();
+  await expect.poll(() => sent).toEqual({ confirm: true, source: "https://example.invalid/app.git" });
 });
 
 test("does not start while text cannot be saved", async ({ page, request }) => {

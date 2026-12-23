@@ -1,17 +1,20 @@
 """The update itself (B-111), run as its own process: ``python -m ppos.infrastructure.update_job``.
 
-It only orders the steps; the work is done by the scripts in ``commands/``, taken from the folder as
-it is at that moment (so after the download, the new version's). Everything this process needs is
-imported at its start: the folder changes under it.
+It only orders the steps; the work is done by the scripts in ``commands/``. Everything this process
+needs is imported at its start: the folder changes under it.
 
-Order: check, back up, download, install, build beside the running app. Only then is the server
-stopped, the data prepared, the new build swapped in and the new server started. Whatever fails
-before the data changed puts the folder back on the previous version. The database is never taken
-back.
+Order: check, back up, download, then install and build the new version in a folder of its own
+(``git worktree``, under the data folder's cache), while the app folder stays as it is. Only then is
+the server stopped, the app folder moved forward to exactly the built commit (``merge --ff-only``),
+its packages installed, the data prepared, the build swapped in and the new server started. If that
+goes wrong before the data changed, the previous code and build come back, in a way that cannot
+overwrite a file of the person's or drop a commit; when that is not certain, nothing is moved and
+the page says what to do. The database is never taken back.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -28,19 +31,44 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from ppos.infrastructure.backup import carried_files
 from ppos.infrastructure.updater import (
-    MAIN_BRANCH,
-    build_id,
-    changed_files,
+    FETCH,
+    UPSTREAM,
     git,
     git_env,
     read_json,
+    switch_problem,
     write_json,
 )
 
 STEP_SECONDS = 1800.0
 STOP_SECONDS = 45.0
 START_SECONDS = float(os.environ.get("PPOS_UPDATE_START_SECONDS", "150"))
+# when one of these differs, the Python packages have to be installed
+PYTHON_FILES = ("requirements-dev.lock", "pyproject.toml")
+
+
+def data_fingerprint(data: Path) -> str:
+    """Changes when something a backup carries changed: every row of the database, and the name,
+    size and time of each file."""
+    seen = hashlib.sha256()
+    db = data / "db" / "ppos.sqlite3"
+    if db.is_file():
+        with closing(sqlite3.connect(db, timeout=30)) as conn:
+            tables = conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY 1")
+            for (table,) in tables.fetchall():
+                seen.update(f"\0{table}".encode())
+                name = table.replace('"', '""')
+                for row in conn.execute(f'SELECT * FROM "{name}"'):
+                    seen.update(repr(row).encode("utf-8", errors="replace"))
+    for path in carried_files(data):
+        name = path.relative_to(data).as_posix()
+        if name == "config/server.json" or name.startswith("logs/"):
+            continue  # written by every start
+        stat = path.stat()
+        seen.update(f"\0{name} {stat.st_size} {stat.st_mtime_ns}".encode())
+    return seen.hexdigest()
 
 
 class StepError(Exception):
@@ -57,6 +85,13 @@ class Job:
         self.state_dir = self.data / "cache" / "update"
         self.state = read_json(self.state_dir / "state.json")
         self.web = self.root / "apps" / "web"
+        self.base = str(spec.get("base") or "")
+        self.source = str(spec.get("source") or "")
+        self.finish = bool(spec.get("finish"))
+        self.old = ""  # the commit the app folder holds at the start
+        self.target = ""  # the commit that gets built, and then moved to
+        self.tree: Path | None = None
+        self.moved = False  # did this job move the app folder
 
     # ------------------------------------------------------------------ telling
 
@@ -74,15 +109,17 @@ class Job:
 
     # ------------------------------------------------------------------ doing
 
-    def script(self, *args: str) -> str:
-        """Run one of commands/*.sh; its output goes to the log and is returned."""
-        cmd = ["bash", str(self.root / "commands" / args[0]), *args[1:]]
+    def script(self, *args: str, at: Path | None = None) -> str:
+        """Run one of commands/*.sh of the app folder (or of the new version's folder ``at``);
+        its output goes to the log and is returned."""
+        at = at or self.root
+        cmd = ["bash", str(at / "commands" / args[0]), *args[1:]]
         cmd += ["--data-dir", str(self.data)]
         log = self.state_dir / "step.log"
         with log.open("wb") as out:
             proc = subprocess.Popen(  # noqa: S603 - our own scripts, fixed arguments
                 cmd,
-                cwd=self.root,
+                cwd=at,
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
@@ -212,44 +249,119 @@ class Job:
             shutil.rmtree(live, ignore_errors=True)
             old.rename(live)
 
-    def go_back(self, old: str) -> bool:
-        """Put the folder on the version it had. Only forwards-and-back over published commits:
-        refused by git when it would touch a changed file, so nothing of the person's is lost."""
-        if build_id(self.root) == old:
+    # ------------------------------------------------------------------ the folder
+
+    def rev(self, name: str) -> str:
+        code, out = git(self.root, "rev-parse", "--verify", f"{name}^{{commit}}")
+        return out if code == 0 else ""
+
+    def python_changed(self) -> bool:
+        base = self.base or self.old
+        code, _ = git(self.root, "diff", "--quiet", base, self.target, "--", *PYTHON_FILES)
+        return code != 0
+
+    def install_python(self) -> None:
+        """Into the app's own environment, whatever the file times say."""
+        (self.root / ".venv" / ".ppos-deps-stamp").unlink(missing_ok=True)
+        self.script("update.sh", "--step", "python")
+
+    def remove_tree(self) -> None:
+        """Remove the folder a job built in: only one that a job made, under its own name."""
+        note = self.state_dir / "tree.json"
+        path = Path(str(read_json(note).get("path") or ""))
+        if path.name.startswith("tree-") and path.parent.resolve() == self.state_dir.resolve():
+            git(self.root, "worktree", "remove", "--force", str(path), timeout=300)
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path, ignore_errors=True)  # its making was cut off
+        note.unlink(missing_ok=True)
+
+    def make_tree(self) -> None:
+        self.tree = self.state_dir / f"tree-{self.state['id']}"
+        write_json(self.state_dir / "tree.json", {"path": str(self.tree)})
+        code, said = git(
+            self.root, "worktree", "add", "--detach", str(self.tree), self.target, timeout=600
+        )
+        if code != 0:
+            raise StepError(said)
+
+    def code_back(self) -> bool:
+        """Move the app folder from the new version to the one it had. ``read-tree -m`` refuses to
+        write over anything that differs, and ``main`` moves only if it is still exactly where this
+        job put it, so no file of the person's and no commit can be lost. False: left as it is."""
+        if not self.moved:
             return True
-        if changed_files(self.root):
+        try:
+            if switch_problem(self.root, self.target, self.old):
+                return False
+        except Exception as exc:  # not certain is not at all
+            print(exc, flush=True)
             return False
-        code, said = git(self.root, "reset", "--keep", old, timeout=120)
+        git(self.root, "update-index", "-q", "--refresh", timeout=120)
+        code, said = git(self.root, "read-tree", "-m", "-u", self.target, self.old, timeout=300)
         if code != 0:
             print(said, flush=True)
             return False
-        self.say(f"the app folder is back on the previous version ({old})")
-        try:
-            self.script("update.sh", "--step", "deps")  # the parts the previous version needs
-        except StepError:
-            self.say("the previous parts could not all be installed again")
-        index = self.web / "dist" / "index.html"
-        if index.is_file():
-            os.utime(index)  # it was built from these files: no need to build again
+        ref = "refs/heads/main"
+        code, said = git(self.root, "update-ref", ref, self.old, self.target)
+        if code != 0:
+            print(said, flush=True)
+            git(self.root, "read-tree", "-m", "-u", self.old, self.target, timeout=300)
+            return False
+        self.moved = False
+        self.say(f"the app folder is back on the previous version ({self.old[:10]})")
         return True
 
     # ------------------------------------------------------------------ the order
 
     def check(self) -> None:
-        code, branch = git(self.root, "rev-parse", "--abbrev-ref", "HEAD")
-        if code != 0 or branch != MAIN_BRANCH:
-            raise StepError(f"The app folder is not on “{MAIN_BRANCH}”. Nothing was changed.")
-        changed = changed_files(self.root)
-        if changed:
-            raise StepError(
-                "These files in the app folder were changed, so nothing was updated: "
-                + ", ".join(changed[:10])
-            )
+        self.old = self.rev("HEAD")
+        if problem := switch_problem(self.root, self.old, self.old):
+            raise StepError(problem)
+        self.remove_tree()  # left by an update that was cut off
+
+    def backup(self) -> None:
+        note = self.state_dir / "backup.json"
+        seen, last = data_fingerprint(self.data), read_json(note)
+        path = str(last.get("path") or "")
+        if last.get("data") == seen and path and Path(path).is_file():
+            self.say(f"nothing changed since the last backup: {path}")
+            self.state["backup"] = path
+            return
+        said = self.script("backup.sh", "--label", "before-update")
+        found = re.search(r"backup written: (.+?) \(\d+ files", said)
+        self.state["backup"] = found.group(1) if found else None
+        write_json(note, {"data": seen, "path": self.state["backup"]})
+
+    def download(self) -> None:
+        if self.finish:  # what is missing is in the folder already
+            self.target = self.old
+        else:
+            code, said = git(self.root, *FETCH, timeout=300)
+            if code != 0:
+                print(said, flush=True)
+                raise StepError(said)
+            self.target = self.rev(UPSTREAM)
+            code, _ = git(self.root, "merge-base", "--is-ancestor", self.old, self.target)
+            if code != 0:
+                raise StepError("The published version does not follow on from this one.")
+        if problem := switch_problem(self.root, self.old, self.target):
+            self.state["told"] = problem
+            raise StepError(problem)
+        self.make_tree()
+        self.state["to_build"] = self.target[:10]
+
+    def build(self) -> None:
+        assert self.tree is not None
+        self.script("update.sh", "--step", "build", at=self.tree)
+        new = self.web / "dist.next"
+        shutil.rmtree(new, ignore_errors=True)
+        shutil.copytree(self.tree / "apps" / "web" / "dist.next", new)
+        self.remove_tree()  # the build was all it is for
 
     def run(self) -> None:
-        old = build_id(self.root)
         step = "check"
         reasons = {
+            "check": "The app folder could not be read.",
             "backup": "Your data could not be backed up (is the disk full?), so nothing was done.",
             "download": "The new version could not be downloaded. Check the internet and your "
             "access, then try again.",
@@ -264,34 +376,62 @@ class Job:
                 if step == "check":
                     self.check()
                 elif step == "backup":
-                    said = self.script("backup.sh", "--label", "before-update")
-                    found = re.search(r"backup written: (.+?) \(\d+ files", said)
-                    self.state["backup"] = found.group(1) if found else None
+                    self.backup()
                 elif step == "download":
-                    self.script("update.sh", "--step", "get")
-                    self.state["to_build"] = build_id(self.root)
+                    self.download()
+                elif step == "deps":
+                    if self.python_changed():  # tried in the new folder first
+                        self.script("update.sh", "--step", "deps", at=self.tree)
                 else:
-                    self.script("update.sh", "--step", step)
+                    self.build()
                 self.mark(step, "done")
-        except Exception as exc:  # the running server was not touched
-            reason = str(exc) if step == "check" else reasons[step]
-            back = self.go_back(old)
+            step = "stop"
+            if problem := switch_problem(self.root, self.old, self.target):
+                self.state["told"] = problem
+                raise StepError(problem)
+        except Exception as exc:  # neither the app folder nor the running server was touched
+            print(exc, flush=True)
+            told = self.state.pop("told", None) or (str(exc) if step == "check" else None)
+            self.remove_tree()
             shutil.rmtree(self.web / "dist.next", ignore_errors=True)
             keeps = " The version you are using keeps running."
-            if not back:
-                keeps += " The app folder already holds the new version; see the output."
-            self.fail(step, reason + keeps)
+            self.fail(step, (told or reasons.get(step, "The update could not go on.")) + keeps)
             return
-        self.switch(old)
+        self.switch()
 
-    def switch(self, old: str) -> None:
-        """Stop, prepare the data, swap, start. The only part during which the app is away."""
+    def switch(self) -> None:
+        """Stop, move the folder, prepare the data, swap, start: the only part during which the
+        app is away."""
         before = self.schema()
         step = "stop"
+        python = False
         try:
             self.mark(step, "now")
             self.say(step)
             self.stop_server()
+            self.mark(step, "done")
+            step = "switch"
+            self.mark(step, "now")
+            self.say(step)
+            python = self.python_changed()
+            if problem := switch_problem(self.root, self.old, self.target):
+                self.state["told"] = problem
+                raise StepError(problem)
+            if self.target != self.old:
+                code, said = git(
+                    self.root,
+                    "merge",
+                    "--ff-only",
+                    "--no-overwrite-ignore",
+                    "--quiet",
+                    self.target,
+                    timeout=600,
+                )
+                if code != 0:
+                    raise StepError(said)
+                self.moved = True
+            if python:
+                self.install_python()
             self.mark(step, "done")
             step = "migrate"
             self.mark(step, "now")
@@ -302,27 +442,33 @@ class Job:
             self.mark(step, "now")
             self.say(step)
             self.swap_web()
+            os.utime(self.web / "dist" / "index.html")  # newer than the files just moved to
             if not self.start_server():
                 raise StepError("The new version did not start.")
             self.mark(step, "done")
             shutil.rmtree(self.web / "dist.old", ignore_errors=True)
+            if self.source:
+                write_json(self.state_dir / "origin.json", {"address": self.source})
             self.state["status"] = "done"
             self.save()
             self.say("done")
         except Exception as exc:
             print(exc, flush=True)
-            self.recover(step, old, before)
+            self.recover(step, before, python)
 
-    def recover(self, step: str, old: str, before: tuple[int, int]) -> None:
+    def recover(self, step: str, before: tuple[int, int], python: bool) -> None:
         if step == "stop" and self.alive(self.server_pid):
-            self.go_back(old)
             self.fail(step, "The running version could not be stopped. It keeps running.")
             return
-        what = {
-            "stop": "The update stopped half way.",
-            "migrate": "Your data could not be prepared for the new version.",
-            "start": "The new version did not start.",
-        }[step]
+        what = (
+            self.state.pop("told", None)
+            or {
+                "stop": "The update stopped half way.",
+                "switch": "The new version could not be put in place.",
+                "migrate": "Your data could not be prepared for the new version.",
+                "start": "The new version did not start.",
+            }[step]
+        )
         start = shlex.join(
             ["bash", str(self.root / "commands" / "serve.sh"), *self.serve_args()[:-1]]
         )
@@ -338,15 +484,35 @@ class Job:
                 start,
             )
             return
-        moved = build_id(self.root) != old
+        shutil.rmtree(self.web / "dist.next", ignore_errors=True)
         self.unswap_web()
-        if self.go_back(old):
-            self.say("starting the version you had")
-            if self.start_server():
-                told = "The version you had is running again." if moved else "It was started again."
-                self.fail(step, f"{what} {told} Your data was not changed.")
-                return
-        self.fail(step, f"{what} Start the app again in a terminal:", start)
+        moved = self.moved
+        if self.finish or not self.code_back():
+            self.fail(
+                step,
+                f"{what} The app folder holds the new version and was left as it is. Your data was "
+                "not changed. Start the app in a terminal:",
+                start,
+            )
+            return
+        parts = ""
+        if moved and python:
+            try:
+                self.install_python()
+            except StepError:
+                parts = (
+                    " The previous packages could not all be installed again; if the app does "
+                    "not start, run commands/update.sh in the app folder."
+                )
+        index = self.web / "dist" / "index.html"
+        if index.is_file():
+            os.utime(index)  # it was built from these files: no need to build again
+        self.say("starting the version you had")
+        if self.start_server():
+            told = "The version you had is running again." if moved else "It was started again."
+            self.fail(step, f"{what} {told} Your data was not changed.{parts}")
+            return
+        self.fail(step, f"{what} Start the app again in a terminal:{parts}", start)
 
     def fail(self, step: str, message: str, command: str | None = None) -> None:
         self.mark(step, "failed")

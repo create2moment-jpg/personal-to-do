@@ -1,8 +1,9 @@
 """Updating from Settings (B-111): what this folder holds, what is new, and starting the update.
 
 git runs only here and in ``update_job.py``: fixed argument lists (nothing a person typed), no
-shell, no prompts, a time limit on every call. ``git fetch`` happens only in
-:meth:`Updater.check`, which runs only when somebody asks for it.
+shell, no prompts, no hooks, a time limit on every call. Only ``main`` of ``origin`` is followed.
+``git fetch`` happens here only in :meth:`Updater.check`, which runs only when somebody asks for it
+(and in the job, after Update now).
 """
 
 from __future__ import annotations
@@ -24,8 +25,10 @@ from ppos.infrastructure.disk_space import MB, shown_size
 from ppos.shared.errors import ConflictError
 
 MAIN_BRANCH = "main"
-# Free space wanted in the app folder: for the download, what it installs and a second build.
-ROOM_FOR_APP = 500 * MB
+UPSTREAM = f"refs/remotes/origin/{MAIN_BRANCH}"  # never whatever upstream happens to be set
+FETCH = ("fetch", "--quiet", "origin", f"+refs/heads/{MAIN_BRANCH}:{UPSTREAM}")
+# Free space wanted where the new version is built: its files, what it installs and the build.
+ROOM_FOR_BUILD = 500 * MB
 MAX_CHANGES = 50
 MAX_NOTES = 80
 LOG_LINES = 200
@@ -36,6 +39,7 @@ STEPS: tuple[tuple[str, str], ...] = (
     ("deps", "Installing what it needs"),
     ("build", "Building the app"),
     ("stop", "Stopping the running version"),
+    ("switch", "Putting the new version in place"),
     ("migrate", "Preparing your data"),
     ("start", "Starting the new version"),
 )
@@ -59,7 +63,7 @@ def git(root: Path, *args: str, timeout: float = 20.0) -> tuple[int, str]:
     """(exit code, standard output; on failure what git said)."""
     try:
         done = subprocess.run(  # noqa: S603 - fixed arguments, no shell
-            ["git", *args],  # noqa: S607
+            ["git", "-c", f"core.hooksPath={os.devnull}", *args],  # noqa: S607
             cwd=root,
             capture_output=True,
             text=True,
@@ -74,6 +78,69 @@ def git(root: Path, *args: str, timeout: float = 20.0) -> tuple[int, str]:
     except OSError as exc:
         return 127, str(exc)
     return done.returncode, (done.stdout if done.returncode == 0 else done.stderr).rstrip()
+
+
+def origin_address(root: Path) -> str:
+    """Where new versions come from, without a user name or password ('' when not set)."""
+    code, url = git(root, "remote", "get-url", "origin")
+    if code != 0:
+        return ""
+    if "://" in url:
+        return re.sub(r"^([A-Za-z][\w+.-]*://)[^/]*@", r"\1", url)
+    return re.sub(r"^[^/:]*@", "", url)  # user@host:path
+
+
+def blocking_paths(root: Path, old: str, new: str) -> list[str]:
+    """Files of the person's (untracked or ignored) that are where going from ``old`` to ``new``
+    would write: git would replace an ignored one without a word."""
+
+    def names(*args: str) -> list[str]:
+        code, out = git(root, *args, "-z", timeout=60.0)
+        if code != 0:
+            raise ConflictError("git could not compare the two versions. Nothing was changed.")
+        return [n for n in out.split("\0") if n]
+
+    diff = ("diff", "--no-renames", "--name-only")
+    added = names(*diff, "--diff-filter=A", old, new)
+    renamed_case = {n.casefold() for n in names(*diff, "--diff-filter=D", old, new)}
+    tracked = set(names("ls-files"))
+    found: set[str] = set()
+    for path in added:
+        if path.casefold() in renamed_case:
+            continue  # only its capitals change
+        parts = path.split("/")
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            there = root / prefix
+            if not os.path.lexists(there):
+                break
+            if there.is_dir() and not there.is_symlink():
+                if depth < len(parts) or not names("ls-files", "--others", "--", prefix):
+                    continue
+            elif depth < len(parts) and prefix in tracked:
+                continue  # a file of the old version that becomes a folder
+            found.add(prefix)
+            break
+    return sorted(found)
+
+
+def switch_problem(root: Path, old: str, new: str) -> str | None:
+    """Why the folder must not be moved from ``old`` to ``new`` now; None when it may."""
+    code, branch = git(root, "rev-parse", "--abbrev-ref", "HEAD")
+    if code != 0 or branch != MAIN_BRANCH:
+        return f"The app folder is not on “{MAIN_BRANCH}”. Nothing was changed."
+    if git(root, "rev-parse", "HEAD")[1] != old:
+        return "The app folder was changed to another version meanwhile. Nothing was changed."
+    if changed := changed_files(root):
+        return "These files in the app folder were changed, so nothing was updated: " + ", ".join(
+            changed[:10]
+        )
+    if blocking := blocking_paths(root, old, new):
+        return (
+            "The new version brings a file where you have one of your own: "
+            f"{', '.join(blocking[:10])}. Nothing was changed. Move or rename it, then try again."
+        )
+    return None
 
 
 def changed_files(root: Path) -> list[str]:
@@ -150,9 +217,11 @@ class Updater:
         data_dir: Path,
         *,
         prefix: str | None = None,
+        launcher: list[str] | None = None,  # how the job is started (tests stop it on the way)
         settings: Settings | None = None,  # where backups go, and how much one needs
     ) -> None:
         self.settings = settings
+        self.launcher = launcher or [sys.executable, "-m", "ppos.infrastructure.update_job"]
         self.root = root
         self.data_dir = data_dir
         self.prefix = prefix or sys.prefix
@@ -200,6 +269,8 @@ class Updater:
             "new_count": 0,
             "changes": [],
             "notes": [],
+            "source": origin_address(self.root) if disk else "",
+            "new_source": False,
         }
         if not disk:
             out["problem"] = (
@@ -223,14 +294,16 @@ class Updater:
                 f"“{MAIN_BRANCH}”. In a terminal, in the app folder: git checkout {MAIN_BRANCH}"
             )
             return out
-        code, _ = git(self.root, "rev-parse", "--verify", "--quiet", "@{u}")
-        if code != 0:
+        code, _ = git(self.root, "rev-parse", "--verify", "--quiet", UPSTREAM)
+        if code != 0 or not out["source"]:
             out["problem"] = (
                 "The app folder does not know where new versions come from. In a terminal, in the "
-                f"app folder: git branch -u origin/{MAIN_BRANCH}"
+                "app folder: git remote add origin <address>, then: git fetch origin"
             )
             return out
-        code, counts = git(self.root, "rev-list", "--left-right", "--count", "HEAD...@{u}")
+        known = read_json(self.state_dir / "origin.json").get("address")
+        out["new_source"] = bool(known and known != out["source"])
+        code, counts = git(self.root, "rev-list", "--left-right", "--count", f"HEAD...{UPSTREAM}")
         ahead, behind = (int(x) for x in counts.split()) if code == 0 else (0, 0)
         out["new_count"] = behind
         if ahead and behind:
@@ -251,7 +324,7 @@ class Updater:
             "--first-parent",
             f"-{MAX_CHANGES}",
             "--format=%h%x1f%cI%x1f%s",
-            "HEAD..@{u}",
+            f"HEAD..{UPSTREAM}",
         )
         out: list[dict[str, str]] = []
         for line in text.splitlines() if code == 0 else []:
@@ -265,7 +338,7 @@ class Updater:
 
     def _notes(self) -> list[str]:
         """The lines the new version adds to CHANGELOG.md."""
-        code, text = git(self.root, "diff", "--unified=0", "HEAD", "@{u}", "--", "CHANGELOG.md")
+        code, text = git(self.root, "diff", "--unified=0", "HEAD", UPSTREAM, "--", "CHANGELOG.md")
         if code != 0:
             return []
         added = [x[1:] for x in text.splitlines() if x.startswith("+") and not x.startswith("+++")]
@@ -276,7 +349,7 @@ class Updater:
         """Ask for what is new (the only place that goes to the network), then :meth:`status`."""
         with self._fetching:
             if build_id(self.root):
-                code, said = git(self.root, "fetch", "--quiet", timeout=60.0)
+                code, said = git(self.root, *FETCH, timeout=60.0)
                 write_json(
                     self.state_dir / "checked.json",
                     {"at": time.time(), "problem": None if code == 0 else fetch_problem(said)},
@@ -323,7 +396,7 @@ class Updater:
 
     def _no_room(self) -> str | None:
         """Plain words when a disk lacks the room for the backup or for the new version."""
-        wanted = [(self.root, ROOM_FOR_APP)]
+        wanted = [(self.state_dir, ROOM_FOR_BUILD)]
         if self.settings is not None:
             wanted.append((self.settings.backups_dir, space_for_backup(self.settings)))
         disks: dict[int, tuple[Path, int]] = {}  # the two may share one
@@ -342,7 +415,9 @@ class Updater:
                 )
         return None
 
-    def start(self, *, host: str, port: int, server_pid: int) -> dict[str, Any]:
+    def start(
+        self, *, host: str, port: int, server_pid: int, source: str | None = None
+    ) -> dict[str, Any]:
         """Start the update as its own process (it outlives this server). Never twice at once."""
         why = self._not_here()
         now = self.status()
@@ -352,6 +427,16 @@ class Updater:
             raise ConflictError(
                 "These files in the app folder were changed, so nothing was updated (nothing is "
                 "thrown away): " + ", ".join(now["changed_files"][:10])
+            )
+        if self.state_dir.resolve().is_relative_to(self.root.resolve()):
+            raise ConflictError(
+                "The data folder is inside the app folder, so the new version cannot be built "
+                "beside it. Update in a terminal: commands/update.sh"
+            )
+        if now["new_source"] and source != now["source"]:
+            raise ConflictError(
+                f"New versions would now come from another address: {now['source']}. Confirm it "
+                "on the page, then try again."
             )
         if full := self._no_room():  # before anything is written or downloaded
             raise ConflictError(full)
@@ -386,17 +471,15 @@ class Updater:
                     "host": host,
                     "port": port,
                     "server_pid": server_pid,
+                    "base": self.running_build,  # the code the server runs
+                    "source": now["source"],
+                    # the folder is ahead of the server and nothing newer is known
+                    "finish": now["stale"] and not now["new_count"],
                 },
             )
             with (self.state_dir / "update.log").open("wb") as log:
                 proc = subprocess.Popen(  # noqa: S603 - our own program, fixed arguments
-                    [
-                        sys.executable,
-                        "-m",
-                        "ppos.infrastructure.update_job",
-                        str(self.state_dir / "job.json"),
-                        str(fd),
-                    ],
+                    [*self.launcher, str(self.state_dir / "job.json"), str(fd)],
                     cwd=self.root,
                     stdin=subprocess.DEVNULL,
                     stdout=log,

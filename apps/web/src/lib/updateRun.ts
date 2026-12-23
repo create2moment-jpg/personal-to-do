@@ -85,12 +85,13 @@ export async function resumeUpdate(): Promise<void> {
   }
 }
 
-export async function startUpdate(): Promise<void> {
+/** `source`: the new address the person agreed to, when it is not the last one. */
+export async function startUpdate(source?: string): Promise<void> {
   set({ starting: true, problem: null });
   try {
     const unsaved = await saveEverything();
     if (unsaved !== null) return set({ problem: `Not started: ${unsaved} could not be saved yet.` });
-    set({ job: await api.updateRun() });
+    set({ job: await api.updateRun(source) });
     follow();
   } catch (e) {
     set({ problem: e instanceof Error ? e.message : "The update could not be started." });

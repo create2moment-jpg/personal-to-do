@@ -91,7 +91,7 @@ function headline(s: UpdateStatus): string {
   if (s.problem) return s.problem;
   if (s.changed_files.length) return "These files in the app folder were changed, so it is not updated from here (nothing is thrown away):";
   if (s.new_count) return `A newer version is ready: ${s.new_count} change${s.new_count === 1 ? "" : "s"}.`;
-  if (s.stale) return "The app folder holds a newer version than the one running. Update now restarts with it.";
+  if (s.stale) return "The app folder holds a newer version than the one running. Finish the update to use it.";
   if (s.check_problem) return s.check_problem;
   if (s.checked_at) return "You have the newest version.";
   return "Nothing is looked up until you press Check for updates.";
@@ -138,7 +138,7 @@ export function UpdateSettings() {
   const problem = error ?? run.problem ?? (status.error instanceof Error ? status.error.message : null);
 
   return (
-    <Group title="Updates" footer="Checking asks only the place your copy came from, and only when you press the button. Afterwards the app runs in the background: stop it with ppos stop.">
+    <Group title="Updates" footer={`Checking asks only the place your copy came from${s?.source ? ` (${s.source})` : ""}, and only when you press the button. Updating runs the code from there with your rights: whoever can publish there decides what runs. Afterwards the app runs in the background: stop it with ppos stop.`}>
       <Row id="about-update" help="Get new versions from here." stack>
         <div className="upd">
           {s && (
@@ -163,13 +163,18 @@ export function UpdateSettings() {
               {problem}
             </p>
           )}
+          {canUpdate && s.new_source && (
+            <p className="upd-bad">
+              New versions now come from another address than last time: <code>{s.source}</code>. Update only if you know it.
+            </p>
+          )}
           <div className="upd-actions">
             <button type="button" className="sx-btn" disabled={checking || running} onClick={() => void check()}>
               {checking ? "Checking…" : "Check for updates"}
             </button>
             {canUpdate && (
-              <button type="button" className="sx-btn upd-go" disabled={run.starting} onClick={() => void startUpdate()}>
-                {run.starting ? "Saving your text…" : "Update now"}
+              <button type="button" className="sx-btn upd-go" disabled={run.starting} onClick={() => void startUpdate(s.new_source ? s.source : undefined)}>
+                {run.starting ? "Saving your text…" : s.new_source ? "Yes, update from there" : s.new_count ? "Update now" : "Finish the update"}
               </button>
             )}
           </div>

@@ -25,7 +25,7 @@ import ppos
 from ppos.infrastructure import updater as updater_module
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.disk_space import MB
-from ppos.infrastructure.updater import Updater, fetch_problem
+from ppos.infrastructure.updater import STEPS, Updater, fetch_problem, origin_address
 from ppos.shared.errors import ConflictError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the update scripts are bash")
@@ -36,6 +36,8 @@ FAKE_PYTHON = """\
 #!/usr/bin/env bash
 if [ "$1 $2" = "-m pip" ]; then
   [ -f "{root}/DEPS_BROKEN" ] && {{ echo "no matching distribution" >&2; exit 1; }}
+  # fails only in the app's own environment (its .git is a folder, the build folder's a file)
+  [ -f "{root}/SWITCH_BROKEN" ] && [ -d "{root}/.git" ] && {{ echo "cannot install" >&2; exit 1; }}
   exit 0
 fi
 exec "{python}" "$@"
@@ -47,6 +49,7 @@ web="$PWD"
 if [ "$1" = ci ]; then mkdir -p node_modules && touch node_modules/.package-lock.json; exit 0; fi
 out=dist
 [ "$4" = "--outDir" ] && out="$5"
+[ -f "$web/../../DURING_BUILD" ] && . "$web/../../DURING_BUILD"
 [ -f "$web/../../BUILD_BROKEN" ] && {{ echo "type error somewhere" >&2; exit 1; }}
 mkdir -p "$out" && cp "$web/version.txt" "$out/index.html"
 """
@@ -71,7 +74,10 @@ wanted = int((root / "migrations.txt").read_text())
 if cmd == "backup":
     if (data / "DISK_FULL").exists():
         sys.exit("error: no space left")
-    print(f"backup written: {{data}}/backups/before.tar.gz (1 files, schema v1)")
+    (data / "backups").mkdir(exist_ok=True)
+    made = data / "backups" / f"before-{{len(list((data / 'backups').iterdir()))}}.tar.gz"
+    made.write_text("x")
+    print(f"backup written: {{made}} (1 files, schema v1)")
 elif cmd == "migrate":
     done = {{r[0] for r in db().execute("SELECT version FROM schema_migrations")}}
     if sys.argv[2] == "status":
@@ -84,6 +90,7 @@ elif cmd == "migrate":
             db().execute("INSERT OR IGNORE INTO schema_migrations VALUES (?)", (n,))
 elif cmd == "serve":
     if (root / "SERVER_BROKEN").exists():
+        os.system((root / "SERVER_BROKEN").read_text())  # what happens meanwhile
         sys.exit("ImportError: something is wrong in the new version")
     port = int(sys.argv[sys.argv.index("--port") + 1])
     version = (root / "apps/web/version.txt").read_text().strip()
@@ -102,6 +109,23 @@ elif cmd == "serve":
     (data / "config").mkdir(parents=True, exist_ok=True)
     (data / "config" / "server.json").write_text(json.dumps({{"pid": os.getpid(), "port": port}}))
     server.serve_forever()
+"""
+
+
+FAKE_VENV = """\
+#!{python}
+import os, sys
+from pathlib import Path
+
+if sys.argv[1:3] == ["-m", "venv"]:
+    made = Path(sys.argv[3])
+    (made / "bin").mkdir(parents=True)
+    fake = {fake!r}.format(root=made.parent, python="{python}")
+    for name in ("python", "ppos"):
+        (made / "bin" / name).write_text(fake)
+        (made / "bin" / name).chmod(0o755)
+else:
+    os.execv("{python}", ["{python}", *sys.argv[1:]])
 """
 
 
@@ -145,7 +169,9 @@ class World:
         (self.work / "apps/web/package.json").write_text("{}\n")
         (self.work / "migrations.txt").write_text("1\n")
         (self.work / "CHANGELOG.md").write_text("# Changelog\n\n- first\n")
-        (self.work / ".gitignore").write_text(".venv/\napps/web/node_modules/\napps/web/dist*/\n")
+        (self.work / ".gitignore").write_text(
+            ".venv/\napps/web/node_modules/\napps/web/dist*/\n*.local\n"
+        )
         run(tmp, "init", "-q", "--bare", "-b", "main", str(self.origin))
         run(self.work, "init", "-q", "-b", "main")
         run(self.work, "add", "-A")
@@ -178,6 +204,10 @@ class World:
             self.root / ".venv/.ppos-deps-stamp",
         ):
             os.utime(made, (later, later))
+        # what "python3 -m venv DIR" makes in the folder of a new version
+        venvs = fakes / "python3.13"
+        venvs.write_text(FAKE_VENV.format(python=sys.executable, fake=FAKE_PYTHON))
+        venvs.chmod(0o755)
         self.fakes = fakes
         self.data.mkdir()
 
@@ -191,8 +221,8 @@ class World:
         run(self.work, "commit", "-qm", message, "--allow-empty")
         run(self.work, "push", "-q")
 
-    def updater(self) -> Updater:
-        return Updater(self.root, self.data, prefix=str(self.root / ".venv"))
+    def updater(self, launcher: list[str] | None = None) -> Updater:
+        return Updater(self.root, self.data, prefix=str(self.root / ".venv"), launcher=launcher)
 
     def serve(self) -> int:
         self.server = subprocess.Popen(
@@ -232,13 +262,15 @@ class World:
         except OSError:
             return None
 
-    def update(self) -> dict[str, object]:
+    def update(
+        self, launcher: list[str] | None = None, source: str | None = None
+    ) -> dict[str, object]:
         """Press "Update now" and wait for the job to end."""
         pid = self.server_pid()
         assert pid
-        updater = self.updater()
+        updater = self.updater(launcher)
         updater.check()
-        updater.start(host="127.0.0.1", port=self.port, server_pid=pid)
+        updater.start(host="127.0.0.1", port=self.port, server_pid=pid, source=source)
         end = time.monotonic() + 60
         while time.monotonic() < end:
             job = updater.job()
@@ -246,6 +278,11 @@ class World:
                 return job
             time.sleep(0.2)
         raise AssertionError(f"the update did not end: {updater.job()}")
+
+    def leftovers(self) -> list[str]:
+        """Folders of new versions that are still there, on disk or in git's list."""
+        listed = run(self.root, "worktree", "list").splitlines()[1:]
+        return listed + [str(p) for p in (self.data / "cache/update").glob("tree-*")]
 
     def head(self) -> str:
         return run(self.root, "rev-parse", "HEAD")
@@ -405,7 +442,7 @@ def test_update_takes_the_new_version_and_restarts_on_the_same_port(world: World
     job = world.update()
 
     assert job["status"] == "done", job
-    assert [s["state"] for s in job["steps"]] == ["done"] * 8  # type: ignore[index]
+    assert [s["state"] for s in job["steps"]] == ["done"] * 9  # type: ignore[index]
     answer = world.answer()
     assert answer and answer["version"] == "two"
     assert answer["args"] == ["--port", str(world.port), "--host", "127.0.0.1", "--no-open"]
@@ -413,7 +450,8 @@ def test_update_takes_the_new_version_and_restarts_on_the_same_port(world: World
     assert world.built() == "two" and world.schema() == 2
     assert not (world.root / "apps/web/dist.next").exists()
     assert not (world.root / "apps/web/dist.old").exists()
-    assert job["backup"] == f"{world.data}/backups/before.tar.gz"
+    assert job["backup"] == f"{world.data}/backups/before-0.tar.gz"
+    assert not world.leftovers()
     assert job["to_build"] == world.head()[:10]
     assert "building the web app" in str(job["output"])
 
@@ -498,7 +536,7 @@ def test_after_a_migration_the_old_version_is_not_brought_back(world: World) -> 
     assert world.head() == new and world.schema() == 2  # neither code nor data goes back
     assert world.answer() is None
     assert "data was left as it is" in str(job["message"])
-    assert "before.tar.gz" in str(job["message"])
+    assert "before-0.tar.gz" in str(job["message"])
     assert "serve.sh" in str(job["command"]) and str(world.port) in str(job["command"])
 
 
@@ -529,3 +567,286 @@ def test_the_room_for_the_backup_counts_too(world: World, monkeypatch: pytest.Mo
 
 def test_a_full_disk_is_said_when_looking() -> None:
     assert "disk is full" in fetch_problem("fatal: write error: No space left on device")
+
+
+# ------------------------------------------------------------------------ the person's own files
+
+
+@pytest.mark.parametrize(
+    ("mine", "added"),
+    [
+        ("settings.local", "settings.local"),  # ignored
+        ("notes.txt", "notes.txt"),  # untracked
+        ("extra", "extra__new.txt"),  # a file where a folder comes
+    ],
+)
+def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
+    world: World, mine: str, added: str
+) -> None:
+    pid = world.serve()
+    old = world.head()
+    path = world.work / added.replace("__", "/")
+    path.parent.mkdir(exist_ok=True)
+    path.write_text("theirs\n")
+    run(world.work, "add", "-f", added.replace("__", "/"))
+    run(world.work, "commit", "-qm", "Takes that name")
+    run(world.work, "push", "-q")
+    (world.root / mine).write_text("MINE\n")
+
+    job = world.update()
+
+    assert job["status"] == "failed" and failed_step(job) == "download", job
+    assert mine in str(job["message"]) and "Nothing was changed" in str(job["message"])
+    assert (world.root / mine).read_text() == "MINE\n"
+    assert world.head() == old and world.server_pid() == pid and not world.leftovers()
+
+    # "ppos refresh" says the same
+    done = subprocess.run(
+        ["bash", str(world.root / "commands/update.sh"), "--data-dir", str(world.data)],
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode != 0 and mine in done.stderr, done.stderr
+    assert (world.root / mine).read_text() == "MINE\n" and world.head() == old
+
+
+@pytest.mark.parametrize(
+    "meanwhile",
+    [
+        "echo MINE > {root}/settings.local",
+        "echo MINE >> {root}/CHANGELOG.md",
+        "git -C {root} -c user.name=t -c user.email=t@localhost commit -qm mine --allow-empty",
+    ],
+)
+def test_what_happens_in_the_folder_during_the_build_is_kept(world: World, meanwhile: str) -> None:
+    pid = world.serve()
+    path = world.work / "settings.local"
+    path.write_text("theirs\n")
+    run(world.work, "add", "-f", "settings.local")
+    world.publish("Newer", DURING_BUILD=meanwhile.format(root=world.root) + "\n")
+
+    job = world.update()
+
+    assert job["status"] == "failed" and failed_step(job) == "stop", job
+    assert world.server_pid() == pid and world.answer() and world.built() == "one"
+    if "commit" in meanwhile:
+        assert run(world.root, "log", "-1", "--format=%s") == "mine"
+    else:
+        assert "MINE" in (world.root / meanwhile.split("/")[-1]).read_text()
+    assert not world.leftovers()
+
+
+@pytest.mark.parametrize(
+    "meanwhile",
+    [
+        "echo MINE > {root}/goes.txt",  # ignored now, tracked by the version before
+        "git -C {root} -c user.name=t -c user.email=t@localhost commit -qm mine --allow-empty",
+    ],
+)
+def test_the_old_version_is_not_put_back_over_something_of_yours(
+    world: World, meanwhile: str
+) -> None:
+    (world.work / "goes.txt").write_text("old\n")
+    world.publish("Has a file")
+    run(world.root, "pull", "-q")
+    world.serve()
+    run(world.work, "rm", "-q", "goes.txt")
+    ignore = (world.work / ".gitignore").read_text() + "goes.txt\n"
+    world.publish(
+        "Drops it", **{".gitignore": ignore, "SERVER_BROKEN": meanwhile.format(root=world.root)}
+    )
+    new = run(world.work, "rev-parse", "HEAD")
+
+    job = world.update()
+
+    assert failed_step(job) == "start" and "left as it is" in str(job["message"]), job
+    if "commit" in meanwhile:
+        assert run(world.root, "log", "-1", "--format=%s") == "mine"
+        assert run(world.root, "rev-parse", "HEAD~1") == new
+    else:
+        assert (world.root / "goes.txt").read_text() == "MINE\n" and world.head() == new
+
+
+def test_packages_that_cannot_be_installed_at_the_switch(world: World) -> None:
+    world.serve()
+    old = world.head()
+    world.publish("New packages", **{"requirements-dev.lock": "new\n", "SWITCH_BROKEN": "x"})
+
+    job = world.update()
+
+    assert job["status"] == "failed" and failed_step(job) == "switch", job
+    assert "version you had is running again" in str(job["message"])
+    assert world.head() == old and world.answer() and not world.leftovers()
+    assert (world.root / ".venv/.ppos-deps-stamp").exists()  # installed again for what is there
+    assert not run(world.root, "status", "--porcelain", "--untracked-files=no")
+
+
+def test_the_folders_hooks_do_not_run(world: World) -> None:
+    world.serve()
+    for name in ("post-checkout", "post-merge", "reference-transaction"):
+        hook = world.root / ".git/hooks" / name
+        hook.write_text(f"#!/bin/sh\ntouch {world.root}/HOOK_RAN\n")
+        hook.chmod(0o755)
+    world.publish("Newer", **{"apps__web__version.txt": "two\n"})
+    assert world.update()["status"] == "done"
+    assert not (world.root / "HOOK_RAN").exists()
+
+
+def test_only_main_of_origin_is_followed(world: World) -> None:
+    run(world.work, "checkout", "-qb", "other")
+    (world.work / "o.txt").write_text("x\n")
+    run(world.work, "add", "-A")
+    run(world.work, "commit", "-qm", "On another line")
+    run(world.work, "push", "-qu", "origin", "other")
+    run(world.root, "fetch", "-q")
+    run(world.root, "branch", "-q", "-u", "origin/other")
+    said = world.updater().check()
+    assert said["new_count"] == 0 and not said["problem"]
+
+
+def test_a_new_address_is_asked_about_once(world: World, tmp_path: Path) -> None:
+    world.serve()
+    world.publish("Two", **{"apps__web__version.txt": "two\n"})
+    assert world.updater().status()["new_source"] is False  # nothing to compare with yet
+    assert world.update()["status"] == "done"
+
+    moved = tmp_path / "moved.git"
+    shutil.copytree(world.origin, moved)
+    run(world.root, "remote", "set-url", "origin", str(moved))
+    run(world.work, "remote", "set-url", "origin", str(moved))
+    world.publish("Three", **{"apps__web__version.txt": "three\n"})
+    said = world.updater().check()
+    assert said["new_source"] is True and said["source"] == str(moved)
+    with pytest.raises(ConflictError, match="another address"):
+        world.updater().start(host="127.0.0.1", port=world.port, server_pid=world.server_pid() or 0)
+    assert world.update(source=str(moved))["status"] == "done"
+    assert world.updater().status()["new_source"] is False
+
+
+@pytest.mark.parametrize(
+    ("url", "shown"),
+    [
+        ("https://someone:secret@example.invalid/x.git", "https://example.invalid/x.git"),
+        ("git@example.invalid:x/y.git", "example.invalid:x/y.git"),
+    ],
+)
+def test_the_address_is_shown_without_name_and_password(world: World, url: str, shown: str) -> None:
+    run(world.root, "remote", "set-url", "origin", url)
+    assert origin_address(world.root) == shown
+
+
+def test_finish_an_update_that_stopped_with_the_folder_already_new(world: World) -> None:
+    world.serve()
+    world.publish("Two", **{"apps__web__version.txt": "two\n", "migrations.txt": "2\n"})
+    updater = world.updater()  # as loaded by the server that still runs
+    run(world.root, "pull", "-q", "--ff-only")
+    shutil.rmtree(world.origin)  # finishing needs nothing from there
+    said = updater.status()
+    assert said["stale"] is True and said["new_count"] == 0
+
+    updater.start(host="127.0.0.1", port=world.port, server_pid=world.server_pid() or 0)
+    end = time.monotonic() + 60
+    while updater.job()["status"] == "running" and time.monotonic() < end:
+        time.sleep(0.2)
+
+    assert updater.job()["status"] == "done", updater.job()
+    answer = world.answer()
+    assert answer and answer["version"] == "two"
+    assert world.built() == "two" and world.schema() == 2
+
+
+def test_repeated_tries_keep_one_backup_while_nothing_changed(world: World) -> None:
+    world.serve()
+    world.publish("Broken", BUILD_BROKEN="x")
+    first = world.update()
+    again = world.update()
+    backups = sorted((world.data / "backups").iterdir())
+    assert len(backups) == 1 and first["backup"] == again["backup"] == str(backups[0])
+
+    (world.data / "notes").mkdir()
+    (world.data / "notes/new.md").write_text("written since\n")
+    third = world.update()
+    assert len(list((world.data / "backups").iterdir())) == 2 and backups[0].exists()
+    assert third["backup"] != first["backup"]
+
+
+# ---------------------------------------------------------------------------- killed on the way
+
+# the job, ended without a word as it begins the named step
+KILLER = """\
+import os, signal, sys
+from ppos.infrastructure import update_job
+
+mark = update_job.Job.mark
+
+def killing(self, key, how):
+    mark(self, key, how)
+    if key == sys.argv[1] and how == "now":
+        os.kill(os.getpid(), signal.SIGKILL)
+
+update_job.Job.mark = killing
+raise SystemExit(update_job.main(sys.argv[2:]))
+"""
+
+
+@pytest.mark.parametrize("then", ["serve", "refresh"])
+@pytest.mark.parametrize("at", [key for key, _ in STEPS])
+def test_killed_at_any_step_the_app_starts_again(
+    world: World, tmp_path: Path, at: str, then: str
+) -> None:
+    world.serve()
+    os.utime(world.root / "apps/web/dist/index.html")  # what comes later is newer than the build
+    old = world.head()
+    world.publish(
+        "Two",
+        **{
+            "apps__web__version.txt": "two\n",
+            "apps__web__src__main.ts": "two\n",  # what a build is made from
+            "migrations.txt": "2\n",
+            "requirements-dev.lock": "n",
+        },
+    )
+    new = run(world.work, "rev-parse", "HEAD")
+    killer = tmp_path / "killer.py"
+    killer.write_text(KILLER)
+
+    job = world.update(launcher=[sys.executable, str(killer), at])
+    assert job["status"] == "failed" and "interrupted" in str(job["message"]), job
+
+    if then == "refresh":
+        done = subprocess.run(
+            ["bash", str(world.root / "commands/update.sh"), "--data-dir", str(world.data)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+        assert done.returncode == 0, done.stderr
+        assert world.head() == new
+    if world.answer() is None:
+        world.serve()
+
+    assert world.answer()
+    assert world.head() in (old, new)
+    assert not run(world.root, "status", "--porcelain", "--untracked-files=no")
+    version = (world.root / "apps/web/version.txt").read_text().strip()
+    assert world.built() == version
+    stopped = at in ("switch", "migrate", "start")  # otherwise the old server never went away
+    if stopped:
+        assert world.answer()["version"] == version  # type: ignore[index]
+        assert world.schema() == int((world.root / "migrations.txt").read_text())
+
+
+def test_the_folder_a_killed_job_built_in_is_removed_by_the_next(
+    world: World, tmp_path: Path
+) -> None:
+    world.serve()
+    world.publish("Two", **{"apps__web__version.txt": "two\n"})
+    killer = tmp_path / "killer.py"
+    killer.write_text(KILLER)
+    world.update(launcher=[sys.executable, str(killer), "build"])
+    other = tmp_path / "mine"
+    run(world.root, "worktree", "add", "-q", "--detach", str(other))  # not the job's: it stays
+    assert len(world.leftovers()) > 1
+
+    assert world.update()["status"] == "done"
+    assert other.is_dir() and [x for x in world.leftovers() if str(other) not in x] == []

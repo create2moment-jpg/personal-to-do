@@ -2384,6 +2384,7 @@ export interface UpdateJobOut {
 
 export interface UpdateRunIn {
   confirm: boolean;
+  source?: string | null;
 }
 
 export interface UpdateStatusOut {
@@ -2396,6 +2397,8 @@ export interface UpdateStatusOut {
   folder: string;
   problem: string | null;
   changed_files: string[];
+  source: string;
+  new_source: boolean;
   new_count: number;
   changes: UpdateChangeOut[];
   notes: string[];
