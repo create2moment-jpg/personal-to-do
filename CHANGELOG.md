@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: cards made from stickies that lie close together
+
+- **Turn into…** no longer lets a card grow over the sticky beside or below it; where there is no room it keeps the sticky's size.
+
 ### Fixed: Undo that failed, and the weekly tidy
 
 - An **Undo** that could not reach the app says so and offers **Try again**; before, its message was gone. When the app refuses it

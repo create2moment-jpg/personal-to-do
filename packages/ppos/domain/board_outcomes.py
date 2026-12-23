@@ -377,3 +377,19 @@ def free_corner(items: Sequence[BoardItem], gap: float = 80.0) -> tuple[float, f
     if not boxes:
         return 0.0, 0.0
     return max(i.x + i.w for i in boxes) + gap, min(i.y for i in boxes)
+
+
+def card_size(item: BoardItem, others: Sequence[BoardItem]) -> tuple[float, float]:
+    """How large the card in the place of ``item`` is: large enough to read, but it does not grow
+    over a neighbour that ``item`` did not touch."""
+
+    def meets(o: BoardItem, w: float, h: float) -> bool:
+        across = item.x < o.x + o.w and o.x < item.x + w
+        return across and item.y < o.y + o.h and o.y < item.y + h
+
+    near = [o for o in others if not meets(o, item.w, item.h)]
+    wide, high = max(item.w, 220.0), max(item.h, 90.0)
+    for w, h in ((wide, high), (wide, item.h), (item.w, high)):
+        if not any(meets(o, w, h) for o in near):
+            return w, h
+    return item.w, item.h

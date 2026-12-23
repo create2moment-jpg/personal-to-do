@@ -59,6 +59,27 @@ def _all(c: Container, bid: str, **kw: Any) -> Outcome:
 
 
 # ---------------------------------------------------------------------------- items -> tasks
+def test_cards_do_not_grow_over_their_neighbours(container: Container) -> None:
+    c = container
+    b = c.boards.create("Close together")
+    rows = [
+        _sticky("a", "One", 0, 0, w=100, h=60),
+        _sticky("b", "Two", 110, 0, w=100, h=60),  # beside a
+        _sticky("c", "Three", 0, 70, w=100, h=60),  # below a
+        _sticky("d", "Four", 1000, 0, w=100, h=60),  # room on all sides
+        _sticky("e", "Five", 2000, 0, w=100, h=60),
+        _sticky("f", "Six", 2050, 0, w=100, h=60),  # lies on e already
+    ]
+    c.boards.apply_changes(b.id, rows, [])
+    o = c.board_outcomes.to_tasks(b.id, KEY, [ItemChoice(i) for i in "abcdef"])
+    size = {i.id: (i.w, i.h) for i in c.boards.get(b.id).items}
+    assert size["a"] == (100, 60)
+    assert size["b"] == (220, 90) and size["c"] == (100, 90)
+    assert size["d"] == size["e"] == size["f"] == (220, 90)
+    c.board_outcomes.undo(o.undo or "")
+    assert {(i.kind, i.w, i.h) for i in c.boards.get(b.id).items} == {("sticky", 100, 60)}
+
+
 def test_items_become_filed_and_linked_tasks(container: Container, bid: str) -> None:
     c = container
     before = c.boards.revision(bid)[0]
