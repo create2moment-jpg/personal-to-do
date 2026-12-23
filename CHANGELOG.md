@@ -13,6 +13,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A line that had arrived although no answer came says "It was added after all", with Open. The old "No answer came"
   message goes away, in every window.
 
+### Fixed: a mind map preview of a note that gets locked
+
+- "Make a mind map" left the branches of a note on screen when the note was locked in another window while the preview
+  was open. The preview closes now.
+
 ### Fixed: a page that goes away is not an error in the log
 
 - Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long
