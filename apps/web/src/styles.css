@@ -450,8 +450,8 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .ProseMirror pre { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.1429rem; overflow-x: auto; }
 .ProseMirror pre code { background: none; border: 0; padding: 0; }
 /* the copy button of a code block: a line of no height before it, the button in the block's top right corner */
-.ProseMirror .code-copy { position: relative; height: 0; z-index: 2; user-select: none; }
-.ProseMirror .code-copy button { position: absolute; top: 0.3rem; right: 0.4rem; font: inherit; font-size: 0.7857rem; line-height: 1.6; padding: 0 0.5rem; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
+.ProseMirror .code-copy { position: relative; display: flex; justify-content: flex-end; align-items: flex-start; gap: 0.3rem; padding-right: 0.4rem; height: 0; z-index: 2; user-select: none; }
+.ProseMirror .code-copy button { flex: none; margin-top: 0.3rem; font: inherit; font-size: 0.7857rem; line-height: 1.6; padding: 0 0.5rem; color: var(--text-2); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); cursor: pointer; opacity: 0; }
 .ProseMirror .code-copy:has(+ pre:hover) button, .ProseMirror .code-copy:hover button, .ProseMirror .code-copy button:focus-visible { opacity: 1; }
 .ProseMirror .code-copy + pre.note-math-block::before { right: 4.2rem; } /* its name makes way */
 @media (hover: none) { .ProseMirror .code-copy button { opacity: 1; min-height: 2.1rem; padding: 0 0.8rem; } .ProseMirror .code-copy + pre { padding-top: 2.8rem; } }
