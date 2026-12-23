@@ -1253,6 +1253,33 @@ class SqliteAuditLog:
     def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
         forget_titles(self._c, entity_type, entity_id, present)
 
+    def meeting_texts(self, meeting_id: str) -> list[tuple[datetime, str]]:
+        out: list[tuple[datetime, str]] = []
+        for _row, at, details in self._meeting_rows(meeting_id):
+            stamp = _dt(at)
+            assert stamp is not None
+            out.append((stamp, str(details["note"])))
+        return out
+
+    def forget_meeting_texts(self, meeting_id: str) -> None:
+        # the log refuses UPDATE; the row keeps its number, time and everything else
+        for row, _at, details in self._meeting_rows(meeting_id):
+            self._c.execute(
+                "INSERT OR REPLACE INTO audit_log (id, at, actor, entity_type, entity_id, action,"
+                " details) SELECT id, at, actor, entity_type, entity_id, action, ? FROM audit_log"
+                " WHERE id = ?",
+                (json.dumps(details | {"note": ""}), row),
+            )
+
+    def _meeting_rows(self, meeting_id: str) -> list[tuple[int, str, dict[str, Any]]]:
+        rows = self._c.execute(
+            "SELECT id, at, details FROM audit_log WHERE entity_type = 'meeting'"
+            " AND entity_id = ? ORDER BY id",
+            (meeting_id,),
+        ).fetchall()
+        read = [(r[0], r[1], json.loads(r[2])) for r in rows]
+        return [(i, at, d) for i, at, d in read if d.get("note")]
+
     def request_print(self, request: str) -> str | None:
         r = self._c.execute(
             "SELECT json_extract(details, '$.print') FROM audit_log WHERE entity_type = 'board'"

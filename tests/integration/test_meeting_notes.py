@@ -345,3 +345,175 @@ def test_a_dropped_day_never_gives_its_note_to_one_that_was_there(container: Con
     nid = c.meeting_notes.open(first).note_id
     c.meetings.import_ics("w.ics", _ics(("d1", head, f"RRULE:FREQ=DAILY;COUNT=2\nEXDATE:{head}\n")))
     assert c.meeting_notes.noted() == {first: nid}
+
+
+def _monday(c: Container, weeks: int = 1) -> date:
+    today = c.clock.today()
+    return today + timedelta(days=7 * weeks - today.weekday())
+
+
+def _series(uid: str, days: list[date]) -> str:
+    """A repeating entry with exactly these dates."""
+    span = [days[0] + timedelta(i) for i in range((days[-1] - days[0]).days + 1)]
+    rule = f"RRULE:FREQ=DAILY;UNTIL={days[-1]:%Y%m%d}T100000Z\n"
+    skip = ",".join(f"{d:%Y%m%d}T100000Z" for d in span if d not in days)
+    return _ics((uid, f"{days[0]:%Y%m%d}T100000Z", rule + (f"EXDATE:{skip}\n" if skip else "")))
+
+
+def _notes_by_day(c: Container, days: list[date]) -> dict[date, str]:
+    noted = c.meeting_notes.noted()
+    return {d: noted[i] for d in days for i in _imported(c, d) if i in noted}
+
+
+@pytest.mark.parametrize("shift", [4, 5, 6])
+def test_a_series_moved_late_in_the_week_keeps_each_week(container: Container, shift: int) -> None:
+    c = container
+    old = [_monday(c) + timedelta(7 * i) for i in range(4)]
+    c.meetings.import_ics("w.ics", _series("s", old))
+    made = {d: c.meeting_notes.open(_imported(c, d)[0]).note_id for d in old}
+    # the calendar now starts the Friday before, too
+    new = [d + timedelta(shift) for d in old]
+    c.meetings.import_ics("w.ics", _series("s", [old[0] + timedelta(shift - 7), *new]), True)
+    assert _notes_by_day(c, new) == {d + timedelta(shift): made[d] for d in old}
+
+
+def test_a_daily_series_that_loses_the_day_and_grows_moves_nothing(container: Container) -> None:
+    c = container
+    days = [_monday(c) + timedelta(i) for i in range(3)]
+    c.meetings.import_ics("w.ics", _series("d", days))
+    first = _imported(c, days[0])[0]
+    nid = c.meeting_notes.open(first).note_id
+    longer = [*days[1:], days[-1] + timedelta(1)]
+    c.meetings.import_ics("w.ics", _series("d", longer), True)
+    assert c.meeting_notes.noted() == {first: nid}
+    assert c.meeting_notes.offers() == {}
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_random_series_changes_never_misplace_a_note(container: Container, seed: int) -> None:
+    import random
+
+    c = container
+    rng = random.Random(seed)
+    weekdays = sorted(rng.sample(range(5), rng.choice([1, 1, 2])))
+    weeks = 5
+
+    def dates(days: list[int], first: int = 0) -> list[date]:
+        return [_monday(c) + timedelta(7 * w + d) for w in range(first, weeks) for d in days]
+
+    def place(d: date, all_: list[date]) -> tuple[tuple[int, int], int]:
+        week = d.isocalendar()[:2]
+        return week, sorted(x for x in all_ if x.isocalendar()[:2] == week).index(d)
+
+    now = dates(weekdays)
+    c.meetings.import_ics("w.ics", _series("r", now))
+    at: dict[str, tuple[str, tuple[tuple[int, int], int]]] = {}  # note -> meeting, its place
+    for d in rng.sample(now, rng.randint(1, len(now))):
+        mid = _imported(c, d)[0]
+        at[c.meeting_notes.open(mid).note_id] = (mid, place(d, now))
+    for _ in range(3):
+        what = rng.choice(["shift", "drop", "longer", "back", "twice"])
+        nxt = list(now)
+        if what == "shift":
+            shift = rng.choice([-2, -1, 1, 2, 3, 4, 5])
+            nxt = [d + timedelta(shift) for d in now if d + timedelta(shift) >= _monday(c)]
+        elif what == "drop" and len(nxt) > 1:
+            nxt.remove(rng.choice(nxt))
+        elif what == "longer":
+            nxt.append(max(nxt) + timedelta(rng.choice([1, 7])))
+        elif what == "back":
+            nxt = dates(weekdays)
+        else:
+            nxt = dates(sorted(rng.sample(range(7), 2)))
+        now = sorted(set(nxt))
+        c.meetings.import_ics("w.ics", _series("r", now), rng.random() < 0.5)
+        noted = {v: k for k, v in c.meeting_notes.noted().items()}
+        assert set(noted) == set(at), "a note lost its meeting"
+        for note, (mid, spot) in list(at.items()):
+            if noted[note] == mid:
+                continue
+            m = c.meetings.get(noted[note])[0]
+            day = m.start_at.date()
+            assert place(day, now) == spot, f"{what}: moved to another meeting"
+            at[note] = (noted[note], spot)
+
+
+def _words_left(c: Container, word: str) -> list[str]:
+    from pathlib import Path
+
+    with c.uow.read() as uow:
+        path = Path(uow.conn.execute("PRAGMA database_list").fetchone()[2])  # type: ignore[attr-defined]
+    return [f.name for f in path.parent.glob(f"{path.name}*") if word.encode() in f.read_bytes()]
+
+
+def _locked_with_box(c: Container, box: str, body: str, *before: str) -> tuple[str, str]:
+    mid = _meeting(c)
+    for text in (*before, box):
+        c.meetings.update(mid, {"note": text})
+    nid = c.meeting_notes.open(mid).note_id
+    c.notes.update(nid, {"body": body})
+    c.locks.setup("correct horse battery")
+    c.notes.lock(nid)
+    return mid, nid
+
+
+@pytest.mark.parametrize(
+    ("box", "body"),
+    [("ok", "a book"), ("- [ ] call", "- [ ] call Priya later"), ("a\nb", "a\n\nb")],
+)
+def test_the_box_is_added_unless_it_stands_there_as_lines(
+    container: Container, box: str, body: str
+) -> None:
+    c = container
+    _mid, nid = _locked_with_box(c, box, body)
+    c.meeting_notes.take_box(nid)
+    assert c.notes.get(nid).body == f"{box}\n\n{body}"
+
+
+def test_moving_the_box_leaves_no_words_behind_and_loses_none(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = container
+    mid, nid = _locked_with_box(
+        c, "quokkawage is final", "other text\n", "wombatbonus first", "okapiraise next"
+    )
+    words = ("quokkawage", "wombatbonus", "okapiraise")
+    assert all(_words_left(c, w) for w in words)
+    # a failure in the middle: everything stays as it was
+    from ppos.infrastructure.sqlite_repos import SqliteAuditLog
+
+    def broken(self: object, meeting_id: str) -> None:
+        raise RuntimeError("disk")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqliteAuditLog, "forget_meeting_texts", broken)
+        with pytest.raises(RuntimeError):
+            c.meeting_notes.take_box(nid)
+    assert c.meetings.get(mid)[0].note == "quokkawage is final"
+    assert c.notes.get(nid).body == "other text\n"
+    c.meeting_notes.take_box(nid)
+    assert [w for w in words if _words_left(c, w)] == []
+    assert c.notes.get(nid).body == "quokkawage is final\n\nother text\n"
+    history = "\n".join(v.body for v in c.notes.versions(nid))
+    assert "wombatbonus first" in history and "okapiraise next" in history
+
+
+def test_an_own_note_in_the_trash_is_not_replaced_by_an_offer(container: Container) -> None:
+    c = container
+    day = _monday(c)
+    later = day + timedelta(2)
+    c.meetings.import_ics("w.ics", _ics(("e", f"{day:%Y%m%d}T100000Z", "")))
+    old = _imported(c, day)[0]
+    c.meeting_notes.open(old)
+    c.meetings.import_ics("w.ics", _series("e", [later, later + timedelta(7)]))
+    new = _imported(c, later)[0]
+    if new not in c.meeting_notes.noted():
+        assert new in c.meeting_notes.offers()
+    else:  # carried: give it back and offer it again
+        with c.uow() as uow:
+            uow.meetings.move_note(new, old)
+            uow.commit()
+    own = c.meeting_notes.open(new).note_id
+    c.notes.delete(own)
+    assert new not in c.meeting_notes.offers()
+    assert c.meeting_notes.open(new).deleted

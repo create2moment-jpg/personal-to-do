@@ -37,6 +37,7 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
   const [who, setWho] = useState(m.people.join(", "));
   const [topic, setTopic] = useState(m.topic ?? "");
   const [note, setNote] = useState(m.note);
+  const [wasNote] = useState(m.note);
   const [saving, setSaving] = useState(false);
   const minutes = parseDuration(duration);
 
@@ -45,7 +46,9 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
     if (own && !minutes) return toast.error("Duration: use minutes or hours, e.g. 50, 1h20, 1.5h");
     if (own && !/^\d{1,2}:\d{2}$/.test(time)) return toast.error("Start time looks like 14:30");
     const people = who.split(",").map((p) => p.trim()).filter(Boolean);
-    const changes: Parameters<typeof api.updateMeeting>[1] = { note, people, topic: topic.trim() || null };
+    const changes: Parameters<typeof api.updateMeeting>[1] = { people, topic: topic.trim() || null };
+    // only when typed in here: text moved into a locked note elsewhere must not come back with a save
+    if (note !== wasNote) changes.note = note;
     if (own) Object.assign(changes, { title: title.trim(), minutes: minutes!, start_at: zonedInstant(day, time) });
     setSaving(true);
     try {

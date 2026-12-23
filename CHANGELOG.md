@@ -17,7 +17,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A meeting with a note is kept when its series ends or changes, or the calendar file drops it. A kept one says why. A series or
   meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
 - **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
-- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in.
+- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them.
 - Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
 - Schema 0045: back up, then `ppos migrate up`.
 

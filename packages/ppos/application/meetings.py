@@ -15,6 +15,7 @@ from ppos.application.idempotency import Request
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.application.undo import UndoBin
+from ppos.domain.meeting_match import moved_pairs
 from ppos.domain.meetings import (
     Attendance,
     DayTime,
@@ -123,33 +124,33 @@ def annotated(m: Meeting, *, with_people: bool = True) -> bool:
     )
 
 
-_NEAR_DAYS = 6  # less than a week: the next one of a weekly series is never taken for it
-
-
-def _carry_notes(uow: UnitOfWork, gone: list[Meeting], made: set[str]) -> int:
+def _carry_notes(
+    uow: UnitOfWork,
+    gone: list[Meeting],
+    made: set[str],
+    listed: set[str],
+    now: datetime,
+    tz: tzinfo,
+) -> int:
     """A series moved in the calendar, or a single meeting made repeating: its note goes to the
-    meeting that takes its place, only when there is exactly one such meeting. Only a meeting
-    this import made can take a place: one that was there before is its own meeting."""
+    meeting that takes its place, only when that is certain (see ``meeting_match``). Only a
+    meeting this import made can take a place: one that was there before is its own meeting."""
     linked = uow.meetings.with_note()
-    wanted: dict[str, list[str]] = {}  # new meeting -> the old ones that would give it their note
-    for old in gone:
-        if old.id not in linked or not old.external_key:
-            continue
-        uid = old.external_key.split("|")[0]
-        near = {
-            m.id: abs((m.start_at.date() - old.start_at.date()).days)
-            for m in uow.meetings.same_event(uid)
-            if m.id in made and m.id not in linked and not m.source_cancelled
-        }
-        best = min(near.values(), default=_NEAR_DAYS + 1)
-        closest = [i for i, off in near.items() if off == best <= _NEAR_DAYS]
-        if len(closest) == 1:
-            wanted.setdefault(closest[0], []).append(old.id)
     moved = 0
-    for new, olds in wanted.items():
-        if len(olds) == 1:
-            uow.meetings.move_note(olds[0], new)
-            moved += 1
+    for uid in {m.external_key.split("|")[0] for m in gone if m.id in linked and m.external_key}:
+        events = uow.meetings.same_event(uid)
+        ids = {e.id for e in events}
+        ahead = [e for e in events if e.start_at >= now and not e.source_cancelled]
+        pairs = moved_pairs(
+            [m for m in gone if m.id in ids],
+            [e for e in ahead if e.id in made],
+            [e for e in ahead if e.id not in made and e.external_key in listed],
+            tz,
+        )
+        for old, new in pairs:
+            if old.id in linked and new.id not in linked:
+                uow.meetings.move_note(old.id, new.id)
+                moved += 1
     return moved
 
 
@@ -306,7 +307,8 @@ class MeetingService:
             gone = uow.meetings.missing_from_import(
                 filename, {e.external_key for e in events if e.external_key}, now, end
             )
-            carried = _carry_notes(uow, gone, made)
+            listed = {e.external_key for e in events if e.external_key}
+            carried = _carry_notes(uow, gone, made, listed, now, self._settings.tz())
             noted = uow.meetings.with_note()
             keep = [m for m in gone if annotated(m) or m.id in noted]
             hide = [m for m in gone if m not in keep]
