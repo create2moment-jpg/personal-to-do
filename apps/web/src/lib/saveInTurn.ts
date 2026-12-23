@@ -26,8 +26,19 @@ export function holdUnload(): () => void {
 }
 
 /** The message for texts that could not be saved; it stays until it is dealt with. */
-export function offerAgain(titles: string[], retry: () => void) {
-  toast.error(`Not saved: ${titles.map((t) => `“${t}”`).join(", ")}`, { duration: Infinity, action: { label: "Try again", onClick: retry } });
+export function offerAgain(titles: string[], retry: () => void, id?: string) {
+  toast.error(`Not saved: ${titles.map((t) => `“${t}”`).join(", ")}`, { ...(id ? { id } : {}), duration: Infinity, action: { label: "Try again", onClick: retry } });
+}
+
+/** The "Not saved" message of a box's text, to take it away once that text is sent or cleared from the box. */
+const offers = new Map<string, string>();
+let offered = 0;
+const offerKey = (lane: string, text: string) => JSON.stringify([lane, text]);
+function withdraw(lane: string, text: string) {
+  const id = offers.get(offerKey(lane, text));
+  if (id === undefined) return;
+  offers.delete(offerKey(lane, text));
+  toast.dismiss(id);
 }
 
 const lanes = new Map<string, Promise<unknown>>();
@@ -52,7 +63,11 @@ export function saveInTurn(job: Save): Promise<boolean> {
     } catch (e) {
       toast.error(errorText(e));
     }
-    if (!ok && !job.putBack?.()) offerAgain([job.text], () => void saveInTurn({ ...job, putBack: undefined }));
+    if (!ok && !job.putBack?.()) {
+      const id = `not-saved-${(offered += 1)}`; // a new id each time: a dismissed one would swallow the next
+      offers.set(offerKey(job.lane, job.text), id);
+      offerAgain([job.text], () => void saveInTurn({ ...job, putBack: undefined }), id);
+    }
     release();
     return ok;
   };
@@ -90,16 +105,25 @@ const DRAFT = "ppos:draft:";
 type Box = (next: string, of: string) => boolean;
 const boxes = new Map<string, Set<Box>>();
 
-export function readDrafts(key: string): string[] {
+function parse(stored: string | null): string[] {
   try {
-    const list: unknown = JSON.parse(window.localStorage.getItem(DRAFT + key) ?? "[]");
+    const list: unknown = JSON.parse(stored ?? "[]");
     return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
   } catch {
     return [];
   }
 }
 
+export function readDrafts(key: string): string[] {
+  try {
+    return parse(window.localStorage.getItem(DRAFT + key));
+  } catch {
+    return [];
+  }
+}
+
 function writeDrafts(key: string, list: string[]) {
+  for (const text of readDrafts(key)) if (!list.includes(text)) withdraw(key, text);
   try {
     if (list.length) window.localStorage.setItem(DRAFT + key, JSON.stringify(list));
     else window.localStorage.removeItem(DRAFT + key);
@@ -131,8 +155,14 @@ export function useDraft(key: string): [string, (v: string) => void] {
   const [value, setValue] = useState(() => readDrafts(key)[0] ?? "");
   const shown = useRef(value);
   shown.current = value;
+  const keyed = useRef(key);
   useEffect(() => {
-    setValue((v) => readDrafts(key)[0] ?? v);
+    // the box now stands for another list (the next day, another project): a failed text stays with its own, only text
+    // that was just typed moves along
+    const old = keyed.current;
+    keyed.current = key;
+    const carried = old !== key && readDrafts(old).includes(shown.current) ? "" : shown.current;
+    setValue((shown.current = carried || (readDrafts(key)[0] ?? "")));
     const box: Box = (next, of) => {
       if (shown.current && shown.current !== of) return false;
       shown.current = next;
@@ -141,7 +171,19 @@ export function useDraft(key: string): [string, (v: string) => void] {
     };
     const set = boxes.get(key) ?? new Set<Box>();
     boxes.set(key, set.add(box));
-    return () => void set.delete(box);
+    // another window sent or cleared the text shown here: it is not offered twice
+    const elsewhere = (e: StorageEvent) => {
+      if (e.key !== DRAFT + key) return;
+      const before = parse(e.oldValue);
+      const now = parse(e.newValue);
+      for (const text of before) if (!now.includes(text)) withdraw(key, text);
+      if (before.includes(shown.current) && !now.includes(shown.current)) setValue((shown.current = now[0] ?? ""));
+    };
+    window.addEventListener("storage", elsewhere);
+    return () => {
+      set.delete(box);
+      window.removeEventListener("storage", elsewhere);
+    };
   }, [key]);
   return [
     value,

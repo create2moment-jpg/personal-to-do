@@ -403,3 +403,93 @@ test("a kept text of a deleted task can be copied or discarded", async ({ page }
   await gone.getByRole("button", { name: "Discard" }).click();
   await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("ppos:keep:")))).not.toContainEqual(expect.stringContaining(x.t.id));
 });
+
+test("Keep theirs takes the other text, and the field goes on saving", async ({ page }) => {
+  const x = await task(page);
+  const box = page.locator(".sheet-title");
+  await box.waitFor();
+  await page.request.patch(`/api/tasks/${x.t.id}`, { data: { title: "Theirs" } });
+  await box.fill("Mine");
+  const ask = page.locator("[data-sonner-toast]").filter({ hasText: "was changed elsewhere" });
+  await ask.getByRole("button", { name: "Keep theirs" }).click();
+  await expect(box).toHaveValue("Theirs");
+  await expect(ask).toHaveCount(0);
+  await box.fill("Typed after");
+  await box.press("Tab");
+  await expect.poll(x.server("title")).toBe("Typed after");
+});
+
+test("a failed quick add stays with its day and does not move along to the next", async ({ page }) => {
+  await page.goto("/#/today");
+  const box = page.getByLabel("Add task (~50m)");
+  await box.waitFor();
+  const state = await breakServer(page, "saves");
+  const text = `stays ${Date.now()}`;
+  await box.fill(text);
+  await box.press("Enter");
+  await expect.poll(() => state.failed).toBeGreaterThan(0);
+  await expect(box).toHaveValue(text);
+  await page.getByRole("button", { name: "Next day" }).click();
+  await expect(box).toHaveValue("");
+  await page.getByRole("button", { name: "Previous day" }).click();
+  await expect(box).toHaveValue(text);
+  await box.fill("");
+});
+
+test("two bullet points: one that a later save carried along is not offered again, a checkbox comes back as one", async ({ page }) => {
+  const t = await post(page.request, "/api/tasks", { title: `Bullets ${Date.now()}`, scheduled_date: today() });
+  const description = async () => (await get(page.request, `/api/tasks/${t.id}`)).description as string;
+  await page.goto("/#/week");
+  await page.getByRole("button", { name: `Add a bullet point to ${t.title}` }).click();
+  const point = page.getByLabel(`New bullet point for ${t.title}`);
+  let first = true;
+  let away = false;
+  await page.route(`**/api/tasks/${t.id}`, async (route) => {
+    if (route.request().method() !== "PATCH") return route.fallback();
+    if (away) return route.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"boom"}' });
+    if (first) {
+      first = false;
+      await new Promise((r) => setTimeout(r, 1000));
+      return route.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"boom"}' });
+    }
+    await route.fallback();
+  });
+  await point.fill("one");
+  await point.press("Enter");
+  await point.fill("two");
+  await point.press("Enter");
+  await expect.poll(description).toBe("- one\n- two");
+  await page.waitForTimeout(500);
+  await expect(point).toHaveValue("");
+  away = true;
+  await point.fill("three");
+  await point.press("Shift+Enter");
+  await expect(point).toHaveValue("[ ] three");
+  away = false;
+  await point.press("Enter");
+  await expect.poll(description).toBe("- one\n- two\n- [ ] three");
+  await page.request.delete(`/api/tasks/${t.id}`);
+});
+
+test("“Not saved” goes once its text is sent from the box, and two windows do not both send it", async ({ context, page }) => {
+  await page.goto("/#/backlog");
+  const box = page.getByLabel("Add to backlog — press Enter");
+  await box.waitFor();
+  const state = await breakServer(page, "saves");
+  const text = `once ${Date.now()}`;
+  await box.fill(text);
+  await box.press("Enter");
+  await page.evaluate(() => (location.hash = "#/analytics")); // gone before the save has failed, or it is back in its box
+  await expect.poll(() => state.failed).toBeGreaterThan(0);
+  await page.evaluate(() => (location.hash = "#/backlog"));
+  await expect(box).toHaveValue(text);
+  const second = await context.newPage();
+  await second.goto("/#/backlog");
+  const other = second.getByLabel("Add to backlog — press Enter");
+  await expect(other).toHaveValue(text);
+  state.on = false;
+  await box.press("Enter");
+  await expect(other).toHaveValue("");
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Not saved:" })).toHaveCount(0);
+  await expect.poll(async () => (await get(page.request, `/api/tasks?limit=500&q=${encodeURIComponent(text)}`)).length).toBe(1);
+});

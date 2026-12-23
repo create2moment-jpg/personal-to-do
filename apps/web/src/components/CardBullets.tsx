@@ -25,6 +25,18 @@ export function useDescription(task: Task) {
   const inflight = useRef(0);
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const savedAt = useRef(0); // when the server stored our newest save
+  const stored = useRef<string | null>(null); // what that save stored, while others wait
+  const failed = useRef<((stored: string) => void)[]>([]);
+  /** The queue has ended: only now is it known which of the changes that failed did not arrive with a later one. */
+  const ended = () => {
+    if (inflight.current > 0) return;
+    const text = stored.current ?? server.current;
+    stored.current = null;
+    if (!failed.current.length) return;
+    latest.current = text;
+    setLocal(null);
+    failed.current.splice(0).forEach((tell) => tell(text));
+  };
   // the server's text replaces ours once it is the same, or once nothing is being saved and it is not older than our newest
   // save (an edit made elsewhere); an answer that was asked for before that save would take a tick back
   useEffect(() => {
@@ -40,7 +52,7 @@ export function useDescription(task: Task) {
    * Changes the text with `fn` (applied to the newest text) and saves it, one request after the other. The toast's Undo applies
    * `undo` to the newest text then, so a later tick or edit stays; `undo` returns null when the line is not as it was left.
    */
-  const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null, onFail?: () => void): void => {
+  const apply = (fn: (d: string) => string, message: string, undo: ((d: string) => string | null) | null, onFail?: (stored: string) => void): void => {
     const next = fn(latest.current);
     if (next === latest.current) return;
     latest.current = next;
@@ -51,8 +63,10 @@ export function useDescription(task: Task) {
       .then(
         (saved) => {
           savedAt.current = Date.parse(saved.updated_at);
+          stored.current = saved.description;
           inflight.current--;
           invalidateTasks();
+          ended();
           if (!undo) return;
           toast(message, {
             description: task.title,
@@ -69,10 +83,9 @@ export function useDescription(task: Task) {
         },
         (e: unknown) => {
           inflight.current--;
-          latest.current = server.current;
-          setLocal(null);
           toast.error(errorText(e));
-          onFail?.();
+          failed.current.push(onFail ?? (() => undefined));
+          ended();
         },
       );
   };
@@ -90,15 +103,18 @@ export function CardBullets({ task, desc, apply, adding, setAdding, show }: { ta
   const bullets = parseBullets(desc);
   const shown = open ? bullets : bullets.slice(0, SHOWN);
   const add = (checkbox: boolean) => {
-    const t = text.trim();
+    // "[ ] " in front is a checkbox too: a point put back into the box says so
+    const t = text.trim().replace(/^\[ \]\s*/, "");
     if (!t) return;
+    checkbox ||= t !== text.trim();
     setText("");
+    const line = bulletLine(t, checkbox);
     apply(
       (d) => appendBullet(d, t, checkbox),
       checkbox ? "Added a checklist item" : "Added a bullet point",
-      (d) => removeLastLine(d, bulletLine(t, checkbox)),
+      (d) => removeLastLine(d, line),
       // not saved: back into its box, and kept there
-      () => void putDraft(box, t),
+      (now) => void (now.split(/\r?\n/).includes(line) || putDraft(box, checkbox ? `[ ] ${t}` : t)),
     );
   };
   return (

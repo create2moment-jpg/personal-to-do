@@ -643,7 +643,8 @@ export async function tabAlive(tab: string, now: number = Date.now(), store: Sto
   }
   try {
     const at = Number(store.getItem(`ppos-tab-live:${tab}`));
-    return !!at && now - at < 60_000;
+    // a hidden window's timer may run only once a minute: well beyond that before it counts as closed
+    return !!at && now - at < 150_000;
   } catch {
     return false;
   }
