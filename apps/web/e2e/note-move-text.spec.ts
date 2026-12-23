@@ -39,7 +39,7 @@ test("a folded section goes under a heading of another note, leaves a link, and 
   expect(left).toBe(`# Day\n\nstays\n\n[[Plans ${tag}#Party]]\n\n## Later\n\nend typed\n`);
   expect(await body(page, other.id)).toBe(`see [[Plans ${tag}#Party]]\n`);
   await expect(editor(page)).not.toContainText("call Ana");
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect(page.getByText("Both notes are as they were")).toBeVisible();
   expect(await body(page, source.id)).toBe(SOURCE.replace("end\n", "end typed\n"));
   expect(await body(page, target.id)).toBe("# One\n\nfirst\n\n# Two\n\nsecond\n");
@@ -69,7 +69,7 @@ test("selected blocks become a new note; Undo after an edit changes nothing and 
   await editor(page).getByText("keep", { exact: true }).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" more");
-  await page.getByRole("button", { name: "Undo" }).first().click();
+  await page.getByRole("button", { name: "Undo", exact: true }).first().click();
   await expect(page.getByText("Not undone")).toBeVisible();
   expect(await body(page, source.id)).toBe("keep more\n\nlast\n");
   const titles = (await (await page.request.get("/api/notes/titles")).json()) as { id: string; title: string }[];
@@ -115,7 +115,7 @@ test("text of a locked note goes into an open one only after a yes", async ({ pa
     await expect(page.getByText(`Moved to “Open ${tag}”`)).toBeVisible();
     expect(await body(page, target.id)).toBe("there\n\nhidden words\n");
     expect(await body(page, source.id)).toBe("one\n");
-    await page.getByRole("button", { name: "Undo" }).first().click();
+    await page.getByRole("button", { name: "Undo", exact: true }).first().click();
     await expect(page.getByText(`The text is still in the History of “Open ${tag}”, which is not locked.`)).toBeVisible();
     expect(await body(page, target.id)).toBe("there\n");
   } finally {
@@ -183,7 +183,7 @@ test.describe("when an answer is lost", () => {
     await expect(page.getByText("No answer from the app")).toHaveCount(0);
     expect(await body(page, target.id)).toBe("there\n\ntwo\n");
     await expect(editor(page)).toHaveText("one");
-    await page.getByRole("button", { name: "Undo" }).first().click();
+    await page.getByRole("button", { name: "Undo", exact: true }).first().click();
     await expect(page.getByText("Both notes are as they were")).toBeVisible();
     expect(await body(page, target.id)).toBe("there\n");
     expect(await body(page, source.id)).toBe("one\n\ntwo\n");
