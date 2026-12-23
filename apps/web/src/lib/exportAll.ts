@@ -1,6 +1,7 @@
 /** Export everything as one zip (B-138). The server packs the notes, tables and files in memory;
  *  the boards can only be drawn here, one after another, and are added to that zip. Nothing is
  *  written anywhere until the finished zip is saved by the browser. */
+import type { ExportedBoardOut } from "./api.gen";
 import { imageData, svgToPng } from "../components/boardExtras";
 import { apiFetch } from "./bind";
 import { type BoardItem, type CardRef, slides, toSvg } from "./board";
@@ -8,12 +9,7 @@ import { needIcons } from "./boardIcons";
 import { type PagePicture, picturesPdf } from "./pdfPictures";
 import { appendToZip, type ZipFileToAdd } from "./zipAppend";
 
-interface ListedBoard {
-  id: string;
-  title: string;
-  name: string;
-  locked: boolean;
-}
+type ListedBoard = ExportedBoardOut;
 
 interface Drawn {
   id: string;

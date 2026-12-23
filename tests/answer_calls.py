@@ -321,6 +321,21 @@ def _settings(c: TestClient) -> Answers:
     yield ("DELETE", path), c.delete(one)
 
 
+def _scratch_export(c: TestClient) -> Answers:
+    pads = "/api/scratch"
+    one = c.post(pads, json={"body": "keep me for later"}).json()
+    c.post(f"{pads}/{one['id']}/archive", json={"base_rev": one["rev"]})
+    yield ("POST", f"{pads}/archive/query"), c.post(f"{pads}/archive/query", json={"q": ""})
+    gone = c.post(pads, json={"body": "throw me away"}).json()
+    c.delete(f"{pads}/{gone['id']}")
+    listed = c.get(f"{pads}/trash")
+    yield ("GET", f"{pads}/trash"), listed
+    query = {"until": listed.json()["snapshot"], "expect": listed.json()["total"]}
+    yield ("DELETE", f"{pads}/trash"), c.delete(f"{pads}/trash", params=query)
+    c.post("/api/boards", json={"title": "To draw"})
+    yield ("GET", "/api/export-all/boards"), c.get("/api/export-all/boards")
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -430,5 +445,14 @@ AREAS: dict[str, Area] = {
             ("DELETE", "/api/career/expectations/{expectation_id}"),
         ],
         _settings,
+    ),
+    "scratch_export": Area(
+        [
+            ("POST", "/api/scratch/archive/query"),
+            ("GET", "/api/scratch/trash"),
+            ("DELETE", "/api/scratch/trash"),
+            ("GET", "/api/export-all/boards"),
+        ],
+        _scratch_export,
     ),
 }

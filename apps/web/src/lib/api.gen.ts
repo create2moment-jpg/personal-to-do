@@ -121,6 +121,17 @@ export interface ArchiveQuery {
   after_id?: string;
 }
 
+export interface ArchivedPadOut {
+  id: string;
+  title: string;
+  preview: string;
+  size: number;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  rev: number;
+}
+
 export interface AreaCountOut {
   id: string;
   name: string;
@@ -1111,6 +1122,13 @@ export interface ExportIn {
   readable_by_anyone?: boolean;
   separator?: "," | ";";
   boards?: DrawnIn[];
+}
+
+export interface ExportedBoardOut {
+  id: string;
+  title: string;
+  name: string;
+  locked: boolean;
 }
 
 export interface FactOut {
@@ -2134,6 +2152,11 @@ export interface OwnEvidenceIn {
   skill_id?: string | null;
 }
 
+export interface PadArchiveOut {
+  items: ArchivedPadOut[];
+  total: number;
+}
+
 export interface PadIn {
   id?: string | null;
   title?: string;
@@ -2160,10 +2183,21 @@ export interface PadPatch {
   expected_stamp?: string | null;
 }
 
+export interface PadTrashOut {
+  items: TrashedPadOut[];
+  total: number;
+  snapshot: string;
+}
+
 export interface PadWhere {
   state: "open" | "archived" | "deleted" | "missing";
   rev: number;
   updated_at: string | null;
+}
+
+export interface PadsEmptiedOut {
+  removed: number;
+  skipped: number;
 }
 
 export interface PageOut {
@@ -3330,6 +3364,13 @@ export interface TrashPage {
   roots: number;
   total: number;
   snapshot: string;
+}
+
+export interface TrashedPadOut {
+  id: string;
+  title: string;
+  preview: string;
+  deleted_at: string | null;
 }
 
 export interface TrendsOut {

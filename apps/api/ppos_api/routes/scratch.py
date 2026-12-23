@@ -11,6 +11,12 @@ from pydantic import BaseModel, Field
 
 from ppos.application.scratch import ScratchConflictError
 from ppos.domain.scratch import ScratchPad
+from ppos_api.answers import declared
+from ppos_api.answers.scratch_export import (
+    PadArchiveOut,
+    PadsEmptiedOut,
+    PadTrashOut,
+)
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/scratch", tags=["scratch"])
@@ -116,7 +122,7 @@ def list_pads(c: ContainerDep) -> list[PadOut]:
     return [pad_out(p) for p in c.scratch.open_pads()]
 
 
-@router.post("/archive/query")
+@router.post("/archive/query", responses=declared(PadArchiveOut))
 def archive_query(body: ArchiveQuery, c: ContainerDep) -> dict[str, Any]:
     """Closed pads, newest first, one page at a time, with how many match in all."""
     after = (body.after_at, body.after_id) if body.after_at else None
@@ -124,7 +130,7 @@ def archive_query(body: ArchiveQuery, c: ContainerDep) -> dict[str, Any]:
     return {"items": [summary(p).model_dump(mode="json") for p in pads], "total": total}
 
 
-@router.get("/trash")
+@router.get("/trash", responses=declared(PadTrashOut))
 def trash(
     c: ContainerDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -144,7 +150,7 @@ def trash(
     }
 
 
-@router.delete("/trash")
+@router.delete("/trash", responses=declared(PadsEmptiedOut))
 def empty_trash(
     c: ContainerDep,
     until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
