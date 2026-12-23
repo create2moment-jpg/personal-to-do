@@ -879,6 +879,9 @@ export interface HealthOut {
   backup_problem: string | null;
   copy_reminder: string | null;
   build: string;
+  disk_full: string | null;
+  disk_low: string | null;
+  disk_help: string | null;
 }
 
 export interface HintOut {

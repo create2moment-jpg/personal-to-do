@@ -4,11 +4,25 @@ import { useEffect, useState } from "react";
 import { api } from "../lib/api";
 import type { UpdateJob, UpdateStatus } from "../lib/types";
 import { resumeUpdate, startUpdate, tookCheck, useUpdateRun } from "../lib/updateRun";
+import { clockTime, getWorkspaceTimeZone } from "../lib/util";
 import { Group, Row } from "./settings/controls";
 import "../styles/update.css";
 
 const day = (iso: string) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) : "");
-const clock = (seconds: number) => new Date(seconds * 1000).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+/** In the same zone and form as the clock at the top right. */
+const lookedAt = (seconds: number) => {
+  const d = new Date(seconds * 1000);
+  return `${d.toLocaleDateString(undefined, { timeZone: getWorkspaceTimeZone(), day: "numeric", month: "short" })} at ${clockTime(d)}`;
+};
+
+const useStatus = () => useQuery({ queryKey: ["update-status"], queryFn: api.updateStatus, staleTime: 0, retry: false });
+
+/** The version running, for the version line of "This app". `build`: the health answer's, a commit only in a git copy. */
+export function useRunningVersion(build: string | undefined): string {
+  const s = useStatus().data;
+  const id = s?.running_build || (build && /^[0-9a-f]{10}$/.test(build) ? build : "");
+  return id ? `version ${id.slice(0, 7)}${s?.running_date ? ` from ${day(s.running_date)}` : ""}` : "";
+}
 
 const STEP_ICON = { todo: Circle, now: LoaderCircle, done: Check, failed: X } as const;
 const STEP_WORD = { todo: "waiting", now: "running", done: "done", failed: "failed" } as const;
@@ -86,7 +100,7 @@ function headline(s: UpdateStatus): string {
 export function UpdateSettings() {
   const qc = useQueryClient();
   const run = useUpdateRun();
-  const status = useQuery({ queryKey: ["update-status"], queryFn: api.updateStatus, staleTime: 0, retry: false });
+  const status = useStatus();
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const s = status.data;
@@ -121,12 +135,11 @@ export function UpdateSettings() {
   }, [run.job?.status, qc]);
 
   const canUpdate = !!s && !s.problem && !s.changed_files.length && (s.new_count > 0 || s.stale) && !running;
-  const version = s?.running_build ? `Running version ${s.running_build.slice(0, 7)}${s.running_date ? ` from ${day(s.running_date)}` : ""}.` : "";
   const problem = error ?? run.problem ?? (status.error instanceof Error ? status.error.message : null);
 
   return (
-    <Group title="Updates" footer="Checking asks only the place your copy came from, and only when you press the button. Updating saves a backup first; your data folder is not replaced. Afterwards the app runs in the background: stop it with ppos stop.">
-      <Row id="about-update" help={version || "Get new versions from here."} stack>
+    <Group title="Updates" footer="Checking asks only the place your copy came from, and only when you press the button. Afterwards the app runs in the background: stop it with ppos stop.">
+      <Row id="about-update" help="Get new versions from here." stack>
         <div className="upd">
           {s && (
             <p className={s.problem || s.changed_files.length || (s.check_problem && !s.new_count) ? "upd-bad" : "upd-head"} role="status">
@@ -143,7 +156,7 @@ export function UpdateSettings() {
             </ul>
           )}
           {s && s.new_count > 0 && s.stale && <p className="sx-help">The server also runs older code than the app folder holds.</p>}
-          {s?.checked_at ? <p className="sx-help">Last looked {clock(s.checked_at)}.</p> : null}
+          {s?.checked_at ? <p className="sx-help">Last looked {lookedAt(s.checked_at)}.</p> : null}
           {s && s.new_count > 0 && s.check_problem && <p className="upd-bad">{s.check_problem}</p>}
           {problem && (
             <p className="upd-bad" role="alert">

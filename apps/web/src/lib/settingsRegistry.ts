@@ -105,6 +105,7 @@ export const ROWS: RowMeta[] = [
   r("notes", "notes-beside", "Second pane", "The note kept in the Open beside pane of Notes. Ctrl/Cmd-click a note to open it beside.", "split beside pane remembered note"),
   r("notes", "book-spread", "Prompt book spread", "Two pages side by side in the Prompt Book on screens 1900 px wide or more.", "pages two page spread book wide"),
   r("boards", "board-minimap", "Minimap", "The small overview in the corner of a board canvas.", "map overview canvas corner navigator"),
+  r("boards", "board-share", "Share view", "One board in its own window, to show to other people, with nothing else of the app. It protects against looking only: share that window, not the whole screen.", "present screen sharing video call privacy draw window"),
   r("boards", "board-smart", "Smart drawing", "Arrows that fit the boxes, and quiet suggestions to line things up. Nothing moves until you apply it. Off: the board works as without it.", "diagram arrows fit align suggestion tidy intelligent drawing"),
 
   r("work", "work-timezone", "Time zone", "Detected from this device on first run. Decides what “today” is and what time the timeline shows.", "timezone clock region"),
@@ -127,7 +128,7 @@ export const ROWS: RowMeta[] = [
   ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys ${combo}`)),
   r("about", "about-version", "Version", "The app and database versions.", "build schema release"),
   r("about", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
-  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app, so upgrades never touch it.", "folder path directory where"),
+  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app; an update backs it up first.", "folder path directory where"),
   r("about", "about-docs", "Documentation", "Guides for backups, importing, and how the app is built.", "help docs guide readme"),
 ];
 

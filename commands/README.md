@@ -22,7 +22,8 @@ They work from any directory and only touch this checkout and your data folder.
 open text, backs up (`backup.sh`), runs the `update.sh` steps, stops the server, prepares the data, swaps in the new build and starts
 `serve.sh` again with the same port, address and data folder. The new server runs in the background: `ppos stop` ends it. Its output
 and the update's are in `<data folder>/cache/update/`. It needs a git copy on `main` with no changed files, on macOS or Linux, in a
-browser on the same computer. A private repository must be readable without typing a password (`git fetch` in the folder).
+browser on the same computer. A private repository must be readable without typing a password (`git fetch` in the folder). It does not start with less than 500 MB free for the app folder, plus the room a
+backup needs where backups go.
 
 Every script accepts `--data-dir DIR`. Without it they use `$PPOS_LOCAL_DATA_DIR`, else `~/PersonalProductivityData`.
 

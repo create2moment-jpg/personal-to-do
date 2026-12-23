@@ -17,9 +17,15 @@ import time
 from pathlib import Path
 from typing import Any
 
+from ppos.infrastructure.backup import space_for_backup
+from ppos.infrastructure.config import Settings
+from ppos.infrastructure.db import free_space
+from ppos.infrastructure.disk_space import MB, shown_size
 from ppos.shared.errors import ConflictError
 
 MAIN_BRANCH = "main"
+# Free space wanted in the app folder: for the download, what it installs and a second build.
+ROOM_FOR_APP = 500 * MB
 MAX_CHANGES = 50
 MAX_NOTES = 80
 LOG_LINES = 200
@@ -78,6 +84,8 @@ def changed_files(root: Path) -> list[str]:
 
 def fetch_problem(said: str) -> str:
     low = said.lower()
+    if "no space left" in low or "disk quota exceeded" in low:
+        return "The disk is full, so nothing could be looked up. Free some space, then try again."
     if any(
         k in low
         for k in (
@@ -136,7 +144,15 @@ def build_id(root: Path) -> str:
 class Updater:
     """One checkout and one data folder."""
 
-    def __init__(self, root: Path, data_dir: Path, *, prefix: str | None = None) -> None:
+    def __init__(
+        self,
+        root: Path,
+        data_dir: Path,
+        *,
+        prefix: str | None = None,
+        settings: Settings | None = None,  # where backups go, and how much one needs
+    ) -> None:
+        self.settings = settings
         self.root = root
         self.data_dir = data_dir
         self.prefix = prefix or sys.prefix
@@ -305,6 +321,27 @@ class Updater:
             state["output"] = ""
         return state
 
+    def _no_room(self) -> str | None:
+        """Plain words when a disk lacks the room for the backup or for the new version."""
+        wanted = [(self.root, ROOM_FOR_APP)]
+        if self.settings is not None:
+            wanted.append((self.settings.backups_dir, space_for_backup(self.settings)))
+        disks: dict[int, tuple[Path, int]] = {}  # the two may share one
+        for folder, need in wanted:
+            there = next(p for p in (folder, *folder.parents) if p.exists())
+            device = there.stat().st_dev
+            first, so_far = disks.get(device, (folder, 0))
+            disks[device] = (first, so_far + need)
+        for folder, need in disks.values():
+            free = free_space(folder)
+            if free is not None and free < need:
+                return (
+                    f"There is not enough room on the disk (the one with “{folder}”): an update "
+                    f"wants {shown_size(need)} free, and there are {shown_size(free)}. Nothing was "
+                    "downloaded or changed. Free some space, then try again."
+                )
+        return None
+
     def start(self, *, host: str, port: int, server_pid: int) -> dict[str, Any]:
         """Start the update as its own process (it outlives this server). Never twice at once."""
         why = self._not_here()
@@ -316,6 +353,8 @@ class Updater:
                 "These files in the app folder were changed, so nothing was updated (nothing is "
                 "thrown away): " + ", ".join(now["changed_files"][:10])
             )
+        if full := self._no_room():  # before anything is written or downloaded
+            raise ConflictError(full)
         lock = self._lock_path()
         assert lock is not None  # status() read the checkout
         import fcntl

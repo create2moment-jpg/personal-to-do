@@ -128,13 +128,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     settings = settings or Settings()
     workspace = open_workspace(settings, clock)
 
+    security.log_paths_only()
     app = FastAPI(title="Personal Productivity & AI OS", version=__version__)
     app.state.workspace = workspace  # read by deps.current_workspace only
     # shortcuts for tests and scripts; the app itself asks current_workspace
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
-    app.state.updater = Updater(REPO_ROOT, settings.local_data_dir)
+    app.state.updater = Updater(REPO_ROOT, settings.local_data_dir, settings=settings)
     # the version this process runs: a page that loaded another one must not go on saving
     build = app.state.updater.running_build or f"{__version__}-{_built_at(settings)}"
     if secrets_vault.switched_off(settings) is None:
@@ -158,7 +159,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         seen = request.headers.get("x-ppos-build")
         if seen and seen != build and request.method not in ("GET", "HEAD", "OPTIONS"):
             return JSONResponse(
-                {"detail": "Personal OS was updated: reload this page.", "error": "Updated"},
+                {"detail": "Reload this page to go on.", "error": "Updated"},
                 status_code=503,
                 headers={"X-PPOS-Updated": build},
             )
@@ -202,6 +203,19 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             status_code=code,
             # what is asked for again after unlocking is not answered from the browser's memory
             headers={"Cache-Control": "no-store"} if code == 423 else None,
+        )
+
+    @app.exception_handler(sqlite3.OperationalError)
+    @app.exception_handler(OSError)
+    async def _disk_full(request: Request, exc: Exception) -> JSONResponse:
+        full = await run_in_threadpool(current_workspace(request).disk.failed, exc)
+        if full is None:
+            raise exc  # any other trouble with a file or the database stays what it is
+        log.warning("not done, the disk is full: %s", exc)
+        return JSONResponse(
+            {"detail": full.message, "help": full.help, "error": "DiskFull"},
+            status_code=507,
+            headers={"Cache-Control": "no-store"},
         )
 
     def _half_emoji() -> JSONResponse:
@@ -275,10 +289,14 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         try:
             with closing(connect(settings.db_path)) as conn:
                 version = current_version(conn)
-        except sqlite3.OperationalError:
-            raise
+        except sqlite3.OperationalError as exc:
+            if ws.disk.failed(exc) is None:
+                raise
+            version = 0
         except sqlite3.DatabaseError:
             version = 0  # unreadable: the page still has to say so (``backup_problem``)
+        full = ws.disk.full()
+        low = None if full else ws.disk.low()
         return HealthOut(
             status="ok",
             version=__version__,
@@ -295,6 +313,9 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             backup_problem=(ws.auto_backup.problem or {}).get("message"),
             copy_reminder=ws.copier.status()["reminder"],
             build=build,
+            disk_full=full.message if full else None,
+            disk_low=low.message if low else None,
+            disk_help=disk.help or None if (disk := full or low) else None,
         )
 
     app.include_router(tasks.router)

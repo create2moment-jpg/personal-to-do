@@ -22,6 +22,9 @@ from pathlib import Path
 import pytest
 
 import ppos
+from ppos.infrastructure import updater as updater_module
+from ppos.infrastructure.config import Settings
+from ppos.infrastructure.disk_space import MB
 from ppos.infrastructure.updater import Updater, fetch_problem
 from ppos.shared.errors import ConflictError
 
@@ -497,3 +500,32 @@ def test_after_a_migration_the_old_version_is_not_brought_back(world: World) -> 
     assert "data was left as it is" in str(job["message"])
     assert "before.tar.gz" in str(job["message"])
     assert "serve.sh" in str(job["command"]) and str(world.port) in str(job["command"])
+
+
+@pytest.mark.parametrize("free", [0, 100 * MB])
+def test_a_disk_without_room_stops_it_before_anything_is_downloaded(
+    world: World, monkeypatch: pytest.MonkeyPatch, free: int
+) -> None:
+    world.publish("Newer")
+    head, seen = world.head(), run(world.root, "rev-parse", "origin/main")
+    monkeypatch.setattr(updater_module, "free_space", lambda _: free)
+    updater = world.updater()
+    with pytest.raises(ConflictError, match="not enough room") as said:
+        updater.start(host="127.0.0.1", port=world.port, server_pid=1)
+    assert "Nothing was downloaded or changed" in str(said.value)
+    assert world.head() == head and run(world.root, "rev-parse", "origin/main") == seen
+    assert not updater.state_dir.exists()
+    assert not (world.root / ".git/ppos-update.lock").exists()
+
+
+def test_the_room_for_the_backup_counts_too(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(_env_file=None, local_data_dir=world.data)  # type: ignore[call-arg]
+    monkeypatch.setattr(updater_module, "space_for_backup", lambda _: 200 * MB)
+    monkeypatch.setattr(updater_module, "free_space", lambda _: 600 * MB)  # enough for one only
+    updater = Updater(world.root, world.data, prefix=str(world.root / ".venv"), settings=settings)
+    with pytest.raises(ConflictError, match=r"wants 700 MB free"):
+        updater.start(host="127.0.0.1", port=world.port, server_pid=1)
+
+
+def test_a_full_disk_is_said_when_looking() -> None:
+    assert "disk is full" in fetch_problem("fatal: write error: No space left on device")

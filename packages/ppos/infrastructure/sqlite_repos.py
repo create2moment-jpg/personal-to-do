@@ -24,6 +24,7 @@ from ppos.application.ports import (
     TaskText,
 )
 from ppos.domain.daily import DailyPlan, DailyReview
+from ppos.domain.locks import SEALED_PREFIX
 from ppos.domain.note_points import points
 from ppos.domain.notes import (
     EntityType,
@@ -42,6 +43,7 @@ from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
 from ppos.infrastructure.db import connect, fold_in_the_log
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
+from ppos.infrastructure.old_titles import forget_titles
 from ppos.infrastructure.search_similar import TitleWords, similar_match
 from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
@@ -940,6 +942,38 @@ class SqliteNoteRepository:
              _ts(version.created_at), version.reason),
         )  # fmt: skip
 
+    def older_titles(self, note_id: str | None = None) -> list[tuple[str, int, str]]:
+        """(note, version, title) of locked notes, in the trash too, where a version still says
+        in the open what the note was called before."""
+        only, args = (" AND n.id = ?", [note_id]) if note_id else ("", [])
+        rows = self._c.execute(
+            "SELECT n.id, v.version, v.title FROM notes n JOIN note_versions v ON v.note_id = n.id"
+            f" WHERE n.locked = 1 AND v.title <> n.title{only}"
+            " UNION ALL"
+            " SELECT n.id, json_extract(v.value, '$.version'), json_extract(v.value, '$.title')"
+            " FROM note_trash n, json_each(n.payload, '$.versions') v"
+            " WHERE json_extract(n.payload, '$.note.locked') = 1"
+            f" AND json_extract(v.value, '$.title') <> n.title{only}",
+            args * 2,
+        )
+        return [(r[0], r[1], r[2]) for r in rows if not r[2].startswith(SEALED_PREFIX)]
+
+    def set_version_title(self, note_id: str, version: int, title: str) -> None:
+        done = self._c.execute(
+            "UPDATE note_versions SET title = ? WHERE note_id = ? AND version = ?",
+            (title, note_id, version),
+        ).rowcount
+        if done:
+            return
+        row = self._c.execute("SELECT payload FROM note_trash WHERE id = ?", (note_id,)).fetchone()
+        held = json.loads(row[0])
+        for v in held["versions"]:
+            if v["version"] == version:
+                v["title"] = title
+        self._c.execute(
+            "UPDATE note_trash SET payload = ? WHERE id = ?", (json.dumps(held), note_id)
+        )
+
     def set_version_reason(self, note_id: str, version: int, reason: str) -> None:
         self._c.execute(
             "UPDATE note_versions SET reason = ? WHERE note_id = ? AND version = ?",
@@ -1215,6 +1249,9 @@ class SqliteAuditLog:
             (datetime.now(timezone.utc).isoformat(), actor, entity_type, entity_id, action,
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
+
+    def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
+        forget_titles(self._c, entity_type, entity_id, present)
 
     def request_print(self, request: str) -> str | None:
         r = self._c.execute(

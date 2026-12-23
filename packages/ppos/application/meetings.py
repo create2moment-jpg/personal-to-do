@@ -407,7 +407,7 @@ class MeetingService:
         key = f"app:{request.id if request else new_id()}"
         with self._uow() as uow:
             uow.meetings.set_series_plan(key, title.strip(), recurrence.describe(), plan.to_dict())
-            created = self._materialise(uow, key, title.strip(), plan, from_day=day)
+            created, _ = self._materialise(uow, key, title.strip(), plan, from_day=day)
             if plan.topic:
                 s = uow.meetings.get_series(key)
                 assert s is not None
@@ -464,7 +464,7 @@ class MeetingService:
                 s = uow.meetings.get_series(key) or s
                 s.topic_id = uow.topics.get_or_create(new_plan.topic).id if new_plan.topic else None
                 uow.meetings.update_series(s)
-            self._materialise(
+            _, kept = self._materialise(
                 uow,
                 key,
                 title,
@@ -479,6 +479,7 @@ class MeetingService:
             uow.commit()
             out = uow.meetings.get_series(key)
             assert out is not None
+            out.kept = kept
             return out
 
     def end_series(self, key: str) -> tuple[int, int]:
@@ -528,7 +529,7 @@ class MeetingService:
                     if existing
                     else plan.first_day
                 )
-                added += self._materialise(uow, key, s.title, plan, from_day=start)
+                added += self._materialise(uow, key, s.title, plan, from_day=start)[0]
             if added:
                 uow.commit()
         return added
@@ -572,7 +573,8 @@ class MeetingService:
         from_day: date,
         replace_future: bool = False,
         replace_people: bool = False,
-    ) -> int:
+    ) -> tuple[int, int]:
+        """(occurrences the plan has from ``from_day``, meetings kept on a day it no longer has)."""
         tz = self._settings.tz()
         horizon = self._clock.today() + timedelta(days=IMPORT_FUTURE_DAYS)
         existing: dict[str, Meeting] = {}
@@ -595,9 +597,13 @@ class MeetingService:
                 old.people_ids = m.people_ids
             old.updated_at = m.updated_at
             uow.meetings.update(old)
+        kept = 0
         for gone in existing.values():  # dates the new pattern no longer has
-            uow.meetings.delete(gone.id)
-        return len(days)
+            if annotated(gone, with_people=False):  # what you wrote on it is never thrown away
+                kept += not gone.cancelled
+            else:
+                uow.meetings.delete(gone.id)
+        return len(days), kept
 
     def get(self, meeting_id: str) -> tuple[Meeting, dict[str, MeetingSeries]]:
         with self._uow.read() as uow:
@@ -692,7 +698,8 @@ class MeetingService:
             if s is None:
                 raise NotFoundError("meeting series", key)
             topic = next((t.name for t in uow.topics.find() if t.id == s.topic_id), None)
-            refuse_stale(uow, base, changes, {**vars(s), "topic": topic, "people": s.people_ids})
+            now = {**vars(s), "topic": topic, "people": s.people_ids}
+            refuse_stale(uow, f"series:{key}", base, changes, now)
             for k, v in changes.items():
                 if k == "default_status":
                     if v not in ("attending", "skipped"):

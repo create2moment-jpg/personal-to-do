@@ -1,0 +1,6 @@
+/* The share view: one board on the whole window (lib/shareView). */
+.share-shell { height: 100vh; height: 100dvh; min-width: 0; overflow: hidden; }
+.share-shell:focus { outline: none; }
+.share-top .board-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.share-leave { color: var(--text-3); }
+.share-blurred .b-card-body strong { filter: blur(4px); user-select: none; }

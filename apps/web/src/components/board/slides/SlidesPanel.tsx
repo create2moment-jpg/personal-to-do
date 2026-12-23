@@ -4,6 +4,7 @@ import type { BoardItem, CardRef } from "../../../lib/board";
 import { loadGone } from "../../../lib/boardGone";
 import { movedTo, slideNumbers, withOrder } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
+import { inShareView } from "../../../lib/shareView";
 import type { LoadedBoard } from "../types";
 import { thumbOf, usePictures } from "./thumbs";
 import { useHeldText } from "./useHeldText";
@@ -143,7 +144,7 @@ function Slides({ board }: { board: LoadedBoard }) {
             >
               {s.skip ? <EyeOff /> : <Eye />}
             </button>
-            <button
+            {!inShareView && <button
               type="button"
               className={cx("btn icon sm ghost b-slide-notes-toggle", notesOf(s.id) && "has")}
               aria-expanded={writing === s.id}
@@ -152,8 +153,8 @@ function Slides({ board }: { board: LoadedBoard }) {
               onClick={() => setWriting(writing === s.id ? null : s.id)}
             >
               <NotebookPen />
-            </button>
-            {writing === s.id && <Notes stored={notesOf(s.id)} held={held} label={`Speaker notes for ${s.title || "untitled slide"}`} save={(text) => keepTyped(items.find((i) => i.id === s.id)!, (f) => ({ ...f, style: { ...f.style, notes: text || undefined } }))} />}
+            </button>}
+            {writing === s.id && !inShareView && <Notes stored={notesOf(s.id)} held={held} label={`Speaker notes for ${s.title || "untitled slide"}`} save={(text) => keepTyped(items.find((i) => i.id === s.id)!, (f) => ({ ...f, style: { ...f.style, notes: text || undefined } }))} />}
           </li>
         ))}
       </ol>

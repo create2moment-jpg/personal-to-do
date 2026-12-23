@@ -468,6 +468,9 @@ class HealthOut(BaseModel):
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
     copy_reminder: str | None = None  # the encrypted copy in a second place is overdue
     build: str = ""  # the version this server runs; a page that sees another one asks to reload
+    disk_full: str | None = None  # nothing can be saved now, perhaps not even read
+    disk_low: str | None = None  # little space is left
+    disk_help: str | None = None  # what helps against either
 
 
 # --------------------------------------------------------------------------- Phase 2/3

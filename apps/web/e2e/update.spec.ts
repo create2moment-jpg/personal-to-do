@@ -59,7 +59,7 @@ test("looks only when asked, then lists what is new", async ({ page }) => {
   const fake = await fakeServer(page);
   await page.goto("/#/settings/about");
   await expect(section(page).getByRole("status")).toContainText("until you press Check for updates");
-  await expect(section(page)).toContainText("Running version 1234567");
+  await expect(page.locator('[data-setting="about-version"]')).toContainText("version 1234567 from ");
   await expect(section(page).getByRole("button", { name: "Update now" })).toHaveCount(0);
   expect(fake.posts).toEqual([]);
 
@@ -163,4 +163,42 @@ test("a page from before an update stops saving and offers a reload that saves f
   await expect(page.getByTestId("updated-bar")).toHaveCount(0);
   await expect.poll(stored).toContain("typed in the old page");
   await expect(page.locator(".ProseMirror")).toContainText("typed in the old page");
+});
+
+test("in the share view the bar says only to reload, saves first, and asks the server for nothing more", async ({ page, request }) => {
+  const board = (await (await request.post("/api/boards", { data: { title: "Shown" } })).json()) as { id: string };
+  await request.post(`/api/boards/${board.id}/changes`, { data: { upserts: [{ id: "s", kind: "sticky", x: 40, y: 60, w: 180, h: 140, text: "Start", color: "yellow" }], deletes: [] } });
+  const real = (await (await request.get("/api/health")).json()).build as string;
+  let answers = "0ldbuild00";
+  await page.route("**/api/health", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), build: answers } });
+  });
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.startsWith("/api/")) asked.push(u.pathname.replace(board.id, "BOARD"));
+  });
+  const firstHealth = page.waitForResponse("**/api/health");
+  await page.goto(`/?share=${board.id}`);
+  await firstHealth;
+  const sticky = page.locator(".b-sticky");
+  await expect(sticky).toContainText("Start");
+  await sticky.dblclick();
+  await page.keyboard.press("Control+a");
+  await page.keyboard.type("Typed before the reload");
+  await page.locator(".board-stage").click({ position: { x: 600, y: 500 } });
+
+  answers = real;
+  const bar = page.getByTestId("updated-bar");
+  await expect(bar).toHaveText("Reload to go on. Reload", { timeout: 10_000 });
+  await page.unroute("**/api/health");
+  await bar.getByRole("button", { name: "Reload" }).click();
+  await expect(bar).toHaveCount(0);
+  await expect(sticky).toContainText("Typed before the reload");
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/boards/${board.id}`)).json())).toContain("Typed before the reload");
+
+  // the same list as in share-view.spec.ts
+  const allowed = [/^\/api\/pair\/status$/, /^\/api\/health$/, /^\/api\/lock(\/use)?$/, /^\/api\/ai\/status$/, /^\/api\/boards\/BOARD(\/(revision|changes|view|diagram\/\w+))?$/];
+  expect([...new Set(asked)].filter((p) => !allowed.some((a) => a.test(p)))).toEqual([]);
 });

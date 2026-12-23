@@ -4,15 +4,19 @@
  */
 import { allSavers } from "./noteSaver";
 import { scratchStore } from "./scratchRuntime";
+import { inShareView } from "./shareView";
 import { flushRegistered, hasUnsavedWork } from "./unsaved";
 import { isDirty, vault } from "./vault";
+
+/** None in the share view: merely asking for the store reads the scratchpad from the server. */
+const pad = () => (inShareView ? null : scratchStore());
 
 const vaultWaiting = () => Object.values(vault.get().drafts).some((d) => d.state === "saving" || isDirty(d));
 
 function left(): string | null {
   if (vaultWaiting()) return "an entry in the Vault (open the Vault and save or discard it)";
   if (allSavers().some((s) => !s.idle)) return "text in a note or page (open it and see what it says)";
-  if (!scratchStore().allSaved) return "text in the scratchpad";
+  if (pad()?.allSaved === false) return "text in the scratchpad";
   if (hasUnsavedWork()) return "text in a field or on a board";
   return null;
 }
@@ -22,7 +26,7 @@ export async function saveEverything(waitMs = 8000): Promise<string | null> {
   if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   const end = Date.now() + waitMs;
   for (;;) {
-    const sent = Promise.all([...allSavers().map((s) => (s.idle ? true : s.flush())), scratchStore().flush(), flushRegistered()]).catch(() => undefined);
+    const sent = Promise.all([...allSavers().map((s) => (s.idle ? true : s.flush())), pad()?.flush(), flushRegistered()]).catch(() => undefined);
     // a server that does not answer must not keep the button waiting for ever
     await Promise.race([sent, new Promise((r) => setTimeout(r, Math.max(0, end - Date.now())))]);
     const what = left();

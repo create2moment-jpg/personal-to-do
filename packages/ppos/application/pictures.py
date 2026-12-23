@@ -59,6 +59,7 @@ class LockedPictures:
         # how work in the background waits for a restore, and the backup before the first run
         self.write_later: Callable[[Callable[[], None]], None] = lambda work: work()
         self.backup: Callable[[], object] = lambda: None
+        self.titles: Callable[[], None] = lambda: None  # what else waits for the key: see notes
         self.boards: BoardPictures  # set by the board service, which knows how items are stored
 
     # ------------------------------------------------------------------------------- places
@@ -284,6 +285,7 @@ class LockedPictures:
     def _run(self) -> None:
         while True:
             try:
+                self.write_later(self.titles)
                 self.write_later(self.everything)
             except LockedError:
                 if self._locks.key_if_open() is not None:  # closed meanwhile: no fault
