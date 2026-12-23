@@ -18,9 +18,53 @@ migrations (`ppos migrate up`); a backup is taken first.
   meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
 - **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
 - The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
-  the box go into the note's encrypted history, and the meeting's own history no longer quotes them.
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them; locking the note does the same
+  for them. "Edit meeting" refuses to save the box over a text written meanwhile.
 - Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
-- Schema 0045: back up, then `ppos migrate up`.
+- Schema 0046: back up, then `ppos migrate up`.
+
+### Added: a line for a note without opening it
+
+- In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
+  `>Note title #Heading: text` puts a line in any note. Before Enter the preview says which note, which heading, and first
+  or last; a note or heading that is not there is offered, not made. **Undo** takes exactly that line out again.
+- Several lines can be typed one after the other. A line that could not be written stays in the box or in a message, and
+  one sent again from there after a lost answer is not written twice. The same words typed anew are a new line.
+
+### Fixed: "Overwrite with mine" lost the other side's text
+
+- When a note or page had been changed elsewhere and you chose **Overwrite with mine**, the text it replaced was gone. It is
+  now kept in History first.
+
+### Added: more shapes and an icon search on boards
+
+- Database, cloud, person, document, hexagon, parallelogram, triangle and callout: choose one under the Shape tool, or change a selected
+  shape with "More shapes". Arrows end on their outline and the words stay inside.
+- **Icons**, offline, found by everyday English words, the last used first: on their own (Insert → Icon) or small inside a shape; colour
+  and size like other items. The icon set is loaded only when you open the search or show a board that has icons.
+- A diagram made from words gives a box that says "database" or "cloud" that shape.
+- They are in PNG, SVG, PDF, copy as picture and PowerPoint (native shapes; a person is two shapes, an icon a small picture).
+
+### Fixed: typing while a text is changed in another window
+
+- **Accents and input methods:** a change from elsewhere no longer replaces the text while a letter is still being composed (´ then e,
+  or a Chinese or Japanese input method). It waits, and you get the usual "changed somewhere else" choice.
+- **The cursor stays with its words** when a note, a prompt page or a saved field takes over newer text, so the next letters do not
+  land in the middle of other words.
+- **Smart drawing** no longer withholds its suggestion because a checkbox had the focus, and offers it after you leave a text field.
+
+### Added: earlier versions of a board
+
+- **More → Earlier versions** (also in Ctrl+K) lists how a board was, with the time and what changed in words. Pick one to look at it on the
+  canvas; nothing can be changed there. **Bring back** makes the board like it again, as one step you can undo, and other windows follow.
+  **Open as a new board** leaves this one alone.
+- One is kept by itself before the first change after half an hour or more, after two hours of work without a pause, and before a large
+  deletion, tidying, a drawing from words, a mind map from a note and bringing back a version; an imported board is kept as it came in.
+  You can keep the board as it is now under a name, and name a version afterwards.
+- Nothing is removed by itself. **Settings → Backup & Data** says how much they hold and removes old ones without a name when you ask.
+- On a locked board they are encrypted with it, names and those from before the lock too. Pictures that only a version has are kept.
+  Backups and `ppos export` have them; a board deleted for good takes them along.
+- Back up, then `ppos migrate up`. No board is changed.
 
 ### Added: a full disk is said in plain words
 
@@ -362,6 +406,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Bold, italic or struck text that began or ended at a sign such as `&`, `<`, `_`, `[` or `!` right beside a letter could be stored with
   extra or wrong characters (`a&lt;b`, stray `**`). Every character is kept now: the sign itself is no longer bold there, because
   Markdown cannot say so. A `[[link]]` or `![[embed]]` that is made bold inside a word stays one.
+- A `[[link]]` followed directly by `(` stays a link too: it is written `[[Plan]]\(alt)`, no longer `\[[Plan]\](alt)`.
 - `__init__` that was pasted or inserted as plain text stays plain text (it came back as an italic *init*).
 - A non-breaking space alone, first or last in a table cell is kept.
 

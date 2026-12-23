@@ -64,7 +64,23 @@ class Item(Box):
     w: Size = 0
     h: Size = 0
     id: Annotated[str, Field(max_length=80)] | None = None
-    geom: Literal["rect", "round", "ellipse", "diamond", "none"] | None = None
+    geom: (
+        Literal[
+            "rect",
+            "round",
+            "ellipse",
+            "diamond",
+            "cylinder",
+            "cloud",
+            "document",
+            "hexagon",
+            "parallelogram",
+            "triangle",
+            "callout",
+            "none",
+        ]
+        | None
+    ) = None
     fill: Hex | None = None
     line: Hex | None = None
     line_width: float = Field(default=1, ge=0, le=100)
@@ -88,6 +104,10 @@ class Item(Box):
     header_fill: Hex = "E6E6EA"
     # pictures: the name of a file of the board's own pictures
     name: Annotated[str, Field(max_length=100)] | None = None
+    # or the picture itself as a PNG data URL (an icon, which has no file)
+    data: Annotated[str, Field(max_length=400_000, pattern=r"^data:image/png;base64,")] | None = (
+        None
+    )
 
 
 class SlideIn(BaseModel):

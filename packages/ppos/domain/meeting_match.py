@@ -1,8 +1,8 @@
 """Which meeting takes the place of which after a calendar entry changed (B-119).
 
 A note is never moved by nearness, only within its calendar week: by itself when the week had one
-meeting and has one now; otherwise it may be offered, by the order in the week, when the week has
-as many as before. Anything else is not certain,
+meeting and has one now; otherwise it may be offered to a meeting the same import made, by the order
+in the week, when that week got as many as were cancelled. Anything else is not certain,
 and what is not certain stays where it is: a wrong move is worse than none.
 """
 
@@ -39,14 +39,11 @@ def moved_pairs(
 
 
 def offered_pairs(
-    cancelled: Sequence[Meeting], live: Sequence[Meeting], tz: tzinfo
+    cancelled: Sequence[Meeting], made: Sequence[Meeting], tz: tzinfo
 ) -> list[tuple[Meeting, Meeting]]:
-    """(old, new) pairs of one series where the old meeting's note may be offered to the new one:
-    the same place in the same week, with as many cancelled there as there are now."""
-    old, new = _weeks(cancelled, tz), _weeks(live, tz)
-    return [
-        pair
-        for w in old
-        if len(old[w]) == len(new.get(w, []))
-        for pair in zip(old[w], new[w], strict=True)
-    ]
+    """(old, new) pairs where the old meeting's note may be offered to the new one: ``cancelled``
+    by an import and ``made`` by the same one, the same place in the same week, and as many of one
+    as of the other in that week. All of one calendar entry."""
+    old, new = _weeks(cancelled, tz), _weeks(made, tz)
+    same = [w for w in old if len(old[w]) == len(new.get(w, []))]
+    return [pair for w in same for pair in zip(old[w], new[w], strict=True)]

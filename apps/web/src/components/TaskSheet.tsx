@@ -74,7 +74,7 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
   const move = useMoveTask();
   const [newSub, setNewSub] = useState("");
   const giveBack = useGiveBack(newSub, setNewSub);
-  const titleRef = useRef<HTMLTextAreaElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Title, area and tags save a moment after you stop typing, like the description (see TaskTextFields).
   const titleField = useKeptField("task.title", task.id, task.title, { required: true });
@@ -163,7 +163,10 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
       <div className="sheet-body">
         <TaskTrail task={task} onOpenTask={onOpenTask} />
         <textarea
-          ref={titleRef}
+          ref={(el) => {
+            titleRef.current = el;
+            titleField.ref(el);
+          }}
           data-autofocus
           className="sheet-title"
           rows={Math.min(4, Math.ceil(title.length / 38) || 1)}
@@ -325,10 +328,10 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
           </select>
 
           <Label icon={MapPin} text="Area" />
-          <input className="input" placeholder="e.g. Work, Home" aria-label="Area" value={areaField.value} onChange={(e) => areaField.change(e.target.value)} onBlur={() => void areaField.flush()} />
+          <input className="input" placeholder="e.g. Work, Home" aria-label="Area" ref={areaField.ref} value={areaField.value} onChange={(e) => areaField.change(e.target.value)} onBlur={() => void areaField.flush()} />
 
           <Label icon={Hash} text="Tags" />
-          <input className="input" placeholder="space separated" aria-label="Tags" value={tagsField.value} onChange={(e) => tagsField.change(e.target.value)} onBlur={() => void tagsField.flush()} />
+          <input className="input" placeholder="space separated" aria-label="Tags" ref={tagsField.ref} value={tagsField.value} onChange={(e) => tagsField.change(e.target.value)} onBlur={() => void tagsField.flush()} />
 
           <Label icon={Repeat} text="Repeats" top />
           <RepeatPicker
@@ -443,6 +446,7 @@ function TaskTextFields({ task }: { task: Task }) {
         rows={4}
         placeholder="Context, acceptance criteria, links…"
         aria-label="Description"
+        ref={description.ref}
         value={text.description}
         onChange={(e) => description.change(e.target.value)}
         onKeyDown={(e) => {
@@ -479,6 +483,7 @@ function TaskTextFields({ task }: { task: Task }) {
         rows={3}
         placeholder="What happened, outcomes, links to evidence…"
         aria-label="Notes"
+        ref={notes.ref}
         value={text.notes}
         onChange={(e) => notes.change(e.target.value)}
         onBlur={() => void notes.flush()}

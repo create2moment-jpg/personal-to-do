@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
@@ -16,6 +16,7 @@ from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
+from ppos.domain.note_content import closed_box, closer
 from ppos.domain.note_homes import NoteHome, Placement, placement
 from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
@@ -49,6 +50,7 @@ class NoteFiles(Protocol):
 
 # labels of versions whose text the app wrote; what is typed next never goes into one of them
 PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
+OVERWRITTEN = "before overwrite"
 _WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
 _KEPT_AS_WRITTEN = {"created", PREPARED, REFRESHED, ADDED}
 
@@ -144,6 +146,11 @@ class NoteService:
             note = _require_note(uow, note_id)
             if note.locked:
                 return self._open(uow, note)
+            # a meeting's note: what its small box said before goes under the lock with it
+            meeting_id = uow.meetings.meeting_of_note(note_id)
+            meeting = uow.meetings.get(meeting_id) if meeting_id else None
+            if meeting:
+                self.keep_box_history(uow, note, meeting.id, closed_box(meeting.note))
             uow.pictures.closed |= pictures_in(note.body)
             for v in uow.notes.versions(note_id):
                 uow.pictures.closed |= pictures_in(v.body)
@@ -337,6 +344,8 @@ class NoteService:
         base_rev: int | None = None,
         propagate_links: bool = True,
         reason: str | None = None,
+        keep_stored: bool = False,
+        also: Callable[[UnitOfWork], None] | None = None,
     ) -> Note:
         """Autosave entry point.
 
@@ -360,6 +369,9 @@ class NoteService:
         (``autosave`` when none is given); a bare "save a version" labels the version it closes. A
         deliberate save (``saved``) of text still in an open editing window starts a version of its
         own, so it always shows up.
+
+        ``keep_stored``: the caller writes over text it has not seen ("Overwrite with mine"): the
+        stored text is kept in History first. ``also`` writes in the same transaction.
         """
         unknown = set(changes) - NOTE_EDITABLE_FIELDS
         if unknown:
@@ -390,6 +402,9 @@ class NoteService:
                     uow.commit()
                 return note
             starts_new = force_snapshot or note.needs_snapshot(now, self._interval)
+            if keep_stored and content_changed:
+                self._keep_stored(uow, note, now)
+                starts_new = True
             if content_changed and not starts_new:
                 # the text a note was created with, or that the app wrote, is a version of its own:
                 # an edit within the editing window must not overwrite it
@@ -443,8 +458,26 @@ class NoteService:
             )
             if note.locked and note.title != old_title:
                 self._hide_old_titles(uow, note)
+            if also is not None:
+                also(uow)
             uow.commit()
             return note
+
+    def _keep_stored(self, uow: UnitOfWork, note: Note, now: Any) -> None:
+        """The stored text as a version of its own, before it is written over."""
+        held = uow.notes.get_version(note.id, note.version)
+        if held is not None:
+            kept = self._version_body(note, held)
+            if kept.body == note.body and kept.title == note.title:
+                uow.notes.set_version_reason(note.id, note.version, OVERWRITTEN)
+                return
+        note.version += 1
+        body = note.body
+        if note.locked:
+            body = self._lock_service().seal(f"note:{note.id}@{note.version}", body)
+        uow.notes.add_version(
+            NoteVersion(note.id, note.version, note.title, body, now, OVERWRITTEN)
+        )
 
     def bring_up_to_date(self, note: Note, fresh: Fresh, nothing: Sequence[str] = ()) -> Note:
         """A note the app wrote (``write(fresh)``) with what is new since. Text nobody touched is
@@ -496,6 +529,23 @@ class NoteService:
             uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         return before
+
+    def keep_box_history(self, uow: UnitOfWork, note: Note, meeting_id: str, current: str) -> None:
+        """For a note that is locked, or is being locked: earlier texts of its meeting's small box
+        (other than ``current``) are kept as a version of the note, and their words leave the
+        meeting's history. In the caller's transaction."""
+        earlier: dict[str, str] = {}  # text -> the day it was saved
+        for at, text in uow.audit.meeting_texts(meeting_id):
+            if (was := closed_box(text)) and was != current:
+                earlier.setdefault(was, at.astimezone().date().isoformat())
+        if earlier:
+            body = note.body
+            kept = [body.rstrip("\n"), closer(body), "Earlier texts of the meeting's notes box:"]
+            kept += [f"{day}:\n\n{text}" for text, day in earlier.items()]
+            self.rewrite_in(uow, note, "\n\n".join(x for x in kept if x), "earlier meeting box")
+            self.rewrite_in(uow, note, body, "earlier meeting box")
+        uow.audit.forget_meeting_texts(meeting_id)
+        uow.wipe()
 
     def version_in(self, uow: UnitOfWork, note: Note, version: int) -> str:
         """The text of a version, in the caller's transaction."""

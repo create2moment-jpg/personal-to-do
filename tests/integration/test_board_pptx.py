@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import itertools
 import sys
@@ -157,3 +158,23 @@ def test_without_the_package_the_app_runs_and_the_export_says_what_to_do(
     box = {"x": 0, "y": 0, "w": 1600, "h": 900}
     r = client.post("/api/board-export/pptx", json={"slides": [{"box": box, "items": []}]})
     assert r.status_code == 503 and "ppos refresh" in r.json()["detail"]
+
+
+def test_the_newer_shapes_are_native_and_an_icon_is_a_picture_sent_along(client) -> None:
+    geoms = ["cylinder", "cloud", "document", "hexagon", "parallelogram", "triangle", "callout"]
+    items = [
+        {"type": "shape", "geom": g, "x": n * 100, "y": 0, "w": 80, "h": 60, "text": _words(g)}
+        for n, g in enumerate(geoms)
+    ]
+    data = "data:image/png;base64," + base64.b64encode(_image("PNG")).decode()
+    items.append({"type": "picture", "name": "", "data": data, "x": 0, "y": 100, "w": 20, "h": 10})
+    r = client.post("/api/board-export/pptx", json={"slides": [_slide(items)]})
+    assert r.status_code == 200, r.text
+    *shapes, icon = Presentation(io.BytesIO(r.content)).slides[0].shapes
+    assert [s.text_frame.text for s in shapes] == geoms
+    assert len({s.auto_shape_type for s in shapes}) == len(geoms)
+    assert icon.image.size == (20, 10)
+    bad = items[-1] | {"data": "http://example.invalid/x.png"}
+    assert (
+        client.post("/api/board-export/pptx", json={"slides": [_slide([bad])]}).status_code == 422
+    )

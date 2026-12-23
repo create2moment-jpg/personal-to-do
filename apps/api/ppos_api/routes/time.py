@@ -95,10 +95,10 @@ def get_meeting(meeting_id: str, c: ContainerDep) -> MeetingOut:
 
 @router.patch("/api/meetings/{meeting_id}", response_model=MeetingOut)
 def update_meeting(meeting_id: str, body: MeetingUpdate, c: ContainerDep) -> MeetingOut:
-    changes = body.model_dump(exclude_unset=True)
+    changes, base = body.parts()
     if changes.pop("clear_status", False):
         changes["status"] = None
-    m = c.meetings.update(meeting_id, changes)
+    m = c.meetings.update(meeting_id, changes, base)
     series = {}
     if m.series_key:
         s = c.meetings.between(m.start_at.date(), m.start_at.date())[1].get(m.series_key)

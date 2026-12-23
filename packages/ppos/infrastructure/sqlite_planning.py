@@ -586,34 +586,30 @@ class SqliteMeetingRepository:
         people = self._people_for([r["id"] for r in rows])
         return [self._from(r, people) for r in rows]
 
-    def old_notes(self) -> list[tuple[str, str, str, datetime]]:
-        """(meeting, old meeting, its title, its start) for each meeting that may take over the
-        note of another one of the same calendar entry: one cancelled in the calendar, or the
-        single meeting before the entry was made repeating. One query, by the index of the keys."""
-        old = (
-            "WITH old AS (SELECT o.id, o.title, o.start_at, o.source_cancelled AS off,"
-            "  instr(o.external_key, '|') > 0 AS repeating,"
-            "  CASE WHEN instr(o.external_key, '|') > 0"
-            "   THEN substr(o.external_key, 1, instr(o.external_key, '|') - 1)"
-            "   ELSE o.external_key END AS uid"
-            "  FROM meeting_notes mn JOIN notes n ON n.id = mn.note_id"
-            "  JOIN meetings o ON o.id = mn.meeting_id"
-            "  WHERE o.source = 'ics' AND o.external_key IS NOT NULL)"
-        )
-        free = (
-            " AND m.id <> old.id AND m.source = 'ics' AND m.cancelled = 0"
-            # a note in the trash stays the meeting's own: nothing is offered in its place
-            " AND m.source_cancelled = 0 AND NOT EXISTS (SELECT 1 FROM meeting_notes x"
-            "  WHERE x.meeting_id = m.id AND (x.note_id IN (SELECT id FROM notes)"
-            "   OR x.note_id IN (SELECT id FROM note_trash)))"
-        )
+    def cancelled_ids(self) -> set[str]:
         rows = self._c.execute(
-            f"{old} SELECT m.id, old.id, old.title, old.start_at FROM old CROSS JOIN meetings m"
-            " ON m.external_key > old.uid || '|' AND m.external_key < old.uid || '}'"
-            f" WHERE (old.repeating = 0 OR old.off = 1){free}"
-            " UNION ALL SELECT m.id, old.id, old.title, old.start_at FROM old"
-            " CROSS JOIN meetings m ON m.external_key = old.uid"
-            f" WHERE old.off = 1{free}"
+            "SELECT id FROM meetings WHERE source = 'ics' AND (cancelled = 1 OR source_cancelled = 1)"
+        )
+        return {r[0] for r in rows}
+
+    def add_offer(self, meeting_id: str, from_meeting: str) -> None:
+        self._c.execute(
+            "INSERT OR REPLACE INTO meeting_offers (meeting_id, from_meeting) VALUES (?, ?)",
+            (meeting_id, from_meeting),
+        )
+
+    def offers(self) -> list[tuple[str, str, str, datetime]]:
+        """(meeting, old meeting, its title, its start) of the offers that still stand: the old one
+        is still cancelled and has its note, the new one is on and has none (not in the trash
+        either: a meeting's own note stays its own)."""
+        rows = self._c.execute(
+            "SELECT m.id, old.id, old.title, old.start_at FROM meeting_offers o"
+            " JOIN meetings old ON old.id = o.from_meeting JOIN meetings m ON m.id = o.meeting_id"
+            " JOIN meeting_notes mn ON mn.meeting_id = old.id JOIN notes n ON n.id = mn.note_id"
+            " WHERE m.cancelled = 0 AND m.source_cancelled = 0"
+            " AND (old.cancelled = 1 OR old.source_cancelled = 1)"
+            " AND NOT EXISTS (SELECT 1 FROM meeting_notes x WHERE x.meeting_id = m.id"
+            "  AND (x.note_id IN (SELECT id FROM notes) OR x.note_id IN (SELECT id FROM note_trash)))"
         )
         return [(r[0], r[1], r[2], _req(r[3])) for r in rows]
 

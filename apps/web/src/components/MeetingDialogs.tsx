@@ -20,8 +20,9 @@ export function EditMeetingDialog({ id, open, onClose }: { id: string; open: boo
 }
 
 function EditBody({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: m } = useQuery({ queryKey: ["meeting", id], queryFn: () => api.meeting(id) });
-  if (!m) return <div className="wg-dialog faint">Loading…</div>;
+  // read now, not from memory: the form keeps what it opens with, and the box may have been moved into a locked note
+  const { data: m, isFetchedAfterMount } = useQuery({ queryKey: ["meeting", id], queryFn: () => api.meeting(id), staleTime: 0 });
+  if (!m || !isFetchedAfterMount) return <div className="wg-dialog faint">Loading…</div>;
   return <EditForm m={m} onClose={onClose} />;
 }
 
@@ -37,7 +38,8 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
   const [who, setWho] = useState(m.people.join(", "));
   const [topic, setTopic] = useState(m.topic ?? "");
   const [note, setNote] = useState(m.note);
-  const [wasNote] = useState(m.note);
+  const [wasNote, setWasNote] = useState(m.note);
+  const [elsewhere, setElsewhere] = useState<string | null>(null); // what the box says now, after a refused save
   const [saving, setSaving] = useState(false);
   const minutes = parseDuration(duration);
 
@@ -48,7 +50,7 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
     const people = who.split(",").map((p) => p.trim()).filter(Boolean);
     const changes: Parameters<typeof api.updateMeeting>[1] = { people, topic: topic.trim() || null };
     // only when typed in here: text moved into a locked note elsewhere must not come back with a save
-    if (note !== wasNote) changes.note = note;
+    if (note !== wasNote) Object.assign(changes, { note, base: { note: wasNote } });
     if (own) Object.assign(changes, { title: title.trim(), minutes: minutes!, start_at: zonedInstant(day, time) });
     setSaving(true);
     try {
@@ -60,7 +62,12 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
       toast.success("Meeting saved");
       onClose();
     } catch (e) {
-      toast.error((e as Error).message);
+      if ((e as { status?: number }).status === 409 && changes.note !== undefined) {
+        const now = (await api.meeting(m.id)).note;
+        setWasNote(now); // what was seen: saving again puts the typed text in its place
+        setElsewhere(now);
+        toast.error("The notes box was changed elsewhere", { description: "Nothing was saved. Your text is still here." });
+      } else toast.error((e as Error).message);
     } finally {
       setSaving(false);
     }
@@ -120,6 +127,11 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
         <span>Notes</span>
         <textarea className="input" rows={5} value={note} placeholder="What was said or decided — shows on the person's page and in 1:1 prep" onChange={(e) => setNote(e.target.value)} aria-label="Notes" style={{ resize: "vertical" }} />
       </label>
+      {elsewhere !== null && (
+        <p role="alert" style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+          The notes box was changed elsewhere meanwhile. It now says: {elsewhere ? `“${elsewhere}”` : "nothing"}. Save again to put your text in its place.
+        </p>
+      )}
       <div className="lc-foot">
         <button type="button" className="btn ghost" onClick={onClose}>
           Cancel

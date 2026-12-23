@@ -2,6 +2,7 @@
  *  The items are ordinary shapes and arrows in one group. Each says which drawing it belongs to (`style.draw`), a box also the
  *  name the text gives it (`style.drawName`), and the first few boxes keep the whole text (`style.drawSrc`). The last two are
  *  words of the board: the server encrypts them on a locked one. */
+import { moreShapeOf } from "./boardShapes";
 import { type Box, type BoardItem, bounds, isBox, isPinned, newId } from "./board";
 import { growToFit } from "./boardText";
 import { groupOf } from "./boardGroups";
@@ -119,9 +120,11 @@ const arrowItem = (e: DiagramEdge, from: string, to: string, draw: string, z: nu
   style: { end: e.head ? "arrow" : "none", fit: 1, draw, ...(e.dashed && { line: "dashed" as const }) },
   ref_type: null, ref_id: null, from_id: from, to_id: to,
 });
+/** A plain box whose words say what it is gets that shape. */
+const wordShape = (name: string) => (/\b(database|db)\b/i.test(name) ? "cylinder" as const : /\bcloud\b/i.test(name) ? "cloud" as const : null);
 const boxItem = (n: DiagramNode, at: Rect, draw: string, group: string | null, z: number): BoardItem => ({
   id: newId(), kind: "shape", ...at, z, text: n.name, color: DRAW_COLORS[n.shape],
-  style: { shape: n.shape, draw, drawName: n.name, ...(group && { group }) },
+  style: { shape: (n.shape === "rect" && wordShape(n.name)) || n.shape, draw, drawName: n.name, ...(group && { group }) },
   ref_type: null, ref_id: null, from_id: null, to_id: null,
 });
 
@@ -223,7 +226,9 @@ export function changedDrawing(diagram: Diagram, source: string, items: BoardIte
     const was = oldNodes.get(nameKey(textOfStyle(b, "drawName") ?? b.text));
     const untouched = textOfStyle(b, "drawName") !== null && b.text === textOfStyle(b, "drawName");
     const text = untouched ? n.name : b.text;
-    const shape = was && shapeOf(b) === was.shape ? n.shape : shapeOf(b);
+    // a shape the text form has no word for (database, cloud…) is left as it is
+    const own = moreShapeOf(b) !== null;
+    const shape = !own && was && shapeOf(b) === was.shape ? n.shape : shapeOf(b);
     let out: BoardItem = { ...b, text, style: { ...b.style, drawName: n.name } };
     if (shape !== shapeOf(b)) {
       out.style.shape = shape;
