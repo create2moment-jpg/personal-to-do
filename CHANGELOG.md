@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a page for a meeting
+
+- **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
+  small box first, then Notes, Decisions and Open points, or the template you choose for the series. After that it opens the same
+  note. A deleted one asks: restore it, or make a new one.
+- **Open from last time** above the text shows what earlier meetings of the series, or earlier 1:1s with that person, left open.
+  Ticking there ticks the line where it stands.
+- A meeting with a note has a sign in Today and Week. **Prepare 1:1** adds to the note of the next 1:1 when it has one.
+- A meeting with a note is kept when its series ends or changes, or the calendar file drops it.
+- Schema 0045: back up, then `ppos migrate up`.
+
 ### Added: open points
 
 - **Notes → Open points** (also in Ctrl+K) lists every unticked checklist line of your notes, by note, person or project, with a filter.

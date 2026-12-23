@@ -5,6 +5,7 @@ import type {
   OpenPoints,
   PointRef,
   PointTask,
+  MeetingPage,
   TaskRef,
   Crumb,
   Rollup,
@@ -362,7 +363,9 @@ export const api = {
     request<{ series_key: string; cadence: string; title: string }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
   restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
-  updateSeries: (key: string, changes: Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes">> & { topic?: string | null; people?: string[] }) =>
+  openMeetingNote: (id: string, deleted?: "restore" | "new") => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, { deleted: deleted ?? null }),
+  meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
+  updateSeries: (key: string, changes: Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
   lastImport: () => request<{ filename: string; imported_at: string; events: number; series: number } | null>("GET", "/api/calendar/last-import"),

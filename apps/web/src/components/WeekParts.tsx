@@ -8,6 +8,7 @@ import { DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, meetingsSummary, type StatusCounts, 
 import { SEGMENTS, type Segment, type WeekPrefs } from "../lib/weekPrefs";
 import { EmojiPicker } from "./EmojiPicker";
 import { StateGlyph } from "./WeekCard";
+import { MeetingNoteButton } from "./notes/MeetingNoteButton";
 
 /* ------------------------------------------------------------------ status strip */
 
@@ -288,6 +289,7 @@ export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meet
   const row = (m: Meeting, live = false) => (
     <div key={m.id} className={cx("wd-meeting", m.effective_status === "skipped" && "skipped", live && "live")} title={`${m.title} · ${formatMinutes(m.duration_minutes)}`}>
       {live && <span className="wd-now">Now</span>} {m.all_day ? "All day" : clockTime(m.start_at)} {m.title}
+      {m.note_id && <MeetingNoteButton m={m} />}
     </div>
   );
   const isLive = (m: Meeting) => !m.all_day && new Date(m.start_at).getTime() <= now && now < new Date(m.end_at).getTime() && m.effective_status !== "skipped";

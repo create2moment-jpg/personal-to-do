@@ -6,10 +6,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from ppos.bootstrap import Container
-from ppos.domain.meetings import MeetingKind
 from ppos.application.ports import NoteQuery
+from ppos.bootstrap import Container, build_container
+from ppos.domain.meetings import MeetingKind
 from ppos.domain.notes import NoteKind
+from ppos.infrastructure import migrations as mig
+from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
+from ppos.infrastructure.db import connect
+from ppos.shared.clock import FixedClock
 
 
 def _meeting(c: Container, title: str = "Design review", days: int = 0, **kw: object) -> str:
@@ -142,6 +146,22 @@ def test_prepare_adds_to_the_page(container: Container) -> None:
     assert made.id == nid
     assert "my own line" in made.body and "ask about the plan" in made.body
     assert c.people.prep_note(person.person.id).body == made.body
+
+
+def test_migration_0045_up_down_up_with_data(settings: Settings, clock: FixedClock) -> None:
+    c = build_container(settings, clock)
+    mid = _meeting(c)
+    note_id = c.meeting_notes.open(mid).note_id
+    migrations = mig.discover(DEFAULT_MIGRATIONS_DIR)
+    conn = connect(settings.db_path)
+    mig.downgrade(conn, migrations, steps=len(migrations) - 44)
+    assert conn.execute("SELECT count(*) FROM notes WHERE id = ?", (note_id,)).fetchone()[0] == 1
+    mig.upgrade(conn, migrations)
+    conn.close()
+    again = build_container(settings, clock)
+    assert again.notes.get(note_id).title == "Design review, 2026-11-24"
+    assert again.meeting_notes.noted() == {}  # only which meeting it belongs to is forgotten
+    assert again.meeting_notes.open(mid).note_id != note_id
 
 
 @pytest.mark.parametrize("bad", ["later", ""])
