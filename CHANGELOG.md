@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a smart drawing suggestion that sometimes did not come
+
+- After a move that was let go very quickly, mostly on a busy or slow computer, nothing was suggested. It now comes every time.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
