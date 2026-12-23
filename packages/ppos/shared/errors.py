@@ -34,6 +34,10 @@ class ConflictError(PposError):
     """Operation conflicts with current state (e.g. dependency cycle)."""
 
 
+class BusyError(ConflictError):
+    """Something that runs one at a time is running."""
+
+
 class ChangedElsewhereError(ConflictError):
     """The text a save was typed over is no longer what is stored."""
 

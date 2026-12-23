@@ -56,16 +56,18 @@ def killed_while(call: str, tmp_path: Path, started: Path) -> None:
     code = f"from pathlib import Path\nfrom ppos.infrastructure import ocr\n{textwrap.dedent(call)}"
     proc = subprocess.Popen([sys.executable, "-c", code], env=env, start_new_session=True)
     try:
-        wait_for(started.exists)
+        wait_for(lambda: started.exists() and started.read_text().strip())
         proc.send_signal(signal.SIGKILL)
         proc.wait(10)
     finally:
-        os.killpg(proc.pid, signal.SIGKILL)  # the stand-in tool too
+        proc.kill()
+        if started.exists():  # the stand-in tool too: it has a process group of its own
+            os.killpg(int(started.read_text()), signal.SIGKILL)
 
 
 def test_killed_while_a_picture_is_read_nothing_was_written(tmp_path: Path) -> None:
     started = tmp_path / "started"
-    tool(tmp_path / "bin", "tesseract", f"head -c 1 >/dev/null; touch {started}; sleep 60")
+    tool(tmp_path / "bin", "tesseract", f"head -c 1 >/dev/null; echo $$ > {started}; sleep 60")
     picture = tmp_path / "picture.png"
     Image.new("L", (40, 40), 255).save(picture)
     with picture.open("ab") as fh:
@@ -85,7 +87,7 @@ def test_killed_while_a_picture_is_read_nothing_was_written(tmp_path: Path) -> N
 def test_killed_while_a_scan_is_read_the_next_start_clears_it(tmp_path: Path) -> None:
     started, work = tmp_path / "started", tmp_path / "data" / "cache" / "ocr"
     tool(tmp_path / "bin", "pdftoppm", 'for last; do :; done; echo page > "$last-1.png"')
-    tool(tmp_path / "bin", "tesseract", f"touch {started}; sleep 60")
+    tool(tmp_path / "bin", "tesseract", f"echo $$ > {started}; sleep 60")
     killed_while(f"ocr.ocr_pdf({MARK!r}, Path({str(work)!r}))\n", tmp_path, started)
     assert holds_mark(work)  # in the data folder's cache, and nowhere else
     assert list((tmp_path / "tmp").iterdir()) == []

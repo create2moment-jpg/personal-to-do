@@ -12,6 +12,22 @@ migrations (`ppos migrate up`); a backup is taken first.
   about a third of the time, and renaming a note that 230 others link to 0.4 s instead of 3 s.
 - Schema 0049: back up, then `ppos migrate up`.
 
+### Added: speaking instead of typing
+
+Off at first. Needs [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and a model file on the computer; the app
+downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files you trust there. No migration.
+
+- **Settings → Notes → Speaking**: what is missing, **Try it**, the language (recognised, German or English).
+- A microphone button in notes, the Scratchpad and quick capture, or hold **Ctrl+Shift+Space**. While it records it
+  says so, with the time; two minutes at most; **Esc** drops it.
+- What was heard is shown first. Correct it, then **Insert**: it goes in at the cursor as if typed, and one Undo takes it
+  back. Nothing is put in by itself.
+- **Cancel**, **Esc**, leaving the page or closing the app stops the program at once; one recording at a time.
+- The app's pages may use the microphone, never the camera or your location. Local tools (speech, OCR) see none of the
+  app's settings or keys.
+- The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
+  open. Never in the vault.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its

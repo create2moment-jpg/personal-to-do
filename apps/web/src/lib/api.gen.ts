@@ -2241,6 +2241,22 @@ export interface SpanOut {
   minutes: number;
 }
 
+export interface SpeechStatusOut {
+  enabled: boolean;
+  available: boolean;
+  program: string;
+  model: string;
+  folder: string;
+}
+
+export interface SpeechTestOut {
+  seconds: number;
+}
+
+export interface SpeechTextOut {
+  text: string;
+}
+
 export interface SprintComplete {
   rollover?: string;
   summary?: string;
@@ -2826,6 +2842,8 @@ export interface WorkspaceSettingsOut {
   default_estimate_minutes: number;
   estimate_step_minutes: number;
   picture_text: boolean;
+  speaking: boolean;
+  speaking_language: string;
   layouts: Record<string, unknown>;
   layouts_rev: string;
   work_minutes: number;
@@ -2843,6 +2861,8 @@ export interface WorkspaceSettingsUpdate {
   default_estimate_minutes?: number | null;
   estimate_step_minutes?: number | null;
   picture_text?: boolean | null;
+  speaking?: boolean | null;
+  speaking_language?: "auto" | "de" | "en" | null;
   layouts?: Record<string, unknown> | null;
   expected_layouts_rev?: string | null;
 }

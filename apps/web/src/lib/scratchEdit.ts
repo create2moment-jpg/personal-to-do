@@ -1,7 +1,7 @@
 /** Replacing text in a textarea the way typing does, so the browser's own Undo (Ctrl+Z) takes it back in one step. */
 
 /** Replace [start, end) with `text` as ONE undoable edit; the new text ends up selected. Returns false if it did nothing. */
-export function replaceRange(ta: HTMLTextAreaElement, start: number, end: number, text: string): boolean {
+export function replaceRange(ta: HTMLTextAreaElement | HTMLInputElement, start: number, end: number, text: string): boolean {
   if (ta.value.slice(start, end) === text) return false;
   ta.focus({ preventScroll: true });
   ta.setSelectionRange(start, end);

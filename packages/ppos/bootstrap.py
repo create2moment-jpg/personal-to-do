@@ -52,6 +52,7 @@ from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.snippets import SnippetService
+from ppos.application.speech import SpeechService
 from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
@@ -140,6 +141,7 @@ class Container:
     locks: LockService
     pictures: LockedPictures
     picture_text: PictureTextService
+    speech: SpeechService
     scratch: ScratchService
     snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
@@ -424,6 +426,7 @@ def build_container(
         locks=locks,
         pictures=pictures,
         picture_text=picture_reading,
+        speech=SpeechService(settings, workspace, locks, notes),
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,

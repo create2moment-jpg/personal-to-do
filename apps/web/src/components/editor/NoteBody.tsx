@@ -1,6 +1,7 @@
 import { type Editor, EditorContent } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 import { GripVertical } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -20,6 +21,8 @@ import { findTies } from "./taskTie";
 import { offerFold } from "./undoDelete";
 import { useTaskTies } from "./useTaskTies";
 import { PictureBar } from "./PictureBar";
+import { useSpeak } from "../Speak";
+import { spaced } from "../../lib/speaking";
 import { SelectionBar } from "./SelectionBar";
 import { TableTools } from "./TableTools";
 
@@ -71,6 +74,7 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
     <div className="note-body" ref={wrap}>
       {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} onToNote={toNote} />}
       <EditorContent editor={editor} />
+      {editor && <NoteSpeak key={id} editor={editor} noteId={id} locked={!!locked} wrap={wrap} />}
       {editor && <PictureBar editor={editor} noteId={id} wrap={wrap} />}
       {editor && <TableTools editor={editor} wrap={wrap} quiet={!!quiet} />}
       {editor && <SelectionBar editor={editor} note={note} quiet={!!quiet || !!ask} onToNote={toNote} />}
@@ -311,6 +315,39 @@ function BlockHandle({ editor, wrap, quiet, onToNote }: { editor: Editor; wrap: 
         {say}
       </span>
       {menu && button.current && <BlockMenu editor={editor} held={menu} anchor={button.current} focusFirst={menu.focusFirst} onToNote={onToNote} onUnit={(unit) => (show(unit), setMenu((m) => m && { ...m, unit }))} onClose={() => setMenu(null)} />}
+    </>
+  );
+}
+
+/** Speaking into a note: the words go in at the cursor as one edit, which one Undo takes back. */
+function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: string; locked: boolean; wrap: React.RefObject<HTMLDivElement> }) {
+  const insert = (heard: string) => {
+    if (editor.isDestroyed || !editor.isEditable) return false;
+    const { state, view } = editor;
+    const { selection, schema, doc } = state;
+    let tr = state.tr;
+    if (selection instanceof TextSelection) {
+      const before = doc.textBetween(Math.max(0, selection.from - 1), selection.from, "\n");
+      tr = tr.insertText(spaced(before, heard), selection.from, selection.to);
+    } else {
+      // a picture or a block is selected: the words go after it, not over it
+      tr = tr.insert(selection.to, schema.nodes.paragraph!.create(null, schema.text(heard)));
+    }
+    view.dispatch(closeHistory(tr).scrollIntoView());
+    view.focus();
+    return true;
+  };
+  const place = () => {
+    const box = wrap.current?.getBoundingClientRect();
+    if (!box) return undefined;
+    return { top: editor.view.coordsAtPos(editor.state.selection.to).bottom - box.top };
+  };
+  const speak = useSpeak({ scope: wrap, insert, of: noteId, noteId, locked, place });
+  if (!speak.button) return null;
+  return (
+    <>
+      <div className="speak-at">{speak.panel}</div>
+      <div className="speak-dock">{speak.button}</div>
     </>
   );
 }

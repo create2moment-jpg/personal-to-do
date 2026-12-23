@@ -230,6 +230,7 @@ SHARED_ON_PURPOSE = {
     # one password check at a time: it limits the memory of the whole computer, not of one workspace
     "packages/ppos/infrastructure/kdf.py:_one_at_a_time",
     "packages/ppos/infrastructure/pairing.py:_FILE_LOCK",  # one writer at a time, of any file
+    "packages/ppos/infrastructure/piped.py:_live",  # the tools running now: ended with the process
 }
 
 

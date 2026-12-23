@@ -8,6 +8,8 @@ import { errorText } from "../../lib/errors";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
 import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
+import { useSpeak } from "../Speak";
+import { spaced } from "../../lib/speaking";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useBoxFollows } from "../../lib/useBoxFollows";
 import { openSmallWindow } from "../../lib/smallWindow";
@@ -87,6 +89,21 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   // the cursor or selection, for "Fill in": shown only where there is a blank
   const [picked, setPicked] = useState({ pad: "", start: 0, end: 0 });
   const follow = (el: HTMLTextAreaElement) => setPicked({ pad: el.dataset.pad ?? "", start: el.selectionStart, end: el.selectionEnd });
+
+  const boxRef = useRef<HTMLDivElement>(null);
+  const speak = useSpeak({
+    scope: boxRef,
+    of: slot,
+    insert: (heard) => {
+      const el = ta.current;
+      if (!el) return false;
+      const words = spaced(el.value.slice(0, el.selectionStart), heard);
+      const from = el.selectionStart;
+      replaceRange(el, from, el.selectionEnd, words);
+      el.setSelectionRange(from + words.length, from + words.length);
+      return true;
+    },
+  });
 
   const remember = () => {
     const el = ta.current;
@@ -307,6 +324,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
             <button type="button" className={cx("btn ghost sm", wrap && "on")} aria-pressed={wrap} onClick={toggleWrap} title="Wrap long lines">
               <WrapText /> Wrap
             </button>
+            {speak.button}
           </div>
 
           {secret && !quiet.has(id) && (
@@ -319,6 +337,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
             </div>
           )}
 
+          {speak.panel}
           {pad && (
             <textarea
               key={pad.key}
