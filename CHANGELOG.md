@@ -23,6 +23,20 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
 - Schema 0046: back up, then `ppos migrate up`.
 
+### Added: screenshots and pictures in notes
+
+- **Ctrl+V with a picture on the clipboard**, outside a text field (also in quick capture), shows it and asks where it goes: a new note,
+  today's journal, the note opened last, or the open board, with an optional line of text. Enter takes the choice used last; Escape drops
+  the picture (a typed line only with **Discard**). Nothing is sent before that. On an open board a paste goes straight onto the board, as before.
+- **Paste a screenshot** and **Picture from a file** in Ctrl+K and in a note's "/" menu.
+- **A selected picture in a note** has a corner handle for its width, left/centre/right, a caption, a large view with zoom (double click),
+  copy, save as file, replace and delete; all can be undone. A file's bare name does not show as a caption. The width is written as `![caption|400](…)`, which Obsidian reads too.
+  Enter on a selected picture starts a new line and keeps the picture.
+- While a picture is stored, a placeholder marks its place and typing goes on; a failed one stays with **Try again**.
+- A picture for a locked note is stored encrypted from the first moment.
+- Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
+  you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
+
 ### Added: a line for a note without opening it
 
 - In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
