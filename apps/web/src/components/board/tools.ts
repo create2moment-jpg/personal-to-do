@@ -43,4 +43,5 @@ export type Drag =
   | { mode: "end"; id: string; end: End; start: Point; now: Point; over: string | null }
   /** Make room: a line at `start`, upright ("x") or level ("y") once the drag shows which; `by` is how far it was pulled. */
   | { mode: "room"; start: Point; axis: Axis | null; by: number; base: BoardItem[] }
-  | { mode: "pen"; points: { x: number; y: number }[] };
+  /** A pen or eraser stroke; its points are kept apart (./pen/stroke). */
+  | { mode: "pen" };

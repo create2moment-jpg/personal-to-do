@@ -178,3 +178,11 @@ def test_the_newer_shapes_are_native_and_an_icon_is_a_picture_sent_along(client)
     assert (
         client.post("/api/board-export/pptx", json={"slides": [_slide([bad])]}).status_code == 422
     )
+
+
+def test_a_marker_stroke_is_see_through() -> None:
+    stroke = {"type": "line", "points": [[0, 0], [100, 40], [200, 0]], "color": "#ffd60a"}
+    stroke |= {"width": 18, "opacity": 0.45}
+    (shape,) = _open({"slides": [_slide([stroke])]}).slides[0].shapes
+    (alpha,) = shape._element.iter(qn("a:alpha"))
+    assert alpha.get("val") == "45000"

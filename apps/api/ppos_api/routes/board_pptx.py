@@ -93,6 +93,7 @@ class Item(Box):
     color: Hex | None = None
     width: float = Field(default=2, ge=0, le=100)
     dash: bool = False
+    opacity: float = Field(default=1, ge=0, le=1)  # a marker stroke
     start_arrow: bool = False
     end_arrow: bool = False
     from_: str | None = Field(default=None, alias="from", max_length=80)

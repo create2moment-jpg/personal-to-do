@@ -57,6 +57,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
   version the old way (`ppos refresh`).
 
+### Fixed: drawings on a locked board could be read from the database file
+
+- **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
+  file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
+  unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board.
+- An older version of the app cannot open a locked board with drawings any more. Nothing is lost: this version opens it.
+
+### Added: pens, a marker and an eraser on boards
+
+- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
+  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
+  the width a little.
+- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
+- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
+- Drawings made before look as they did.
+
 ### Added: a line for a note without opening it
 
 - In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and

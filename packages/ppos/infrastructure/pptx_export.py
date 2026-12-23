@@ -201,7 +201,12 @@ def _stroke(shape: Any, el: dict[str, Any], place: _Place) -> None:
     shape.line.width = place.n(el.get("width", 2))
     if el.get("dash"):
         shape.line.dash_style = MSO_LINE_DASH_STYLE.DASH
-    _ends(shape.line._get_or_add_ln(), el)
+    ln = shape.line._get_or_add_ln()
+    if el.get("opacity", 1) < 1:
+        colour = ln.find(qn("a:solidFill"))[0]
+        _sub(colour, "a:alpha", val=str(round(el["opacity"] * 100_000)))
+        ln.set("cap", "rnd")
+    _ends(ln, el)
     _plain(shape)
 
 

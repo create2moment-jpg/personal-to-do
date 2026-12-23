@@ -3,6 +3,7 @@
 import { type Box, type BoardItem, type CardRef, bounds, columnFractions, fill, parseTable, slides } from "./board";
 import { arrowLook, arrowShape, LINE_COLORS, type Point } from "./boardArrows";
 import { iconSvg } from "./boardIcons";
+import { isMarker } from "./boardInk";
 import { iconPlace, isIconItem, type MoreShape, moreShapeOf, textRoom } from "./boardShapes";
 import { parseFormat, type Para } from "./boardFormat";
 import { alignNow, EXPORT_FONT, fitInBox, fitItemText, fontOf, inFont, textDir, textSpec, textWidth, valignNow, withFont } from "./boardText";
@@ -25,7 +26,7 @@ export interface Words {
 }
 export type Element =
   | ({ type: "shape"; id?: string; geom: "rect" | "round" | "ellipse" | "diamond" | "none" | Exclude<MoreShape, "person">; fill?: string; line?: string; line_width?: number; radius?: number; text?: Words; /** Written after the arrows, to lie on top of them. */ label?: true } & Box)
-  | { type: "line"; points: [number, number][]; arrow?: boolean; color: string; width: number; dash?: boolean; start_arrow?: boolean; end_arrow?: boolean; from?: string; to?: string }
+  | { type: "line"; points: [number, number][]; arrow?: boolean; color: string; width: number; dash?: boolean; start_arrow?: boolean; end_arrow?: boolean; from?: string; to?: string; opacity?: number }
   | ({ type: "table"; rows: string[][]; widths: number[]; header: boolean; header_fill: string } & Box)
   | ({ type: "picture"; name: string; /** An icon, still as SVG: the export makes a PNG of it. */ svg?: string; data?: string } & Box);
 export interface DeckSlide {
@@ -160,7 +161,7 @@ function elements(i: BoardItem, refs: Record<string, CardRef>, byId: ReadonlyMap
         const [x, y] = p.split(",").map(Number);
         return [i.x + x! * sx, i.y + y! * sy];
       });
-      return [{ type: "line", points: points.filter((p) => p.every(Number.isFinite)), color: /^#[0-9a-f]{6}$/i.test(i.color ?? "") ? i.color! : EDGE, width: i.style.stroke ?? 3 }];
+      return [{ type: "line", points: points.filter((p) => p.every(Number.isFinite)), color: /^#[0-9a-f]{6}$/i.test(i.color ?? "") ? i.color! : EDGE, width: i.style.stroke ?? 3, ...(isMarker(i) && { opacity: 0.45 }) }];
     }
     case "connector": {
       const s = arrowShape(i, byId);
