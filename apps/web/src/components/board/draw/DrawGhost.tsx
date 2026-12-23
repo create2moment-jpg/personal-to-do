@@ -17,7 +17,7 @@ function GhostBox({ item, kind }: { item: BoardItem; kind: "new" | "changed" }) 
   const lh = fit.size * LINE_HEIGHT;
   const top = item.y + item.h / 2 - ((fit.shown - 1) * lh) / 2;
   return (
-    <g className={`b-ghost-box ${kind}`}>
+    <g className={`b-draw-ghost-box ${kind}`}>
       <Outline item={item} className="face" style={{ ["--fill" as string]: fill(item.color, "white") }} />
       {fit.lines.slice(0, fit.shown).map((line, n) => (
         <text key={n} x={item.x + item.w / 2} y={top + n * lh} style={{ fontSize: fit.size }}>
@@ -38,8 +38,8 @@ export function DrawGhost({ boardId, items }: { boardId: string; items: BoardIte
     const s = arrowShape(c, byId);
     if (!s) return null;
     return (
-      <g key={`${kind}${c.id}`} className={`b-ghost-arrow ${kind}`}>
-        <path d={s.d} markerEnd={c.style.end !== "none" ? `url(#b-ghost-head-${kind})` : undefined} strokeDasharray={c.style.line === "dashed" ? "8 6" : undefined} />
+      <g key={`${kind}${c.id}`} className={`b-draw-ghost-arrow ${kind}`}>
+        <path d={s.d} markerEnd={c.style.end !== "none" ? `url(#b-draw-ghost-head-${kind})` : undefined} strokeDasharray={c.style.line === "dashed" ? "8 6" : undefined} />
         {c.text && kind === "new" && (
           <text x={s.mid.x} y={s.mid.y - 6}>
             {c.text}
@@ -50,10 +50,10 @@ export function DrawGhost({ boardId, items }: { boardId: string; items: BoardIte
   };
   const fresh = [...ghost.added, ...ghost.changed];
   return (
-    <svg className="b-ghost" aria-hidden data-testid="draw-preview">
+    <svg className="b-draw-ghost" aria-hidden data-testid="draw-preview">
       <defs>
         {(["new", "gone"] as const).map((k) => (
-          <marker key={k} id={`b-ghost-head-${k}`} className={k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <marker key={k} id={`b-draw-ghost-head-${k}`} className={k} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" />
           </marker>
         ))}
@@ -61,7 +61,7 @@ export function DrawGhost({ boardId, items }: { boardId: string; items: BoardIte
       {ghost.removed.map((c) => (c.kind === "connector" ? arrow(now.get(c.id) ?? c, now, "gone") : null))}
       {fresh.map((c) => (c.kind === "connector" ? arrow(c, next, "new") : null))}
       {ghost.removed.filter(isBox).map((i) => (
-        <g key={i.id} className="b-ghost-gone">
+        <g key={i.id} className="b-draw-ghost-gone">
           <Outline item={i} grow={4} className="face" />
           <path d={`M${i.x},${i.y} L${i.x + i.w},${i.y + i.h} M${i.x + i.w},${i.y} L${i.x},${i.y + i.h}`} />
         </g>

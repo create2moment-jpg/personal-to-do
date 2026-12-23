@@ -16,18 +16,18 @@
 .bd-foot { margin-top: auto; }
 
 /* the preview: dashed until it is placed */
-.b-ghost { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }
-.b-ghost-box .face { fill: color-mix(in srgb, var(--fill) 55%, var(--surface)); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
-:root[data-theme="dark"] .b-ghost-box .face { fill: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); }
-.b-ghost-box text { fill: var(--text); text-anchor: middle; dominant-baseline: central; }
-.b-ghost-arrow path { fill: none; stroke: var(--accent); stroke-width: 2; }
-.b-ghost-arrow text { fill: var(--text); font-size: 13px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
-.b-ghost marker path { fill: var(--accent); }
-.b-ghost marker.gone path { fill: var(--red); }
-.b-ghost-arrow.gone path { stroke: var(--red); stroke-width: 3; stroke-dasharray: 4 4; }
-.b-ghost-gone .face { fill: color-mix(in srgb, var(--red) 10%, transparent); stroke: var(--red); stroke-width: 2; stroke-dasharray: 5 4; }
-.b-ghost-gone path:not(.face) { stroke: var(--red); stroke-width: 1.5; opacity: 0.6; }
-.board-shell.presenting :is(.b-ghost, .b-draw-panel) { display: none; }
+.b-draw-ghost { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; z-index: 6; }
+.b-draw-ghost-box .face { fill: color-mix(in srgb, var(--fill) 55%, var(--surface)); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+:root[data-theme="dark"] .b-draw-ghost-box .face { fill: color-mix(in srgb, var(--fill) 22%, var(--surface-2)); }
+.b-draw-ghost-box text { fill: var(--text); text-anchor: middle; dominant-baseline: central; }
+.b-draw-ghost-arrow path { fill: none; stroke: var(--accent); stroke-width: 2; }
+.b-draw-ghost-arrow text { fill: var(--text); font-size: 13px; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 4px; }
+.b-draw-ghost marker path { fill: var(--accent); }
+.b-draw-ghost marker.gone path { fill: var(--red); }
+.b-draw-ghost-arrow.gone path { stroke: var(--red); stroke-width: 3; stroke-dasharray: 4 4; }
+.b-draw-ghost-gone .face { fill: color-mix(in srgb, var(--red) 10%, transparent); stroke: var(--red); stroke-width: 2; stroke-dasharray: 5 4; }
+.b-draw-ghost-gone path:not(.face) { stroke: var(--red); stroke-width: 1.5; opacity: 0.6; }
+.board-shell.presenting :is(.b-draw-ghost, .b-draw-panel) { display: none; }
 
 .board-stage:has(.b-draw-panel) .b-hint { display: none; }
 

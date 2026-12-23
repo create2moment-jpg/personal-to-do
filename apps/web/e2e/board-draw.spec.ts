@@ -31,8 +31,8 @@ test("words are typed, previewed, placed in a free place as one step, and undone
   await expect(panel(page).getByRole("button", { name: "Place" })).toBeDisabled();
   await writing(page).pressSequentially(`${FLOW}\nShip ->`);
   await expect(panel(page).getByRole("status")).toHaveText("4 boxes, 3 arrows");
-  await expect(preview(page).locator(".b-ghost-box")).toHaveCount(4);
-  await expect(preview(page).locator(".b-ghost-arrow")).toHaveCount(3);
+  await expect(preview(page).locator(".b-draw-ghost-box")).toHaveCount(4);
+  await expect(preview(page).locator(".b-draw-ghost-arrow")).toHaveCount(3);
   // the line that is not understood is named, and the rest draws
   await expect(panel(page).getByRole("list", { name: "Lines not understood" })).toContainText("Line 4 “Ship ->”: an arrow needs a box on both sides");
   await panel(page).getByRole("button", { name: /Line 4/ }).click();
@@ -106,8 +106,8 @@ test("a drawing is changed by its text; what was moved and written by hand stays
   await expect(panel(page, "Draw").getByRole("button", { name: "Update" })).toBeDisabled();
   await writing(page).fill("Order -> Check?\nCheck? -> Ship: always\nShip -> Invoice");
   await expect(panel(page).getByRole("status")).toContainText("1 new box, 1 box removed (marked red), arrows updated");
-  await expect(preview(page).locator(".b-ghost-gone")).toHaveCount(1);
-  await expect(preview(page).locator(".b-ghost-box.new")).toHaveText("Invoice");
+  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(1);
+  await expect(preview(page).locator(".b-draw-ghost-box.new")).toHaveText("Invoice");
   expect(await load(request, id)).toEqual(before);
   await panel(page).getByRole("button", { name: "Update" }).click();
   await expect.poll(() => boxes(request, id)).toEqual(["Check?", "Invoice", "Order by phone", "Ship"]);
