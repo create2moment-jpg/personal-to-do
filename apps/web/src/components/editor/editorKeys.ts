@@ -9,5 +9,7 @@ export const EDITOR_KEYS: [string, string][] = [
   ["Note: align left / centre", `${MOD} Shift L / E`],
   ["Note: clear the formatting", `${MOD} \\`],
   ["Note: fold or unfold the section", "Alt Shift F"],
+  ["Note, in a table: next cell / cell below / line in the cell", "Tab / Enter / Shift Enter"],
+  ["Note, in a table: table menu (rows, columns, sort)", "Alt Shift T"],
   ["Note: go to the toolbar of the selected text", "Alt F10"],
 ];

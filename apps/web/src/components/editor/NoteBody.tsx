@@ -20,6 +20,7 @@ import { findTies } from "./taskTie";
 import { offerFold } from "./undoDelete";
 import { useTaskTies } from "./useTaskTies";
 import { SelectionBar } from "./SelectionBar";
+import { TableTools } from "./TableTools";
 
 export interface NoteBodyProps {
   editor: Editor | null;
@@ -69,6 +70,7 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
     <div className="note-body" ref={wrap}>
       {editor && <BlockHandle editor={editor} wrap={wrap} quiet={!!quiet} onToNote={toNote} />}
       <EditorContent editor={editor} />
+      {editor && <TableTools editor={editor} wrap={wrap} quiet={!!quiet} />}
       {editor && <SelectionBar editor={editor} note={note} quiet={!!quiet || !!ask} onToNote={toNote} />}
       {onMoveText && <MoveTextDialog ask={ask} note={note} onPick={onMoveText} onClose={() => setAsk(null)} />}
     </div>

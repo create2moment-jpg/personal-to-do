@@ -1,0 +1,31 @@
+/* Find and replace in a note (B-153): a slim bar under the toolbar, and the marks over the text. */
+.nf-home { display: contents; }
+.nf-bar { position: absolute; top: calc(100% + 6px); right: 12px; z-index: 6; display: flex; align-items: flex-start; gap: 2px; width: min(30rem, calc(100% - 24px)); box-sizing: border-box; padding: 0.2857rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg); font-size: 0.9286rem; }
+.nf-rows { display: grid; gap: 0.2857rem; flex: 1; min-width: 0; }
+.nf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.nf-input { flex: 1 1 8rem; min-width: 0; height: 2rem; padding: 0 0.5714rem; border: 1px solid var(--control-border, var(--border-strong)); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; }
+.nf-input:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.nf-count { min-width: 4.6rem; padding: 0 0.2857rem; text-align: center; color: var(--text-3); white-space: nowrap; }
+.nf-btn { display: inline-grid; place-items: center; width: 2rem; height: 2rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-2); cursor: pointer; }
+.nf-btn svg { width: 1.0714rem; height: 1.0714rem; }
+.nf-btn:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.nf-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.nf-btn:disabled { opacity: 0.45; cursor: default; }
+.nf-btn.on { background: var(--accent-soft); color: var(--accent-text); }
+
+.ProseMirror .nf-hit { background: color-mix(in srgb, var(--yellow) 42%, transparent); border-radius: 2px; }
+.ProseMirror .nf-current { background: color-mix(in srgb, var(--orange) 55%, transparent); outline: 2px solid var(--orange); outline-offset: 0; }
+.ProseMirror div.nf-hit { background: none; outline: 2px solid color-mix(in srgb, var(--yellow) 80%, transparent); }
+.ProseMirror div.nf-current { outline-color: var(--orange); }
+/* a formula that holds the current hit shows its source */
+.ProseMirror .note-math-hidden:has(.nf-current), .ProseMirror .note-math-hidden.nf-current { display: inline; }
+
+@media (max-width: 520px) {
+  .nf-bar { right: 6px; width: calc(100% - 12px); }
+  .nf-input { flex-basis: 100%; }
+}
+@media (hover: none), (pointer: coarse) {
+  .nf-btn { width: 2.5714rem; height: 2.5714rem; }
+  .nf-input { height: 2.5714rem; }
+}
+@media print { .nf-bar { display: none; } .ProseMirror .nf-hit { background: none; outline: 0; } }

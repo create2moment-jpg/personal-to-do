@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Notes: tables you can work with
+
+- At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,
+  sort, header row, delete the table) and a "+" at the right and lower edge. From the keyboard: Alt+Shift+T, or Ctrl+K.
+- Enter goes to the cell below, Shift+Enter breaks the line inside a cell, Tab past the end adds a row.
+- Cells pasted from Excel, LibreOffice or a web page become a table, or fill the table from the cursor on. Copied cells paste into a
+  spreadsheet as cells. Merged cells and lists in a cell become plain ones, and you are told.
+- A table is as wide as its text and a wide one scrolls inside the note. It is stored as an ordinary Markdown table.
+- A list, heading, code block or divider can no longer be made inside a cell: it could not be saved.
+
 ### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
 
 - A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a

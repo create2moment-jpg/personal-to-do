@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Table as TableIcon, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -10,6 +10,7 @@ import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
+import { tableCommands } from "../lib/tableCommands";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -336,6 +337,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Workflow /> Draw a diagram
             </Command.Item>
           )}
+          {tableCommands().map((t) => (
+            <Command.Item key={t.label} value={t.label} onSelect={run(t.run)}>
+              <TableIcon /> {t.label}
+            </Command.Item>
+          ))}
           {boardCommands().map((b) => (
             <Command.Item key={b.label} value={`${b.label} on this board`} onSelect={run(b.run)}>
               <LayoutDashboard /> {b.label}

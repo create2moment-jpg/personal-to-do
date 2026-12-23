@@ -71,12 +71,15 @@ const alignAttr = {
     renderHTML: (a: { align?: string | null }) => (a.align ? { style: `text-align: ${a.align}` } : {}),
   },
 };
+/** A cell is one piece of text (Markdown holds nothing else): no list, heading or code block can be made in one. */
 const AlignedHeader = TableHeader.extend({
+  content: "paragraph+",
   addAttributes() {
     return { ...this.parent?.(), ...alignAttr };
   },
 });
 const AlignedCell = TableCell.extend({
+  content: "paragraph+",
   addAttributes() {
     return { ...this.parent?.(), ...alignAttr };
   },
