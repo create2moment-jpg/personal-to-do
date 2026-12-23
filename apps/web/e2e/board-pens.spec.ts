@@ -208,10 +208,8 @@ test("the lock closes while a stroke is drawn: no point stays, and copied stroke
   await saved(page);
   // ... and once it is closed, not any more
   await request.post("/api/lock/lock");
-  const seen = page.waitForResponse((r) => r.url().endsWith("/api/lock") && r.request().method() === "GET", { timeout: 20_000 });
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await seen;
-  await page.waitForTimeout(500);
+  // the page notices by itself, within a few seconds
+  await expect(page.locator(".lock-indicator")).toHaveCount(0, { timeout: 7_000 });
   await page.keyboard.press("Control+v");
   await page.waitForTimeout(700);
   await expect(page.locator(".b-draw")).toHaveCount(0);

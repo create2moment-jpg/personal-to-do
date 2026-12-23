@@ -8,6 +8,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- A lock that is closed in another browser, or over the API, is noticed by every open window within a
+  few seconds (it took up to 15): what was open leaves the screen and copied items of a locked board
+  can no longer be pasted.
 - An SVG pasted, dropped or picked into a note is kept as a file and said so (it was added without a
   word); it is never shown or opened in the app. Where no file can be kept (boards, pads, a mixed
   paste outside a note) the reason is said, and a file dropped on nothing no longer makes the browser

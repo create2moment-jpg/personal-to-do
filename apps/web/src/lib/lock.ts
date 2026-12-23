@@ -88,12 +88,14 @@ function noticeLocks(ids: string[]): void {
   if (before) for (const id of ids) if (!before.has(id)) sendLockSignal({ type: "item-locked", kind: "note", id });
 }
 
-/** Asked often, also in a tab nobody looks at, and only for this: when an open lock closed is left to `useLockStatus`. */
+/** Asked often, also in a tab nobody looks at. That an open lock closed is only passed on: `useLockStatus` asks itself and acts. */
 export function useLocksElsewhere() {
+  const qc = useQueryClient();
   const q = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus, refetchInterval: 3_000, refetchIntervalInBackground: true });
   useEffect(() => {
     if (q.data?.locked_notes) noticeLocks(q.data.locked_notes);
-  }, [q.data]);
+    if (q.data?.unlocked === false && qc.getQueryData<LockStatus>(["lock"])?.unlocked) void qc.invalidateQueries({ queryKey: ["lock"] });
+  }, [q.data, qc]);
 }
 
 export function useLockStatus() {

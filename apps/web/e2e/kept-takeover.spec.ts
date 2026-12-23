@@ -58,9 +58,12 @@ const leave = (page: Page) => page.evaluate(() => (document.activeElement as HTM
 async function change(page: Page, f: Field, v: string) {
   await expect(f.box).toBeVisible(); // still loading, it would be fetched fresh and not asked for again
   await f.set(v);
-  await refresh(page);
-  await f.show?.();
-  await expect(f.box, `${f.name} takes "${v}" over`).toHaveValue(v);
+  // asked again: a question already on its way when the value was set answers with the old one
+  await expect(async () => {
+    await refresh(page);
+    await f.show?.();
+    await expect(f.box, `${f.name} takes "${v}" over`).toHaveValue(v, { timeout: 1_500 });
+  }).toPass({ timeout: 10_000 });
 }
 
 async function everyPair(page: Page, fields: Field[]) {
