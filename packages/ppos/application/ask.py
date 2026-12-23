@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
+import uuid
 from collections.abc import Callable, Generator
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta, tzinfo
@@ -19,7 +20,7 @@ from urllib.parse import urlparse
 from ppos.ai.provider import LOOPBACK_HOSTS, AIOutputError, AIUnavailableError
 from ppos.ai.runtime import AIRuntime
 from ppos.application.ask_veil import Veil
-from ppos.application.assistant import AssistantService, TemplateRunner
+from ppos.application.assistant import MAX_SOURCE_CHARS, AssistantService, TemplateRunner
 from ppos.application.meetings import MeetingService
 from ppos.application.note_marks import NoteMarksService
 from ppos.application.open_points import OpenPointsService
@@ -28,8 +29,10 @@ from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.domain.ask import Look, Written, parse_day, parse_steps, parse_turn
 from ppos.domain.assistant import Source, check_answer, keyword_terms, strip_think
+from ppos.domain.grounding import split_sentences
 from ppos.domain.meetings import Meeting
 from ppos.domain.notes import Note
+from ppos.domain.pictures import shown_name
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock
@@ -47,11 +50,18 @@ MAX_ROWS = 10
 MAX_RESULT = 1200
 MAX_FOUND = 6000
 MAX_SECONDS = 180.0
+MAX_REPLY = 32_768  # characters of a reply that are read
+MAX_ANSWER = 6_000  # ... and of an answer that is checked and shown
+MAX_SENTENCES = 60  # each is compared with every source
 NOTHING = "I found nothing about that in your tasks, notes, boards and meetings."
 OPEN = (TaskStatus.BACKLOG, TaskStatus.PLANNED, TaskStatus.IN_PROGRESS, TaskStatus.BLOCKED)
 _LAST = "You cannot look anything up any more. Write ANSWER now."
 _LOOK_FIRST = "You have looked nothing up yet. Write one or two LOOK lines first."
 _AGAIN = "Your last reply could not be read. Write only LOOK lines, or ANSWER and the answer."
+_MOVED = (
+    "a note or board was locked or deleted while the model was working: what it wrote was thrown "
+    "away. Ask again"
+)
 _NOTE_ASKS = 3  # notes at a time for "make tasks from these notes"
 
 Event = dict[str, Any]
@@ -152,7 +162,8 @@ class AskService:
         if not self._settings.get().ask_ai or self._ai.name == "none":
             return False, ""
         address = self._ai.config.base_url
-        if (urlparse(address).hostname or "") not in LOOPBACK_HOSTS:
+        crooked = "\\" in address or "@" in address  # read differently by different programs
+        if crooked or (urlparse(address).hostname or "") not in LOOPBACK_HOSTS:
             return True, (
                 "Ask and prepare only talks to a model on this computer, so that what you wrote "
                 f"stays here. The model address is {address}. To use it, set Settings → Local AI "
@@ -184,15 +195,29 @@ class AskService:
         except (AIOutputError, AIUnavailableError, ValidationError, NotFoundError) as exc:
             yield {"type": "error", "message": str(exc)}
 
-    def _model(self, template: str, values: dict[str, str]) -> tuple[str, str, str, int]:
+    def _gate(self, seen: _Seen) -> None:
+        """Before every model call and before anything comes out: still switched on and on this
+        computer, and nothing locked since the work began."""
+        self.require()
+        with self._uow.read() as uow:
+            now = Veil(uow)
+        if now.has_more_than(seen.veil):
+            raise ValidationError(_MOVED)
+        self._still_open(seen.sources)
+
+    def _model(
+        self, template: str, values: dict[str, str], seen: _Seen
+    ) -> tuple[str, str, str, int]:
         """One model call. The place is held only while the model works, never while a reader
-        is waited for."""
+        is waited for. A reply is read only so far."""
+        self._gate(seen)
         if not self._busy.acquire(blocking=False):
             raise AIOutputError(
                 "The model is still busy with earlier questions. Try again in a moment."
             )
         try:
-            return self._run(template, values)
+            text, model, ref, ms = self._run(template, values)
+            return text[:MAX_REPLY], model, ref, ms
         finally:
             self._busy.release()
 
@@ -217,6 +242,7 @@ class AskService:
                     "found": "\n\n".join(seen.blocks) or "nothing yet",
                     "last": _LAST if final else note,
                 },
+                seen,
             )
             looks, answer = parse_turn(strip_think(text))
             note = ""
@@ -244,9 +270,10 @@ class AskService:
                 "The model did not answer in a form that can be read. Try again, or ask in other "
                 "words."
             )
+        answer = _no_longer_than_checked(answer)
         if not seen.sources:
             answer = NOTHING
-        self._still_open(seen.sources)
+        self._gate(seen)
         with self._uow.read() as uow:
             people = frozenset(
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
@@ -293,10 +320,7 @@ class AskService:
                 else:
                     continue
                 if locked:
-                    raise ValidationError(
-                        "a note or board was locked or deleted while the model was working: its "
-                        "answer was thrown away. Ask again"
-                    )
+                    raise ValidationError(_MOVED)
 
     def _record(self, action: str, details: dict[str, Any]) -> None:
         with self._uow() as uow:
@@ -319,7 +343,7 @@ class AskService:
         if look.what == "board":
             return self._board(words, seen)
         if look.what == "meetings":
-            return self._meetings_of(words)
+            return self._meetings_of(words, seen.veil)
         if look.what == "week":
             return "this week", self._week(seen.veil)
         if look.what == "points":
@@ -332,8 +356,19 @@ class AskService:
         sources, semantic = self._assistant.search(words, MAX_ROWS)
         seen.semantic |= semantic
         veil = seen.veil
+
+        def shown(s: Source) -> str:
+            text = veil.scrub(s.text, len(s.text) >= MAX_SOURCE_CHARS)
+            return f"{veil.scrub(s.title)}: {text[:220]}"
+
         return [
-            Row(s.kind, s.id, s.title, s.link, f"{s.title}: {s.text[:220]}")
+            Row(
+                s.kind,
+                s.id,
+                s.title,
+                s.link,
+                shown(s),
+            )
             for s in sources
             if s.id.partition("~")[0] not in veil.ids
             and not (s.kind == "task" and veil.tied(s.text))
@@ -443,20 +478,20 @@ class AskService:
             rows = [Row("board", ids[0], title, f"boards/{ids[0]}", f"{title}: {body}")]
         return f"the board “{rows[0].title if rows else words}”", rows
 
-    def _meeting_row(self, m: Meeting, names: dict[str, str]) -> Row:
+    def _meeting_row(self, m: Meeting, names: dict[str, str], veil: Veil) -> Row:
         when = m.start_at.astimezone(self._tz()).strftime("%a %Y-%m-%d %H:%M")
         text = f"{m.title}, {when}, {m.duration_minutes} min"
         if who := [names[i] for i in m.people_ids if i in names]:
             text += f", with {', '.join(who)}"
         if m.note.strip():
-            text += f". Note: {m.note.strip()[:200]}"
+            text += f". Note: {veil.scrub(m.note.strip())[:200]}"
         return Row("meeting", m.id, m.title, "meetings", text)
 
     def _names(self) -> dict[str, str]:
         with self._uow.read() as uow:
             return {p.id: p.name for p in uow.people.find()}
 
-    def _meetings_of(self, words: str) -> tuple[str, list[Row]]:
+    def _meetings_of(self, words: str, veil: Veil) -> tuple[str, list[Row]]:
         today = self._clock.today()
         names = self._names()
         key = words.strip().lower()
@@ -478,7 +513,7 @@ class AskService:
             found = [m for m in found if person & set(m.people_ids) or key in m.title.lower()]
             now = self._clock.now()
             found.sort(key=lambda m: abs((m.start_at - now).total_seconds()))  # nearest first
-        return label, [self._meeting_row(m, names) for m in found]
+        return label, [self._meeting_row(m, names, veil) for m in found]
 
     def _week(self, veil: Veil) -> list[Row]:
         view = self._weeks.view(self._clock.today())
@@ -486,7 +521,9 @@ class AskService:
         for d in view.days:
             if not (d.capacity_minutes or d.planned_minutes or d.meetings):
                 continue
-            titles = "; ".join(t.title for t in d.tasks if not veil.tied(t.description))[:200]
+            titles = veil.scrub(
+                "; ".join(t.title for t in d.tasks if not veil.tied(t.description))
+            )[:200]
             text = (
                 f"{d.day.strftime('%A')} {d.day.isoformat()}: {d.planned_minutes} of "
                 f"{d.capacity_minutes} minutes planned, {len(d.meetings)} meetings"
@@ -579,7 +616,9 @@ class AskService:
         steps: list[Written] = []
         for attempt in (1, 2):
             text, model, _ref, _ms = self._model(
-                JOBS[job], {"today": self._today_words(), "found": "\n\n".join(seen.blocks)}
+                JOBS[job],
+                {"today": self._today_words(), "found": "\n\n".join(seen.blocks)},
+                seen,
             )
             steps, dropped = parse_steps(strip_think(text), refs)
             if steps or attempt == 2:
@@ -667,6 +706,7 @@ class AskService:
         seen.blocks = ["\n".join(lines)]
         yield {"type": "thinking", "round": 1}
         written, dropped, model = self._write("week", seen, list(refs))
+        self._gate(seen)
         allowed = {d["day"] for d in days}
         steps: list[dict[str, Any]] = []
         for w in written:
@@ -698,7 +738,8 @@ class AskService:
         due = f"due {t.due_date.isoformat()}" if t.due_date else ""
         return {
             "kind": "day",
-            "title": t.title,
+            "title": shown_name(t.title),
+            "was": t.scheduled_date.isoformat() if t.scheduled_date else None,
             "task_id": t.id,
             "day": day.isoformat(),
             "minutes": self._minutes(t),
@@ -710,7 +751,7 @@ class AskService:
             seen = _Seen(Veil(uow))
         meeting, _series = self._meetings.get(meeting_id)
         names = self._names()
-        seen.add("The meeting", [self._meeting_row(meeting, names)])
+        seen.add("The meeting", [self._meeting_row(meeting, names, seen.veil)])
         yield {"type": "look", "label": "the meeting", "found": 1}
         who = [names[i] for i in meeting.people_ids if i in names]
         day = meeting.start_at.astimezone(self._tz()).date()
@@ -724,7 +765,7 @@ class AskService:
             and (m.title == meeting.title or set(m.people_ids) & set(meeting.people_ids))
         ]
         past.sort(key=lambda m: m.start_at, reverse=True)
-        rows = [self._meeting_row(m, names) for m in past[:3]]
+        rows = [self._meeting_row(m, names, seen.veil) for m in past[:3]]
         seen.add("Earlier meetings like it", rows)
         yield {"type": "look", "label": "earlier meetings like it", "found": len(rows)}
         points: list[Row] = []
@@ -742,12 +783,15 @@ class AskService:
         yield {"type": "look", "label": "open tasks that name them", "found": len(tasks)}
         yield {"type": "thinking", "round": 1}
         written, dropped, model = self._write("meeting", seen, [])
+        self._gate(seen)
         steps: list[dict[str, Any]] = []
         for w in written:
             title = seen.veil.scrub(w.title)
             if w.kind == "note" and not any(s["kind"] == "note" for s in steps):
-                body = "\n".join(f"- {seen.veil.scrub(x)}" for x in w.body if x)
-                steps.append({"kind": "note", "title": title, "body": body, "day": None})
+                body = "\n".join(f"- {shown_name(seen.veil.scrub(x))}" for x in w.body if x)
+                steps.append(
+                    {"kind": "note", "title": shown_name(title), "body": body, "day": None}
+                )
             elif w.kind == "task":
                 steps.append(self._task_step(title, w, day))
             else:
@@ -762,7 +806,7 @@ class AskService:
             day = None
         return {
             "kind": "task",
-            "title": title,
+            "title": shown_name(title),
             "day": day.isoformat() if day else None,
             "priority": w.priority,
         }
@@ -798,6 +842,7 @@ class AskService:
         yield {"type": "look", "label": "open lines without a task", "found": len(lines)}
         yield {"type": "thinking", "round": 1}
         written, dropped, model = self._write("notes", seen, list(lines))
+        self._gate(seen)
         one = chosen[0] if len(chosen) == 1 else None
         steps: list[dict[str, Any]] = []
         for w in written:
@@ -823,6 +868,16 @@ class AskService:
         yield _steps(steps, [], "model", model, dropped, message, seen.sources)
 
 
+def _no_longer_than_checked(answer: str) -> str:
+    cut, at = answer[:MAX_ANSWER], 0
+    for piece in split_sentences(cut)[:MAX_SENTENCES]:
+        found = cut.find(piece, at)
+        at = found + len(piece) if found >= 0 else at + len(piece)
+    if at >= len(cut.rstrip()) and len(answer) <= MAX_ANSWER:
+        return answer
+    return f"{cut[:at].rstrip()} …"
+
+
 def _steps(
     steps: list[dict[str, Any]],
     days: list[dict[str, Any]],
@@ -834,6 +889,7 @@ def _steps(
 ) -> Event:
     return {
         "type": "steps",
+        "key": uuid.uuid4().hex,  # the same list approved twice is done once
         "steps": steps,
         "days": days,
         "by": by,

@@ -42,10 +42,12 @@ class StepIn(BaseModel):
     position: int | None = Field(default=None, ge=0)
     digest: str | None = Field(default=None, max_length=128)
     rev: int | None = None
+    was: date | None = None
 
 
 class ApplyIn(BaseModel):
     steps: list[StepIn] = Field(min_length=1, max_length=MAX_APPLY)
+    key: str = Field(min_length=8, max_length=64)  # of the list: it is done once
 
 
 class StepLeft(BaseModel):
@@ -107,7 +109,7 @@ def choices(c: ContainerDep) -> ChoicesOut:
 
 @router.post("/apply", response_model=AppliedOut)
 def apply(body: ApplyIn, c: ContainerDep) -> AppliedOut:
-    done, failed, token = c.ask_steps.apply([Step(**s.model_dump()) for s in body.steps])
+    done, failed, token = c.ask_steps.apply([Step(**s.model_dump()) for s in body.steps], body.key)
     return AppliedOut(done=done, failed=[StepLeft(title=t, why=w) for t, w in failed], undo=token)
 
 

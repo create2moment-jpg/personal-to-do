@@ -242,7 +242,7 @@ def test_week_steps_have_our_loads_and_one_undo_leaves_what_was_changed(
     assert got["by"] == "model" and got["dropped"] == 1
     assert [s["minutes"] for s in got["steps"]] == [60, 30] and got["days"][0]["planned"] == 0
     assert all(t["scheduled_date"] is None for t in _tasks(client))  # nothing yet
-    done = client.post("/api/ask/apply", json={"steps": got["steps"]}).json()
+    done = client.post("/api/ask/apply", json={"steps": got["steps"], "key": got["key"]}).json()
     assert len(done["done"]) == 2 and not done["failed"]
     assert all(t["scheduled_date"] for t in _tasks(client))
     client.patch(f"/api/tasks/{b}", json={"title": "Call the bank"})
@@ -278,7 +278,7 @@ def test_tasks_from_a_note_are_tied_to_their_lines_and_undone(
     steps = got["steps"]
     assert [s["title"] for s in steps] == ["book the room", "send the invite", "Order coffee"]
     steps[1]["title"] = "Send the invitations"
-    done = client.post("/api/ask/apply", json={"steps": steps}).json()
+    done = client.post("/api/ask/apply", json={"steps": steps, "key": "lines-once"}).json()
     assert not done["failed"], done
     assert client.get(f"/api/notes/{note}").json()["body"].count("[task](#/task/") == 2
     assert sorted(t["title"] for t in _tasks(client)) == [
@@ -304,7 +304,7 @@ def test_off_is_off(client: TestClient, switched_off: None) -> None:
         ("question", {"question": "anything?"}),
         ("prepare", {"job": "week"}),
         ("choices", {}),
-        ("apply", {"steps": [{"kind": "task", "title": "x"}]}),
+        ("apply", {"steps": [{"kind": "task", "title": "x"}], "key": "off-is-off"}),
     ):
         assert client.post(f"/api/ask/{path}", json=body).status_code == 503, path
     assert _tasks(client) == []

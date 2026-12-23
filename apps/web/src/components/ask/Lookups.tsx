@@ -31,7 +31,7 @@ export function useLookups(onAnswer: (a: AskAnswer) => void) {
         if (stop.signal.aborted) return;
         if (e.type === "look") askStore.set({ looked: [...askStore.get().looked, e] });
         else if (e.type === "answer") onAnswer(e);
-        else if (e.type === "steps") askStore.set({ plan: { ...e, steps: e.steps.map((s, key) => ({ ...s, key, on: true })) } });
+        else if (e.type === "steps") askStore.set({ plan: { ...e, steps: e.steps.map((s, key) => ({ ...s, key, on: s.kind === "day" || s.position != null })) } });
         else if (e.type === "error") failed(e.message);
       }, stop.signal);
     } catch (e) {
@@ -127,7 +127,7 @@ function Plan() {
   const apply = async () => {
     setBusy(true);
     try {
-      const result = await ask.apply(ticked);
+      const result = await ask.apply(ticked, plan.key);
       askStore.set({ plan: null, result });
       void qc.invalidateQueries();
     } catch (e) {

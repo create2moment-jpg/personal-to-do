@@ -78,6 +78,8 @@ test("tasks from a note, a title changed, and Ctrl+K asks", async ({ page, reque
   await card(page).getByRole("button", { name: "Prepare", exact: true }).click();
   const plan = card(page).getByRole("group", { name: "Proposed steps" });
   await plan.getByLabel("Title").first().fill(`Book room ${t}`);
+  // only what comes from a real line is ticked; the model's own idea is not
+  await expect(plan.getByRole("checkbox", { name: "Do: Send the minutes" })).not.toBeChecked();
   await plan.getByRole("button", { name: "Leave out: Send the minutes" }).click();
   await plan.getByRole("button", { name: "Do the ticked ones (1)" }).click();
   await expect(card(page).getByRole("status")).toContainText("Done: 1 step");

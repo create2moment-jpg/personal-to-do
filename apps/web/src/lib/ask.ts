@@ -11,6 +11,7 @@ export interface Looked {
 export type AskAnswer = AssistantAnswer & { lookups: Looked[] };
 
 export interface Step {
+  was?: string | null;
   kind: "day" | "task" | "note";
   title: string;
   day?: string | null;
@@ -33,6 +34,7 @@ export interface LoadDay {
   meetings: number;
 }
 export interface Prepared {
+  key: string;
   steps: Step[];
   days: LoadDay[];
   by: "model" | "app";
@@ -56,15 +58,15 @@ export interface Choices {
   notes: { id: string; title: string }[];
 }
 
-const SENT: (keyof Step)[] = ["kind", "title", "day", "priority", "task_id", "body", "note_id", "position", "digest", "rev"];
+const SENT: (keyof Step)[] = ["kind", "title", "day", "priority", "task_id", "body", "note_id", "position", "digest", "rev", "was"];
 
 export const ask = {
   status: () => request<{ on: boolean; why: string }>("GET", "/api/ask/status"),
   choices: () => request<Choices>("POST", "/api/ask/choices"),
   question: (question: string, onEvent: (e: AskEvent) => void, signal: AbortSignal) => streamEvents("/api/ask/question", { question }, onEvent, signal),
   prepare: (body: { job: "week" | "meeting" | "notes"; meeting_id?: string; note_ids?: string[] }, onEvent: (e: AskEvent) => void, signal: AbortSignal) => streamEvents("/api/ask/prepare", body, onEvent, signal),
-  apply: (steps: Step[]) =>
-    request<{ done: string[]; failed: Left[]; undo: string }>("POST", "/api/ask/apply", { steps: steps.map((s) => Object.fromEntries(SENT.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]))) }),
+  apply: (steps: Step[], key: string) =>
+    request<{ done: string[]; failed: Left[]; undo: string }>("POST", "/api/ask/apply", { key, steps: steps.map((s) => Object.fromEntries(SENT.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]))) }),
   undo: (undo: string) => request<{ undone: number; left: Left[] }>("POST", "/api/ask/undo", { undo }),
 };
 

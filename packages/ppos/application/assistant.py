@@ -1126,7 +1126,10 @@ class AssistantService:
         # what locked things are called can stand in open text: blanked in all the model is shown
         with self._uow.read() as uow:
             veil = Veil(uow)
-        seen = [(veil.scrub(s.title), veil.scrub(s.text)) for s in sources]
+        seen = [
+            (veil.scrub(s.title), veil.scrub(s.text, len(s.text) >= MAX_SOURCE_CHARS))
+            for s in sources
+        ]
         block = "\n\n".join(
             f"[{s.n}] ({s.kind}) {title}\n{body}"
             for s, (title, body) in zip(sources, seen, strict=True)
@@ -1137,6 +1140,11 @@ class AssistantService:
         )
         answer = strip_think(text)
         with self._uow.read() as uow:
+            if Veil(uow).has_more_than(veil):
+                raise ValidationError(
+                    "a note or board was locked while the model was working: its answer was "
+                    "thrown away. Ask again"
+                )
             people = frozenset(
                 w.lower() for p in uow.people.find() for w in p.name.replace("-", " ").split()
             )

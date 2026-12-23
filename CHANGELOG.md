@@ -26,6 +26,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Plan my week**, **Prepare a meeting** and **Tasks from a note** give one list of steps. Change, untick or remove any; nothing changes
   until **Do the ticked ones**, and one **Undo** takes back what you have not changed since. The load per day, before and after, is
   counted by the app. When the model gives nothing usable for the week, the app offers its own order and says so.
+- Only steps tied to a line of a note or to a task come ticked; new tasks and notes the model thought of are yours to tick. **Undo**
+  never takes back what you typed since: a changed note keeps its text and only the task and its link go.
+- Something locked, or the model moved off this computer, while it works: nothing more is sent and what it wrote is thrown away.
 - Locked notes and boards, the vault and scratch pads are never read, locked titles are blanked where they stand elsewhere, and a
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
