@@ -146,7 +146,7 @@ export async function apiError(res: Response): Promise<ApiError> {
 }
 
 /** POST that answers newline-delimited JSON events; calls onEvent for each one. */
-async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => void, signal?: AbortSignal): Promise<void> {
+export async function streamEvents<E>(path: string, body: unknown, onEvent: (e: E) => void, signal?: AbortSignal): Promise<void> {
   const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
   if (!res.ok) throw await apiError(res);
   if (!res.body) throw new ApiError(500, "the local app sent no answer");

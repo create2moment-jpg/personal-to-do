@@ -119,6 +119,7 @@ export const ROWS: RowMeta[] = [
   r("notifications", "reminders", "Reminders", "Gentle reminders while the app is open: before meetings, when a timebox starts, and what is due today.", "notify desktop alerts meeting due timebox permission"),
   r("gadgets", "gadgets", "Gadgets", "Choose which gadgets the dock shows, and in what order.", "dock clock agenda calendar habits focus timer calls assistant"),
   r("ai", "ai", "Local AI", "A model that runs on this computer. Off unless you set it up.", "llm model ollama assistant offline copilot"),
+  r("ai", "ask-ai", "Ask and prepare", "The local model looks things up itself and prepares steps to approve.", "ask assistant agent plan week meeting tasks from notes"),
   r("privacy", "lock", "Lock", "Protect notes and boards behind a password, and lock again after a while.", "password encrypt secure auto-lock"),
   r("privacy", "privacy-workspace", "Workspace", "Everything runs on this machine. No telemetry, no cloud calls, no account.", "private demo telemetry local offline"),
   r("backup", "backup", "Backup and restore", "Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first.", "archive export restore safety encrypted keep"),

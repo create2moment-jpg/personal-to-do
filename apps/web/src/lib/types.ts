@@ -422,7 +422,7 @@ export type Trends = Api.TrendsOut;
 
 // ------------------------------------------------------------------ Assistant
 export interface AssistantSource {
-  kind: "note" | "page" | "chunk" | "board" | "task" | "meeting" | "person" | "goal" | "review" | "skill" | "evidence";
+  kind: "note" | "page" | "chunk" | "board" | "task" | "meeting" | "person" | "goal" | "review" | "skill" | "evidence" | "day";
   id: string;
   title: string;
   text: string;

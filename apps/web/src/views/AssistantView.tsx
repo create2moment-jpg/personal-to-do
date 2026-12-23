@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, BookOpenText, CalendarClock, CalendarRange, FileText, LayoutDashboard, Loader2, NotebookPen, RefreshCw, Search, ShieldCheck, Sparkles, SquareCheck, Star, Target, Users, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { AskCard } from "../components/ask/AskCard";
 import { api } from "../lib/api";
 import { keepAnswers, loadAnswers, onAnswersForgotten } from "../lib/assistantAnswers";
 import { invalidateTasks } from "../lib/queries";
@@ -23,6 +24,7 @@ const KIND: Record<AssistantSource["kind"], { label: string; icon: typeof FileTe
   review: { label: "Review", icon: CalendarRange },
   skill: { label: "Skill", icon: Target },
   evidence: { label: "Career evidence", icon: FileText },
+  day: { label: "Day", icon: CalendarRange },
 };
 
 function useOpenSource() {
@@ -134,6 +136,7 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
 
       <div className="assistant-layout">
         <div>
+          <AskCard answer={(a) => <AnswerCard a={a} />} />
           <form
             className="card ask-box"
             onSubmit={(e) => {
