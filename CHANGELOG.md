@@ -13,6 +13,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
   this note's or board's own history uses it.
 
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too. Backups made while it is on hold the words,
+  also of pictures locked later.
+- A very large picture is read scaled down, one asked for by hand goes before the others, and a restore does not wait
+  for a reading: it stops it.
+
+### Fixed: reading a scan leaves no copy behind
+
+- An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
+  temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
+  start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
@@ -69,8 +87,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
   file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
   unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
-- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board.
-- An older version of the app cannot open a locked board with drawings any more. Nothing is lost: this version opens it.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board. How many points it has is told only in
+  steps (up to 64, 128, 256 …); a stroke encrypted before this step came keeps its length until it is changed or the board is locked again.
+- An older version of the app does not open a locked board with drawings and says "a drawing is a list of x,y points". Nothing is lost:
+  update the app, and the board opens.
+- What you copied on a locked board can no longer be pasted once the lock closes, on other boards too. A stroke that is being drawn when
+  the lock closes is dropped.
+
+### Fixed: a board could show as locked right after unlocking
+
+- An answer about the lock that was asked for before the unlock, but came after it, set the board back to "Locked board". Now only an
+  answer asked for after the last change counts, everywhere the app looks at the lock. Text was not lost; a lock that really closes
+  still clears the screen as before.
 
 ### Added: pens, a marker and an eraser on boards
 

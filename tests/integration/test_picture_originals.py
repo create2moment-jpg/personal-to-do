@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
 import threading
 import time
 
@@ -221,14 +220,26 @@ def test_upload_and_removal_at_once_lose_nothing(container: Container, first: st
 
 def test_words_read_from_it_are_no_use_and_go_with_it(container: Container) -> None:
     c = container
-    mine = marked_up(c)
-    db = sqlite3.connect(c.settings.db_path)
-    db.execute("CREATE TABLE picture_text (folder TEXT, name TEXT, text TEXT)")
-    db.execute("INSERT INTO picture_text VALUES ('note-files', ?, 'a secret')", (NAME,))
-    db.commit()
+    reader = c.picture_text
+    reader._read, reader.available = lambda _data: "a secret", lambda: True
+    mine = c.notes.create(title="Mine", body="x").id
+    c.notes.save_attachment(ORIGINAL, mine)
+    c.notes.update(mine, {"body": LINK}, force_snapshot=True)
+    assert reader.read(IN_NOTE) == 2
+    assert [h.entity_id for h in reader.find("secret")] == [mine]
+    aged(c, IN_NOTE)
+    c.pictures._uploads.clear()
+    c.notes.update(mine, {"body": "marked up"}, force_snapshot=True)
     assert c.pictures.remove(IN_NOTE, mine) == []
-    assert db.execute("SELECT count(*) FROM picture_text").fetchone() == (0,)
-    db.close()
+    with c.uow.read() as uow:
+        assert IN_NOTE not in uow.picture_text.texts()
+    assert reader.find("secret") == []
+    # a link to a file that is gone (an old version restored): no words, no failure, no loop
+    c.settings_service.update({"picture_text": True})
+    c.notes.update(mine, {"body": LINK}, force_snapshot=True)
+    reader.step()
+    assert reader.step() is False
+    assert reader.find("secret") == []
 
 
 def test_only_the_owner_that_had_it_may_remove_it(container: Container) -> None:

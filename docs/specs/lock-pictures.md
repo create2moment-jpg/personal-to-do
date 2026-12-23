@@ -64,6 +64,14 @@ After a picture is marked up, its original can be deleted for good (`POST /api/p
 file, only when nothing uses it but the history of that note or board (locked texts are read for this, so the lock must be open when
 anything is locked). Otherwise nothing is removed and the answer says in words what still uses it. Older backups keep it.
 
+- An upload counts as a use for ten minutes, also of a picture already stored: the note, board or open editor it goes into may not be
+  saved yet. It is kept as the file's own time, so it holds after a restart (then every recent file counts, whoever it was for).
+  Upload and removal take the same lock. The note or board being marked up does not block itself.
+- The note or board must exist and have had the picture. Before asking, the page saves what every window of the app in this
+  browser still holds. Words read from the picture go in the same transaction.
+- What still uses it is named by title; a locked note or board only as "a locked note" or "a locked board".
+- On a JPEG the black-out covers 18 more pixels on each side: the format keeps the picture in blocks.
+
 ## Not covered
 
 Older backups; what the disk keeps of deleted files; other browsers that showed the picture before; the number and rough size of the pictures.

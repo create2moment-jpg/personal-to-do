@@ -21,6 +21,7 @@ from ppos.domain.boards import (
     MAX_IMAGE,
     MAX_ITEMS,
     MIME,
+    POINT,
     SEALABLE_KINDS,
     SEALED_STYLE,
     TEMPLATES,
@@ -28,6 +29,7 @@ from ppos.domain.boards import (
     BoardItem,
     board_title,
     check_style,
+    filled,
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
@@ -330,12 +332,20 @@ class BoardService:
         """The item with its words (its text or its points, and those in its style) sealed or
         opened."""
         label = f"board:{board.id}:{item.id}"
+
+        def stroke(own: str, text: str, unit: int) -> str:
+            """Filled up with spaces inside the encryption; those sealed without are read too."""
+            plain = not text.startswith(SEALED_PREFIX)
+            return turn(own, filled(text, unit) if plain else text).rstrip(" ")
+
         changes: dict[str, Any] = {}
         if item.kind in SEALABLE_KINDS and item.text:
-            own = f"{label}:points" if item.kind == "drawing" else label
-            changes["text"] = turn(own, item.text)
+            if item.kind == "drawing":
+                changes["text"] = stroke(f"{label}:points", item.text, POINT)
+            else:
+                changes["text"] = turn(label, item.text)
         words = {
-            k: turn(f"{label}:{k}", v)
+            k: stroke(f"{label}:{k}", v, 1) if k == "press" else turn(f"{label}:{k}", v)
             for k in SEALED_STYLE
             if isinstance(v := item.style.get(k), str) and v
         }

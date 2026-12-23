@@ -288,7 +288,7 @@ class LockedPictures:
             store.delete(p.path)
             if p.folder == "boards":
                 uow.boards.clear_image_mark(p.name)
-            uow.pictures.forget_text(p)
+            uow.picture_text.forget([p])  # the words read from it
             uow.audit.record("picture", owner, "remove_picture")
             uow.wipe()
             uow.commit()

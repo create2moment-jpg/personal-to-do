@@ -29,6 +29,7 @@ class SqlitePictureUses:
         tables = self._c.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
             " AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'search_index%'"
+            " AND name <> 'picture_text'"  # words read from pictures are no use of one
             " AND name <> 'board_versions'"  # compressed: its pictures are listed on their own
         ).fetchall()
         for (table,) in tables:
@@ -126,13 +127,6 @@ class SqlitePictureUses:
         if row is None:
             return f"a deleted {kind}"
         return f"a locked {kind}" if row["locked"] else f"the {kind} “{row['title']}”"
-
-    def forget_text(self, p: Picture) -> None:
-        """Words read from the picture (B-129), where this version of the app has them."""
-        if self._c.execute("SELECT 1 FROM sqlite_master WHERE name = 'picture_text'").fetchone():
-            self._c.execute(
-                "DELETE FROM picture_text WHERE folder = ? AND name = ?", (p.folder, p.name)
-            )
 
     def anything_locked(self) -> bool:
         return bool(
