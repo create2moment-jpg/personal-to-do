@@ -51,6 +51,7 @@ class MeetingSeries:
     source: Literal["ics", "app"] = "ics"  # ics | app (created in the app, with a plan)
     plan: dict[str, object] | None = None
     people_ids: list[str] = field(default_factory=list)  # linked to every occurrence
+    kept: int = 0  # set by an edit of the plan: meetings that stayed on their old day (not stored)
 
 
 @dataclass
