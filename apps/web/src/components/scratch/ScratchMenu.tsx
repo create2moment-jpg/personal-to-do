@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 export interface MenuItem {
   label: string;
@@ -12,6 +12,16 @@ export interface MenuItem {
 export function ScratchMenu({ label, icon, items, align = "left" }: { label: string; icon?: ReactNode; items: MenuItem[]; align?: "left" | "right" }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+
+  // a menu that would run off the window is moved back into it
+  useLayoutEffect(() => {
+    const pop = root.current?.querySelector<HTMLElement>(".scratch-menu-pop");
+    if (!pop) return;
+    const { left, right } = pop.getBoundingClientRect();
+    const edge = document.documentElement.clientWidth - 8;
+    const by = right > edge ? Math.max(edge - right, 8 - left) : left < 8 ? 8 - left : 0;
+    if (by) pop.style.translate = `${Math.round(by)}px 0`;
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;

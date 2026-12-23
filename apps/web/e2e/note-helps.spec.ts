@@ -128,3 +128,15 @@ test("Decision callout: from the / menu, and plain Markdown in the stored note",
   const stored = ((await (await request.get(`/api/notes/${n.id}`)).json()) as { body: string }).body;
   expect(stored).toContain("> We ship on Friday");
 });
+
+test("Scratchpad: every menu stays inside a narrow window", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/scratch");
+  for (const name of ["Clean up", "Make…", "Tab"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    const box = (await page.getByRole("menu").boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
+    await page.keyboard.press("Escape");
+  }
+});
