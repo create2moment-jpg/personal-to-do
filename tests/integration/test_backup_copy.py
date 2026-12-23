@@ -288,7 +288,7 @@ def test_a_folder_that_never_answers_does_not_hold_up_the_request(
 ) -> None:
     release = threading.Event()
     monkeypatch.setattr(backup_copy, "FOLDER_TIMEOUT", 0.05)
-    monkeypatch.setattr(copier, "_check_folder", lambda _: release.wait(20))
+    monkeypatch.setattr(copier, "_check_folder", lambda *_: release.wait(20))
     with pytest.raises(ValidationError, match="does not answer"):
         copier.set_up(str(usb), WORDS)
     release.set()

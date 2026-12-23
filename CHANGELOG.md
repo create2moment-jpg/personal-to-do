@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: copies in a OneDrive folder, and a warning about data in synced folders
+
+- **Copies in a second place** can go into a OneDrive folder that a program on this computer keeps in step (Office 365 too). It finds
+  likely folders, you pick. The copies are always encrypted; Personal OS does not sign in and says that it cannot see whether a copy
+  arrived. Not tried with a real OneDrive yet. Steps for Linux: docs/data-and-backups.md.
+- **Settings and `ppos doctor` warn** when the data folder lies in a folder of OneDrive, Dropbox, Google Drive, iCloud or Nextcloud,
+  which can damage the database, and list the steps out of it. Nothing is moved by itself.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes

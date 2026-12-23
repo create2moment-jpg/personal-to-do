@@ -1,9 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { HardDriveUpload, Loader2 } from "lucide-react";
+import { HardDriveUpload, Loader2, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import type { CopyStatus } from "../lib/types";
+import type { CopyStatus, SyncedFolders } from "../lib/types";
 import { relativeTime } from "../lib/util";
 import { ConfirmDialog } from "./ConfirmDialog";
 import "../styles/work-growth.css";
@@ -16,9 +16,66 @@ const when = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyl
 const size = (b: number) => (b >= 1_073_741_824 ? `${(b / 1_073_741_824).toFixed(1)} GB` : b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const withCurrent = (list: number[], n: number | null) => (n === null || list.includes(n) ? list : [...list, n].sort((a, b) => a - b));
 
+const useSynced = (enabled = true) => useQuery({ queryKey: ["synced-folders"], queryFn: api.syncedFolders, retry: false, staleTime: 0, enabled });
+
+/** The live data lies in a synced folder, which can damage it. The app only says how to move it. */
+export function SyncedDataWarning() {
+  const { data } = useSynced();
+  if (!data?.data) return null;
+  return (
+    <section className="card settings-section backup-section" aria-label="Your data lies in a synced folder">
+      <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
+        <TriangleAlert size={16} /> Your data lies in a synced folder
+      </h3>
+      <p role="alert" className="wg-error">
+        {data.data.message}
+      </p>
+      <p>Personal OS never moves it by itself. The way out:</p>
+      <ol className="synced-steps">
+        {data.data.steps.map((s) => (
+          <li key={s}>{s}</li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** The folders OneDrive seems to keep in step on this computer. The person picks; nothing is chosen for them. */
+function OneDriveFolders({ chosen, onPick }: { chosen: string; onPick: (folder: string) => void }) {
+  const { data, error, isFetching, refetch } = useSynced();
+  const found: SyncedFolders["onedrive"] = data?.onedrive ?? [];
+  return (
+    <fieldset className="onedrive-pick" aria-label="OneDrive folders on this computer">
+      {isFetching && !data && <span role="status">Looking for OneDrive folders…</span>}
+      {error && <span role="alert">This could not be read: {(error as Error).message}</span>}
+      {data && !found.length && (
+        <div role="status">
+          No OneDrive folder was found. Personal OS does not sign in to OneDrive: a program on this computer has to keep a folder in step (docs/data-and-backups.md has the steps for Linux). If you have one in another place, enter its path under “A folder I choose”.{" "}
+          <button type="button" className="btn sm ghost" disabled={isFetching} onClick={() => void refetch()}>
+            Look again
+          </button>
+        </div>
+      )}
+      {found.map((f) => (
+        <label key={f.path}>
+          <input type="radio" name="onedrive-folder" checked={chosen === f.suggested} onChange={() => onPick(f.suggested)} />
+          <span>
+            <b>{f.path}</b> <span className="faint">({f.how})</span>
+            {f.note && <span className="wg-error"> {f.note}</span>}
+          </span>
+        </label>
+      ))}
+      <div className="s-help">
+        The copies get a folder of their own there and are always encrypted. This computer writes the file, OneDrive brings it up; Personal OS has no access to your account and cannot see whether it arrived. If this is your company’s OneDrive, its rules decide what you may keep there: the content cannot be read, the file’s name, size and date can.
+      </div>
+    </fieldset>
+  );
+}
+
 /** Folder and passphrase (typed twice): the first set-up, and "change passphrase" later. */
 function SetUpForm({ folder: known, onDone, onCancel }: { folder?: string; onDone: (s: CopyStatus) => void; onCancel: () => void }) {
   const [folder, setFolder] = useState(known ?? "");
+  const [place, setPlace] = useState<"own" | "onedrive">("own");
   const [words, setWords] = useState("");
   const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
@@ -29,7 +86,7 @@ function SetUpForm({ folder: known, onDone, onCancel }: { folder?: string; onDon
     setBusy(true);
     setError("");
     try {
-      onDone(await api.setUpBackupCopy(folder, words));
+      onDone(await api.setUpBackupCopy(folder, words, known === undefined && place === "onedrive"));
       toast.success("Set up. The first copy is being made now.");
     } catch (e) {
       setError((e as Error).message);
@@ -47,6 +104,17 @@ function SetUpForm({ folder: known, onDone, onCancel }: { folder?: string; onDon
       }}
     >
       {known === undefined && (
+        <fieldset className="onedrive-pick" aria-label="Where the copies go">
+          {(["own", "onedrive"] as const).map((p) => (
+            <label key={p}>
+              <input type="radio" name="copy-place" checked={place === p} onChange={() => (setPlace(p), setFolder(""), setError(""))} />
+              <span>{p === "own" ? "A folder I choose (USB disk, network share, …)" : "A OneDrive folder"}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {known === undefined && place === "onedrive" && <OneDriveFolders chosen={folder} onPick={setFolder} />}
+      {known === undefined && place === "own" && (
         <label className="wg-field">
           Folder (full path)
           <input className="input" value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="/media/you/USB-DISK/backups" spellCheck={false} autoComplete="off" autoFocus />
@@ -92,6 +160,8 @@ export function BackupCopy() {
   });
   const [form, setForm] = useState<"setup" | "words" | null>(null);
   const [folder, setFolder] = useState<string | null>(null); // what is typed, until it is saved
+  const [picking, setPicking] = useState(false); // the list of OneDrive folders is open
+  const [picked, setPicked] = useState<string | null>(null); // from that list: made if it is new
   const [lower, setLower] = useState<number | null>(null);
   const [check, setCheck] = useState<string | null>(null); // the passphrase to try, while that field is open
   const [answer, setAnswer] = useState<boolean | null>(null);
@@ -110,8 +180,8 @@ export function BackupCopy() {
       setBusy(false);
     }
   };
-  const change = (s: CopyStatus, patch: Partial<Pick<CopyStatus, "enabled" | "folder" | "keep" | "remind_days">>, confirm_delete = false) =>
-    run(() => api.changeBackupCopy({ enabled: s.enabled, folder: s.folder, keep: s.keep, remind_days: s.remind_days, ...patch, confirm_delete }));
+  const change = (s: CopyStatus, patch: Partial<Pick<CopyStatus, "enabled" | "folder" | "keep" | "remind_days">>, confirm_delete = false, create = false) =>
+    run(() => api.changeBackupCopy({ enabled: s.enabled, folder: s.folder, keep: s.keep, remind_days: s.remind_days, ...patch, confirm_delete, create }));
 
   const head = (
     <h3 style={{ display: "flex", gap: 8, alignItems: "center" }}>
@@ -163,7 +233,7 @@ export function BackupCopy() {
           <p data-testid="copy-last" className="copy-last">
             {st.last ? (
               <>
-                Last good copy: <b>{relativeTime(st.last.at)}</b> ({when(st.last.at)}, {size(st.last.size)}). It was read back and compared after writing.
+                Last good copy: <b>{relativeTime(st.last.at)}</b> ({when(st.last.at)}, {size(st.last.size)}). It was read back and compared after writing{st.service ? ", on this computer" : ""}.
               </>
             ) : (
               <b>{st.copies > 0 ? "There is no copy with the new passphrase yet. The older ones open with the old one." : "There is no copy in this folder yet."}</b>
@@ -185,7 +255,20 @@ export function BackupCopy() {
               {st.warning}
             </p>
           )}
-          {st.same_disk && <p className="s-help">This folder is on the same disk as your data. That helps only if the folder is synced to another place.</p>}
+          {st.service && (
+            <p className="s-help" data-testid="copy-service">
+              This folder seems to be kept in step by {st.service}. This computer writes the file, {st.service} brings it up: Personal OS cannot see whether it arrived, or whether {st.service} is paused or full. To check, open {st.service} in the browser now and then and look for{" "}
+              {st.last ? (
+                <>
+                  <b>{st.last.name}</b> ({size(st.last.size)})
+                </>
+              ) : (
+                "the newest file"
+              )}
+              . Its content is encrypted; its name, size and date can be seen there. A company’s rules decide what you may keep in its {st.service}.
+            </p>
+          )}
+          {st.same_disk && !st.service && <p className="s-help">This folder is on the same disk as your data. That helps only if the folder is synced to another place.</p>}
           <div className="backup-actions">
             <button className="btn" disabled={busy || st.running || !st.enabled} onClick={() => void run(api.runBackupCopy)}>
               {st.running ? <Loader2 className="spin" /> : <HardDriveUpload />} {st.running ? "Copying…" : "Copy now"}
@@ -203,28 +286,34 @@ export function BackupCopy() {
             className="setting-row"
             onSubmit={(e) => {
               e.preventDefault();
-              if (folder !== null) void change(st, { folder }).then((ok) => ok && setFolder(null));
+              if (folder !== null) void change(st, { folder }, false, folder === picked).then((ok) => ok && (setFolder(null), setPicking(false)));
             }}
           >
             <label className="wg-field copy-folder">
               Folder
               <input className="input" value={folder ?? st.folder} onChange={(e) => setFolder(e.target.value)} spellCheck={false} autoComplete="off" />
             </label>
+            {!picking && (
+              <button type="button" className="btn sm ghost" onClick={() => setPicking(true)}>
+                Find OneDrive…
+              </button>
+            )}
             {folder !== null && folder !== st.folder && (
               <span className="backup-actions">
                 <button type="submit" className="btn sm primary" disabled={busy || !folder.trim()}>
                   Use this folder
                 </button>
-                <button type="button" className="btn sm ghost" onClick={() => setFolder(null)}>
+                <button type="button" className="btn sm ghost" onClick={() => (setFolder(null), setPicking(false))}>
                   Cancel
                 </button>
               </span>
             )}
           </form>
+          {picking && <OneDriveFolders chosen={folder ?? st.folder} onPick={(f) => (setFolder(f), setPicked(f))} />}
           <div className="setting-row">
             <div>
               <div className="s-label">Keep</div>
-              <div className="s-help">With a limit, the oldest copies are deleted after a newer one was checked. Other files in the folder are never touched.</div>
+              <div className="s-help">With a limit, the oldest copies are deleted after a newer one was checked. Other files in the folder are never touched.{st.service ? ` What is deleted here, ${st.service} deletes on its side too; its recycle bin may keep it for a while.` : ""}</div>
             </div>
             <select
               className="input copy-select"

@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -105,4 +105,59 @@ test("an overdue copy is said once a day at the top, and can wait until tomorrow
   await page.reload();
   await expect(page.getByRole("main").first()).toBeVisible();
   await expect(note).toBeHidden();
+});
+
+test("a OneDrive folder is offered, never chosen; the copies get a folder of their own and the page says what it cannot see", async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const root = mkdtempSync(join(tmpdir(), "ppos-e2e-cloud-"));
+  const drive = join(root, "OneDrive - Example");
+  const suggested = join(drive, "Personal OS copies");
+  mkdirSync(drive);
+  let data: object | null = null;
+  await page.route("**/api/backup/synced-folders", (r) => r.fulfill({ json: { onedrive: [{ path: drive, suggested, how: "OneDrive client for Linux", note: "It leaves out files above 50 MB (skip_size)." }], data } }));
+  // as before a first set-up, whatever another test left behind
+  let fresh = true;
+  await page.route("**/api/backup/copy", async (r) => {
+    if (r.request().method() === "POST") fresh = false;
+    const answer = await r.fetch();
+    await r.fulfill({ response: answer, json: { ...((await answer.json()) as object), ...(fresh ? { configured: false, damaged: false } : {}) } });
+  });
+  try {
+    await page.goto("/#/settings/backup-copy");
+    const box = page.getByRole("region", { name: "Copies in a second place" });
+    await box.getByRole("button", { name: "Set up…" }).click();
+    await expect(box.getByRole("radio", { name: "A folder I choose" })).toBeChecked();
+    await box.getByRole("radio", { name: "A OneDrive folder" }).check();
+    const found = box.getByRole("radio", { name: drive });
+    await expect(found).not.toBeChecked();
+    await expect(box).toContainText("skip_size");
+    await expect(box).toContainText("cannot see whether it arrived");
+    await box.getByLabel("Passphrase", { exact: true }).fill(WORDS);
+    await box.getByLabel("Repeat passphrase").fill(WORDS);
+    await expect(box.getByRole("button", { name: "Switch on" })).toBeDisabled();
+    await found.check();
+    expect(existsSync(suggested)).toBe(false);
+    await box.getByRole("button", { name: "Switch on" }).click();
+    await expect(box.getByTestId("copy-last")).toContainText("Last good copy: just now", { timeout: 20_000 });
+    expect(copies(suggested)).toHaveLength(1);
+    expect(readFileSync(join(suggested, copies(suggested)[0]!)).subarray(0, 7).toString()).toBe("PPOSENC");
+    await expect(box.getByTestId("copy-service")).toContainText(copies(suggested)[0]!);
+    await expect(box.getByTestId("copy-service")).toContainText("paused or full");
+    await box.getByRole("button", { name: "Find OneDrive…" }).click();
+    await expect(box.getByRole("radio", { name: drive })).toBeChecked();
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+    // the live data in such a folder: a warning with steps
+    await expect(page.getByRole("region", { name: "Your data lies in a synced folder" })).toHaveCount(0);
+    data = { service: "Dropbox", message: "Your data folder seems to lie in a folder that Dropbox keeps in step.", steps: ["Pause Dropbox.", "Copy the folder."] };
+    await page.reload();
+    const warn = page.getByRole("region", { name: "Your data lies in a synced folder" });
+    await expect(warn.getByRole("alert")).toContainText("Dropbox keeps in step");
+    await expect(warn.getByRole("listitem")).toHaveCount(2);
+  } finally {
+    const st = (await (await request.get("/api/backup/copy")).json()) as { folder: string; configured: boolean };
+    if (st.configured) await request.put("/api/backup/copy", { data: { enabled: false, folder: st.folder, keep: null, remind_days: 7 } });
+    rmSync(root, { recursive: true, force: true });
+  }
 });

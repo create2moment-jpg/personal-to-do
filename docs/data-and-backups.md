@@ -86,6 +86,48 @@ it tells the app that the right disk is connected.
 
 If the passphrase is lost, the copies made with it stay closed for ever. After a change, the older copies open only with the old one.
 
+### A OneDrive folder (Office 365)
+
+An option, never the default. Personal OS does not sign in to OneDrive and does not use the network for this: **a program on this
+computer** (OneDrive itself on Windows and Mac, one of the clients below on Linux) keeps a folder in step, and the copies go into that
+folder. Not tried with a real OneDrive yet; the folders, settings and file marks were imitated in tests.
+
+Settings → Backup & Data → Copies in a second place → Set up… → **A OneDrive folder**. Pick one of the folders it found; the copies get a
+folder of their own in it, `Personal OS copies`. With copies already set up: **Find OneDrive…** next to the folder.
+
+- **Copies there are always encrypted.** Their name, size and date can be seen by whoever can look into that OneDrive. If it belongs to
+  your company, its rules decide what you may keep there.
+- **"Last good copy" means: written and checked on this computer.** OneDrive brings it up afterwards, and Personal OS cannot see whether it
+  arrived, or whether OneDrive is paused or full. Look now and then in the browser for the newest `ppos-copy-…` file and its size.
+- **Deleting:** as everywhere, nothing is deleted unless you set a limit, and then only own older copies after a newer one was checked. What
+  is deleted in the folder, OneDrive deletes on its side too.
+- **Files that are only online** (cloud symbol) are not opened, because that would download them. They do not count for the limit and are
+  not deleted. To restore one, choose "Always keep on this device" first, or let the restore wait for the download.
+- **Second versions** such as `ppos-copy-…-LAPTOP.enc`, made by a sync program, are left alone and can be restored like the others.
+
+**Linux, with the client "onedrive" (abraunegg):**
+
+1. Install it (`sudo apt install onedrive` or `sudo dnf install onedrive`; the version of the distribution can be too old, see the
+   project's page) and sign in once: run `onedrive` and follow what it says.
+2. See which folder it uses: `onedrive --display-config | grep sync_dir`. The standard is `~/OneDrive`.
+3. Try it without changing anything: `onedrive --sync --dry-run`. Then once for real: `onedrive --sync`.
+4. Let it run by itself: `systemctl --user enable --now onedrive`.
+5. Set up the copies in Personal OS as above. In `~/.config/onedrive/config`, `download_only` must not be `"true"`, and `skip_size` must be
+   `"0"` or above the size of a copy. With a `sync_list`, add `/Personal OS copies/` to it.
+6. After the first copy: `onedrive --display-sync-status` says whether something still waits, `systemctl --user status onedrive`
+   whether it runs. Then look in the browser.
+
+**Linux, with rclone:** `rclone config` (type `onedrive`), then
+`mkdir -p ~/OneDrive && rclone mount onedrive: ~/OneDrive --vfs-cache-mode writes --daemon`. Without `--vfs-cache-mode writes` the copy cannot
+be read back and fails. If the mount is gone, the app notices the missing note file and writes nothing into the empty folder.
+
+### Never keep the data itself in a synced folder
+
+The data folder (`PPOS_LOCAL_DATA_DIR`) holds a live database. OneDrive, Dropbox, Google Drive, iCloud and Nextcloud can upload it while it
+changes, put an older state back or make a second one, which damages it, and it goes up unencrypted. Settings → Backup & Data and
+`ppos doctor` warn when the folder seems to lie in one, and list the steps out of it. The app never moves it by itself. It knows the
+usual names of these folders and the programs' own settings; other programs, or "Desktop & Documents" in iCloud, it does not notice.
+
 **A second computer needs its own set-up.** If you copy the whole data folder to another computer by hand, both computers think the
 copies in the folder are theirs, and with a limit one deletes the other's. Bring your data over with a restore instead (that
 leaves the set-up behind), or set the copies up again there with another folder.

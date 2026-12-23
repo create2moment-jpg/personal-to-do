@@ -18,6 +18,7 @@ from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.synced_folders import synced_data
 
 
 def _redact(path: Path | str) -> str:
@@ -48,6 +49,7 @@ def build_report(settings: Settings, now: datetime | None = None) -> str:
     """The report as text (see the module docstring for what it leaves out)."""
     from ppos.infrastructure.pairing import Devices
 
+    risk = synced_data(settings)
     lines = [
         "Personal OS diagnostics (contains no note, task or board text)",
         f"created: {(now or datetime.now(timezone.utc)).isoformat(timespec='seconds')}",
@@ -67,6 +69,7 @@ def build_report(settings: Settings, now: datetime | None = None) -> str:
         f"paired browsers: {Devices(settings).count()}"
         f" ({sum(1 for r in Devices(settings).entries() if r['bound'] != 'yes')} not confirmed)",
         *(f"WARNING: {w}" for w in settings.trust_warnings()),
+        *([f"WARNING: the data lies in a folder of {risk.service}"] if risk else []),
         f"local AI provider: {settings.llm_provider}  (address set: {bool(settings.llm_base_url)})",
         f"remote AI allowed: {settings.llm_allow_remote}  ocr: {settings.ocr_enabled}",
         f"web app built: {(settings.web_dist_dir / 'index.html').exists()}",

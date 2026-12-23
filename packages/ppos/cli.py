@@ -30,6 +30,7 @@ from ppos.infrastructure.backup_crypto import is_encrypted
 from ppos.infrastructure.config import REPO_ROOT, Settings, enforce_data_boundary, ensure_data_dir
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
+from ppos.infrastructure.synced_folders import online_only, warning_lines
 from ppos.shared.errors import PposError
 
 
@@ -152,6 +153,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     open_url = links[0] if links else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
     for warning in settings.trust_warnings():
         print(f"WARNING: {warning}", file=sys.stderr)
+    if risk := warning_lines(settings):
+        print(f"WARNING: {risk[0]} `ppos doctor` shows the way out.", file=sys.stderr)
     if low := DiskSpace(settings).low():
         print(f"WARNING: {low}", file=sys.stderr)
     if not is_loopback(host):
@@ -304,6 +307,8 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if not archive.is_file():
         print(f"error: no such backup file: {archive}", file=sys.stderr)
         return 1
+    if online_only(archive.stat()):
+        print(f"{archive.name} is only online: it is downloaded first, which can take a while.")
     try:
         passphrase = (
             _passphrase(confirm=False, file=args.passphrase_file) if is_encrypted(archive) else None
@@ -407,6 +412,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"paired browsers: {_paired_count(settings)}")
     for warning in settings.trust_warnings():
         print(f"WARNING:        {warning}")
+    for n, line in enumerate(warning_lines(settings)):
+        print(line if n else f"WARNING:        {line}")
     return 0
 
 

@@ -68,6 +68,7 @@ set the copies up again with another folder.
 - A disk that is always connected can be encrypted by malicious software together with the computer. Unplug it between copies,
   or use a synced folder that keeps old versions.
 - "Read back" asks the system to read from the disk instead of memory. A network share or a USB case may still answer from its own memory.
-- For a synced folder the app knows that the file is in the folder, not that it was uploaded.
+- For a synced folder the app knows that the file is in the folder, not that it was uploaded. Files that are only online are not opened:
+  not counted, not deleted (B-139).
 - File names show when copies were made, and their sizes how much data there is.
 - The restore in the browser takes files up to 2 GB; `ppos restore <file>` has no limit.

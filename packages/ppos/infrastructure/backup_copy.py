@@ -51,6 +51,7 @@ from ppos.infrastructure.backup_crypto import (
     COPY_BLOCK,
     BackupCryptoError,
     CopyKeys,
+    check_passphrase,
     copy_is_good,
     copy_set_id,
     copy_size,
@@ -59,6 +60,12 @@ from ppos.infrastructure.backup_crypto import (
     write_copy,
 )
 from ppos.infrastructure.config import REPO_ROOT, Settings, is_inside
+from ppos.infrastructure.synced_folders import (
+    is_rclone,
+    online_only,
+    read_means_download,
+    service_of,
+)
 from ppos.shared.errors import ConflictError, ValidationError
 
 log = logging.getLogger("ppos.backup")
@@ -74,6 +81,9 @@ MAX_REMIND_DAYS = 90
 MAX_KEEP_COPIES = 1000
 SPARE = 16 * 1024 * 1024
 _NAME = re.compile(r"^ppos-copy-\d{8}T\d{12}Z-[0-9a-f]{8}\.tar\.gz\.enc$")
+
+# what sync programs make of a copy when they think two computers wrote it: "...-LAPTOP.enc"
+_CONFLICT = re.compile(r"^ppos-copy-\d{8}T\d{12}Z-[0-9a-f]{8}.*\.enc.*$")
 
 _FULL = {errno.ENOSPC, getattr(errno, "EDQUOT", errno.ENOSPC)}
 _NOT_ALLOWED = {errno.EACCES, errno.EPERM, errno.EROFS}
@@ -290,6 +300,7 @@ class BackupCopier:
             "same_disk": bool(found.get("same_disk")),
             "problem": problem if config.enabled else None,
             "warning": found.get("warning"),
+            "service": found.get("service"),
             "reminder": None,
         }
         waited = self._now() - (at or config.since)
@@ -306,7 +317,7 @@ class BackupCopier:
         return out
 
     # ------------------------------------------------------------------ setting it up
-    def _check_folder(self, text: str) -> Path:
+    def _check_folder(self, text: str, create: bool = False) -> Path:
         text = text.strip()
         if not text or "\0" in text:
             raise ValidationError("Enter the folder for the copies")
@@ -322,6 +333,11 @@ class BackupCopier:
             )
         if is_inside(folder, REPO_ROOT):
             raise ValidationError("That folder belongs to the program. Pick one of your own.")
+        if create and not folder.exists() and folder.parent.is_dir():
+            try:
+                folder.mkdir(mode=0o700)
+            except OSError as exc:
+                raise ValidationError(_explain(exc)) from exc
         if not folder.is_dir():
             raise ValidationError(
                 "That folder does not exist. Is the disk connected? Create the folder first if it "
@@ -344,11 +360,12 @@ class BackupCopier:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(_NOTE)
 
-    def set_up(self, folder: str, passphrase: str) -> None:
+    def set_up(self, folder: str, passphrase: str, *, create: bool = False) -> None:
         """Switch on, or start again with another folder or passphrase. Copies made before keep
-        needing the passphrase they were made with."""
+        needing the passphrase they were made with. ``create``: make the last folder if new."""
+        check_passphrase(passphrase)
         with self._changing:
-            target = _within(FOLDER_TIMEOUT, lambda: self._check_folder(folder))
+            target = _within(FOLDER_TIMEOUT, lambda: self._check_folder(folder, create))
             try:
                 before = self._config()
             except BackupError:
@@ -382,6 +399,7 @@ class BackupCopier:
         keep: int | None,
         remind_days: int,
         confirm_delete: bool = False,
+        create: bool = False,
     ) -> None:
         if keep is not None and not 1 <= keep <= MAX_KEEP_COPIES:
             raise ValidationError(f"keep between 1 and {MAX_KEEP_COPIES} copies, or all")
@@ -391,7 +409,7 @@ class BackupCopier:
             old = self._require()
             target, since = old.folder, old.since
             if folder.strip() != str(old.folder):
-                target = _within(FOLDER_TIMEOUT, lambda: self._check_folder(folder))
+                target = _within(FOLDER_TIMEOUT, lambda: self._check_folder(folder, create))
                 _within(FOLDER_TIMEOUT, lambda: self._claim(target, old.keys))
             if target != old.folder or (enabled and not old.enabled):
                 since = self._now()
@@ -491,6 +509,8 @@ class BackupCopier:
                 here = self._step == "preparing"
                 what = "the temporary files for the copy, on this computer"
                 message = explain_os_error(exc, what) if here else _explain(exc)
+                if not here:
+                    message += _hint(exc, state)
             elif isinstance(exc, BackupError | BackupCryptoError | ValidationError):
                 message = str(exc)
             else:
@@ -503,16 +523,22 @@ class BackupCopier:
     def _copy(self, config: CopyConfig, state: dict[str, Any]) -> None:
         folder, keys = config.folder, config.keys
         self._at("looking")
+        state["service"] = service = service_of(folder)
+        state["rclone"] = is_rclone(folder)
         if not folder.is_dir():
             raise FolderMissingError(
-                "The folder is not there. Connect the disk or network share; the copy is then "
+                f"The {service} folder is not there. Is {service} running and signed in on this "
+                "computer, or was the folder renamed? The copy is made by itself when it is back."
+                if service
+                else "The folder is not there. Connect the disk or network share; the copy is then "
                 "made by itself."
             )
         note = _note_path(folder, keys)
         if note.is_symlink() or not note.is_file():
             raise FolderMissingError(
-                "The folder is there, but without the note this app left in it: probably the disk "
-                "is not connected. If this really is the right folder, choose it again."
+                "The folder is there, but without the note this app left in it: probably "
+                + (f"{service} is not running or not signed in. " if service else _NO_DISK)
+                + "If this really is the right folder, choose it again."
             )
         self._clean_leftovers(folder, state)
         state["same_disk"] = folder.stat().st_dev == self._settings.local_data_dir.stat().st_dev
@@ -568,6 +594,11 @@ class BackupCopier:
                 forget_cached(fout.fileno())
             self._at("checking")
             _checkpoint("written")
+            if online_only(partial.stat()):  # reading it would fetch all of it again
+                raise BackupError(
+                    "The sync program took the copy off this computer before it could be checked, "
+                    "so it does not count. Set the folder to be kept on this computer."
+                )
             with partial.open("rb") as fin:
                 if not copy_is_good(fin, sealed):
                     raise BackupError(
@@ -602,8 +633,22 @@ class BackupCopier:
         """Measure what is there and delete own copies beyond the limit, if one is set."""
         config = self._require()  # as it is now: the limit may have been changed meanwhile
         folder = Path(state["folder"])
-        copies = own_copies(folder, config.keys.set_id)
-        state["warning"] = None
+        copies, away, conflicts = own_copies(
+            folder, config.keys.set_id, newest, sealed=read_means_download(folder)
+        )
+        notes = []
+        if away:
+            notes.append(
+                f"{_files(away)} there {'is' if away == 1 else 'are'} only online: not looked "
+                "into, because that would download everything. They do not count for the limit "
+                "and are not deleted."
+            )
+        if conflicts:
+            notes.append(
+                f"{_files(conflicts)} there {'looks' if conflicts == 1 else 'look'} like a second "
+                "version made by a sync program. It is a copy like the others and can be restored; "
+                "the app does not count or delete it."
+            )
         if config.keep is not None and config.folder == folder:
             # A copy from "the future" was made while the clock was wrong. It takes no place of a
             # real one, and nobody knows how old it is, so it stays until its date has come.
@@ -615,7 +660,8 @@ class BackupCopier:
                     copies.remove(old)
                 except OSError as exc:
                     log.warning("an old copy could not be deleted", exc_info=True)
-                    state["warning"] = f"An old copy could not be deleted: {exc.strerror or exc}."
+                    notes.append(f"An old copy could not be deleted: {exc.strerror or exc}.")
+        state["warning"] = " ".join(notes) or None
         state["copies"] = len(copies)
         state["used"] = sum(c.size for c in copies)
         state["free"] = shutil.disk_usage(folder).free
@@ -643,8 +689,10 @@ _OFF: dict[str, Any] = {
     "same_disk": False,
     "problem": None,
     "warning": None,
+    "service": None,
     "reminder": None,
 }
+_NO_DISK = "the disk is not connected. "
 _NOFOLLOW = getattr(os, "O_NOFOLLOW", 0)
 _NOTE = """Personal OS keeps encrypted copies of your data in this folder (ppos-copy-...enc).
 
@@ -671,17 +719,34 @@ def _leftovers(state: dict[str, Any]) -> list[dict[str, str]]:
     ]
 
 
-def own_copies(folder: Path, set_id: bytes) -> list[CopyFile]:
+def own_copies(
+    folder: Path, set_id: bytes, newest: CopyFile, *, sealed: bool = False
+) -> tuple[list[CopyFile], int, int]:
     """This set-up's finished copies, newest first: by name AND by the id inside the file, so a
-    renamed copy, another computer's copies and everything else are never counted or deleted."""
-    found = []
+    renamed copy, another computer's copies and everything else are never counted or deleted.
+    Then how many files are only online (``sealed``: all but the newest count as that): opening
+    one would download it, so nobody knows whose they are. Then the conflict copies."""
+    found, away, conflicts = [], 0, 0
     for entry in os.scandir(folder):
-        if not _NAME.match(entry.name) or not entry.is_file(follow_symlinks=False):
+        if not entry.is_file(follow_symlinks=False):
             continue
-        with suppress(OSError), Path(entry.path).open("rb") as fh:
-            if copy_set_id(fh) == set_id:
-                found.append(CopyFile(entry.name, entry.stat().st_size))
-    return sorted(found, key=lambda c: (c.at, c.name), reverse=True)
+        if not _NAME.match(entry.name):
+            conflicts += bool(_CONFLICT.match(entry.name) and not entry.name.endswith(PARTIAL))
+            continue
+        with suppress(OSError):
+            if entry.name == newest.name:  # this run wrote and checked it
+                found.append(newest)
+            elif sealed or online_only(entry.stat()):
+                away += 1
+            else:
+                with Path(entry.path).open("rb") as fh:
+                    if copy_set_id(fh) == set_id:
+                        found.append(CopyFile(entry.name, entry.stat().st_size))
+    return sorted(found, key=lambda c: (c.at, c.name), reverse=True), away, conflicts
+
+
+def _files(n: int) -> str:
+    return f"{n} file{'' if n == 1 else 's'}"
 
 
 def _publish(partial: Path, final: Path) -> None:
@@ -709,6 +774,16 @@ def _fsync(fd: int) -> None:
     except OSError as exc:
         if exc.errno not in (errno.EINVAL, getattr(errno, "ENOTSUP", errno.EINVAL)):
             raise  # those two: this file system cannot; reading it back still has to succeed
+
+
+def _hint(exc: OSError, state: dict[str, Any]) -> str:
+    """What else it can be in a folder of a sync program."""
+    service = state.get("service")
+    if state.get("rclone") and (exc.errno in _NOT_ALLOWED or exc.errno == errno.EINVAL):
+        return " A folder shown by rclone needs its option --vfs-cache-mode writes (or full)."
+    if service and exc.errno in _FULL:
+        return f" It can also be your space at {service} that is used up."
+    return ""
 
 
 def _explain(exc: OSError) -> str:
