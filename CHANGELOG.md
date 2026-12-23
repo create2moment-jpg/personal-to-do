@@ -353,6 +353,21 @@ migrations (`ppos migrate up`); a backup is taken first.
   a note without such formatting is written exactly as before, and any other HTML in a note stays as it was. In a table the whole
   column is aligned, because that is what Markdown can hold.
 - Text pasted from Word or the web keeps only formatting from this list. Search, previews and the AI see the words, not the tags.
+- An embedded note (`![[…]]`) shows this formatting too. The name of a callout cannot be aligned; the app says so.
+
+### Fixed: bold text that starts or ends at a sign inside a word
+
+- Bold, italic or struck text that began or ended at a sign such as `&`, `<`, `_`, `[` or `!` right beside a letter could be stored with
+  extra or wrong characters (`a&lt;b`, stray `**`). Every character is kept now: the sign itself is no longer bold there, because
+  Markdown cannot say so. A `[[link]]` or `![[embed]]` that is made bold inside a word stays one.
+- `__init__` that was pasted or inserted as plain text stays plain text (it came back as an italic *init*).
+- A non-breaking space alone, first or last in a table cell is kept.
+
+### Changed: typing in long notes is much faster
+
+- A key costs the paragraph it is typed in, not the whole note: a note of 1,000 formatted lines is written in about 1 ms instead of
+  over 100, and 5,000 lines no longer hold up typing.
+- `docs/data-and-backups.md` says what changes in a note from another program when you first type in it.
 
 ### Added: groups on boards (B-057)
 

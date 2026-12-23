@@ -2,7 +2,7 @@
 // (a markdown-it rule that keeps maths source raw on load, and the matching text serialiser) so backslashes
 // and underscores inside maths survive a save/load round trip unescaped, exactly as Obsidian writes them.
 import type { Node as PMNode } from "@tiptap/pm/model";
-import { escapeText } from "./noteText";
+import { escapeText, hasDunder } from "./noteText";
 
 export interface MathRange {
   /** Offsets of the whole source including its `$` delimiters. */
@@ -208,6 +208,15 @@ interface TextState {
   inAutolink?: boolean;
 }
 
+/** The block's text with blanks for code and maths: what stands there is not escaped and is no sign. */
+function proseOf(block: PMNode): string {
+  if (!block.isTextblock) return block.textContent;
+  let s = "";
+  block.forEach((n) => (s += n.isText && !n.marks.some((m) => m.type.name === "code") ? n.text! : " ".repeat(n.nodeSize)));
+  for (const r of blockInfo(block).ranges) s = s.slice(0, r.from) + " ".repeat(r.to - r.from) + s.slice(r.to);
+  return s;
+}
+
 /**
  * tiptap-markdown serialiser for text nodes: like the stock one, except text inside maths (and a literal `\$`)
  * is written unescaped, so `$x_1 \\ y$` is stored as typed and Obsidian reads it as is.
@@ -215,10 +224,11 @@ interface TextState {
 export function serializeText(state: TextState, node: PMNode, parent: PMNode, index: number): void {
   if (state.inAutolink) return state.text(node.text ?? "", false); // <https://…> is written as is
   let first = true;
+  const dunder = !!node.text?.includes("__") && hasDunder(proseOf(parent));
   // text right after a line break starts a line too: "# x", "- x", "> x", "1. x" there must stay text
   const afterBreak = index > 0 && parent.child(index - 1).type.name === "hardBreak";
   const plain = (t: string) => {
-    state.text(escapeText(t, { startOfLine: first && (!!state.atBlockStart || afterBreak) }), false);
+    state.text(escapeText(t, { startOfLine: first && (!!state.atBlockStart || afterBreak), dunder }), false);
     first = false;
   };
   if (!parent.isTextblock) return plain(node.text ?? "");
