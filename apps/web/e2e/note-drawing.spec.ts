@@ -373,3 +373,37 @@ test("after a cancel, the drawings already locked are named; a restored one foll
   await expect(page.getByText(`Its note is locked, so “${two.title}” is locked too`)).toBeVisible();
   expect((await boardOf(request, two.title)).locked).toBe(true);
 });
+
+test("locked notes that may hold an old name are mentioned once", async ({ page, request }) => {
+  await openLock(request);
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `Once ${s}` } })).json()) as { id: string };
+  await note(request, `Sealed once ${s}`, true); // the lock stays open: a link typed into it by hand is not indexed
+  await page.goto(`/#/boards/${board.id}`);
+  const said = page.getByText("Locked notes may still link to this board by its old name");
+  await titleBox(page).fill(`Once more ${s}`);
+  await titleBox(page).press("Enter");
+  await expect(said).toBeVisible();
+  await expect(said).toHaveCount(0, { timeout: 10_000 });
+  await titleBox(page).fill(`Once again ${s}`);
+  await titleBox(page).press("Enter");
+  await expect.poll(() => boardName(request, board.id)).toBe(`Once again ${s}`);
+  await page.waitForTimeout(800);
+  await expect(said).toHaveCount(0);
+});
+
+test("a locked board's name, typed as the lock closed, is not blamed on the browser's storage", async ({ page, request }) => {
+  await openLock(request);
+  const s = `${Date.now()}`;
+  const board = (await (await request.post("/api/boards", { data: { title: `Closing ${s}` } })).json()) as { id: string };
+  expect((await request.post(`/api/boards/${board.id}/lock`)).ok()).toBe(true);
+  await page.goto(`/#/boards/${board.id}`);
+  await titleBox(page).fill(`Late name ${s}`);
+  expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+  await titleBox(page).press("Enter");
+  await expect(page.getByText("The name of a locked board is not kept in this browser")).toBeVisible();
+  await expect(page.getByText("storage is full or switched off")).toHaveCount(0);
+  await openLock(request);
+  await page.locator("[data-sonner-toast]", { hasText: "not saved yet" }).getByRole("button", { name: "Retry" }).click();
+  await expect.poll(() => boardName(request, board.id)).toBe(`Late name ${s}`);
+});

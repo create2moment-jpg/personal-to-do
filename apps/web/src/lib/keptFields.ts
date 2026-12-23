@@ -186,7 +186,7 @@ export const KINDS = {
       const saved = await api.updateBoard(id, { title: v, base: { title: base }, ...keep }, keepalive);
       // links in notes followed on the server
       again("note");
-      if (saved.links_why === "locked") toast.warning("Locked notes that link to this board keep the old name");
+      if (saved.links_why === "locked") sayLockedOnce();
       else if (saved.links_why) toast.warning(saved.links_why === "taken" ? `Another board is called “${saved.title}” too` : `“${saved.title}” cannot be written in a link`, { description: "Links in notes keep the old name until you rename this board again." });
       again("boards");
       again("board", id);
@@ -236,6 +236,14 @@ function browserStore(): FieldStore | null {
   } catch {
     return null;
   }
+}
+
+/** It cannot be known whether a locked note links a renamed board: said once per window, as "may". */
+function sayLockedOnce(): void {
+  const at = "ppos:said:locked-links";
+  if (sessionStorage.getItem(at)) return;
+  sessionStorage.setItem(at, "1");
+  toast.warning("Locked notes may still link to this board by its old name");
 }
 
 /** "Failed to fetch" means nothing to a person. */
@@ -324,7 +332,7 @@ export class Kept {
               id: toastId,
               duration: Infinity,
               closeButton: true,
-              description: !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
+              description: !e.kept && this.secret ? "The name of a locked board is not kept in this browser: leave this page open, unlock, and it is saved (or choose Retry)." : !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
               action: { label: "Retry", onClick: e.retry },
             });
             return;

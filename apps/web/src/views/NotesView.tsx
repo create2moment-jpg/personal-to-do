@@ -39,6 +39,7 @@ import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
 import { lineGone } from "../lib/lineQueue";
+import { keepMarked } from "../components/markup/marked";
 import { followLinks } from "../components/editor/followLinks";
 import { linkRename } from "../lib/linkRename";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
@@ -851,6 +852,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           return;
         }
         showStored(n);
+        if (editor) keepMarked(editor, noteId, asked.body, n.body);
       } catch (e) {
         failure(e);
       }

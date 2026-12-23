@@ -12,6 +12,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   never strands a link; links that could not follow do at the next rename, and the message says why.
   An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
   stay as typed. A drawing restored under a locked note is locked, or said not to be.
+- Locked notes that may hold an old board name are mentioned once. A locked board's unsaved name
+  says why it is not kept in the browser. "Mark up picture" no longer says "Saved" when the note was
+  not, and loading the other text keeps the new picture.
 
 ### Fixed
 
