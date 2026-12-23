@@ -11,6 +11,8 @@ import { DotGrid } from "./DotGrid";
 import { IdeasPanel } from "./outcome/IdeasPanel";
 import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { SmartChip } from "./SmartDrawing";
+import { useSmart } from "./useSmart";
 import { useBoardConflicts } from "./useBoardConflicts";
 import { useBoardEditing } from "./useBoardEditing";
 import { useBoardGestures } from "./useBoardGestures";
@@ -29,7 +31,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const withEditing = { ...withConflicts, ...useBoardEditing(withConflicts) };
   const withGestures = { ...withEditing, ...useBoardGestures(withEditing) };
   useBoardKeyboard(withGestures);
-  const board = withGestures;
+  const board = { ...withGestures, ...useSmart(withGestures) };
   const {
     meta, items, tool, setEditing, drag, cardPicker, setCardPicker, live, stage, commentsPanel, voting, presenting, toWorld, lockedOut, boardGone,
     loadError, load, settle, add, placeImage, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
@@ -87,6 +89,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <SelectionToolbar board={loaded} />
 
         <BoardOverlays board={loaded} />
+        <SmartChip board={loaded} />
         <BoardTools board={loaded} />
         <IdeasPanel board={loaded} />
         {items.length === 0 && (

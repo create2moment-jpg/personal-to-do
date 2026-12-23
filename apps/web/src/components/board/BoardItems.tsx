@@ -15,6 +15,7 @@ import { MadeLink } from "./outcome/MadeLink";
 import { GroupOutlines } from "./GroupControls";
 import { QuickDots } from "./QuickDots";
 import { ResizeHandles } from "./ResizeHandles";
+import { replacedArrows, SmartGhost } from "./SmartDrawing";
 import { isStale, useFollowView } from "./useLiveView";
 import type { LoadedBoard } from "./types";
 
@@ -40,7 +41,7 @@ function textStyle(i: BoardItem): CSSProperties | undefined {
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, update,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, vp, commitText, endCell, tool, presenting, update,
   } = board;
   /** A box in a text is ticked: only while the board is being edited with the arrow tool. */
   const onTick = tool === "select" && !voting && presenting === null ? (id: string, at: number) => update([id], (i) => ({ text: tick(i.text, at) })) : undefined;
@@ -48,10 +49,17 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.z - b.z);
   const boxes = items.filter((i) => i.kind !== "frame" && isBox(i)).sort((a, b) => a.z - b.z);
   const links = items.filter((i) => i.kind === "connector");
+  /** Arrows a preview would draw otherwise: shown faint meanwhile. */
+  const replaced = proposal && replacedArrows(items, proposal);
   const selected = items.filter((i) => sel.has(i.id));
   /** An arrow as it is drawn now (one end may be on its way to somewhere else). */
   const shown = (c: BoardItem) => (drag?.mode === "end" && drag.id === c.id ? moveEnd(c, drag.end, drag.over ?? drag.now) : c);
-  const draft = drag?.mode === "link" && (!drag.side || drag.now !== drag.start) ? arrowShape(newArrow(drag.from, drag.over ?? drag.now, 0), byId) : null;
+  /** The arrow being drawn; with smart drawing on it is shown as it will be fitted. */
+  const draftArrow = (from: Parameters<typeof newArrow>[0], to: Parameters<typeof newArrow>[1]) => {
+    const c = newArrow(from, to, 0);
+    return smart ? { ...c, style: { ...c.style, fit: 1 } } : c;
+  };
+  const draft = drag?.mode === "link" && (!drag.side || drag.now !== drag.start) ? arrowShape(draftArrow(drag.from, drag.over ?? drag.now), byId) : null;
   const target = drag?.mode === "link" || drag?.mode === "end" ? drag.over : null;
   const targetBox = target ? byId.get(target) : undefined;
   const comments = commentsOf(items);
@@ -86,6 +94,11 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
       ))}
       <svg className="b-links" aria-hidden>
         <defs>
+          {proposal && (
+            <marker id="b-arrow-ghost" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" style={{ fill: "var(--accent)" }} />
+            </marker>
+          )}
           <marker id="b-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
             <path d="M0,0 L10,5 L0,10 z" />
           </marker>
@@ -106,7 +119,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             <g
               key={c.id}
               data-item={c.id}
-              className={cx("b-link", sel.has(c.id) && "sel", look.color && "own")}
+              className={cx("b-link", sel.has(c.id) && "sel", look.color && "own", replaced?.has(c.id) && "was")}
               style={look.color || look.width !== 2 ? ({ "--ln": look.color ?? undefined, "--ln-w": look.width } as CSSProperties) : undefined}
               tabIndex={-1}
               role="group"
@@ -128,6 +141,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
         {drag?.mode === "pen" && <polyline className="b-pen-draft" points={drag.points.map((p) => `${p.x},${p.y}`).join(" ")} style={{ stroke: penColor }} />}
         {guides?.lines.map((l) => <line key={`l${l.x1}:${l.y1}:${l.x2}`} className="b-guide" {...l} />)}
         {guides?.gaps.map((l) => <GapHint key={`g${l.x1}:${l.y1}:${l.x2}`} {...l} tick={5 / vp.zoom} />)}
+        {proposal && <SmartGhost proposal={proposal} arrows={replaced!} />}
         {draft && <path className="b-link-draft" d={draft.d} />}
         {targetBox && <rect className="b-link-target" x={targetBox.x - 4} y={targetBox.y - 4} width={targetBox.w + 8} height={targetBox.h + 8} rx={8} />}
         {selected.length === 1 && selected[0]!.kind === "connector" && !isPinned(selected[0]!) && editing !== selected[0]!.id &&

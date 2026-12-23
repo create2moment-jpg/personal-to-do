@@ -1,8 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2 } from "lucide-react";
+import { AlignCenterHorizontal, ArrowUpRight, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalSpaceAround, AlignStartHorizontal, AlignStartVertical, AlignVerticalSpaceAround, BringToFront, Circle, Copy, Diamond, LayoutGrid, MessageSquare, Minus, Network, Pin, PinOff, Plus, SendToBack, Square, Trash2, Wand2, Waypoints } from "lucide-react";
 import { align, bounds, distribute, hasFormat, isBox, isKanbanColumn, isPinned, PALETTE, tidy } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
 import { withArrowsBetween } from "../../lib/boardCopy";
+import { fitArrows } from "../../lib/boardFit";
+import { canTidy } from "../../lib/boardSuggest";
 import { MORE_LABEL } from "../../lib/textFormat";
 import { cx } from "../../lib/util";
 import { GrowToFit } from "../boardFit";
@@ -17,7 +19,7 @@ import type { LoadedBoard } from "./types";
 /** The toolbar above the selection. */
 export function SelectionToolbar({ board }: { board: LoadedBoard }) {
   const {
-    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
+    items, sel, editing, drag, voting, liveView, vp, update, removeSelection, addComment, arrange, connectSelected, smart, fitSelected, tidySelected, groupSelected, ungroupSelected, mindLayout, addColumn, topZ, tableOp, toggleHeader, duplicate,
   } = board;
   const links = items.filter((i) => i.kind === "connector");
   const selected = items.filter((i) => sel.has(i.id));
@@ -185,6 +187,16 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
                 <LayoutGrid />
               </button>
             </>
+          )}
+          {smart && fitArrows(items, sel) && (
+            <button className="btn sm ghost" title="Sides that face each other, around items, spread evenly. Shown first, then you apply it." onMouseDown={(e) => e.preventDefault()} onClick={fitSelected}>
+              <Waypoints /> Fit arrows
+            </button>
+          )}
+          {smart && canTidy(items, sel) && (
+            <button className="btn sm ghost" title="Line up, space, size and fit the arrows of what is selected. Shown first, then you apply it." onMouseDown={(e) => e.preventDefault()} onClick={tidySelected}>
+              <Wand2 /> Tidy drawing
+            </button>
           )}
           <span className="b-sep" />
           <GroupButtons items={items} sel={sel} onGroup={groupSelected} onUngroup={ungroupSelected} />

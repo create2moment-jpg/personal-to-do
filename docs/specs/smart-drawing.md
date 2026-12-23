@@ -8,7 +8,9 @@ turns it all off, and the local model on top.
 
 - **One switch, "Smart drawing", off at first**: in the bar at the bottom right beside *Snap*, and in Settings → Boards.
   Off means off: no suggestion, no calculation, no button; the board is as it was before this feature.
-- **Nothing moves by itself.** A suggestion shows a preview; only a click on *Apply* (or Tab) changes the board, as one undo step.
+- **Nothing moves by itself.** A suggestion shows a preview; only *Apply* changes the board, as one undo step.
+  Tab applies too, but only where it would do nothing else: where it adds a mind-map child or moves to the next control it keeps
+  doing that, and the chip names Tab only when it applies.
 - **Quiet.** At most one suggestion at a time, small, beside the items it is about, never over them. It comes about a second after
   the last change, never while typing, dragging, drawing, presenting or on a read-only board. Esc or simply going on removes it.
   A suggestion that was turned down does not come back for the same items in the same places. After three in a row turned down
