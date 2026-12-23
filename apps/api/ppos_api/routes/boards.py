@@ -6,7 +6,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import AwareDatetime, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -31,6 +31,10 @@ class BoardOut(BaseModel):
     viewport: dict[str, float]
     version: int
     locked: bool = False
+    starred: bool = False
+    is_template: bool = False
+    project_id: str | None = None
+    area_id: str | None = None
     pictures_open: int = 0  # just locked: pictures that stay readable, something open uses them
     created_at: datetime
     updated_at: datetime
@@ -49,6 +53,55 @@ def list_boards(c: ContainerDep) -> list[BoardOut]:
 @router.get("/templates")
 def templates() -> dict[str, str]:
     return {k: v[0] for k, v in TEMPLATES.items()}
+
+
+class SketchesOut(BaseModel):
+    templates: dict[str, list[dict[str, Any]]]
+
+
+@router.get("/templates/sketches", response_model=SketchesOut)
+def template_sketches(c: ContainerDep) -> SketchesOut:
+    return SketchesOut(templates=c.boards.template_sketches())
+
+
+class FoundBoard(BaseModel):
+    id: str
+    snippet: str
+
+
+@router.get("/search", response_model=list[FoundBoard])
+def search(c: ContainerDep, q: str = Query(max_length=200)) -> list[dict[str, str]]:
+    return c.boards.search(q)
+
+
+class SketchOut(BaseModel):
+    items: list[dict[str, Any]]
+
+
+@router.get("/{board_id}/sketch", response_model=SketchOut)
+def board_sketch(board_id: str, response: Response, c: ContainerDep) -> SketchOut:
+    response.headers["Cache-Control"] = "no-store"
+    return SketchOut(items=c.boards.sketch(board_id))
+
+
+class FileIn(BaseModel):
+    starred: bool | None = None
+    project_id: str | None = None
+    area_id: str | None = None
+
+
+@router.patch("/{board_id}/home", response_model=BoardOut)
+def file_board(board_id: str, body: FileIn, c: ContainerDep) -> BoardOut:
+    return _board(c.boards.file(board_id, body.model_dump(exclude_unset=True)))
+
+
+class CopyIn(BaseModel):
+    template: bool = False
+
+
+@router.post("/{board_id}/copy", response_model=BoardOut, status_code=status.HTTP_201_CREATED)
+def copy_board(board_id: str, body: CopyIn, c: ContainerDep) -> BoardOut:
+    return _board(c.boards.copy(board_id, body.template))
 
 
 class DeletedBoardOut(BoardOut):

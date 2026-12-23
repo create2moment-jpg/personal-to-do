@@ -15,6 +15,7 @@ from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
+from ppos.domain.board_home import sketch
 from ppos.domain.boards import (
     IMAGE_NAME,
     MADE_NOTE,
@@ -288,6 +289,9 @@ class BoardView:
     refs: dict[str, dict[str, Any]]  # "task:<id>" -> live title/status, for cards
 
 
+MAX_KEPT_SKETCHES = 500
+
+
 class BoardService:
     def __init__(
         self,
@@ -298,6 +302,7 @@ class BoardService:
         locks: LockService | None = None,
         pictures: LockedPictures | None = None,
     ) -> None:
+        self._sketches: dict[str, tuple[tuple[int, datetime], list[dict[str, Any]]]] = {}
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
@@ -500,6 +505,7 @@ class BoardService:
             board.version += 1
             uow.boards.update(board)
             uow.boards.reindex(board.id)
+            self._sketches.pop(board.id, None)
             if locked:
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
@@ -546,6 +552,95 @@ class BoardService:
     def all(self) -> list[tuple[Board, int]]:
         with self._uow.read() as uow:
             return uow.boards.all()
+
+    # ---------------------------------------------------------------- the boards home
+    def sketch(self, board_id: str) -> list[dict[str, Any]]:
+        """The board drawn small, made again only when it changed. Never of a locked board."""
+        with self._uow.read() as uow:
+            board = self._require(uow, board_id)
+            if board.locked:  # whoever locked it: nothing stays in memory either
+                self._sketches.pop(board_id, None)
+                return []
+            state = (board.version, board.updated_at)
+            kept = self._sketches.get(board_id)
+            if kept is None or kept[0] != state:
+                if len(self._sketches) >= MAX_KEPT_SKETCHES:
+                    self._sketches.pop(next(iter(self._sketches)), None)
+                kept = (state, sketch(self._items(uow, board)))
+                self._sketches[board_id] = kept
+            return kept[1]
+
+    def template_sketches(self) -> dict[str, list[dict[str, Any]]]:
+        now = self._clock.now()
+        return {
+            key: sketch(
+                BoardItem(str(z), "", kind, now, now, x, y, w, h, float(z), text, color, style)
+                for z, (kind, x, y, w, h, text, color, style) in enumerate(items)
+            )
+            for key, (_, items) in TEMPLATES.items()
+        }
+
+    def search(self, query: str) -> list[dict[str, str]]:
+        """Boards with these words on them (not locked ones), each with the words around them."""
+        want = query.strip().casefold()
+        if not want:
+            return []
+        found: dict[str, str] = {}
+        with self._uow.read() as uow:
+            for t in uow.boards.texts():
+                flat = " ".join(t.text.split())
+                at = flat.casefold().find(want)
+                if at >= 0 and t.board_id not in found:
+                    found[t.board_id] = flat[max(0, at - 30) : at + len(want) + 30]
+        return [{"id": k, "snippet": v} for k, v in found.items()]
+
+    def file(self, board_id: str, changes: Mapping[str, Any]) -> Board:
+        """Star a board, or file it under a project or an area folder. Not an edit: the board
+        keeps its place in "last edited", and a locked one needs no password."""
+        with self._uow() as uow:
+            b = self._require(uow, board_id)
+            if "starred" in changes:
+                b.starred = bool(changes["starred"])
+            if "project_id" in changes or "area_id" in changes:
+                b.project_id = changes.get("project_id") or None
+                b.area_id = changes.get("area_id") or None
+                if b.project_id and b.area_id:
+                    raise ValidationError("a board is filed under a project or an area, not both")
+                if b.project_id and uow.projects.get(b.project_id) is None:
+                    raise NotFoundError("project", b.project_id)
+                if b.area_id and all(a.id != b.area_id for a in uow.note_homes.areas()):
+                    raise NotFoundError("area", b.area_id)
+            uow.boards.file(b)
+            uow.commit()
+        return b
+
+    def copy(self, board_id: str, as_template: bool) -> Board:
+        """A template made from a board, or a board started from such a template."""
+        now = self._clock.now()
+        with self._uow() as uow:
+            source = self._require(uow, board_id)
+            if source.locked:
+                raise ValidationError("remove the lock first: a template is stored readable")
+            base = source.title.removesuffix(" (template)")[:180]
+            wanted = f"{base} (template)" if as_template else base
+            title, n = wanted, 1
+            while uow.boards.title_taken(title, ""):
+                n += 1
+                title = f"{wanted} {n}"
+            board = Board(new_id(), title, now, now, source.emoji, is_template=as_template)
+            if not as_template:
+                board.project_id, board.area_id = source.project_id, source.area_id
+            items = [
+                replace(i, board_id=board.id, created_at=now, updated_at=now)
+                for i in self._items(uow, source)
+                if not (as_template and i.kind == "comment")
+            ]
+            self.add_in(uow, board, items)
+            details = {"template": "own", "of": board_id}
+            uow.audit.record("board", board.id, "create", details=details)
+            uow.commit()
+        self.on_change(board.id)
+        return board
 
     def create(self, title: str = "", template: str = "blank", emoji: str | None = None) -> Board:
         if template not in TEMPLATES:
@@ -682,6 +777,7 @@ class BoardService:
             if b.locked:
                 self._lock_service().key()  # deleting locked content needs the password too
             uow.boards.trash(board_id, now)
+            self._sketches.pop(board_id, None)
             uow.embeddings.delete_board(board_id)
             uow.audit.record("board", board_id, "delete", details={"title": b.title})
             uow.commit()

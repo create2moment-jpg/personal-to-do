@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a home for your boards
+
+- **Every board shows a small picture of itself,** in light and dark. It has boxes, lines and colours, no words; a locked board shows a
+  lock and its title, never a picture, and its words are not found.
+- **Star, search, sort and file.** Starred boards come first; search looks in titles and in the text on boards; **Move to…** files a
+  board under a project or an area folder, the same ones notes use.
+- **Six new templates** (Eisenhower, 5 whys, fishbone, lean canvas, pros and cons, user journey), each with a preview, and **Save as
+  template** for a board of your own.
+- Needs `ppos migrate up` (0048; a backup is taken first).
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

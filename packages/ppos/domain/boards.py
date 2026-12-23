@@ -162,6 +162,10 @@ class Board:
     version: int = 1
     locked: bool = False  # item text encrypted with the lock password
     deleted_at: datetime | None = None  # in the trash since (restorable for 30 days)
+    starred: bool = False  # shown first on the boards home
+    is_template: bool = False  # offered when a board is started, not listed with the others
+    project_id: str | None = None  # filed under a project, or under an area folder, or neither
+    area_id: str | None = None
 
     def __post_init__(self) -> None:
         self.title = board_title(self.title)
@@ -338,6 +342,14 @@ class BoardText:
 
 # Templates: (kind, x, y, w, h, text, color, style)
 _T = tuple[str, float, float, float, float, str, str | None, dict[str, Any]]
+
+
+def _line(x: float, y: float, dx: float, dy: float) -> _T:
+    """A plain line in a template: an arrow with both ends loose and no head."""
+    style = {"fromAt": [0, 0], "toAt": [dx, dy], "end": "none", "route": "straight"}
+    return ("connector", x, y, 0, 0, "", None, style)
+
+
 TEMPLATES: dict[str, tuple[str, list[_T]]] = {
     "blank": ("Blank board", []),
     "retro": (
@@ -369,6 +381,78 @@ TEMPLATES: dict[str, tuple[str, list[_T]]] = {
         "Mind map",
         [
             ("shape", 0, 0, 220, 90, "Central idea", "purple", {"shape": "ellipse"}),
+        ],
+    ),
+    "eisenhower": (
+        "Eisenhower matrix",
+        [
+            ("frame", 0, 0, 460, 340, "Do: urgent and important", "red", {}),
+            ("frame", 500, 0, 460, 340, "Plan: important, not urgent", "blue", {}),
+            ("frame", 0, 380, 460, 340, "Delegate: urgent, not important", "orange", {}),
+            ("frame", 500, 380, 460, 340, "Drop: neither", "gray", {}),
+        ],
+    ),
+    "five_whys": (
+        "5 whys",
+        [
+            ("shape", 0, 0, 360, 70, "Problem: what happened?", "red", {"shape": "rect"}),
+            *[
+                ("sticky", 40.0 * n, 100.0 * n, 320, 70, f"Why {n}?", "yellow", {})
+                for n in range(1, 6)
+            ],
+            ("shape", 240, 620, 360, 70, "Root cause and next step", "green", {"shape": "rect"}),
+        ],
+    ),
+    "fishbone": (
+        "Fishbone (causes)",
+        [
+            _line(0, 300, 860, 0),
+            ("shape", 880, 250, 220, 100, "Problem", "red", {"shape": "rect"}),
+            *[_line(120 + 270 * n, 90, 130, 210) for n in range(3)],
+            *[_line(120 + 270 * n, 510, 130, -210) for n in range(3)],
+            *[
+                ("text", 40.0 + 270 * n, y, 180, 40, name, None, {})
+                for y, names in (
+                    (40.0, ("People", "Process", "Tools")),
+                    (520.0, ("Materials", "Environment", "Measures")),
+                )
+                for n, name in enumerate(names)
+            ],
+        ],
+    ),
+    "lean_canvas": (
+        "Lean canvas",
+        [
+            ("frame", 0, 0, 260, 520, "Problem", "red", {}),
+            ("frame", 270, 0, 260, 255, "Solution", "blue", {}),
+            ("frame", 270, 265, 260, 255, "Key metrics", "gray", {}),
+            ("frame", 540, 0, 260, 520, "Unique value proposition", "purple", {}),
+            ("frame", 810, 0, 260, 255, "Unfair advantage", "orange", {}),
+            ("frame", 810, 265, 260, 255, "Channels", "blue", {}),
+            ("frame", 1080, 0, 260, 520, "Customer segments", "green", {}),
+            ("frame", 0, 530, 665, 220, "Cost structure", "gray", {}),
+            ("frame", 675, 530, 665, 220, "Revenue streams", "green", {}),
+        ],
+    ),
+    "pros_cons": (
+        "Pros and cons",
+        [
+            ("shape", 0, 0, 760, 70, "The decision", "purple", {"shape": "rect"}),
+            ("frame", 0, 90, 370, 460, "Pros", "green", {}),
+            ("frame", 390, 90, 370, 460, "Cons", "red", {}),
+        ],
+    ),
+    "user_journey": (
+        "User journey",
+        [
+            *[
+                ("shape", 240.0 * n, 0, 220, 60, name, "blue", {"shape": "rect"})
+                for n, name in enumerate(("Discover", "Consider", "Start", "Use", "Recommend"))
+            ],
+            *[
+                ("frame", 0, 80 + 190.0 * n, 1180, 175, name, "gray", {})
+                for n, name in enumerate(("Actions", "Feelings", "Pains and ideas"))
+            ],
         ],
     ),
 }

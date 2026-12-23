@@ -22,7 +22,7 @@ import type { LoadedBoard } from "./types";
 import "../../styles/board-bar.css";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
-async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
+export async function deleteBoardWithUndo(qc: QueryClient, id: string, title: string): Promise<boolean> {
   try {
     await api.deleteBoard(id);
   } catch (e) {

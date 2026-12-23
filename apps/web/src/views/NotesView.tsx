@@ -421,7 +421,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
   const titles = useMemo(
-    () => [...(titlesData ?? []), ...(boardsData ?? []).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
+    () => [...(titlesData ?? []), ...(boardsData ?? []).filter((b) => !b.is_template).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
     [titlesData, boardsData],
   );
   const openByTitle = useOpenByTitle();
