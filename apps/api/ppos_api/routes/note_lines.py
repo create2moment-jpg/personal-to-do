@@ -133,14 +133,15 @@ class NoteLinePutAwayIn(BaseModel):
 
 class NoteLinePutAwayOut(BaseModel):
     state: Literal["arrived", "kept", "waiting"]
+    note_id: str | None  # the note that holds the line now: written to, or the locked copy
 
 
 @router.post("/api/note-lines/put-away", response_model=NoteLinePutAwayOut)
 def put_line_away(body: NoteLinePutAwayIn, c: ContainerDep) -> NoteLinePutAwayOut:
     """Whether the line is written already; if not and a note is named, keep it as a locked copy
     and use up its key."""
-    state = c.note_lines.put_away(body.key, body.text, body.note_id)
-    return NoteLinePutAwayOut.model_validate({"state": state})
+    state, holder = c.note_lines.put_away(body.key, body.text, body.note_id)
+    return NoteLinePutAwayOut.model_validate({"state": state, "note_id": holder})
 
 
 @router.post("/api/note-lines/undo", response_model=NoteLineUndoneOut)

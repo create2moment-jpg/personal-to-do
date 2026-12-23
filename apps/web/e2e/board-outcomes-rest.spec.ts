@@ -138,3 +138,21 @@ test("from a board: the headings of a huge note, placed beside what is there; a 
   await dialog.getByRole("button", { name: "Make the mind map" }).click();
   await expect(page.locator(".b-sticky", { hasText: "hidden sprat" })).toBeAttached();
 });
+
+test("the mind map preview of a note leaves the screen when the signals of its lock come in the wrong order", async ({ page, context, request }) => {
+  const title = `Ordermap ${Date.now()}`;
+  const note = (await (await request.post("/api/notes", { data: { title, body: "## Zqbranch\n\n- one\n- two\n" } })).json()) as { id: string };
+  await page.goto(`/#/notes/${note.id}`);
+  await page.getByRole("button", { name: "Make a mind map" }).click();
+  const dialog = page.getByRole("dialog", { name: "Make a mind map" });
+  await expect(dialog).toContainText("Zqbranch");
+  const other = await context.newPage();
+  await other.goto("/#/today");
+  // locked and closed elsewhere, and this window hears "closed" first
+  await other.evaluate((id) => {
+    const channel = new BroadcastChannel("ppos-lock");
+    channel.postMessage({ type: "lock-closed" });
+    channel.postMessage({ type: "item-locked", kind: "note", id });
+  }, note.id);
+  await expect(dialog).toHaveCount(0);
+});

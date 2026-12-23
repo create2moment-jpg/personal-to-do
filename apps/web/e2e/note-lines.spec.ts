@@ -208,7 +208,7 @@ test("note lines: a lost answer, Enter again, and the line stands there once", a
   expect(await asksToLeave(page)).toBe(true);
   await expect(where(page)).toContainText(title);
   await page.keyboard.press("Enter");
-  await expect(page.getByText("This line had been added already")).toBeVisible();
+  await expect(page.getByText("It was added after all")).toBeVisible();
   await closed(page);
   expect(count(await bodyOf(request, note.id), "only once")).toBe(1);
   expect(await asksToLeave(page)).toBe(false);
@@ -329,7 +329,7 @@ test("note lines: a key belongs to one sent line, not to its words, and nothing 
   await expect(page.getByLabel("Capture text")).toHaveValue(`>${title}: same words`);
   await expect(where(page)).toContainText(title);
   await page.keyboard.press("Enter");
-  await expect(page.getByText("This line had been added already")).toBeVisible();
+  await expect(page.getByText("It was added after all")).toBeVisible();
   expect(count(await bodyOf(request, note.id), "same words")).toBe(2);
   const stored = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   expect(stored).not.toContain("same words");

@@ -64,6 +64,12 @@ interface Shown {
   unlocked?: () => void;
 }
 const shown = new Map<string, Shown>();
+/** Lines back in the box whose "no answer came" message may still be up. */
+const unanswered = new Set<string>();
+const unansweredId = (key: string) => `capture-unanswered-${key}`;
+function forgetUnanswered(key: string) {
+  if (unanswered.delete(key)) toast.dismiss(unansweredId(key));
+}
 function leave(key: string) {
   const s = shown.get(key);
   shown.delete(key);
@@ -76,27 +82,41 @@ function leave(key: string) {
  */
 export type Gone = "kept" | "arrived" | "discarded";
 export const KEPT_TEXT = "A line typed for a locked note was kept as a locked copy";
+export const ARRIVED_TEXT = "It was added after all";
+
+/** How "Open" gets to a note: said by the app's shell. */
+let toNote: ((id: string) => void) | null = null;
+export const onOpenNote = (go: (id: string) => void) => void (toNote = go);
+export const openNoteAction = (id: string | null) => (id ? { label: "Open", onClick: () => toNote?.(id) } : undefined);
+
+/** Where a line went that was thought to wait: said once per line, and it stays until closed. */
+export function tellGone(key: string, why: Gone, noteId: string | null) {
+  if (why === "discarded") return;
+  toast.info(why === "kept" ? KEPT_TEXT : ARRIVED_TEXT, { id: `capture-gone-${key}`, duration: Infinity, closeButton: true, action: openNoteAction(noteId) });
+}
 let channel: BroadcastChannel | null | undefined;
 function open(): BroadcastChannel | null {
   if (channel !== undefined) return channel;
   try {
     channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ppos-lines");
-    if (channel) channel.onmessage = (e: MessageEvent<{ key: string; why: Gone }>) => dropHere(e.data.key, e.data.why);
+    if (channel) channel.onmessage = (e: MessageEvent<{ key: string; why: Gone; noteId: string | null }>) => dropHere(e.data.key, e.data.why, e.data.noteId);
   } catch {
     channel = null;
   }
   return channel;
 }
-function dropHere(key: string, why: Gone) {
+/** A window that showed something about the line also says where it went. */
+function dropHere(key: string, why: Gone, noteId: string | null) {
+  const showed = shown.has(key) || unanswered.has(key);
   leave(key);
   letGo({ key, text: "" });
   if (handed?.key === key) handed = null;
-  boxDrops?.(key, why);
+  if (boxDrops?.(key, why) || showed) tellGone(key, why, noteId);
 }
-export function lineGone({ key }: Line, why: Gone) {
-  dropHere(key, why);
+export function lineGone({ key }: Line, why: Gone, noteId: string | null = null) {
+  dropHere(key, why, noteId);
   try {
-    open()?.postMessage({ key, why });
+    open()?.postMessage({ key, why, noteId });
   } catch {
     /* see above */
   }
@@ -146,6 +166,7 @@ function listen() {
 export function hidden(line: Line, then: () => void | Promise<void>, round = 0) {
   listen();
   leave(line.key);
+  forgetUnanswered(line.key); // the box it spoke of is empty now
   const id = `capture-hidden-${line.key}-${round}`;
   let done = false;
   const open = () => {
@@ -174,6 +195,7 @@ export function hidden(line: Line, then: () => void | Promise<void>, round = 0) 
 
 /** It was sent, discarded or cleared. */
 export function letGo({ key }: Line) {
+  forgetUnanswered(key);
   forget(key);
   refused.get(key)?.();
   refused.delete(key);
@@ -182,10 +204,12 @@ export function letGo({ key }: Line) {
 /** The open quick capture box takes a line back; false while it holds something else. */
 type Box = (line: Line) => boolean;
 let box: Box | null = null;
-let boxDrops: ((key: string, why: Gone) => void) | null = null;
+/** `drops` says whether the box held that line. */
+type Drops = (key: string, why: Gone) => boolean;
+let boxDrops: Drops | null = null;
 let boxHides: (() => void) | null = null;
 /** `hides`: words for a locked note leave the box. */
-export function openBox(takes: Box, drops: (key: string, why: Gone) => void, hides: () => void): () => void {
+export function openBox(takes: Box, drops: Drops, hides: () => void): () => void {
   listen();
   box = takes;
   boxDrops = drops;
@@ -230,7 +254,10 @@ export function sendLine(job: LineJob) {
         // where it goes is asked in turn, after the lines before it: nothing is written that was not shown
         const now = await api.noteLinePlan(job.ask);
         // sent before and put away meanwhile (this window may have missed hearing it): the answer needs no open lock
-        if (now.locked && (await api.noteLinePutAway({ key: line.key, text: line.text, note_id: null })).state === "kept") return kept(line);
+        if (now.locked) {
+          const put = await api.noteLinePutAway({ key: line.key, text: line.text, note_id: null });
+          if (put.state === "kept") return kept(line, put.note_id);
+        }
         if (now.status === "locked") void requestUnlock();
         if (now.locked) forget(line.key); // its words are not left in the browser
         if (now.locked) line.secret = true;
@@ -245,7 +272,11 @@ export function sendLine(job: LineJob) {
         job.done(added, now);
         return true;
       } catch (e) {
-        if ((e as { code?: string }).code === "KeptAsCopyError") return kept(line);
+        if ((e as { code?: string }).code === "KeptAsCopyError") {
+          // which copy it is; the message goes out also when that cannot be asked
+          const put = await api.noteLinePutAway({ key: line.key, text: line.text, note_id: null }).catch(() => null);
+          return kept(line, put?.note_id ?? null);
+        }
         waiting--;
         const status = errorStatus(e);
         if (status === 423) {
@@ -259,10 +290,10 @@ export function sendLine(job: LineJob) {
   });
 }
 
-function kept(line: Line): true {
+function kept(line: Line, copyId: string | null): true {
   waiting--;
-  lineGone(line, "kept");
-  toast.info(KEPT_TEXT);
+  lineGone(line, "kept", copyId);
+  tellGone(line.key, "kept", copyId);
   return true;
 }
 
@@ -272,7 +303,9 @@ function refuse(job: LineJob, e: unknown, lost: boolean) {
   holdRefused(line);
   if (line.secret || lockedSince(line.note_id)) setTimeout(hideWhenClosed); // locked while it was on its way
   if (box?.(line)) {
-    toast.error(lost ? "No answer came: it may have been added. Press Enter to send it again, it is not written twice from here." : errorText(e));
+    if (!lost) return void toast.error(errorText(e));
+    unanswered.add(line.key);
+    toast.error("No answer came: it may have been added. Press Enter to send it again, it is not written twice from here.", { id: unansweredId(line.key) });
     return;
   }
   if (!lost) toast.error(errorText(e));

@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.middleware.gzip import GZipMiddleware
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
@@ -114,6 +114,33 @@ class _StaticGZip:
             await self.gzip(scope, receive, send)
         else:
             await self.app(scope, receive, send)
+
+
+class _PageGone:
+    """A page that goes away before its answer is no error (B-166).
+
+    A file or a stream answer stops as soon as the browser hangs up, before it has said anything;
+    every ``call_next`` above it then raises ``No response returned``. That is dropped with one
+    short line, only when the hang-up was really heard. Every other error goes on, to be logged."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        gone = False
+
+        async def listen() -> Message:
+            nonlocal gone
+            message = await receive()
+            gone = gone or message["type"] == "http.disconnect"
+            return message
+
+        try:
+            await self.app(scope, listen, send)
+        except RuntimeError as exc:
+            if not gone or str(exc) != "No response returned.":
+                raise
+            log.info("a page went away before its answer")
 
 
 class _ImmutableAssets(StaticFiles):
@@ -279,7 +306,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )  # fmt: skip
         return response
 
-    app.add_middleware(secrets_vault.NoStore)  # outermost: also on what the guard refuses
+    app.add_middleware(secrets_vault.NoStore)  # also on what the guard refuses
+    app.add_middleware(_PageGone)  # outermost
 
     @app.get("/healthz", include_in_schema=False)
     def healthz() -> dict[str, str]:
