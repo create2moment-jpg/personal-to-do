@@ -97,6 +97,7 @@ export function NoteLinePreview({ text, line, setText, focus }: { text: string; 
               Under
               <select
                 className="input"
+                aria-label="Under heading"
                 value={p.under}
                 onChange={(e) => {
                   const under = Number(e.target.value);

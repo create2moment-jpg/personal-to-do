@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a line for a note without opening it
+
+- In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
+  `>Note title #Heading: text` puts a line in any note. Before Enter the preview says which note, which heading, and first
+  or last; a note or heading that is not there is offered, not made. **Undo** takes exactly that line out again.
+
 ### Fixed: the password box stays away while a locked board is only looked at
 
 - Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
