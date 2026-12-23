@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import Literal
 
 from ppos.application.notes import NoteService
 from ppos.application.ports import PointRow, UnitOfWork, UnitOfWorkFactory
@@ -15,14 +16,26 @@ from ppos.application.task_links import TaskRef, refs_in
 from ppos.application.tasks import TaskService
 from ppos.domain.meetings import Person
 from ppos.domain.note_points import Point, points, ticked
-from ppos.domain.notes import Note
-from ppos.domain.task_links import box_done
-from ppos.domain.tasks import Task, TaskStatus
+from ppos.domain.notes import EntityType, Note
+from ppos.domain.task_links import LINK, box_done, item_links, without_link
+from ppos.domain.tasks import TaskStatus
 from ppos.domain.wikilinks import title_key
 from ppos.shared.errors import ConflictError, LockedError
 
 CHANGED = "this note has changed since the list was read: nothing was written"
 _TITLE = 200  # a task's title, as "Make a task" in the editor cuts it
+
+
+Was = Literal["new", "trash", "purged", "kept"]  # what the line was tied to before
+
+
+@dataclass
+class MadeTask:
+    task_id: str
+    title: str
+    rev: int  # of the note with the link
+    version: int  # the note's text before, for Undo
+    was: Was
 
 
 @dataclass
@@ -145,27 +158,83 @@ class OpenPointsService:
         saved = self._notes.update(note_id, {"body": ticked(note.body, point)}, base_rev=rev)
         return saved.rev
 
-    def make_task(self, note_id: str, position: int, digest: str, rev: int) -> Task:
-        """A task for a line, tied to it (B-120): the task and the link in one transaction."""
+    def make_task(self, note_id: str, position: int, digest: str, rev: int) -> MadeTask:
+        """A task for a line, tied to it (B-120): the task and the link in one transaction. A link
+        to a task that is gone (in the trash, or deleted for good) is replaced, never joined by a
+        second one."""
         with self._uow() as uow:
             note, point = self._find(uow, note_id, position, digest, rev)
-            if point.task and refs_in(uow, [point.task]):
+            body = note.body
+            links = item_links(body, point.box_at)
+            refs = refs_in(uow, [m[1] for m in links])
+            living = [m for m in links if (r := refs.get(m[1])) and r.deleted_at is None]
+            if living and living[0] is links[0]:
                 raise ConflictError("this line has its task already")
-            words = point.text
-            long = len(words) > _TITLE
-            task = self._tasks.create_in(
-                uow,
-                words[: _TITLE - 1].rstrip() + "…" if long else words,
-                description=(f"{words}\n\n" if long else "") + f"From the note [[{note.title}]]",
-            )
-            end = note.body.find("\n", point.box_at)
-            end = len(note.body) if end < 0 else end
-            end -= note.body[:end].endswith("\r")
-            head = note.body[:end]
-            if (len(head) - len(head.rstrip("\\"))) % 2:  # a "\" line break stays at the end
-                head = head[:-1]
-            head = head.rstrip()  # so do the two spaces of the other kind
-            body = f"{head} [task](#/task/{task.id}){note.body[len(head) :]}"
-            self._notes.rewrite_in(uow, note, body, "task made")
+            was: Was = "new"
+            if links:
+                was = "kept" if living else "trash" if links[0][1] in refs else "purged"
+            if living:  # a line with a dead link before a good one: only the dead ones go
+                for m in reversed([m for m in links if m not in living]):
+                    body = without_link(body, m)
+                task = uow.tasks.get(refs[living[0][1]].task_id)
+                assert task is not None
+            else:
+                words = point.text
+                long = len(words) > _TITLE
+                task = self._tasks.create_in(
+                    uow,
+                    words[: _TITLE - 1].rstrip() + "…" if long else words,
+                    description=(f"{words}\n\n" if long else "")
+                    + f"From the note [[{note.title}]]",
+                )
+                link = f"[task](#/task/{task.id})"
+                if links:  # in the place of the first dead one
+                    for m in reversed(links[1:]):
+                        body = without_link(body, m)
+                    body = body[: links[0].start()] + link + body[links[0].end() :]
+                else:
+                    body = _with_link(body, point.box_at, link)
+            before = self._notes.rewrite_in(uow, note, body, "task made")
             uow.commit()
-            return task
+            return MadeTask(task.id, task.title, note.rev, before, was)
+
+    def undo_task(self, note_id: str, task_id: str, rev: int, version: int) -> int:
+        """Take "Make a task" back: the line as it was before, and no task. A note changed since
+        only loses the link; a task changed since goes to the trash and is not erased."""
+        with self._uow() as uow:
+            note = self._notes.readable(uow, note_id)
+            if note.locked:
+                raise LockedError("this note has been locked since: unlock it to take that back")
+            link = next((m for m in LINK.finditer(note.body) if m[1] == task_id), None)
+            if link is None:
+                raise ConflictError("the line is no longer tied to that task: nothing was changed")
+            body = (
+                self._notes.version_in(uow, note, version)
+                if note.rev == rev
+                else without_link(note.body, link)
+            )
+            self._notes.rewrite_in(uow, note, body, "task undone")
+            task = uow.tasks.get(task_id)
+            if task is not None and task.deleted_at is None:
+                untouched = task.updated_at == task.created_at
+                task.deleted_at = task.updated_at = self._tasks.now()
+                uow.tasks.update(task)
+                if untouched:
+                    uow.tasks.purge_ids([task_id])
+                    uow.links.delete_for_entity(EntityType.TASK, task_id)
+                    uow.wipe()
+                uow.audit.record("task", task_id, "undo made", details={"erased": untouched})
+            uow.commit()
+            return note.rev
+
+
+def _with_link(body: str, box_at: int, link: str) -> str:
+    """``body`` with the link at the end of the line that has this box."""
+    end = body.find("\n", box_at)
+    end = len(body) if end < 0 else end
+    end -= body[:end].endswith("\r")
+    head = body[:end]
+    if (len(head) - len(head.rstrip("\\"))) % 2:  # a "\" line break stays at the end
+        head = head[:-1]
+    head = head.rstrip()  # so do the two spaces of the other kind
+    return f"{head} {link}{body[len(head) :]}"

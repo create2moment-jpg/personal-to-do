@@ -88,4 +88,19 @@ test.describe("locked", () => {
     // the list of open points, and the first words in the list of notes beside it
     await expect(page.getByText(`secret ${stamp}`)).toHaveCount(0, { timeout: 5_000 });
   });
+
+  test("its first words leave the list of notes of another window at once", async ({ page, context }) => {
+    const stamp = Date.now();
+    const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+    await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+    const n = await note(page, `first words ${stamp}\n`);
+    await page.goto("/#/notes");
+    const previews = page.locator(".n-preview");
+    await expect(previews.filter({ hasText: `first words ${stamp}` })).toHaveCount(1);
+    const other = await context.newPage();
+    await other.goto(`/#/notes/${n.id}`);
+    await other.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(toast(other, "Note locked")).toBeVisible();
+    await expect(previews.filter({ hasText: `first words ${stamp}` })).toHaveCount(0, { timeout: 3_000 });
+  });
 });

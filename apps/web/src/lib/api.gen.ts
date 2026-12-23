@@ -1477,10 +1477,20 @@ export interface PointRef {
 export interface PointTask {
   task_id: string;
   title: string;
+  rev: number;
+  version: number;
+  was: "new" | "trash" | "purged" | "kept";
 }
 
 export interface PointTicked {
   rev: number;
+}
+
+export interface PointUndo {
+  note_id: string;
+  task_id: string;
+  rev: number;
+  version: number;
 }
 
 export interface ProgressOut {

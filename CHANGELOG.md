@@ -13,6 +13,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A tick there changes that one box in the note, as your own save with a version. Nothing is written when the note has changed since
   the list was read, or has text that is not saved yet. **Make a task** works there too; a tied line's tick completes the task.
 - Locked and archived notes and templates are not listed. Search no longer shows the characters of task links.
+- **Make a task** from the list has an **Undo**: the line is as it was and the task is gone. A line whose task was deleted is tied
+  to a new one in place of the old link, and says so.
+- A line opens at its place in the note. A locked note's first words leave the list of notes in every window at once.
+- A very long paragraph of task links is saved quickly.
 - Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
 
 ### Fixed: the password box stays away while a locked board is only looked at

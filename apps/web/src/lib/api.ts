@@ -4,6 +4,7 @@ import type {
   NoteLine,
   OpenPoints,
   PointRef,
+  PointTask,
   TaskRef,
   Crumb,
   Rollup,
@@ -273,7 +274,8 @@ export const api = {
   taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
   openPoints: (person?: string) => request<OpenPoints>("GET", `/api/notes/points${person ? `?person=${encodeURIComponent(person)}` : ""}`),
   tickPoint: (ref: PointRef) => request<{ rev: number }>("POST", "/api/notes/points/tick", ref),
-  taskForPoint: (ref: PointRef) => request<{ task_id: string; title: string }>("POST", "/api/notes/points/task", ref),
+  taskForPoint: (ref: PointRef) => request<PointTask>("POST", "/api/notes/points/task", ref),
+  undoTaskForPoint: (made: { note_id: string; task_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", "/api/notes/points/task/undo", made),
   createTask: (data: Partial<Task> & { title: string }) => request<Task>("POST", "/api/tasks", data),
   updateTask: (id: string, changes: Partial<Task> & { unschedule?: boolean }, keepalive = false) => request<Task>("PATCH", `/api/tasks/${id}`, changes, keepalive),
   moveTask: (id: string, move: { status?: TaskStatus; scheduled_date?: string; unschedule?: boolean; position?: number }) =>
