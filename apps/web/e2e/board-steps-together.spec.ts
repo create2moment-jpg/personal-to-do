@@ -52,7 +52,7 @@ test("steps with a drawing placed by Draw: box by box, along its arrows", async 
   await smart(page);
   await page.goto(`/#/boards/${id}`);
   await page.getByRole("button", { name: "Draw", exact: true }).click();
-  await page.getByLabel("What to draw").fill("Order -> Check?\nCheck? -> Ship: yes\nCheck? -> Tell customer: no\nShip -> Done");
+  await page.getByLabel("What to draw", { exact: true }).fill("Order -> Check?\nCheck? -> Ship: yes\nCheck? -> Tell customer: no\nShip -> Done");
   await page.getByRole("complementary", { name: "Draw", exact: true }).getByRole("button", { name: "Place" }).click();
   await expect.poll(async () => (await load(request, id)).filter((i) => i.kind === "shape").length).toBe(5);
   // a frame around what was placed
