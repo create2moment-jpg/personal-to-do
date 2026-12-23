@@ -14,6 +14,8 @@ export type Quick = Record<string, LayoutQuick> | undefined;
 
 /** Open the board on screen (or a new empty one) as a Share view. */
 export const SHARE_COMBO = "Alt+Shift+KeyV";
+/** Open or close the small window (the open note, else the Scratchpad). */
+export const SMALL_COMBO = "Alt+Shift+KeyW";
 
 interface Press {
   code: string;
@@ -50,6 +52,7 @@ const RESERVED = new Map<string, string>([
   ...table(APP, "Ctrl+Alt+Digit0 Ctrl+Alt+Digit1 Ctrl+Alt+Digit2 Ctrl+Alt+Digit3 Ctrl+Alt+Digit4 Ctrl+Alt+Digit5 Ctrl+Alt+Digit6 Ctrl+Alt+KeyC Ctrl+Alt+KeyV"),
   ...table(APP, "Alt+Shift+KeyM Alt+Shift+KeyF Ctrl+Shift+KeyH Ctrl+Shift+KeyX Ctrl+Shift+KeyL Ctrl+Shift+KeyE Ctrl+Shift+KeyZ Ctrl+Shift+KeyV Ctrl+Shift+KeyS Ctrl+Shift+Digit7 Ctrl+Shift+Digit8 Ctrl+Shift+Digit9"),
   [SHARE_COMBO, "it opens the Share view"],
+  [SMALL_COMBO, "it opens the small window"],
   // Chrome and Firefox
   ...table(BROWSER, "Ctrl+Shift+KeyA Ctrl+Shift+KeyB Ctrl+Shift+KeyC Ctrl+Shift+KeyI Ctrl+Shift+KeyJ Ctrl+Shift+KeyK Ctrl+Shift+KeyM Ctrl+Shift+KeyN Ctrl+Shift+KeyO Ctrl+Shift+KeyP Ctrl+Shift+KeyQ Ctrl+Shift+KeyR Ctrl+Shift+KeyT Ctrl+Shift+KeyW Ctrl+Shift+KeyY"),
   ...table(BROWSER, "Alt+Shift+KeyA Alt+Shift+KeyB Alt+Shift+KeyI Alt+Shift+KeyT"),

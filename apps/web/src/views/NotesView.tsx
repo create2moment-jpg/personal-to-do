@@ -22,7 +22,9 @@ import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions,
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { focusBeforeClick } from "../lib/clickCaret";
-import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
+import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
@@ -53,6 +55,7 @@ import {
   LayoutDashboard,
   FolderSync,
   GitFork,
+  PictureInPicture2,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -218,7 +221,20 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
   useEffect(() => showNote(noteId), [noteId]);
+  const small = useSmallWindow();
   if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
+  // one editor at a time: while the small window writes this note, the pane does not
+  if (small?.target.kind === "note" && small.target.id === noteId)
+    return (
+      <div className="locked-panel" role="region" aria-label="Note in the small window">
+        <PictureInPicture2 size={28} />
+        <h2>{note && !note.locked ? note.title : "This note"}</h2>
+        <p className="faint">It is open in the small window. Write there, or bring it back.</p>
+        <button className="btn primary" onClick={closeSmallWindow}>
+          Bring it back here
+        </button>
+      </div>
+    );
   if (isError && !note)
     return (
       <div className="doc" role="alert">
@@ -256,19 +272,6 @@ let focusTitleFor: string | null = null;
 /** Notes made by "New" in this session (id → when): one still empty and untitled when left is removed again. */
 const freshNotes = new Map<string, number>();
 
-/** A save went through: the stored note is the truth for everything that shows it. */
-function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
-  void qc.cancelQueries({ queryKey: keys.note(n.id) }); // a refetch that started before this save would bring the older text back
-  qc.setQueryData(keys.note(n.id), n);
-  for (const k of ["notes", "note-titles", "note-connections", "note-graph", "open-points"]) void qc.invalidateQueries({ queryKey: [k] });
-  void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
-  if (n.links_updated) {
-    void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
-    toast.success(`Updated links in ${n.links_updated} note${n.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
-  }
-  if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
-}
-
 function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const ui = useUi();
   const paneRef = useRef(pane);
@@ -289,19 +292,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [front, setFront] = useState("");
   const lossy = useRef(false);
 
-  const saver = useMemo(
-    () =>
-      saverFor<Note>(
-        noteId,
-        () =>
-          new NoteSaver<Note>(noteId, {
-            stored: () => api.note(noteId),
-            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
-            onSaved: (n) => afterSave(qc, n),
-          }),
-      ),
-    [noteId, qc],
-  );
+  const saver = useMemo(() => noteSaverFor(noteId, qc), [noteId, qc]);
   const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
   const saveMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
   if (note) saver.hold(note); // the outbox entry remembers it, to name this note's waiting text after it is purged
@@ -586,16 +577,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       const started = freshNotes.get(noteId);
       void commitRef.current({ confirmDup: false });
       void saver.flush();
-      const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
-        const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        return createNoteCopy(noteId, { title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
-          void qc.invalidateQueries({ queryKey: ["notes"] });
-          toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
-        });
-      };
-      adopt(saver, rescue);
+      adopt(saver, rescueNote(noteId, qc));
       const n = qc.getQueryData<Note>(keys.note(noteId));
-      if (started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
+      if (!inSmallWindow(noteId) && started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
         freshNotes.delete(noteId);
         // "if empty" is checked by the server too: another tab may have written into this note meanwhile
         void api
@@ -947,6 +931,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
+          <button className="btn icon sm ghost" disabled={held} aria-label="Open in a small window" title="Small window, beside other programs (Alt Shift W)" onClick={() => openSmallWindow({ kind: "note", id: noteId })}>
+            <PictureInPicture2 />
+          </button>
           <button
             className="btn icon sm ghost"
             disabled={held}
