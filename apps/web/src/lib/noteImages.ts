@@ -57,3 +57,20 @@ export function pickPictures(multiple = true): Promise<File[]> {
 export async function insertImages(editor: Editor, files: File[], at?: number) {
   addPictures(editor, files, at);
 }
+
+/** An empty or cut-off file is said in plain words, before it is stored. */
+export async function checkPicture(file: File): Promise<void> {
+  if (!file.size) throw new Error("that file is empty.");
+  if (typeof createImageBitmap !== "function") return;
+  try {
+    (await createImageBitmap(file)).close();
+  } catch {
+    throw new Error("that file can’t be read as a picture. It may be cut off.");
+  }
+}
+
+/** Words copied together with their picture (Word, Excel): the words are what was meant. A file's name is not such words. */
+export function wordsWithPicture(dt: DataTransfer | null | undefined, files: File[]): boolean {
+  const text = dt?.getData("text/plain").trim() ?? "";
+  return !!text && !files.some((f) => text.endsWith(f.name));
+}

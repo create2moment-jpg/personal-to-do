@@ -7,7 +7,9 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
-import { captionFor, clipboardPictures, explainUnsupported, imageFiles, pickPictures, unsupportedImages } from "../lib/noteImages";
+import { captionFor, checkPicture, clipboardPictures, explainUnsupported, imageFiles, pickPictures, unsupportedImages } from "../lib/noteImages";
+import { randomId } from "../lib/noteSaver";
+import { pictureMarkdown } from "../lib/pictureText";
 import { boardTarget, lastNote, offerPictures, PICTURES_EVENT, type PictureTarget, preselect, rememberChoice } from "../lib/pictureTarget";
 import { useUi, type ViewId } from "../lib/ui-store";
 import { cx, isoDay, isTypingTarget } from "../lib/util";
@@ -44,7 +46,13 @@ export function ShotHost({ view }: { view: ViewId }) {
       const { view: here, open: shown } = now.current;
       if (!shown) {
         const target = e.target instanceof Element ? e.target : null;
-        if (isTypingTarget(e.target) || NEVER.includes(here) || target?.closest(".scratch-panel")) return;
+        if (NEVER.includes(here) || target?.closest(".scratch-panel")) return;
+        if (isTypingTarget(e.target)) {
+          // a field that takes no pictures (a title, a note on a board): say so; editors that do take them stop the paste
+          if (target?.matches("input, textarea") && !target.closest('[aria-label="Quick capture"]') && !e.clipboardData?.getData("text/plain"))
+            setTimeout(() => !e.defaultPrevented && toast("A picture can’t go into this field", { description: "Click outside it and paste again to choose where it goes." }), 0);
+          return;
+        }
         const dialog = document.querySelector('[role="dialog"]');
         if (dialog && dialog.getAttribute("aria-label") !== "Quick capture") return;
         if (!dialog && document.querySelector(".board-stage")) return; // on an open board it goes straight onto it
@@ -76,8 +84,8 @@ export function ShotHost({ view }: { view: ViewId }) {
     setLine("");
     setAsking(false);
   };
-  // a typed line is not thrown away by one Escape
-  const leave = () => (line.trim() && !asking ? setAsking(true) : close());
+  // a typed line is not thrown away by Escape, only by "Discard"
+  const leave = () => (asking ? setAsking(false) : line.trim() ? setAsking(true) : close());
 
   return (
     <Dialog open={open} onClose={leave} label="Add a picture" width={520}>
@@ -128,16 +136,18 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
   const [failed, setFailed] = useState<string | null>(null);
   const sent = useRef(new Map<File, string>()); // stored already: "Try again" does not send it twice
   const placed = useRef(new Set<File>());
+  const lost = useRef<{ sig: string; title: string; key: string } | null>(null);
 
   const upload = async (noteId?: string) => {
     const text: string[] = [];
     for (const f of files) {
       let url = sent.current.get(f);
       if (!url) {
+        await checkPicture(f);
         url = (await api.uploadNoteImage(f, noteId)).url;
         sent.current.set(f, url);
       }
-      text.push(`![${captionFor(f)}](${url})`);
+      text.push(pictureMarkdown(captionFor(f), url));
     }
     return [line.trim(), ...text].filter(Boolean).join("\n\n");
   };
@@ -156,7 +166,9 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
     if (target === "new") {
       const body = await upload();
       const title = line.trim().slice(0, 80) || `Picture ${new Date().toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`;
-      const made = await api.createNote({ title, kind: "general", body });
+      const sig = `${line}\n${body}`; // an answer that was lost: the same key, so no second note
+      if (lost.current?.sig !== sig) lost.current = { sig, title, key: randomId() };
+      const made = await api.createNote({ title: lost.current.title, kind: "general", body, client_key: lost.current.key });
       void qc.invalidateQueries({ queryKey: ["notes"] });
       toast.success(`Note “${made.title}” made`, { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
       return true;

@@ -2,12 +2,12 @@
 import type { Editor } from "@tiptap/core";
 import { NodeSelection } from "@tiptap/pm/state";
 import { AlignCenter, AlignLeft, AlignRight, Captions, Copy, Download, Maximize2, Replace, Trash2 } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { openApiFile, signedUrl } from "../../lib/bind";
 import { errorText } from "../../lib/errors";
-import { pickPictures } from "../../lib/noteImages";
+import { checkPicture, pickPictures } from "../../lib/noteImages";
 import { cleanCaption, withCaption } from "../../lib/pictureText";
 import { cx } from "../../lib/util";
 import { MIN_WIDTH, OPEN_PICTURE_EVENT, type OpenPicture, setPicture } from "./pictureView";
@@ -90,6 +90,8 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
   const [pic, setPic] = useState<Chosen | null>(null);
   const [inside, setInside] = useState(true);
   const [caption, setCaption] = useState<string | null>(null);
+  /** What the open caption field holds, and whose it is: leaving the field keeps it. */
+  const draft = useRef<{ text: string; was: string; pos: number; src: string } | null>(null);
   useEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -117,13 +119,16 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
   const replace = async (p: Chosen) => {
     const [file] = await pickPictures(false);
     if (!file) return;
+    const left = () => toast.warning("The picture was not replaced", { description: "The note was left or the picture removed before the new one was stored.", duration: 10_000 });
     try {
+      await checkPicture(file);
       const { url } = await api.uploadNoteImage(file, noteId);
-      if (editor.isDestroyed) return;
+      if (editor.isDestroyed) return void left();
       // typing may have moved it while the file was chosen
       let pos = editor.state.doc.nodeAt(p.pos)?.attrs.src === p.src ? p.pos : -1;
       editor.state.doc.descendants((n, at) => void (pos < 0 && n.type.name === "image" && n.attrs.src === p.src && (pos = at)));
       if (pos >= 0) setPicture(editor, pos, { src: url });
+      else left();
     } catch (e) {
       toast.error("Not replaced: the picture is as it was", { description: errorText(e) });
     }
@@ -134,11 +139,18 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
       <Icon />
     </button>
   );
-  const commit = (p: Chosen) => {
-    if (caption === null) return;
-    setPicture(editor, p.pos, withCaption(cleanCaption(caption), editor.state.doc.nodeAt(p.pos)?.attrs ?? {}));
+  const commit = (stay: boolean) => {
+    const d = draft.current;
+    draft.current = null;
     setCaption(null);
-    editor.commands.focus();
+    const node = d && !editor.isDestroyed ? editor.state.doc.nodeAt(d.pos) : null;
+    if (d && node && node.attrs.src === d.src && d.text !== d.was) {
+      const attrs = { ...node.attrs, ...withCaption(cleanCaption(d.text), node.attrs) };
+      // Enter keeps the picture selected; a click elsewhere keeps the cursor where it went
+      if (stay) setPicture(editor, d.pos, attrs);
+      else editor.view.dispatch(editor.state.tr.setNodeMarkup(d.pos, undefined, attrs));
+    }
+    if (stay) editor.commands.focus();
   };
 
   return (
@@ -152,6 +164,7 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
           onKeyDown={(e) => {
             if (e.key !== "Escape") return;
             e.stopPropagation();
+            draft.current = null;
             setCaption(null);
             editor.commands.focus();
           }}
@@ -160,10 +173,14 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                commit(pic);
+                commit(true);
               }}
+              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && commit(false)}
             >
-              <input className="input" autoFocus value={caption} aria-label="Caption" placeholder="Caption" onChange={(e) => setCaption(e.target.value)} />
+              <input className="input" autoFocus value={caption} aria-label="Caption" placeholder="Caption" onChange={(e) => {
+                setCaption(e.target.value);
+                if (draft.current) draft.current.text = e.target.value;
+              }} />
               <button className="btn sm primary">Set</button>
             </form>
           ) : (
@@ -189,7 +206,10 @@ export function PictureBar({ editor, noteId, wrap }: { editor: Editor; noteId: s
                   setPicture(editor, pic.pos, { width: w >= pic.widest ? null : w });
                 }}
               />
-              {tool("Caption", Captions, () => setCaption(pic.alt))}
+              {tool("Caption", Captions, () => {
+                draft.current = { text: pic.alt, was: pic.alt, pos: pic.pos, src: pic.src };
+                setCaption(pic.alt);
+              })}
               {tool("Open large", Maximize2, () => window.dispatchEvent(new CustomEvent<OpenPicture>(OPEN_PICTURE_EVENT, { detail: { src: pic.src, alt: pic.alt } })))}
               {ours(pic.src) && tool("Copy picture", Copy, () => void copyPicture(pic.src))}
               {ours(pic.src) && tool("Save as file", Download, () => void openApiFile(pic.src, { download: fileName(pic.src, pic.alt) }).catch((e) => toast.error(errorText(e))))}

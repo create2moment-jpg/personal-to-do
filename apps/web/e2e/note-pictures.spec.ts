@@ -217,6 +217,7 @@ test("on a board a paste goes straight on the board; Ctrl+K asks and takes a lin
   await page.keyboard.press("Control+k");
   await page.keyboard.type("paste a screenshot");
   await page.keyboard.press("Enter");
+  await expect(box(page)).toContainText("paste your screenshot here");
   await paste(page, "image.png");
   await expect(box(page).getByRole("radio", { name: "On this board" })).toBeChecked();
   await box(page).getByLabel("A line with the picture").fill("Wall photo");
@@ -252,6 +253,134 @@ test("a locked note: offered only with the lock open, and its picture is never s
   await paste(page, "image.png");
   await expect(box(page).getByRole("radio", { name: "New note" })).toBeVisible();
   await expect(box(page).getByRole("radio", { name: /Secret/ })).toHaveCount(0);
+});
+
+/** Uploads answer only after this long, the first one last. */
+async function slowUploads(page: Page, ms: number[]) {
+  let i = 0;
+  await page.route("**/api/notes/attachments**", async (route) => {
+    await new Promise((r) => setTimeout(r, ms[i++] ?? 100));
+    await route.fallback();
+  });
+}
+const typeAt = async (page: Page, id: string) => {
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror p").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+};
+
+test("pictures of a note left before they were stored are all added, in their order", async ({ page, request }) => {
+  const note = await make(request, `Leave ${stamp()}`, "Before");
+  await slowUploads(page, [2500, 1500, 500]);
+  await typeAt(page, note.id);
+  await paste(page, "one.png", "two.png", "three.png");
+  await expect(page.locator(".note-upload")).toHaveCount(3);
+  await page.goto("/#/today");
+  await expect(page.getByText("Added to “Leave")).toBeVisible();
+  await expect.poll(() => body(request, note.id)).toMatch(/^Before\n\n!\[one\]\([^)]+\)\n\n!\[two\]\([^)]+\)\n\n!\[three\]\([^)]+\)\n?$/);
+});
+
+test("a picture on its way into a deleted note goes into a new note or is dropped", async ({ page, request }) => {
+  await slowUploads(page, [2000, 100, 2000]);
+  for (const choice of ["Put it in a new note", "Drop it"]) {
+    const note = await make(request, `Gone ${stamp()}`, "Before");
+    await typeAt(page, note.id);
+    await paste(page, "kept.png");
+    await page.getByRole("button", { name: "Delete note" }).click();
+    await page.getByRole("button", { name: choice }).click();
+    if (choice === "Drop it") continue;
+    await expect(page.getByText("Note “Pictures from a deleted note” made")).toBeVisible();
+    const found = (await (await request.get("/api/notes?q=Pictures from a deleted note")).json()) as { id: string }[];
+    expect(await body(request, found[0]!.id)).toMatch(/^!\[kept\]\(\/api\/notes\/files\//);
+  }
+  expect(await page.evaluate(() => window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+});
+
+test("a typed caption is kept when one clicks elsewhere; Escape drops it", async ({ page, request }) => {
+  const url = (await (await request.post("/api/notes/attachments", { data: Buffer.from(bytes(3), "base64"), headers: { "Content-Type": "application/octet-stream" } })).json()).url as string;
+  const note = await make(request, `Captions ${stamp()}`, `![Old words|90](${url})\n\nend`);
+  await page.goto(`/#/notes/${note.id}`);
+  const bar = page.getByRole("toolbar", { name: "Picture" });
+  const write = async (text: string) => {
+    await page.locator(".note-pic img").click();
+    await bar.getByRole("button", { name: "Caption" }).click();
+    await bar.getByLabel("Caption").fill(text);
+  };
+  await write("2*3 = `six` &amp; more");
+  await page.getByText("end", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" typed");
+  await expect.poll(() => body(request, note.id)).toContain("end typed");
+  await page.reload();
+  await expect(page.locator(".note-pic-caption")).toHaveText("2*3 = `six` &amp; more");
+  await write("thrown away");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".note-pic-caption")).toHaveText("2*3 = `six` &amp; more");
+  await page.getByText("end", { exact: false }).click(); // the picture is selected still: leave it first
+  await write("Elsewhere");
+  await page.locator(".crumbs").click();
+  await expect.poll(() => body(request, note.id)).toContain('![Elsewhere|90](');
+});
+
+test("a lost answer makes one new note; a replaced picture that could not be is said", async ({ page, request }) => {
+  await page.goto("/#/today");
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  let lose = 1;
+  await page.route("**/api/notes", async (route) => {
+    if (route.request().method() !== "POST" || lose-- <= 0) return route.fallback();
+    await route.fetch(); // made, but the answer never arrives
+    await route.abort();
+  });
+  const title = `Once ${stamp()}`;
+  await paste(page, "image.png");
+  await box(page).getByRole("radio", { name: "New note" }).check();
+  await box(page).getByLabel("A line with the picture").fill(title);
+  await page.keyboard.press("Enter");
+  await expect(box(page).getByRole("alert")).toContainText("Not added");
+  await box(page).getByRole("button", { name: "Try again" }).click();
+  await expect(box(page)).toBeHidden();
+  const made = (await (await request.get(`/api/notes?q=${encodeURIComponent(title)}`)).json()) as unknown[];
+  expect(made).toHaveLength(1);
+
+  // Escape twice keeps the picture and the line
+  await paste(page, "image.png");
+  await box(page).getByLabel("A line with the picture").fill("keep me");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(box(page).getByLabel("A line with the picture")).toHaveValue("keep me");
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Discard" }).click();
+
+  // a title takes no picture, and says so
+  const note = await make(request, `Replace ${stamp()}`, "x");
+  await page.goto(`/#/notes/${note.id}`);
+  await page.getByRole("textbox", { name: /title/i }).click();
+  await paste(page, "image.png");
+  await expect(page.getByText("A picture can’t go into this field")).toBeVisible();
+
+  // words copied with their picture: the words go in, the picture is offered
+  await page.locator(".ProseMirror p").click();
+  await page.keyboard.press("End");
+  await page.evaluate((b64) => {
+    const dt = new DataTransfer();
+    dt.items.add(new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], "image.png", { type: "image/png" }));
+    dt.setData("text/plain", " from a sheet");
+    document.activeElement!.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, bytes(4));
+  await expect.poll(() => body(request, note.id)).toContain("from a sheet");
+  await expect(page.locator(".note-pic img")).toHaveCount(0);
+  await page.getByRole("button", { name: "Add the picture" }).click();
+  await expect(page.locator(".note-pic img")).toHaveCount(1);
+
+  // left before the new picture was stored
+  await page.locator(".note-pic img").click();
+  await slowUploads(page, [1500]);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("toolbar", { name: "Picture" }).getByRole("button", { name: "Replace picture" }).click();
+  await (await chooser).setFiles({ name: "new.png", mimeType: "image/png", buffer: Buffer.from(bytes(5), "base64") });
+  await page.goto("/#/today");
+  await expect(page.getByText("The picture was not replaced")).toBeVisible();
 });
 
 // pictures for the review

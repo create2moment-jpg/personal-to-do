@@ -9,9 +9,11 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import { splitBlock } from "@tiptap/pm/commands";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import { captionFor, clipboardPictures, pickPictures } from "../../lib/noteImages";
+import { captionFor, checkPicture, clipboardPictures, pickPictures } from "../../lib/noteImages";
 import { onUnlocked } from "../../lib/lock";
-import { queryClient } from "../../lib/queries";
+import { pictureMarkdown } from "../../lib/pictureText";
+import { keys, queryClient } from "../../lib/queries";
+import type { Note } from "../../lib/types";
 import { askBeforeLosing } from "../../lib/unsaved";
 import "../../styles/note-pictures.css";
 
@@ -24,10 +26,15 @@ interface Upload {
   pos: number;
   error: string | null;
   url: string | null;
+  /** The note is locked: the picture only ever goes to a locked one. */
+  locked: boolean;
 }
 
 const uploads = new Map<number, Upload>();
 const views = new Map<string, EditorView>();
+/** Notes deleted here, and notes whose pictures are being added from outside. */
+const deleted = new Set<string>();
+const appending = new Set<string>();
 let count = 0;
 const key = new PluginKey<DecorationSet>("pictureUploads");
 /** A picture was put in (`done`), at `from`, and now ends at `to`. */
@@ -88,11 +95,16 @@ async function send(u: Upload) {
   u.error = null;
   redraw(u.noteId);
   try {
-    u.url ??= (await api.uploadNoteImage(u.file, u.noteId)).url;
+    if (!u.url) {
+      await checkPicture(u.file);
+      u.url = (await api.uploadNoteImage(u.file, u.noteId)).url;
+    }
   } catch (e) {
     const status = (e as { status?: number } | null)?.status;
-    u.error = status === undefined ? "Not added: Personal OS can’t be reached." : `Not added: ${(e as Error).message}`;
-    return redraw(u.noteId);
+    u.error = status === undefined && e instanceof TypeError ? "Not added: Personal OS can’t be reached." : `Not added: ${(e as Error).message}`;
+    redraw(u.noteId);
+    void appendLater(u.noteId); // others of a note left meanwhile do not wait for this one
+    return void orphaned(u.noteId);
   }
   place(u);
 }
@@ -100,8 +112,10 @@ async function send(u: Upload) {
 /** The picture is stored: it goes where its placeholder is. */
 function place(u: Upload) {
   if (!uploads.has(u.id) || !u.url) return;
+  if (deleted.has(u.noteId)) return void orphaned(u.noteId);
+  if (appending.has(u.noteId)) return void setTimeout(() => place(u), 300);
   const view = views.get(u.noteId);
-  if (!view) return void appendLater(u);
+  if (!view) return void appendLater(u.noteId);
   if (!view.editable) return void setTimeout(() => place(u), 300); // the note is held: its text is on the way elsewhere
   const { schema, doc } = view.state;
   const node = schema.nodes.image!.create({ src: u.url, alt: captionFor(u.file) });
@@ -123,19 +137,86 @@ function place(u: Upload) {
   view.dispatch(tr.setMeta(key, { done: u.id, from, to } satisfies Done));
 }
 
-/** The note was left before its picture was stored: it goes to the end of the note, as text added from outside. */
-async function appendLater(u: Upload) {
+/**
+ * The note was left before its pictures were stored: they go to its end together, in their order, in one step (one per
+ * picture at once would change the note under each other).
+ */
+async function appendLater(noteId: string) {
+  if (appending.has(noteId) || views.has(noteId) || deleted.has(noteId)) return;
+  const list = mine(noteId).filter((u) => !u.error);
+  if (!list.length || list.some((u) => !u.url)) return; // the last one to be stored calls again
+  appending.add(noteId);
   const { addTextToNote } = await import("./moveTextTo");
-  const added = await addTextToNote(`![${captionFor(u.file)}](${u.url})`, { id: u.noteId }, queryClient, (n) => (window.location.hash = `/notes/${n.id}`), "The picture is kept: open the note to see it.");
-  if (added) forget(u);
-  else u.error = "Not added yet.";
+  const text = list.map((u) => pictureMarkdown(captionFor(u.file), u.url!)).join("\n\n");
+  const kept = list.length === 1 ? "The picture is kept: open the note to see it." : "The pictures are kept: open the note to see them.";
+  const added = await addTextToNote(text, { id: noteId }, queryClient, (n) => (window.location.hash = `/notes/${n.id}`), kept);
+  appending.delete(noteId);
+  if (added) {
+    list.forEach(forget);
+    redraw(noteId);
+    return void appendLater(noteId); // pasted meanwhile
+  }
+  for (const u of list) u.error = "Not added yet.";
+  redraw(noteId);
+  void orphaned(noteId);
+}
+
+export function noteDeleted(noteId: string) {
+  deleted.add(noteId);
+  void orphaned(noteId);
+}
+
+/** Pictures on their way into a note that is gone have no place to show themselves: ask what becomes of them. */
+async function orphaned(noteId: string) {
+  if (!mine(noteId).length) return;
+  try {
+    await api.note(noteId);
+    return;
+  } catch (e) {
+    if ((e as { status?: number }).status !== 404) return;
+  }
+  const n = mine(noteId).length;
+  if (!n) return;
+  toast.warning(n === 1 ? "A picture was on its way into a deleted note" : `${n} pictures were on their way into a deleted note`, {
+    id: `orphan-${noteId}`,
+    duration: Infinity,
+    action: { label: n === 1 ? "Put it in a new note" : "Put them in a new note", onClick: () => void newNoteFor(noteId) },
+    cancel: {
+      label: n === 1 ? "Drop it" : "Drop them",
+      onClick: () => {
+        mine(noteId).forEach(forget);
+        redraw(noteId);
+      },
+    },
+  });
+}
+
+async function newNoteFor(noteId: string) {
+  const list = mine(noteId);
+  const locked = list.some((u) => u.locked);
+  const title = "Pictures from a deleted note";
+  try {
+    // a locked note's pictures go into a locked note, stored encrypted from the first moment
+    const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true }) : null;
+    const text: string[] = [];
+    for (const u of list) text.push(pictureMarkdown(captionFor(u.file), !locked && u.url ? u.url : (await api.uploadNoteImage(u.file, empty?.id)).url));
+    const body = text.join("\n\n");
+    const made = empty ? await api.updateNote(empty.id, { body, base_rev: empty.rev }) : await api.createNote({ title, kind: "general", body });
+    list.forEach(forget);
+    void queryClient.invalidateQueries({ queryKey: ["notes"] });
+    toast.success(`Note “${title}” made`, { action: { label: "Open", onClick: () => (window.location.hash = `/notes/${made.id}`) } });
+  } catch (e) {
+    toast.error("No note was made. The pictures are still here.", { description: (e as Error).message });
+    void orphaned(noteId);
+  }
 }
 
 /** Put pictures into the note of this editor at the cursor, or at `at`, in their order. */
 export function addPictures(editor: Editor, files: File[], at?: number) {
   const noteId = (editor.storage as unknown as { pictureUploads: { noteId: string } }).pictureUploads.noteId;
   const pos = at ?? editor.state.selection.to; // after what is selected: nothing is replaced by a picture still on its way
-  const list = files.map((file) => ({ id: ++count, noteId, file, preview: URL.createObjectURL(file), pos, error: null, url: null }) satisfies Upload);
+  const locked = !!queryClient.getQueryData<Note>(keys.note(noteId))?.locked;
+  const list = files.map((file) => ({ id: ++count, noteId, file, preview: URL.createObjectURL(file), pos, error: null, url: null, locked }) satisfies Upload);
   for (const u of list) uploads.set(u.id, u);
   redraw(noteId);
   for (const u of list) void send(u);
@@ -214,6 +295,7 @@ export const PictureUploads = Extension.create<{ noteId: string }, { noteId: str
         props: { decorations: (state) => key.getState(state) },
         view: (view) => {
           views.set(noteId, view);
+          deleted.delete(noteId); // shown again: it was brought back
           const menu = (e: Event) => void fromMenu(editor, (e as CustomEvent<"paste" | "file">).detail);
           view.dom.addEventListener(NOTE_PICTURE_EVENT, menu);
           // stored while the note was not shown
@@ -222,6 +304,7 @@ export const PictureUploads = Extension.create<{ noteId: string }, { noteId: str
             destroy: () => {
               view.dom.removeEventListener(NOTE_PICTURE_EVENT, menu);
               if (views.get(noteId) === view) views.delete(noteId);
+              setTimeout(() => void appendLater(noteId), 0); // stored already, waiting for a note that was held
             },
           };
         },

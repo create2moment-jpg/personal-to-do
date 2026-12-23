@@ -69,7 +69,10 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
         return NoteOut.model_validate(
             c.notes.create_copy(data.pop("title"), label, data.pop("body"), client_key=key, **data)
         )
-    return NoteOut.model_validate(c.notes.create(data.pop("title"), data.pop("body"), **data))
+    title, text = data.pop("title"), data.pop("body")
+    if key:
+        return NoteOut.model_validate(c.notes.create_once(key, title, text, **data))
+    return NoteOut.model_validate(c.notes.create(title, text, **data))
 
 
 @router.get("/api/notes/export.zip")

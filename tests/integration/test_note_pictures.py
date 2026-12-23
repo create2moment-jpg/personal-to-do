@@ -7,11 +7,13 @@ import io
 import zipfile
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
 from ppos.domain.notes import preview
 from ppos.infrastructure.config import Settings
+from ppos.shared.errors import ValidationError
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMwSJgARAwQCgAeDgSBHTXVHgAAAABJRU5ErkJggg=="
@@ -54,3 +56,15 @@ def test_the_export_takes_a_picture_that_has_a_title(container: Container) -> No
         text = next(z.read(n).decode() for n in z.namelist() if n.endswith("Titled.md"))
         assert f'![Plan|90](attachments/{name} "Plan")' in text
         assert any(n.endswith(f"attachments/{name}") for n in z.namelist())
+
+
+def test_a_note_sent_again_with_its_key_is_made_once(container: Container) -> None:
+    first = container.notes.create_once("key-12345678", "Picture", "one")
+    again = container.notes.create_once("key-12345678", "Picture", "one")
+    other = container.notes.create_once("key-12345678", "Picture", "two")
+    assert first.id == again.id != other.id
+
+
+def test_an_empty_file_is_said_in_plain_words(container: Container) -> None:
+    with pytest.raises(ValidationError, match="empty"):
+        container.notes.save_attachment(b"")

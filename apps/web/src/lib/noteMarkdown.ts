@@ -15,7 +15,7 @@ import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
 import { CodeCopy } from "../components/noteCodeCopy";
 import { pictureView } from "../components/editor/pictureView";
-import { joinAlt, splitAlt } from "./pictureText";
+import { escapeAlt, escapeTitle, joinAlt, splitAlt } from "./pictureText";
 import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
@@ -358,6 +358,12 @@ const serializeHeading: Serialize = (state, node) => {
   state.closeBlock(node);
 };
 
+interface AltToken {
+  type: string;
+  children?: AltToken[] | null;
+}
+const asText = (t: AltToken) => void (t.type === "text_special" && (t.type = "text"));
+
 /** Markdown behaviour that keeps notes written by other tools intact (see the tests for the samples). */
 export const NoteMarkdownRules = Extension.create({
   name: "noteMarkdownRules",
@@ -387,6 +393,8 @@ export const NoteMarkdownRules = Extension.create({
             // address that says so (https://, www., mailto:, name@host) is a link, never a bare `word.tld`
             md.linkify.set({ fuzzyLink: false, fuzzyIP: false });
             md.core.ruler.push("note_split_mixed_lists", splitMixedLists);
+            // an escaped character in a picture's alt text (`a\*b`) is one of its words: markdown-it leaves it out
+            md.core.ruler.push("note_alt_escapes", (state: { tokens: AltToken[] }) => state.tokens.forEach((t) => t.children?.forEach((c) => c.type === "image" && c.children?.forEach(asText))));
             md.core.ruler.push("note_angle_autolinks", (state: { tokens: { type: string; children?: { type: string; markup: string; attrSet: (k: string, v: string) => void }[] }[] }) => {
               for (const t of state.tokens) for (const c of t.children ?? []) if (c.type === "link_open" && c.markup === "autolink") c.attrSet("data-angle", "1");
             });
@@ -481,8 +489,7 @@ export const NoteImage = Image.extend({
 /** As tiptap-markdown writes a picture, plus its width. */
 const serializeImage: Serialize = (state, node) => {
   const { src, alt, title, width } = node.attrs as { src: string; alt?: string | null; title?: string | null; width?: number | null };
-  const esc = (state as unknown as { esc: (s: string) => string }).esc.bind(state);
-  state.write(`![${joinAlt(esc(alt || ""), width)}](${src.replace(/[()]/g, "\\$&")}${title ? ` "${title.replace(/"/g, '\\"')}"` : ""})`);
+  state.write(`![${joinAlt(escapeAlt(alt || ""), width)}](${src.replace(/[()]/g, "\\$&")}${title ? ` "${escapeTitle(title)}"` : ""})`);
 };
 
 /** The editor's full extension list (shared by the app and the Markdown round-trip tests). */

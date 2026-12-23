@@ -4,7 +4,7 @@ import type { Node as PMNode } from "@tiptap/pm/model";
 import { NodeSelection } from "@tiptap/pm/state";
 import type { NodeView } from "@tiptap/pm/view";
 import { setImgSrc } from "../../lib/bind";
-import { captionShown } from "../../lib/pictureText";
+import { captionShown, MAX_WIDTH } from "../../lib/pictureText";
 
 export const OPEN_PICTURE_EVENT = "ppos:picture-open";
 export interface OpenPicture {
@@ -73,7 +73,7 @@ export function pictureView(first: PMNode, editor: Editor, getPos: () => number 
       handle.removeEventListener("pointermove", move);
       handle.removeEventListener("pointerup", end);
       handle.removeEventListener("pointercancel", end);
-      if (u.type === "pointerup" && width !== from) set(Math.min(9999, width));
+      if (u.type === "pointerup" && width !== from) set(Math.min(MAX_WIDTH, width));
       else show();
     };
     handle.addEventListener("pointermove", move);

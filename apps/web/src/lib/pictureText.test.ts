@@ -3,7 +3,7 @@ import { Editor } from "@tiptap/core";
 import { afterAll, describe, expect, it } from "vitest";
 import { guardMarkdown } from "./noteGuard";
 import { noteExtensions } from "./noteMarkdown";
-import { captionShown, cleanCaption, joinAlt, splitAlt, withCaption } from "./pictureText";
+import { captionShown, cleanCaption, joinAlt, pictureMarkdown, splitAlt, withCaption } from "./pictureText";
 
 const ed = new Editor({ extensions: noteExtensions(), content: "" });
 afterAll(() => ed.destroy());
@@ -41,9 +41,34 @@ describe("a picture's width and caption in a note", () => {
     expect(withCaption("Plan", { alt: "x", title: "their own" })).toEqual({ alt: "Plan", title: "their own" });
     expect(captionShown("Plan", "Plan")).toBe(true);
   });
+  it("keeps the words of a caption or file name as typed, never as a kept block", () => {
+    const words = ["a*b*c", "2*3", "run `make` now", "`one", "C:\\temp\\new", "end\\", "Q&amp;A here", "a & b", "&#35; one", "<b>bold</b> plan", "a < b > c", "a_b_ _c", "==marked== text", "++more++ x", "~~gone~~ $x$", "# not a heading", '"quoted" one', "[[not a link"];
+    for (const typed of words) {
+      const caption = cleanCaption(typed);
+      const { title } = withCaption(caption, {});
+      for (const src of [pictureMarkdown(caption, URL), `| a |\n| --- |\n| ${pictureMarkdown(caption, URL).replace(/\|/g, "\\|")} |`]) {
+        expect(guardMarkdown(src), typed).toBe(src);
+        expect(rt(src), typed).toBe(src);
+        expect(pictures()[0]!.alt, typed).toBe(caption);
+      }
+      // as the Caption tool stores it, then read again
+      ed.commands.setContent({ type: "doc", content: [{ type: "paragraph", content: [{ type: "image", attrs: { src: URL, alt: caption, title, width: 300 } }] }] });
+      const written = md();
+      expect(guardMarkdown(written), written).toBe(written);
+      expect(rt(written), typed).toBe(written);
+      expect(pictures(), typed).toEqual([{ alt: caption, width: 300 }]);
+    }
+  });
+  it("leaves a number that is no width in the words", () => {
+    for (const src of [`![Q3|2024](${URL})`, `![Page|12](${URL})`]) {
+      expect(rt(src)).toBe(src);
+      expect(pictures()[0]!.width).toBeNull();
+    }
+    expect(splitAlt("a|2000").width).toBe(2000);
+  });
   it("keeps captions free of what would break the picture", () => {
     expect(cleanCaption(" a [b] | 300\n c ")).toBe("a b / 300 c");
-    expect(splitAlt("a|12")).toEqual({ alt: "a", width: 12 });
+    expect(splitAlt("a|120")).toEqual({ alt: "a", width: 120 });
     expect(joinAlt("a", null)).toBe("a");
   });
 });
