@@ -15,11 +15,12 @@ export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
     liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo,
-    update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
+    update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage, versionsOpen,
   } = board;
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (versionsOpen) return; // the board behind is not touched
       // what is selected and on the board right now, not as of the last paint (a key pressed right after a click)
       const sel = selRef.current;
       const items = itemsRef.current;
@@ -182,7 +183,7 @@ export function useBoardKeyboard(board: WithActions) {
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      if (editing || isTypingTarget(e.target)) return;
+      if (editing || versionsOpen || isTypingTarget(e.target)) return;
       const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (file) {
         e.preventDefault();

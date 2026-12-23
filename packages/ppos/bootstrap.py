@@ -28,9 +28,11 @@ from ppos.application.habits import HabitService
 from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
+from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.meetings import MeetingService
 from ppos.application.note_content import NoteContentService
 from ppos.application.note_homes import NoteHomeService
+from ppos.application.note_lines import NoteLineService
 from ppos.application.note_restructure import NoteRestructureService
 from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
@@ -96,6 +98,7 @@ class Container:
     note_homes: NoteHomeService
     note_restructure: NoteRestructureService
     note_content: NoteContentService
+    note_lines: NoteLineService
     note_tidy: NoteTidyService
     links: LinkService
     days: DayService
@@ -103,6 +106,7 @@ class Container:
     settings_service: SettingsService
     timeline: TimelineService
     meetings: MeetingService
+    meeting_notes: MeetingNoteService
     sprints: SprintService
     weeks: WeekService
     book: BookService
@@ -351,6 +355,8 @@ def build_container(
         note=note_vault,
         attempts=AttemptFile(settings.local_data_dir / "config" / "vault_attempts"),
     )
+    open_points = OpenPointsService(uow, notes, tasks)
+    meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
     return Container(
         settings=settings,
         clock=clock,
@@ -361,6 +367,7 @@ def build_container(
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
+        note_lines=NoteLineService(uow, notes, clock, workspace.tz),
         note_tidy=NoteTidyService(
             uow,
             lambda: ai.name != "none",
@@ -412,8 +419,9 @@ def build_container(
         snippets=SnippetService(uow),
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
-        open_points=OpenPointsService(uow, notes, tasks),
-        people=PeopleService(uow, clock, notes, workspace.tz),
+        open_points=open_points,
+        meeting_notes=meeting_notes,
+        people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         workflows=WorkflowService(

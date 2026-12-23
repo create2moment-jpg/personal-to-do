@@ -3,9 +3,9 @@
  * Scratchpad store and the same note saver as the rest of the app. Timers and listeners it depends on are the small
  * window's own: a tab in the background has its timers slowed down.
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Copy, Lock, Plus } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
@@ -14,13 +14,15 @@ import { onLockSignal } from "../../lib/lockSignal";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { isHeld, onHold } from "../../lib/noteHold";
 import { detectLayout, editorText, withLayout } from "../../lib/noteMarkdown";
-import { adopt, followServer, hookUnload, type NoteSaver, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../../lib/noteSaver";
-import { noteSaverFor, rescueNote } from "../../lib/noteSaverFor";
+import { adopt, followServer, hookUnload, isSecretNote, type NoteSaver, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../../lib/noteSaver";
+import { noteSaverFor, rescueNote, saveOnceUnlocked } from "../../lib/noteSaverFor";
 import { keys } from "../../lib/queries";
 import { scratchPanel, useScratch } from "../../lib/scratchRuntime";
 import { closeSmallWindow, type SmallState, useSmallWindow } from "../../lib/smallWindow";
 import { SMALL_COMBO, comboOf } from "../../lib/layoutKeys";
+import { afterComposition, moveCaret, replaceFocusedText, watchCompositions } from "../../lib/takeover";
 import type { Note } from "../../lib/types";
+import { useBoxFollows } from "../../lib/useBoxFollows";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import { ScratchMenu } from "../scratch/ScratchMenu";
@@ -38,8 +40,19 @@ export function SmallWindowHost() {
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") e.preventDefault(); // saved as typed: no "save page" dialog
     };
     doc.addEventListener("keydown", onKey);
-    return () => doc.removeEventListener("keydown", onKey);
+    const unwatch = watchCompositions(doc);
+    return () => {
+      doc.removeEventListener("keydown", onKey);
+      unwatch();
+    };
   }, [small?.win]); // eslint-disable-line react-hooks/exhaustive-deps
+  // what is read reaches the screen through a timer of the app's tab, which is hidden behind other programs: not while this window is open
+  const open = !!small;
+  useEffect(() => {
+    if (!open) return;
+    notifyManager.setScheduler(queueMicrotask);
+    return () => notifyManager.setScheduler((fn) => void setTimeout(fn, 0));
+  }, [open]);
   if (!small) return null;
   const { target } = small;
   return createPortal(
@@ -62,6 +75,28 @@ function useBackToApp() {
     },
     [],
   );
+}
+
+/**
+ * Runs `fn` a moment after the last call, and after two seconds of steady calls, on the small window's clock: the
+ * app's tab is usually hidden behind other programs, and the browser slows a hidden tab's timers to once a minute.
+ */
+function useSoon(win: Window, fn: () => void) {
+  const ref = useRef(fn);
+  ref.current = fn;
+  const t = useRef<{ timer?: number; since?: number }>({});
+  return useCallback(() => {
+    const s = t.current;
+    s.since ??= Date.now();
+    win.clearTimeout(s.timer);
+    s.timer = win.setTimeout(
+      () => {
+        s.since = undefined;
+        ref.current();
+      },
+      Math.max(0, Math.min(600, s.since + 2000 - Date.now())),
+    );
+  }, [win]);
 }
 
 /** Runs `fn` on the small window's clock. */
@@ -192,13 +227,7 @@ function SmallScratch({ small }: { small: SmallState }) {
     if (pad && pad.key !== key) setKey(pad.key);
   }, [pad?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useLayoutEffect(() => {
-    const el = ta.current;
-    if (!el || !pad || el.value === pad.body) return;
-    const { selectionStart: s, selectionEnd: e } = el;
-    el.value = pad.body; // changed in the app or another window
-    el.setSelectionRange(Math.min(s, pad.body.length), Math.min(e, pad.body.length));
-  }, [pad]);
+  const boxTyped = useBoxFollows(ta, pad?.body, pad?.key); // changed in the app or another window
   useEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -218,6 +247,15 @@ function SmallScratch({ small }: { small: SmallState }) {
     };
   }, [store, win]);
   useEvery(win, 20_000, () => void store.refresh().then(() => store.flush()));
+  const soon = useSoon(win, () => (store.flushLocal(), void store.flush()));
+  useEvery(win, 5000, () => {
+    if (store.getSnapshot().status !== "saved") void store.flush(); // the retry may sit on the app tab's slowed timers
+  });
+  const keep = (el: HTMLTextAreaElement, padId: string) => {
+    const next = boxTyped(el, store.getSnapshot().pads.find((p) => p.id === padId)?.body ?? el.value);
+    store.setBody(padId, next, next === el.value ? el.selectionStart : undefined);
+    soon();
+  };
 
   const label = snap.status === "saved" ? "Saved" : snap.status === "saving" ? "Saving…" : snap.status === "offline" ? "Offline" : "Not saved";
   const note = !snap.localOk ? "This browser can’t keep a copy: leave the app open until it says Saved." : snap.status === "offline" ? "Kept on this computer; saved when Personal OS is back." : snap.status === "error" ? snap.message : undefined;
@@ -255,8 +293,8 @@ function SmallScratch({ small }: { small: SmallState }) {
           data-gramm="false"
           data-enable-grammarly="false"
           placeholder="Type or paste here. It is saved as you type."
-          onChange={(e) => store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart)}
-          onKeyDown={(e) => tabKey(e, (el) => store.setBody(pad.id, el.value, el.selectionStart))}
+          onChange={(e) => keep(e.currentTarget, pad.id)}
+          onKeyDown={(e) => tabKey(e, (el) => keep(el, pad.id))}
           onBlur={() => store.flushLocal()}
         />
       )}
@@ -311,7 +349,7 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
     [noteId, qc],
   );
   useEvery(win, 5000, () => {
-    if (locked && !note?.sealed) void lock.refetch();
+    if (locked) void lock.refetch(); // asking about the lock does not count as using it
     else if (!locked) void query.refetch();
   });
 
@@ -328,21 +366,28 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
     win.addEventListener("pagehide", leave);
     return () => {
       win.removeEventListener("pagehide", leave);
-      leave();
+      void saver.flush().then(async (stored) => {
+        if (stored || !isSecretNote(noteId)) return;
+        const lock = await api.lockStatus().catch(() => null);
+        if (lock && !lock.unlocked) saveOnceUnlocked(saver);
+      });
       // a moment later: the pane's editor takes the saver back first, when that is where the person goes
       window.setTimeout(() => adopt(saver, rescueNote(noteId, qc)), 100);
     };
   }, [saver, win, noteId, qc]);
-  // unlocked again (in the app): the note is read anew and what was typed while it was closing is saved
+  // unlocked again (here, in the app or in another tab): the note is read anew and what waited is saved
   const again = useRef(() => {});
   again.current = () => {
-    void lock.refetch();
     void query.refetch();
     void saver?.retryNow();
   };
   useEffect(() => onUnlocked(() => again.current()), []);
-  useEvery(win, 10_000, () => {
-    if (saver && !closed && saver.state === "error" && saver.retrying) void saver.retryNow();
+  const reopened = !!note?.sealed && lock.isFetchedAfterMount && lock.data?.unlocked === true;
+  useEffect(() => {
+    if (reopened) again.current();
+  }, [reopened]);
+  useEvery(win, 5000, () => {
+    if (saver && !closed && saver.state === "error" && (saver.retrying || locked)) void saver.retryNow();
   });
 
   const gone = query.error instanceof ApiError && query.error.status === 404;
@@ -361,20 +406,28 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
   // text typed earlier and kept in this browser: the note's own page puts it back, and typing here could write over it
   const [waiting] = useState(() => saver.idle && peekOutboxes(note.id).length > 0);
   const held = useSyncExternalStore(onHold, () => isHeld(note.id));
+  const [composed, setComposed] = useState(0);
   saver.hold(note);
+  const soon = useSoon(small.win, () => void saver.flush());
 
   useEffect(() => {
     if (saver.revision === null) return void saver.setRev(note.rev, note.body);
     const el = ta.current;
     if (!el || !followServer(note.rev, saver, false)) return;
+    // a letter is being composed: look again once it is in (then the usual message tells of the other change)
+    if (afterComposition(() => setComposed((n) => n + 1))) return;
     saver.setRev(note.rev, note.body);
     layout.current = detectLayout(note.body);
     const text = editorText(note.body);
     if (el.value === text) return;
-    const { selectionStart: s, selectionEnd: e } = el;
-    el.value = text;
-    el.setSelectionRange(Math.min(s, text.length), Math.min(e, text.length));
-  }, [note.rev, note.body, saver, state]);
+    const old = el.value;
+    const [a, b] = [el.selectionStart, el.selectionEnd];
+    replaceFocusedText(el, old, text);
+    if (el.value !== text) {
+      el.value = text;
+      el.setSelectionRange(moveCaret(old, text, a), moveCaret(old, text, b));
+    }
+  }, [note.rev, note.body, saver, state, composed]);
   useEffect(() => {
     const el = ta.current;
     el?.focus();
@@ -384,6 +437,7 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
   const typed = (el: HTMLTextAreaElement) => {
     saver.queue({ body: withLayout(el.value, layout.current) });
     writeOutbox(note.id, saver.outboxEntry()); // at once (never for a locked note): kept even if the browser dies now
+    soon();
   };
 
   if (waiting) return <Shut text="Text typed earlier is waiting for this note. Open it in the app first." onBack={onBack} />;

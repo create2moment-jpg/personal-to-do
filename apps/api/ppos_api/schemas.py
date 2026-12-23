@@ -280,6 +280,7 @@ class NoteUpdate(BaseModel):
     base_rev: int | None = None  # the revision this edit was based on; stale -> 409
     propagate_links: bool = True  # a rename rewrites [[links]] in other notes
     reason: NoteVersionReason | None = None  # why a version is kept (History shows it)
+    keep_stored: bool = False  # written over unseen text: that text goes into History first
 
 
 class NoteVersionOut(Out):
@@ -579,6 +580,12 @@ class SprintCompleteOut(BaseModel):
     rolled_over: int
 
 
+class OldNoteOut(Out):
+    meeting_id: str
+    title: str
+    start_at: datetime
+
+
 class MeetingOut(BaseModel):
     id: str
     source: Literal["ics", "manual"]
@@ -603,9 +610,22 @@ class MeetingOut(BaseModel):
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
     upcoming: bool = False  # has not started: never shown as "attended" unless you said so
+    note_id: str | None = None  # its meeting page (B-119), when it has one
+    note_from: OldNoteOut | None = None  # an old meeting of the same entry whose note it may take
+    off_pattern: bool = False  # kept on a day its series no longer has
 
 
-class MeetingUpdate(BaseModel):
+class MeetingNoteOpen(BaseModel):
+    deleted: Literal["restore", "new"] | None = None  # the note is in the trash: which
+    use: str | None = Field(default=None, max_length=64)  # take over this old meeting's note
+
+
+class MeetingNoteOut(BaseModel):
+    note_id: str
+    deleted: bool
+
+
+class MeetingUpdate(BasedOn):
     status: str | None = Field(default=None, pattern="^(attended|skipped|partial)$")
     attended_minutes: int | None = Field(default=None, ge=0, le=1440)
     rating: int | None = Field(default=None, ge=1, le=5)
@@ -668,6 +688,7 @@ class SeriesUpdate(BasedOn):
     topic: str | None = None
     notes: str | None = None
     people: list[str] | None = None  # linked to every occurrence
+    template_id: str | None = None  # of its meeting notes; null: the short built-in one
 
 
 class SeriesOut(BaseModel):
@@ -686,6 +707,7 @@ class SeriesOut(BaseModel):
     source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []
+    template_id: str | None = None
 
 
 class IcsImportIn(BaseModel):

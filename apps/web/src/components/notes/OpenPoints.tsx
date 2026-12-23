@@ -3,7 +3,7 @@ import { ListPlus, ListTodo } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import type { PointTask } from "../../lib/types";
+import type { OpenPoints as OpenPointsData, PointTask } from "../../lib/types";
 import { askPointLine } from "../editor/reveal";
 import { errorText } from "../../lib/errors";
 import { groupPoints, isOld, matching, type GroupBy, type Line } from "../../lib/openPoints";
@@ -15,8 +15,12 @@ import "../../styles/open-points.css";
 
 const PAGE = 200;
 
-/** Every unticked checklist line of the notes (B-121). With `person`: only theirs, on their page. */
-export function OpenPoints({ person }: { person?: string }) {
+/**
+ * Every unticked checklist line of the notes (B-121). With `person`: only theirs, on their page. With `meeting` (a meeting's
+ * note): those of the notes of earlier meetings, above its text (B-119).
+ */
+export function OpenPoints({ person, meeting }: { person?: string; meeting?: string }) {
+  const narrow = !!(person || meeting);
   const ui = useUi();
   const qc = useQueryClient();
   const [by, setBy] = useState<GroupBy>("note");
@@ -27,8 +31,9 @@ export function OpenPoints({ person }: { person?: string }) {
   const working = useRef(false); // set at once: a double click comes before the next render
   // words of notes: never from memory, a note may have been locked since
   const { data, isFetchedAfterMount, isError, refetch } = useQuery({
-    queryKey: ["open-points", person ?? ""],
-    queryFn: () => api.openPoints(person),
+    queryKey: meeting ? ["open-points", "meeting", meeting] : ["open-points", person ?? ""],
+    queryFn: async () => (meeting ? await api.meetingPage(meeting) : await api.openPoints(person)),
+    select: (d): OpenPointsData => (!d ? { notes: [], people: {}, projects: {} } : "last_time" in d ? d.last_time : d),
     staleTime: 0,
     refetchInterval: 10_000,
   });
@@ -96,7 +101,7 @@ export function OpenPoints({ person }: { person?: string }) {
   const count = (list: typeof notes) => list.reduce((n, x) => n + x.points.length, 0);
   let left = shown;
   const groups = (list: typeof notes) =>
-    groupPoints(data, list, person ? "note" : by).map((g) => {
+    groupPoints(data, list, narrow ? "note" : by).map((g) => {
       if (left <= 0) return null;
       const lines = g.lines.slice(0, left);
       left -= lines.length;
@@ -138,14 +143,14 @@ export function OpenPoints({ person }: { person?: string }) {
     });
 
   const total = count(data.notes);
-  if (!total) return person ? <p className="faint">No open points.</p> : <EmptyState icon={ListTodo} title="No open points">Unticked checklist lines of your notes are listed here. Type <code>[ ]</code> in a note to start one.</EmptyState>;
+  if (!total) return narrow ? <p className="faint">No open points.</p> : <EmptyState icon={ListTodo} title="No open points">Unticked checklist lines of your notes are listed here. Type <code>[ ]</code> in a note to start one.</EmptyState>;
   const recentCount = count(recent);
   const recentGroups = groups(recent);
   const oldGroups = older ? groups(old) : null;
   const visible = recentCount + (older ? count(old) : 0);
   return (
     <div className="open-points">
-      {!person && (
+      {!narrow && (
         <div className="op-tools">
           <input className="input" type="search" value={text} placeholder="Filter" aria-label="Filter open points" onChange={(e) => (setText(e.target.value), setShown(PAGE))} />
           <label>

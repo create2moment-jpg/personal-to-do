@@ -153,7 +153,7 @@ function Panel({ board }: { board: LoadedBoard }) {
   const place = () => {
     if (!ready) return;
     const made = planFor()!; // from the board as it is this moment
-    commit(made.items);
+    commit(made.items, { keep: "draw" });
     setSel(new Set(made.ids));
     setDraw(boardId, { open: false, edit: null, ghost: null, ...(!edit && { text: "" }) });
     announce(edit ? "Drawing updated. Press Control Z to undo." : `Drawing placed: ${many(made.ids.length, "box", "boxes")}. Press Control Z to undo.`);

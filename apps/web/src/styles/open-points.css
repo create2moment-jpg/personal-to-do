@@ -12,3 +12,22 @@
 .op-where { font-size: 0.8571rem; }
 .op-group .op-task, .op-group li .btn { flex: none; }
 .op-older { margin-top: 16px; }
+
+/* the meeting of a note, above its text (B-119) */
+.meeting-panel { border: 1px solid var(--border); border-radius: 10px; padding: 0.5rem 0.75rem; margin: 0.25rem 0 0.75rem; }
+.meeting-panel > p { margin: 0; font-size: 0.8571rem; }
+.meeting-panel .mp-fold { display: inline-flex; align-items: center; gap: 0.25rem; margin-top: 0.35rem; font-weight: 600; }
+.meeting-panel .mp-fold svg { width: 14px; height: 14px; transition: transform 0.12s; }
+.meeting-panel .mp-fold svg.open { transform: rotate(90deg); }
+.meeting-panel .open-points { margin-top: 0.35rem; max-height: 14rem; overflow: auto; }
+.meeting-panel .op-group h3 { font-size: 0.8571rem; margin: 0.4rem 0 0.2rem; }
+/* headings and the fold are not web links: underlined only when pointed at or focused */
+.meeting-panel .op-group h3 .link-btn, .meeting-panel .mp-fold { text-decoration: none; }
+.meeting-panel .op-group h3 .link-btn { font-weight: 400; color: var(--text-2); }
+.meeting-panel .op-group h3 .link-btn:hover, .meeting-panel .op-group h3 .link-btn:focus-visible, .meeting-panel .mp-fold:hover, .meeting-panel .mp-fold:focus-visible { text-decoration: underline; }
+.meeting-panel .mp-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: 0.35rem; }
+.wk-rail .wk-note, .wd-meet-toggle .wk-note { width: 12px; height: 12px; color: var(--accent); }
+.btn.ghost.m-note-btn.has { color: var(--accent); background: var(--accent-soft); }
+.wd-meeting .m-note-btn { height: 1.4em; width: 1.6em; vertical-align: middle; margin-left: 0.25rem; }
+.series-row .sr-template { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; font-size: 0.8571rem; margin-top: 0.25rem; }
+.series-row .sr-template select { max-width: 100%; }

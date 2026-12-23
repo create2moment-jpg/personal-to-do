@@ -2,6 +2,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "./api";
+import { onUnlocked, requestUnlock } from "./lock";
 import { createNoteCopy } from "./lockedCopy";
 import { type Changes, NoteSaver, saverFor } from "./noteSaver";
 import { keys } from "./queries";
@@ -27,7 +28,7 @@ export function noteSaverFor(noteId: string, qc: QueryClient): NoteSaver<Note> {
     () =>
       new NoteSaver<Note>(noteId, {
         stored: () => api.note(noteId),
-        send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason }, o.unloading),
+        send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading),
         onSaved: (n) => afterSave(qc, n),
       }),
   );
@@ -42,4 +43,27 @@ export function rescueNote(noteId: string, qc: QueryClient) {
       toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
     });
   };
+}
+
+/**
+ * The editor that typed into a locked note is gone and the lock closed before the text was saved: it is held by this
+ * page only. Say so, and save it as soon as the lock is open again, wherever it was opened.
+ */
+export function saveOnceUnlocked(saver: NoteSaver<Note>) {
+  const id = `waiting-${saver.noteId}`;
+  const retry = () => void saver.retryNow();
+  const off = onUnlocked(retry);
+  const timer = window.setInterval(() => void api.lockStatus().then((s) => s.unlocked && retry(), () => undefined), 5000);
+  const done = () => {
+    window.clearInterval(timer);
+    off();
+    toast.dismiss(id);
+  };
+  saver.whenSaved(done);
+  toast.warning("What you typed last into a locked note is not saved yet", {
+    id,
+    duration: Infinity,
+    description: "The lock closed. It is held by this page only: unlock to save it, and keep the page open until then.",
+    action: { label: "Unlock", onClick: () => void requestUnlock("Unlock to save what you typed.").then((ok) => ok && retry()) },
+  });
 }

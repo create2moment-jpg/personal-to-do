@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Archive, Clipboard, Copy, PictureInPicture2, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { askToFill } from "../../lib/blankEvents";
 import { blankTarget, parseBlanks } from "../../lib/blanks";
@@ -9,6 +9,7 @@ import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
 import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
+import { useBoxFollows } from "../../lib/useBoxFollows";
 import { openSmallWindow } from "../../lib/smallWindow";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
@@ -47,13 +48,13 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   hadFocus.current = !!document.activeElement?.closest("[data-scratch-editor]");
 
   // The text box shows the stored text; a change that came from elsewhere (another window) keeps the cursor where it was.
-  useLayoutEffect(() => {
-    const el = ta.current;
-    if (!el || !pad || el.value === pad.body) return;
-    const { selectionStart: s, selectionEnd: e } = el;
-    el.value = pad.body;
-    el.setSelectionRange(Math.min(s, pad.body.length), Math.min(e, pad.body.length));
-  }, [pad]);
+  const boxTyped = useBoxFollows(ta, pad?.body, slot);
+  /** The box's text into the store, keeping what arrived from elsewhere while a letter was being composed. */
+  const keep = (el: HTMLTextAreaElement, padId: string) => {
+    const stored = store.getSnapshot().pads.find((p) => p.id === padId)?.body ?? el.value;
+    const next = boxTyped(el, stored);
+    store.setBody(padId, next, next === el.value ? el.selectionStart : undefined);
+  };
 
   // Focus lands in the text at the last cursor position of this pad.
   const placeCaret = useCallback(() => {
@@ -336,7 +337,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
               wrap={wrap ? "soft" : "off"}
               placeholder="Type or paste here. It is saved as you type."
               onChange={(e) => {
-                store.setBody(pad.id, e.currentTarget.value, e.currentTarget.selectionStart);
+                keep(e.currentTarget, pad.id);
                 follow(e.currentTarget);
               }}
               onSelect={(e) => follow(e.currentTarget)}

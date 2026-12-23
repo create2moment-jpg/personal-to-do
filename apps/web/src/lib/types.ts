@@ -498,3 +498,4 @@ export type NotePoints = Api.NotePointsOut;
 export type OpenPoint = Api.OpenPointOut;
 export type PointRef = Api.PointRef;
 export type PointTask = Api.PointTask;
+export type MeetingPage = Api.MeetingPageOut;

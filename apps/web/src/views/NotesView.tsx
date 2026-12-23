@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { MeetingPanel } from "../components/notes/MeetingPanel";
 import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
@@ -16,13 +18,15 @@ import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
 import { refreshWikiLinks, titleKey, type WikiLinkStorage } from "../components/wikilink";
 import { toSvg } from "../lib/board";
+import { useIcons } from "../lib/boardIcons";
 import { RAW_CHANGE_EVENT, type RawChangeDetail } from "../components/noteRawMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { focusBeforeClick } from "../lib/clickCaret";
-import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { afterComposition, moveDocPos, replaceFocusedText } from "../lib/takeover";
+import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, LEASE_MS, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
 import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
 import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
@@ -356,12 +360,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   useEffect(() => {
     // the recovery panel's "Open" on a note that is already open: look for text left for it again
     const on = (e: Event) => {
-      if ((e as CustomEvent<{ scope: string }>).detail?.scope === noteId) recoverRef.current();
+      if ((e as CustomEvent<{ scope: string }>).detail?.scope === noteId) recoverLateRef.current();
     };
     window.addEventListener(RECOVER_EVENT, on);
     return () => window.removeEventListener(RECOVER_EVENT, on);
   }, [noteId]);
   const keepFailing = useKeepFailing(noteId);
+  const recoverLateRef = useRef(() => {});
   const initial = useMemo(() => {
     const whole = saver.unconfirmedBody ?? note?.body ?? "";
     layoutRef.current = detectLayout(whole);
@@ -542,15 +547,38 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       frontRef.current = sp.front;
       tailRef.current = sp.tail;
       setFront(sp.front);
-      const { from } = editor.state.selection;
+      const { doc: old, selection } = editor.state;
       // not an undo step: Ctrl+Z must never take back what another tab, a rename or an import wrote
       editor.chain().setMeta("addToHistory", false).setContent(guardMarkdown(sp.text), false).run();
-      if (editor.isFocused) editor.commands.setTextSelection(Math.min(from, Math.max(1, editor.state.doc.content.size - 1)));
-      if (titleDraft.current === null) setTitle(n.title === "Untitled" ? "" : n.title);
+      if (editor.isFocused) {
+        // the caret stays beside its words; a selection is kept only while it holds the same ones, so typing replaces nothing new
+        const now = editor.state.doc;
+        const [anchor, head] = [moveDocPos(old, now, selection.anchor), moveDocPos(old, now, selection.head)];
+        const same = !selection.empty && now.textBetween(Math.min(anchor, head), Math.max(anchor, head)) === old.textBetween(selection.from, selection.to);
+        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.between(now.resolve(same ? anchor : head), now.resolve(head))));
+      }
+      if (titleDraft.current === null) {
+        const next = n.title === "Untitled" ? "" : n.title;
+        replaceFocusedText(titleInput.current, titleInput.current?.value ?? "", next);
+        setTitle(next);
+      }
       lossy.current = false;
     },
     [editor],
   );
+
+  // Text put back while the note is already on screen has to be shown too, or the next key would save over it.
+  recoverLateRef.current = () => {
+    recoverRef.current();
+    const back = saver.unsaved.body;
+    if (back !== undefined && editor && note && back !== bodyOf(editor)) loadInto({ title: saver.unsaved.title ?? note.title, body: back });
+  };
+  // a tab that crashed a moment ago still counts as alive, and its text is left to it: look once more when that has run out
+  useEffect(() => {
+    if (!editor || !peekOutboxes(noteId).length) return;
+    const t = window.setTimeout(() => recoverLateRef.current(), LEASE_MS + 500);
+    return () => window.clearTimeout(t);
+  }, [noteId, editor]);
 
   // The note changed on the server (another tab or pane, a link rename): follow it when there is nothing unsaved here.
   useEffect(() => {
@@ -558,6 +586,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     if (saver.revision === null) return void saver.setRev(note.rev, note.body);
     // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
     if (followServer(note.rev, saver, titleDraft.current !== null)) {
+      // a letter is being composed: look again once it is in (then the usual conflict banner tells of the other change)
+      if (afterComposition(() => setLeftSource((t) => t + 1))) return;
       // Never replace the text of a raw block's source field while the cursor is in it: the field is the person's open editor.
       // The newer text waits until they leave it; if they type meanwhile their save is refused as a conflict, never an overwrite.
       const active = document.activeElement;
@@ -577,7 +607,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       const started = freshNotes.get(noteId);
       void commitRef.current({ confirmDup: false });
       void saver.flush();
-      adopt(saver, rescueNote(noteId, qc));
+      // moving to the small window: it holds the saver, and says itself what is in the way (no copy made behind its back)
+      if (!inSmallWindow(noteId)) adopt(saver, rescueNote(noteId, qc));
       const n = qc.getQueryData<Note>(keys.note(noteId));
       if (!inSmallWindow(noteId) && started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
         freshNotes.delete(noteId);
@@ -1103,6 +1134,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
+        <MeetingPanel key={noteId} noteId={noteId} />
         <NoteBody
           editor={editor}
           note={note}
@@ -1221,6 +1253,7 @@ const REASONS: Record<string, string> = {
   "before raw delete": "before raw delete",
   "before raw convert": "before convert",
   "before rewrite": "original, before first edit",
+  "before overwrite": "written over by another window",
   "link rename": "link rename",
   "linked a mention": "linked a mention",
   imported: "imported",
@@ -1367,6 +1400,7 @@ function BoardEmbeds({ body }: { body: string }) {
 
 function BoardPreview({ id, onOpen, locked }: { id: string; onOpen: () => void; locked?: boolean }) {
   const { data, isError } = useQuery({ queryKey: ["board", id], queryFn: () => api.board(id), staleTime: 30_000, retry: !locked });
+  useIcons(!!data?.items.some((i) => i.style.icon)); // drawn again once the icons are here
   if (isError && locked)
     return (
       <button className="board-embed" onClick={onOpen}>

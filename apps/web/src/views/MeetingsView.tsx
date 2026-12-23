@@ -10,7 +10,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MeetingRow, Stars } from "../components/meetings";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
-import { invalidateTime, useInsights, useMeetings, useSeries } from "../lib/queries";
+import { invalidateTime, useInsights, useMeetings, useNotes, useSeries } from "../lib/queries";
 import type { Meeting, MeetingSeries } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf, relativeDay, relativeTime } from "../lib/util";
@@ -205,6 +205,7 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
   const update = (changes: Parameters<typeof api.updateSeries>[1]) =>
     api.updateSeries(s.series_key, changes).then(() => invalidateTime(qc)).catch((e: Error) => toast.error(e.message));
   const skipped = s.default_status === "skipped";
+  const { data: templates = [] } = useNotes("template");
   return (
     <div className={cx("series-row", skipped && "skipped")}>
       <div style={{ minWidth: 0 }}>
@@ -252,6 +253,19 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
           {s.cadence ?? "Recurring"} · {formatMinutes(s.avg_minutes)}
           {s.next_start && ` · next ${relativeDay(isoDay(new Date(s.next_start)))} ${clockTime(s.next_start)}`}
         </div>
+        {templates.length > 0 && (
+          <label className="sr-template faint">
+            Notes template
+            <select className="prop-select" value={s.template_id ?? ""} aria-label={`Notes template for ${s.title}`} onChange={(e) => void update({ template_id: e.target.value || null })}>
+              <option value="">Short (Notes, Decisions, Open points)</option>
+              {templates.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {s.source !== "app" && (
           <input
             className="input"
@@ -270,6 +284,7 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
       <input
         className="input"
         style={{ height: 28 }}
+        ref={topic.ref}
         value={topic.value}
         placeholder="Topic"
         aria-label={`Topic for ${s.title}`}

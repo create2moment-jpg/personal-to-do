@@ -131,6 +131,11 @@ says what it makes. A search inside such a dialog lists its results under the fi
 
 ## Boards: the bars
 
+**Shapes and icons.** One button: the Shape tool, and under it, while it is in use, the choice of the shape (and "Icon…").
+A selected shape keeps rectangle, ellipse and diamond as buttons; the others are one menu, "More shapes". The outline of the newer
+shapes is one geometry (`lib/boardShapes`) for the canvas, the exports and where arrows dock. An icon's colours are the arrow colours
+and the ink: they are readable in both themes.
+
 The top bar holds what is about the whole board: find, show it, help with it (Draw, Ideas, Comments), protect it, take it
 out, and More. What adds to the board lives in the tool bar, under Insert. A new entry goes into More or Insert first; the
 bar gets a button only for something used all the time. Labels (`.lbl`) give way by the board's width, entries never.
@@ -168,3 +173,8 @@ The share view is one board and its bar: the title (read only), Find, Present, D
 or "End share view". Nothing is added to it without a row in the table of [specs/share-view.md](specs/share-view.md): it is a
 list of what is let in.
 
+## Quick capture: a line for a note
+
+Where it goes is one sentence of bold parts with chevrons (note › heading › first/last) above the line itself, shown with an
+accent bar as it will be written. Choices (heading list, *First | Last*) sit under it; a note or heading to be made is a button,
+never made by Enter alone.

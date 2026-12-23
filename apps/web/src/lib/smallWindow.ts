@@ -8,6 +8,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
+import { allSavers } from "./noteSaver";
 
 export type SmallTarget = { kind: "scratch" } | { kind: "note"; id: string };
 
@@ -114,6 +115,14 @@ function attach(win: Window, target: SmallTarget, onTop: boolean) {
 
 /** Open (or bring up) the small window. Call it straight from a click or a key press: browsers refuse it later. */
 export function openSmallWindow(target: SmallTarget): void {
+  // the app asks what to do with such a note; in the small window the question would be lost from sight
+  if (target.kind === "note") {
+    const saver = allSavers().find((s) => s.noteId === target.id);
+    if (saver?.state === "conflict" || saver?.state === "deleted")
+      return void toast.error("Not opened in the small window", {
+        description: saver.state === "conflict" ? "This note was changed somewhere else and what you typed is not saved. Choose what to keep in the app first." : "This note was deleted somewhere else and what you typed is not saved. Deal with that in the app first.",
+      });
+  }
   if (state && !state.win.closed) {
     set({ ...state, target });
     state.win.focus();

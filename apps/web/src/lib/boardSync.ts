@@ -1,5 +1,6 @@
 /** Saving a board: batched, conflict-aware, and never stuck on one bad item (no React). */
 import { parseTable, type BoardItem } from "./board";
+import type { Keep } from "./boardVersions";
 
 export type SaveStatus = "saved" | "dirty" | "saving" | "error";
 
@@ -29,8 +30,9 @@ export interface SendError extends Error {
   status?: number;
   conflicts?: Conflict[];
 }
-/** `deleteBases`: for each deleted id, the revision this tab last saw (the server keeps an item that was saved after that). */
-export type Send = (upserts: Record<string, unknown>[], deletes: string[], deleteBases?: Record<string, string>) => Promise<ChangesResult>;
+/** `deleteBases`: for each deleted id, the revision this tab last saw (the server keeps an item that was saved after that).
+ *  `keep`: what the save is for, when the server should keep the board as it was before as a version. */
+export type Send = (upserts: Record<string, unknown>[], deletes: string[], deleteBases?: Record<string, string>, keep?: Keep) => Promise<ChangesResult>;
 
 /** A text edit that collided with somebody else's edit of the same item. Nothing of `mine` is discarded. */
 export interface ConflictPair {
@@ -204,6 +206,8 @@ export interface BaseEntry {
 export class BoardSync {
   up = new Set<string>();
   del = new Set<string>();
+  /** What the next save is for (Tidy, a drawing, bringing back a version). */
+  keep: Keep | undefined;
   /** Ids in the save that is running right now (also worth keeping if the page closes mid-save). */
   sending = new Set<string>();
   /** The deletes in that save, with the revision this tab last saw of each (they are part of the browser's copy until answered). */
@@ -309,6 +313,8 @@ export class BoardSync {
   private async run(): Promise<void> {
     const up = this.up;
     const del = this.del;
+    const keep = this.keep;
+    this.keep = undefined;
     if (!up.size && !del.size) return;
     this.up = new Set();
     this.del = new Set();
@@ -325,8 +331,9 @@ export class BoardSync {
     const parts = chunked(ids, CHUNK).map((c) => ({ ids: c, deletes: [] as string[] }));
     chunked(deletes, CHUNK).forEach((d, n) => (parts[n] ? (parts[n]!.deletes = d) : parts.push({ ids: [], deletes: d })));
     for (let n = 0; n < parts.length; n++) {
-      const failed = await this.sendPart(parts[n]!.ids, parts[n]!.deletes, byId);
+      const failed = await this.sendPart(parts[n]!.ids, parts[n]!.deletes, byId, n ? undefined : keep);
       if (failed) {
+        if (!n) this.keep ??= keep;
         // keep this and every later part for the next try
         this.sending = new Set();
         this.sendingDel = new Map();
@@ -346,13 +353,13 @@ export class BoardSync {
   }
 
   /** One request's worth. Returns an error when the whole part must be retried later. */
-  private async sendPart(idsIn: string[], deletes: string[], byId: Map<string, BoardItem>): Promise<SendError | undefined> {
+  private async sendPart(idsIn: string[], deletes: string[], byId: Map<string, BoardItem>, keep?: Keep): Promise<SendError | undefined> {
     let ids = idsIn;
     for (let attempt = 0; attempt < 4; attempt++) {
       const sent = new Map(ids.map((id) => [id, byId.get(id)!]));
       this.noteWhole(sent);
       try {
-        const res = await this.send(...this.payload(ids, sent, deletes));
+        const res = await this.send(...this.payload(ids, sent, deletes), ...(keep ? [keep] : []));
         this.confirm(sent, res, deletes);
         this.report(sent, res);
         return undefined;
@@ -367,7 +374,7 @@ export class BoardSync {
         }
         if (err.status && err.status >= 400 && err.status < 500 && ![401, 404, 408, 423, 429].includes(err.status)) {
           // one bad item must not block the others: send this part's items one by one
-          return this.oneByOne(sent, deletes);
+          return this.oneByOne(sent, deletes, keep);
         }
         return err;
       }
@@ -438,7 +445,7 @@ export class BoardSync {
     if (pairs.length) this.ev.conflict(pairs);
   }
 
-  private async oneByOne(sent: Map<string, BoardItem>, deletes: string[]): Promise<SendError | undefined> {
+  private async oneByOne(sent: Map<string, BoardItem>, deletes: string[], keep?: Keep): Promise<SendError | undefined> {
     const bad: { id: string; reason: string }[] = [];
     let first: SendError | undefined;
     const tries: [string[], string[]][] = [...sent.keys()].map((id) => [[id], []]);
@@ -447,7 +454,7 @@ export class BoardSync {
       try {
         const one = new Map(ids.map((id) => [id, sent.get(id)!]));
         this.noteWhole(one);
-        const res = await this.send(...this.payload(ids, sent, dels));
+        const res = await this.send(...this.payload(ids, sent, dels), ...(keep ? [keep] : [])); // (the server keeps one, not one each)
         this.confirm(one, res, dels);
         this.report(one, { ...res, rejected: [] });
         bad.push(...(res.rejected ?? []));

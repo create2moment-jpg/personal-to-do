@@ -194,3 +194,171 @@ test("the app's tab is closed with the server away: the window goes with it and 
   await expect.poll(() => stored(request, id), { timeout: 20_000 }).toBe("start Zqnotetab");
   await expect.poll(() => pads(request), { timeout: 20_000 }).toContain("Zqpadtab");
 });
+
+/** A change arrives from elsewhere: the box must take it with the caret still beside its words. */
+const addAbove = async (request: APIRequestContext, id: string) => {
+  const n = (await (await request.get(`/api/notes/${id}`)).json()) as { rev: number; body: string };
+  expect((await request.patch(`/api/notes/${id}`, { data: { body: `added above\n${n.body}`, base_rev: n.rev } })).ok()).toBeTruthy();
+};
+
+test("note: the caret stays beside its words, and a letter being composed is not written elsewhere", async ({ page, request }) => {
+  const id = await newNote(request, "Caret note", "first\nlast");
+  await page.goto(`/#/notes/${id}`);
+  await expect(page.getByRole("textbox", { name: "Note text" })).toContainText("last");
+  const small = await openSmall(page, () => page.getByRole("button", { name: "Open in a small window" }).click());
+  const text = small.getByRole("textbox");
+  await text.press("Control+End");
+  await addAbove(request, id);
+  await expect(text).toHaveValue("added above\nfirst\nlast", { timeout: 15_000 });
+  await text.pressSequentially("!");
+  await expect.poll(() => stored(request, id)).toBe("added above\nfirst\nlast!");
+
+  // a dead key is open while another change arrives
+  const cdp = await small.context().newCDPSession(small);
+  await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+  await expect.poll(() => stored(request, id)).toBe("added above\nfirst\nlast!´");
+  await addAbove(request, id);
+  await small.waitForTimeout(7000); // the window has looked again by now
+  await expect(text).toHaveValue("added above\nfirst\nlast!´");
+  await cdp.send("Input.insertText", { text: "é" });
+  await expect(text).toHaveValue("added above\nfirst\nlast!é"); // where it was typed
+  await expect(small.locator(".small-note")).toContainText("choose what to do"); // and nothing written over the other change
+  expect(await stored(request, id)).toBe("added above\nadded above\nfirst\nlast!´");
+
+  // not opened while the app shows that conflict
+  await small.getByRole("button", { name: "Back to the app" }).click();
+  await expect(page.locator(".note-banner.conflict")).toBeVisible();
+  await page.getByRole("button", { name: "Open in a small window" }).click();
+  await expect(page.getByText("Not opened in the small window")).toBeVisible();
+  expect(page.context().pages()).toHaveLength(1);
+});
+
+test("Scratchpad: the caret stays beside its words in both boxes, and a composed letter keeps the other text", async ({ page }) => {
+  await page.goto("/#/today");
+  await expect(page.locator(".rail-label, nav").first()).toBeVisible();
+  await page.keyboard.press("Alt+p");
+  const panel = page.locator(".scratch-panel");
+  await panel.getByRole("button", { name: "New pad" }).click();
+  await panel.locator("textarea").fill("first\nlast");
+  const small = await openSmall(page, () => panel.getByRole("button", { name: "Open in a small window" }).click());
+  const text = small.getByRole("textbox");
+  await expect(text).toHaveValue("first\nlast");
+  await text.press("Control+End");
+  await page.keyboard.press("Alt+p");
+  const main = panel.locator("textarea");
+  await main.press("Control+Home");
+  await main.pressSequentially("above\n");
+  await expect(text).toHaveValue("above\nfirst\nlast");
+  await text.pressSequentially("!"); // the caret was at the end and still is
+  await expect(main).toHaveValue("above\nfirst\nlast!");
+
+  // composing in the small window while the app's box changes the pad
+  const cdp = await small.context().newCDPSession(small);
+  await cdp.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+  await main.evaluate((el: HTMLTextAreaElement) => {
+    el.setSelectionRange(0, 0);
+    el.setRangeText("top\n");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(text).toHaveValue("above\nfirst\nlast!´"); // left alone until the letter is in
+  await cdp.send("Input.insertText", { text: "é" });
+  await expect(text).toHaveValue("top\nabove\nfirst\nlast!é");
+  await expect(main).toHaveValue("top\nabove\nfirst\nlast!é");
+
+  // and the app's own box, with the change coming from the small window
+  const app = await page.context().newCDPSession(page);
+  await main.press("Control+End");
+  await app.send("Input.imeSetComposition", { text: "´", selectionStart: 1, selectionEnd: 1 });
+  await text.evaluate((el: HTMLTextAreaElement) => {
+    el.setSelectionRange(0, 0);
+    el.setRangeText("head\n");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await expect(main).toHaveValue("top\nabove\nfirst\nlast!é´");
+  await app.send("Input.insertText", { text: "à" });
+  await expect(main).toHaveValue("head\ntop\nabove\nfirst\nlast!éà");
+  await expect(text).toHaveValue("head\ntop\nabove\nfirst\nlast!éà");
+});
+
+/** The app's tab as a browser treats one hidden for minutes: its timers run once a minute. The small window's do not. */
+const slowTimers = (page: Page) =>
+  page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    const every = window.setInterval.bind(window);
+    (window as unknown as { __shown: () => void }).__shown = () => (window.setTimeout = real as typeof window.setTimeout);
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...a: unknown[]) => real(f, Math.max(60_000, ms ?? 0), ...a)) as typeof window.setTimeout;
+    window.setInterval = ((f: TimerHandler, ms?: number, ...a: unknown[]) => every(f, Math.max(60_000, ms ?? 0), ...a)) as typeof window.setInterval;
+  });
+
+test("hidden app tab: a locked note and the Scratchpad are saved without its timers, and unlocking elsewhere is noticed", async ({ page, request }) => {
+  test.setTimeout(120_000);
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  const id = await newNote(request, "Hidden locked", "Zqhid");
+  expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBeTruthy();
+  await page.goto(`/#/notes/${id}`);
+  await expect(page.getByRole("textbox", { name: "Note text" })).toContainText("Zqhid");
+  const small = await openSmall(page, () => page.getByRole("button", { name: "Open in a small window" }).click());
+  await expect(small.getByRole("textbox")).toHaveValue("Zqhid");
+  await slowTimers(page);
+  await small.getByRole("textbox").press("Control+End");
+  await small.getByRole("textbox").pressSequentially(" one");
+  await expect.poll(() => stored(request, id), { timeout: 8000 }).toBe("Zqhid one");
+
+  // the lock closes just after a letter, and is opened again in another tab: the window notices and saves
+  await request.post("/api/lock/lock");
+  await small.getByRole("textbox").pressSequentially(" two");
+  await expect(small.getByRole("region", { name: "Note" })).toContainText("leave the app open", { timeout: 20_000 });
+  // closing the app's tab now asks
+  const asked: string[] = [];
+  page.on("dialog", (d) => (asked.push(d.type()), void d.dismiss()));
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toContain("beforeunload");
+  await request.post("/api/lock/unlock", { data: { password: PASSWORD } });
+  await expect.poll(() => stored(request, id), { timeout: 20_000 }).toBe("Zqhid one two");
+  await expect(small.getByRole("textbox")).toHaveValue("Zqhid one two", { timeout: 20_000 });
+
+  // the same with the small window closed while the lock is closed: said in the app, saved once unlocked
+  await request.post("/api/lock/lock");
+  await small.getByRole("textbox").pressSequentially(" three");
+  await expect(small.getByRole("region", { name: "Note" })).toContainText("locked", { timeout: 20_000 });
+  await small.close({ runBeforeUnload: true });
+  await page.evaluate(() => (window as unknown as { __shown: () => void }).__shown()); // the person looks at the app again
+  await expect(page.getByText("is not saved yet")).toBeVisible();
+  asked.length = 0;
+  await page.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toContain("beforeunload");
+  // the app asked for the password when the save was refused: given there, the text is saved
+  const ask = page.getByRole("dialog", { name: "Unlock" });
+  await ask.locator("input").first().fill(PASSWORD);
+  await ask.getByRole("button", { name: "Unlock" }).click();
+  await expect.poll(() => stored(request, id), { timeout: 10_000 }).toBe("Zqhid one two three");
+  await expect(page.getByText("is not saved yet")).toHaveCount(0);
+});
+
+test("hidden app tab: the Scratchpad typed in the small window reaches the server", async ({ page, request }) => {
+  await page.goto("/#/today");
+  await expect(page.locator(".rail-label, nav").first()).toBeVisible();
+  const small = await openSmall(page, () => page.locator("body").press("Alt+Shift+W"));
+  await slowTimers(page);
+  await small.getByRole("textbox").press("Control+End");
+  await small.getByRole("textbox").pressSequentially(" Zqhiddenpad");
+  await expect.poll(() => pads(request), { timeout: 8000 }).toContain("Zqhiddenpad");
+});
+
+test("the browser page crashes while typing and the note is opened at once: the text comes back", async ({ context, request }) => {
+  const id = await newNote(request, "Crash note", "kept");
+  const first = await context.newPage();
+  await first.goto(`/#/notes/${id}`);
+  await first.getByRole("textbox", { name: "Note text" }).click();
+  await first.keyboard.press("Control+End");
+  await first.route(`**/api/notes/${id}`, (r) => (r.request().method() === "GET" ? r.continue() : r.abort()));
+  await first.keyboard.type(" Zqcrash");
+  await first.waitForTimeout(800);
+  const cdp = await context.newCDPSession(first);
+  void cdp.send("Page.crash").catch(() => undefined);
+  const next = await context.newPage();
+  await next.goto(`/#/notes/${id}`);
+  await expect.poll(() => stored(request, id), { timeout: 20_000 }).toBe("kept Zqcrash");
+  await expect(next.getByRole("textbox", { name: "Note text" })).toContainText("Zqcrash", { timeout: 15_000 });
+});

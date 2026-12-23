@@ -75,7 +75,37 @@ def update(person_id: str, body: PersonPatch, c: ContainerDep) -> None:
     c.people.update(person_id, body.role, body.talking_points, body.name, base)
 
 
-@router.post("/{person_id}/prep-note")
-def prep(person_id: str, c: ContainerDep) -> dict[str, str]:
-    n = c.people.prep_note(person_id)
-    return {"id": n.id, "title": n.title}
+class PrepTarget(BaseModel):
+    note_id: str | None
+
+
+class PreparedOut(BaseModel):
+    id: str
+    title: str
+    added: bool  # something was added to a note that was there
+    rev: int
+    undo: int | None  # the version with the text before
+
+
+class PrepUndo(BaseModel):
+    note_id: str = Field(max_length=64)
+    rev: int
+    version: int = Field(ge=1)
+
+
+@router.get("/{person_id}/prep-note", response_model=PrepTarget)
+def prep_target(person_id: str, c: ContainerDep) -> PrepTarget:
+    return PrepTarget(note_id=c.people.prep_target(person_id))
+
+
+@router.post("/{person_id}/prep-note", response_model=PreparedOut)
+def prep(person_id: str, c: ContainerDep) -> PreparedOut:
+    out = c.people.prepare(person_id)
+    return PreparedOut(
+        id=out.note.id, title=out.note.title, added=out.added, rev=out.note.rev, undo=out.undo
+    )
+
+
+@router.post("/{person_id}/prep-note/undo")
+def prep_undo(person_id: str, body: PrepUndo, c: ContainerDep) -> dict[str, int]:
+    return {"rev": c.people.undo_prep(body.note_id, body.rev, body.version)}

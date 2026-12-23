@@ -1,12 +1,14 @@
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { lastShape, shapeSize } from "../../lib/boardShapes";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { copyItems } from "../../lib/boardCopy";
 import { fitArrows } from "../../lib/boardFit";
 import { group, ungroup } from "../../lib/boardGroups";
 import { applyStep } from "../../lib/boardHistory";
+import type { Keep } from "../../lib/boardVersions";
 import { focusable } from "../../lib/boardKeys";
 import type { CellMove } from "../boardTable";
 import type { WithConflicts } from "./useBoardConflicts";
@@ -155,7 +157,7 @@ export function useBoardEditing(board: WithConflicts) {
     setOpenComment(null);
     setFinder(null);
   };
-  const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
+  const arrange = (pos: { id: string; x: number; y: number }[], keep?: Keep) => pos.length && commit(place(items, pos), { keep });
   /** With smart drawing on, an arrow that is new here is fitted from the start. */
   const fitNew = (next: BoardItem[]) => {
     if (!smart) return next;
@@ -205,7 +207,7 @@ export function useBoardEditing(board: WithConflicts) {
     commit(next);
     announce("Group taken apart.");
   };
-  const mindLayout = (id: string) => arrange(mindMapLayout(items, id));
+  const mindLayout = (id: string) => arrange(mindMapLayout(items, id), "tidy");
   const insertKanban = () => {
     const r = stage.current!.getBoundingClientRect();
     const cols = newKanban(toWorld(r.left + r.width / 2, r.top + r.height / 2), itemsRef.current);
@@ -248,7 +250,7 @@ export function useBoardEditing(board: WithConflicts) {
 
   const topZ = () => Math.max(0, ...items.map((i) => i.z)) + 1;
   const add = (kind: Exclude<BoardItem["kind"], "connector" | "drawing" | "image" | "comment">, at: { x: number; y: number }, extra: Partial<BoardItem> = {}) => {
-    const [w, h] = DEFAULT_SIZE[kind];
+    const [w, h] = kind === "shape" ? shapeSize(lastShape()) : DEFAULT_SIZE[kind];
     const item: BoardItem = {
       id: newId(),
       kind,
@@ -259,7 +261,7 @@ export function useBoardEditing(board: WithConflicts) {
       z: kind === "frame" ? Math.min(0, ...items.map((i) => i.z)) - 1 : topZ(),
       text: kind === "frame" ? "Frame" : kind === "table" ? "\t\t\n\t\t\n\t\t" : "",
       color: kind === "sticky" ? "yellow" : kind === "shape" ? "white" : kind === "frame" || kind === "table" ? "gray" : null,
-      style: kind === "shape" ? { shape: "rect" } : kind === "table" ? { header: true } : {},
+      style: kind === "shape" ? { shape: lastShape() } : kind === "table" ? { header: true } : {},
       ref_type: null,
       ref_id: null,
       from_id: null,
