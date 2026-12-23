@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the full export with a lock set up
+
+- **The JSON export of everything** failed as soon as a password for locked notes and boards was set. Locked things are in it
+  encrypted, with the lock's keys (encrypted too, as in a backup).
+
 ### Added: a lock also encrypts the pictures
 
 - **Locking a note or board encrypts its pictures too,** those of older versions and the trash included. With the lock open they show as

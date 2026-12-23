@@ -84,6 +84,10 @@ class LockedPictures:
         return self._hidden(self._locks.key(), p) + ".png"
 
     # ------------------------------------------------------------------------------ reading
+    def is_open(self, p: Picture) -> bool:
+        """It is there for anyone (nothing is read)."""
+        return self._stores[p.folder].exists(p.path)
+
     def read(self, p: Picture) -> tuple[bytes, bool]:
         """The picture, and whether it is a locked one (423 when the lock is closed)."""
         store = self._stores[p.folder]

@@ -17,11 +17,11 @@ from fastapi.testclient import TestClient
 from ppos.application import pictures as moving
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container, build_container
-from ppos.domain.boards import BoardItem
+from ppos.domain.boards import MAX_STYLE, SEALED_STYLE, BoardItem
 from ppos.domain.book import NodeKind
 from ppos.domain.pictures import SEALED_PICTURE, Picture, pack, unpack
 from ppos.infrastructure import backup, document_store
-from ppos.infrastructure.backup import create_backup, restore_backup
+from ppos.infrastructure.backup import create_backup, export_json, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import DocumentStore
@@ -158,6 +158,80 @@ def test_locking_a_board_encrypts_pictures_and_their_names(container: Container)
     assert [i.style for i in c.boards.get(board).items] == [{}, {}, {}]
 
 
+WORDS = {
+    "drawName": "Layoffs",
+    "drawSrc": "flow: Budget -> Layoffs " * 200,
+    "notes": "Quiet! " * 500,
+}
+
+
+def readable(settings: Settings, export: Path) -> list[str]:
+    raw = b"".join(p.read_bytes() for p in settings.db_path.parent.iterdir())
+    raw += export.read_bytes()
+    secret = [*(w.strip()[:20] for w in WORDS.values()), "Payroll", name_of(png(1))[:64]]
+    return [w for w in secret if w.encode() in raw]
+
+
+def test_a_picture_a_drawing_and_speaker_notes_on_one_locked_board(
+    container: Container, tmp_path: Path
+) -> None:
+    c, s = container, container.settings
+    assert "picture" not in SEALED_STYLE  # its label is that of the hidden name
+    # the picture has words too, and as much of a style as fits: its name is hidden all the same
+    full = {"alt": "a" * (MAX_STYLE - 20)}
+    box = {"x": 0, "y": 0, "w": 9, "h": 9}
+    items = [
+        {"id": "p", "kind": "image", "text": name_of(png(1)), "style": full | WORDS, **box},
+        {"id": "f", "kind": "frame", "text": "Payroll", "style": WORDS, **box},
+    ]
+    board = c.boards.create(title="B").id
+    c.boards.save_image(board, png(1))
+    c.boards.apply_changes(board, items, [])
+    before = {i.id: (i.text, i.style) for i in c.boards.get(board).items}
+    export = export_json(s, tmp_path / "export.json")
+    assert "Layoffs" in export.read_text()
+
+    def same(b: str = board) -> bool:
+        return {i.id: (i.text, i.style) for i in c.boards.get(b).items} == before
+
+    c.locks.setup(PW)
+    c.boards.lock(board)
+    export_json(s, export)
+    assert same() and readable(s, export) == [] and trace(s, png(1)) == []
+
+    c.boards.apply_changes(board, [{"id": "p", "x": 5}, {"id": "f", "x": 5}], [])
+    assert same() and readable(s, export) == []
+    conn = connect(s.db_path)  # as an older version left it: only the picture's name in the open
+    conn.execute("UPDATE board_items SET text = ? WHERE id = 'p'", (name_of(png(1)),))
+    conn.execute("UPDATE board_items SET style = json_remove(style, '$.sealed_picture')")
+    conn.close()
+    c.pictures.everything()
+    export_json(s, export)
+    assert same() and readable(s, export) == []
+
+    c.locks.change_password("another horse", current=PW)
+    c.locks.lock()
+    c.locks.unlock("another horse")
+    assert same() and c.boards.image(name_of(png(1)))[0] == png(1)
+
+    # copied to an open board by the editor, which sends what it shows
+    other = c.boards.create(title="Copy").id
+    shown = c.boards.get(board).items
+    c.boards.apply_changes(
+        other, [{"id": i.id + "2", "kind": i.kind, "text": i.text, "style": i.style, **box}
+                for i in shown], []
+    )  # fmt: skip
+    assert c.pictures.still_open(board_id=board) == 1
+    copied = c.boards.get(other).items
+    assert {i.id[0]: (i.text, i.style) for i in copied} == before
+    assert SEALED_PICTURE not in str([i.style for i in copied])
+
+    c.boards.remove_lock(board)
+    assert same() and files(s, "boards") == ({name_of(png(1))}, 0)
+    c.locks.lock()
+    assert same()  # nothing on it needs the lock any more
+
+
 def test_what_something_open_uses_stays_open_until_the_last_use_goes(
     settings: Settings, clock: FixedClock
 ) -> None:
@@ -247,7 +321,9 @@ def test_a_new_password_a_backup_and_a_restore_keep_the_pictures(
 
 
 # ----------------------------------------------------------------------------- the browser
-def test_locked_pictures_are_not_kept_by_the_browser(settings: Settings, clock: FixedClock) -> None:
+def test_locked_pictures_are_not_kept_by_the_browser(
+    settings: Settings, clock: FixedClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
     app = create_app(settings, clock)
     who = {"Authorization": f"Bearer {app.state.api_token}"}
     with TestClient(app, base_url="http://127.0.0.1", headers=who) as client:
@@ -259,6 +335,9 @@ def test_locked_pictures_are_not_kept_by_the_browser(settings: Settings, clock: 
         assert r.headers["cache-control"] == "private, no-cache"
         again = client.get(url, headers={"If-None-Match": r.headers["etag"]})
         assert again.status_code == 304 and not again.content
+        with monkeypatch.context() as m:  # nothing is read for that
+            m.setattr(DocumentStore, "read", lambda *a: pytest.fail("read"))
+            assert client.get(url, headers={"If-None-Match": r.headers["etag"]}).status_code == 304
 
         client.post("/api/lock/setup", json={"password": PW})
         locked = client.post(f"/api/notes/{n}/lock")
@@ -274,7 +353,8 @@ def test_locked_pictures_are_not_kept_by_the_browser(settings: Settings, clock: 
         assert r.status_code == 200 and r.content == png(2)
         assert r.headers["cache-control"] == "no-store" and "etag" not in r.headers
         client.post("/api/lock/lock")
-        assert client.get(only, headers={"If-None-Match": etag}).status_code == 423
+        r = client.get(only, headers={"If-None-Match": etag})
+        assert r.status_code == 423 and r.headers["cache-control"] == "no-store"
         finish()
 
 

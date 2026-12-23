@@ -18,6 +18,7 @@ from ppos.application.note_content import (
 )
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
+from ppos.domain.pictures import FOLDERS, Picture
 from ppos_api.deps import ContainerDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
@@ -130,7 +131,7 @@ async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]
 @router.get("/api/notes/files/{name}")
 def note_file(name: str, request: Request, c: ContainerDep) -> Response:
     """A picture in a note (content-addressed, served as an image only)."""
-    return picture(request, name, *c.notes.attachment(name))
+    return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 
 @router.get("/api/notes/trash")

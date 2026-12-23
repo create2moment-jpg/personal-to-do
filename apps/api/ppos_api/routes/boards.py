@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 from ppos.application.boards import BoardConflictError
 from ppos.domain import miro_import
 from ppos.domain.boards import TEMPLATES, Board
+from ppos.domain.pictures import on_board
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
 from ppos_api.pictures import forget_cached_pictures, picture
@@ -94,7 +95,7 @@ def create(body: BoardIn, c: ContainerDep) -> BoardOut:
 @router.get("/files/{name}")
 def board_image(name: str, request: Request, c: ContainerDep) -> Response:
     """An image placed on a board (content-addressed, served as an image only)."""
-    return picture(request, name, *c.boards.image(name))
+    return picture(request, c, on_board(name), c.boards.image)
 
 
 @router.get("/{board_id}")

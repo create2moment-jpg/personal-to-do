@@ -8,6 +8,7 @@ restore verifies before touching anything.
 
 from __future__ import annotations
 
+import base64
 import errno
 import filecmp
 import hashlib
@@ -1683,6 +1684,13 @@ def export_tables(conn: sqlite3.Connection) -> list[str]:
     ]  # fmt: skip
 
 
+def _base64(value: object) -> dict[str, str]:
+    """Bytes, which JSON does not have: the lock's keys, themselves encrypted with the password."""
+    if not isinstance(value, bytes):
+        raise TypeError(f"cannot export {type(value).__name__}")
+    return {"base64": base64.b64encode(value).decode("ascii")}
+
+
 def export_json(settings: Settings, dest: Path | None = None) -> Path:
     """Portable, human-readable export of all your data (format 2).
 
@@ -1710,6 +1718,7 @@ def export_json(settings: Settings, dest: Path | None = None) -> Path:
     finally:
         conn.close()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    text = json.dumps(payload, indent=2, ensure_ascii=False, default=_base64)
+    dest.write_text(text, encoding="utf-8")
     dest.chmod(0o600)
     return dest
