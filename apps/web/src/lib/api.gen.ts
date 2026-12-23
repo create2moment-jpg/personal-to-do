@@ -183,10 +183,28 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardVersionOut {
+  number: number;
+  made_at: string;
+  reason: string;
+  name: string;
+  changes: string;
+  items: number;
+}
+
+export interface BoardVersionSpaceOut {
+  count: number;
+  bytes: number;
+  old_count: number;
+  old_bytes: number;
+  old_locked: number;
+}
+
 export interface BoardsChangesIn {
   upserts?: (Record<string, unknown>)[];
   deletes?: string[];
   delete_bases?: Record<string, string>;
+  keep?: "tidy" | "draw" | "restore" | null;
 }
 
 export interface BookIn {
@@ -1628,6 +1646,10 @@ export interface RemovableMeetingOut {
   keeps_notes: boolean;
 }
 
+export interface RemoveVersionsIn {
+  before: string;
+}
+
 export interface ResetIn {
   code: string;
   answers: string[];
@@ -2371,6 +2393,10 @@ export interface ValidationError {
   type: string;
   input: unknown;
   ctx: Record<string, unknown>;
+}
+
+export interface VersionName {
+  name: string;
 }
 
 export interface VersionOut {

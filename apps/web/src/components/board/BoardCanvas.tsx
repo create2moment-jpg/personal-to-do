@@ -27,6 +27,7 @@ import { useBoardKeyboard } from "./useBoardKeyboard";
 import { useBoardSaving } from "./useBoardSaving";
 import { useBoardState } from "./useBoardState";
 import { useBoardView } from "./useBoardView";
+import { VersionsMode } from "./versions/VersionsMode";
 
 /** One board's canvas. The parts live next to this file: state, view, saving, conflicts, editing, gestures, keyboard and drawing. */
 export function BoardCanvas({ boardId }: { boardId: string }) {
@@ -122,6 +123,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
       <TurnIntoDialog board={loaded} />
       <BoardMindMap board={loaded} />
       <BoardMenu board={loaded} />
+      {board.versionsOpen && <VersionsMode board={loaded} />}
       {cardPicker && (
         <CardPicker
           onClose={() => setCardPicker(false)}

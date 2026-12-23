@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from ppos.application.boards import BoardConflictError
 from ppos.domain import miro_import
+from ppos.domain.board_versions import BoardVersion
 from ppos.domain.boards import TEMPLATES, Board
 from ppos.domain.pictures import on_board
 from ppos.shared.errors import ValidationError
@@ -82,6 +83,89 @@ def purge_deleted_boards(body: PurgeIn, c: ContainerDep) -> dict[str, list[str]]
     return {"purged": purged, "skipped": skipped}
 
 
+# ----------------------------------------------------------------- earlier versions (B-158)
+class BoardVersionOut(BaseModel):
+    number: int
+    made_at: datetime
+    reason: str
+    name: str
+    changes: str  # what is different from the version before, in words
+    items: int
+
+
+def _version(v: BoardVersion) -> BoardVersionOut:
+    return BoardVersionOut(**{k: getattr(v, k) for k in BoardVersionOut.model_fields})
+
+
+class VersionName(BaseModel):
+    name: str = Field(max_length=200)
+
+
+class BoardVersionSpaceOut(BaseModel):
+    count: int
+    bytes: int
+    old_count: int  # without a name and older than asked
+    old_bytes: int
+    old_locked: int  # more of them, on locked boards while the lock is closed
+
+
+class RemoveVersionsIn(BaseModel):
+    before: AwareDatetime
+
+
+@router.get("/versions", response_model=BoardVersionSpaceOut)
+def version_space(c: ContainerDep, before: AwareDatetime | None = None) -> BoardVersionSpaceOut:
+    """How much the earlier versions of all boards hold."""
+    return BoardVersionSpaceOut(**asdict(c.boards.versions.space(before)))
+
+
+@router.post("/versions/remove")
+def remove_versions(body: RemoveVersionsIn, c: ContainerDep) -> dict[str, int]:
+    """Remove the versions without a name made before a moment. Nothing else ever does."""
+    return {"removed": c.boards.versions.remove_unnamed(body.before)}
+
+
+@router.get("/{board_id}/versions", response_model=list[BoardVersionOut])
+def versions(board_id: str, c: ContainerDep) -> list[BoardVersionOut]:
+    """Newest first."""
+    return [_version(v) for v in c.boards.versions.all(board_id)]
+
+
+@router.post(
+    "/{board_id}/versions", response_model=BoardVersionOut, status_code=status.HTTP_201_CREATED
+)
+def keep_version(board_id: str, body: VersionName, c: ContainerDep) -> BoardVersionOut:
+    return _version(c.boards.versions.keep(board_id, body.name))
+
+
+@router.get("/{board_id}/versions/{number}")
+def get_version(board_id: str, number: int, c: ContainerDep) -> dict[str, Any]:
+    """Everything that was on the board, to look at."""
+    v = c.boards.versions.get(board_id, number)
+    return {
+        "version": _version(v.version).model_dump(mode="json"),
+        "items": v.items,
+        "refs": v.refs,
+    }
+
+
+@router.patch("/{board_id}/versions/{number}", response_model=BoardVersionOut)
+def rename_version(
+    board_id: str, number: int, body: VersionName, c: ContainerDep
+) -> BoardVersionOut:
+    return _version(c.boards.versions.rename(board_id, number, body.name))
+
+
+@router.post(
+    "/{board_id}/versions/{number}/open",
+    response_model=BoardOut,
+    status_code=status.HTTP_201_CREATED,
+)
+def open_version(board_id: str, number: int, c: ContainerDep) -> BoardOut:
+    """A new board with what is in this version (locked if the board is)."""
+    return _board(c.boards.versions.open_as_board(board_id, number))
+
+
 class BoardIn(BaseModel):
     title: str = Field(default="", max_length=200)
     template: str = "blank"
@@ -135,6 +219,8 @@ class ChangesIn(BaseModel):
     deletes: list[str] = Field(default_factory=list, max_length=2000)
     # id -> the revision the editor last saw: an item saved after that is kept, not deleted
     delete_bases: dict[str, str] = Field(default_factory=dict, max_length=2000)
+    # what this save is for: the board as it was before is kept as a version
+    keep: Literal["tidy", "draw", "restore"] | None = None
 
 
 @router.post("/{board_id}/changes")
@@ -151,6 +237,7 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
             body.deletes,
             # sent at all (even empty): a current client, whose deletes are all guarded
             body.delete_bases if "delete_bases" in body.model_fields_set else None,
+            body.keep,
         )
     except BoardConflictError as exc:
         return JSONResponse(

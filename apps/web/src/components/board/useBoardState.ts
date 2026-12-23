@@ -59,6 +59,8 @@ export function useBoardState(boardId: string) {
   const held = useRef(new Set<() => boolean>()).current;
   const [penColor, setPenColor] = useState("#3b3b45");
   const imageInput = useRef<HTMLInputElement>(null);
+  /** The earlier versions are looked at, over the board: its keys and gestures rest. */
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const [saveState, setSaveStateRaw] = useState<SaveStatus>("saved");
   const saveStateRef = useRef<SaveStatus>("saved");
   const setSaveState = (s: SaveStatus) => {
@@ -138,7 +140,7 @@ export function useBoardState(boardId: string) {
     imageInput, saveState, saveStateRef, setSaveState, live, announce, boardToasts, say, restoreRef, commitRef, pendingGone, confirmGoneRef, keepBothRef,
     goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, kbdEdit, stage, space, roomKey, roomReady, setRoomKey, history, staleEdit, dragStart, itemsRef, clipboard, setClip,
     openComment, setOpenComment, commentsPanel, setCommentsPanel, showResolved, setShowResolved, voting, setVoting, resultsOpen, setResultsOpen,
-    votingRef, resultsRef,
+    votingRef, resultsRef, versionsOpen, setVersionsOpen,
   };
 }
 export type BoardState = ReturnType<typeof useBoardState>;

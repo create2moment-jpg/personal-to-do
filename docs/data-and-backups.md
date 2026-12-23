@@ -126,6 +126,7 @@ next use of the app.
   what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
+- **Earlier versions** of a board you lock are encrypted with it, with their names and what changed in words, those from before too.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
   present title stays readable. For what you locked with an earlier version, the history is done in the same clean-up as above, and the
   versions at the next unlock. A backup made between the two can still have the old titles of versions.
@@ -179,6 +180,8 @@ included automatically. Only derived data is left out and listed under
 `excluded`: the full-text index and search-by-meaning vectors, both rebuilt by
 the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
+
+Earlier versions of boards (`board_versions`) are compressed: `content` is base64 of zlib-compressed JSON, the list of items.
 
 Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
 try passwords for as long as they like, so treat it like a backup and use a strong lock password.

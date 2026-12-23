@@ -46,6 +46,7 @@ from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
 from ppos.infrastructure.search_similar import TitleWords, similar_match
 from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
+from ppos.infrastructure.sqlite_board_versions import SqliteBoardVersionRepository
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
 from ppos.infrastructure.sqlite_career import SqliteCareerRepository
@@ -1325,6 +1326,7 @@ class SqliteUnitOfWork:
         self.embeddings = SqliteEmbeddingStore(conn)
         self.workflows = SqliteWorkflowRunRepository(conn)
         self.boards = SqliteBoardRepository(conn, self.pictures.opened)
+        self.board_versions = SqliteBoardVersionRepository(conn, self.pictures.opened)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
         self.scratch = SqliteScratchRepository(conn)

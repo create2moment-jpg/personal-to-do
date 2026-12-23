@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: earlier versions of a board
+
+- **More → Earlier versions** (also in Ctrl+K) lists how a board was, with the time and what changed in words. Pick one to look at it on the
+  canvas; nothing can be changed there. **Bring back** makes the board like it again, as one step you can undo, and other windows follow.
+  **Open as a new board** leaves this one alone.
+- One is kept by itself before the first change after half an hour or more, after two hours of work without a pause, and before a large
+  deletion, tidying, a drawing from words, a mind map from a note and bringing back a version; an imported board is kept as it came in.
+  You can keep the board as it is now under a name, and name a version afterwards.
+- Nothing is removed by itself. **Settings → Backup & Data** says how much they hold and removes old ones without a name when you ask.
+- On a locked board they are encrypted with it, names and those from before the lock too. Pictures that only a version has are kept.
+  Backups and `ppos export` have them; a board deleted for good takes them along.
+- Back up, then `ppos migrate up`. No board is changed.
+
 ### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
 
 - A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
