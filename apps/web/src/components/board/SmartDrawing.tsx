@@ -84,14 +84,15 @@ export function SmartChip({ board }: { board: LoadedBoard }) {
     Object.assign(el.style, { left: `${p.left}px`, top: `${p.top}px` });
   });
   if (!proposal) return null;
+  const asked = proposal.kind !== "suggestion";
   return (
     <div ref={chip} className="b-smart-chip" role="group" aria-label="Smart drawing" style={place(vp)} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       <span>{proposal.text}</span>
       <button className="btn sm primary" aria-keyshortcuts="Tab" title="Apply (Tab)" onClick={proposal.apply}>
         Apply <kbd aria-hidden>Tab</kbd>
       </button>
-      <button className="btn sm ghost" aria-keyshortcuts="Escape" title="Cancel (Esc)" onClick={proposal.dismiss}>
-        Cancel
+      <button className="btn sm ghost" aria-keyshortcuts="Escape" title={asked ? "Cancel (Esc)" : "No (Esc)"} onClick={proposal.dismiss}>
+        {asked ? "Cancel" : "No"}
       </button>
     </div>
   );
