@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
@@ -186,6 +187,39 @@ def board_summary(user_message: str) -> str:
     return json.dumps({"points": points})
 
 
+def _block(user_message: str, head: str) -> str:
+    m = re.search(rf"^{head}:\n<<<\n(.*?)\n?>>>$", user_message, re.DOTALL | re.MULTILINE)
+    return m.group(1).strip("\n") if m else ""
+
+
+def draw(user_message: str) -> str:
+    """A diagram for a wish. Words in the wish steer the tests: "stumble" (unreadable until asked
+    again), "nonsense" (never readable), "slowly" (answers late), "add X before Y"."""
+    wish, current = _block(user_message, "Wish"), _block(user_message, "Present diagram")
+    again = "Your last answer could not be read" in user_message
+    if "nonsense" in wish or ("stumble" in wish and not again):
+        return "I am sorry, I would rather talk about the weather."
+    if "slowly" in wish:
+        time.sleep(3)
+    add = re.search(r"add (.+?) before (.+)", wish, re.IGNORECASE)
+    if add and current:
+        new, old = add.group(1).strip(), add.group(2).strip().rstrip(".")
+        lines = [re.sub(rf"-> {re.escape(old)}\b", f"-> {new}", x) for x in current.splitlines()]
+        return "\n".join([*lines, f"{new} -> {old}"])
+    return f"```\nStart -> Check?\nCheck? -> {wish[:40]}: yes\nCheck? -> Stop: no\n```"
+
+
+def draw_suggest(user_message: str) -> str:
+    """Four proposals (one more than allowed); the second cannot be read."""
+    current = _block(user_message, "Diagram")
+    return (
+        f"=== Add a review step\n{current}\nDone -> Review\n"
+        "=== Broken\n-> ->\n"
+        f"=== Run it to the right\nLR\n{current}\n"
+        f"=== One too many\n{current}\nDone -> Party\n"
+    )
+
+
 def review_draft(user_message: str) -> str:
     """Cite the first items verbatim, plus one bullet that invents a number (kept, but flagged) and
     one that cites nothing (must be left out)."""
@@ -267,6 +301,10 @@ class Handler(BaseHTTPRequestHandler):
             answer = board_ideas(user)
         elif user.startswith("Summarise these sticky notes"):
             answer = board_summary(user)
+        elif user.startswith("Write a diagram in the text form"):
+            answer = draw(user)
+        elif user.startswith("Suggest up to three better versions"):
+            answer = draw_suggest(user)
         elif user.startswith("Plan my day"):
             answer = plan_answer(user)
         elif 'Allowed "kind" values' in user:

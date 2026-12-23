@@ -488,3 +488,5 @@ export interface NoteGraphData {
   nodes: { id: string; title: string; kind: string; ghost: boolean; degree: number }[];
   edges: { source: string; target: string }[];
 }
+export type TaskRef = Api.TaskRefOut;
+export type NoteLine = Api.NoteLineOut;

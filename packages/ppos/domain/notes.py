@@ -44,6 +44,9 @@ _MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
 PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
 
 
+_MD_TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
+
+
 def preview(text: str, title: str = "", limit: int = 240) -> str:
     """The first words of a note as plain text (``text`` may be only its beginning)."""
     text = text.removeprefix("\ufeff")
@@ -51,6 +54,7 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
         text = _FRONT_BLOCK.sub("", text, count=1)
     elif re.match(r"---\r?\n[A-Za-z_][\w-]*[ \t]*:", text):
         return ""  # front matter longer than what was read
+    text = _MD_TASK.sub("", text)  # the chip of a tied line is not words
     text = _MD_ESCAPED.sub(r"\1", words_of_start(text))
     text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     text = _MD_LINK.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))

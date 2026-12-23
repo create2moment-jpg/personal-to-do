@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import type { Transaction } from "@tiptap/pm/state";
-import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, Copy, CopyPlus, FileOutput, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight, ChevronsDownUp, ChevronsUpDown, Code, Copy, CopyPlus, FileOutput, Heading1, Heading2, Heading3, Info, List, ListChecks, ListOrdered, ListPlus, ListTodo, SquareArrowOutUpRight, SquareCheck, type LucideIcon, Quote, Trash2, Type } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -9,7 +9,10 @@ import { cx } from "../../lib/util";
 import { blockAround, chunks, droppedBy, duplicate, kindOf, move, remove, sameUnit, serializerOf, turnable, turnInto, type TurnKind, type Unit } from "./blockModel";
 import { hiddenSpans, nameOf } from "./blockNames";
 import { foldableAt, foldablesOf, flip, foldAll } from "./folding";
+import { lineAt } from "./makeTask";
 import type { TextAsk } from "./moveText";
+import { taskTieStorage } from "./taskTie";
+import { TextSelection } from "@tiptap/pm/state";
 import { offerTakeBack, offerUndo } from "./undoDelete";
 
 export const TURN: { kind: TurnKind; label: string; icon: LucideIcon }[] = [
@@ -42,6 +45,17 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onToNote, onUnit, 
   const whole = unit.kind === "item" ? blockAround(held.doc, unit, hidden) : null;
   const fold = !stale && !several && unit.kind === "block" ? foldableAt(editor.state, unit.from) : null;
   const others = stale ? [] : foldablesOf(editor.state).filter((f) => f.count && f.pos !== fold?.pos);
+  // the line this unit is (a paragraph, or the first paragraph of an item): a task can be made from it
+  const para = stale || several || !node ? null : node.type.name === "paragraph" ? unit.from : (node.type.name === "taskItem" || node.type.name === "listItem") && node.firstChild?.type.name === "paragraph" ? unit.from + 1 : null;
+  const line = para === null ? null : lineAt(editor.state, para + 1);
+  const ties = taskTieStorage(editor);
+  const tied = line?.tie ? ties?.refs.get(line.tie) : undefined;
+  const task = tied && !tied.deleted_at ? tied : null;
+  const make = (keep: boolean) => () => {
+    close();
+    editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, para! + 1)));
+    ties?.make?.(keep);
+  };
   const now = node && (unit.kind === "item" ? kindOf(held.doc.resolve(unit.from).parent) : kindOf(node));
 
   useLayoutEffect(() => {
@@ -153,6 +167,31 @@ export function BlockMenu({ editor, held, anchor, focusFirst, onToNote, onUnit, 
           <div className="nb-sep" role="separator" />
         </>
       ) : null}
+      {line && ties?.make && (
+        <>
+          {task && (
+            <>
+              <button type="button" role="menuitem" onClick={() => (close(), ties.open?.(task.task_id))}>
+                <SquareArrowOutUpRight aria-hidden="true" /> Open the task <kbd>Alt Enter</kbd>
+              </button>
+              <button type="button" role="menuitem" onClick={() => (close(), ties.toggle?.(task, task.status !== "done"))}>
+                <SquareCheck aria-hidden="true" /> {task.status === "done" ? "Reopen the task" : "Mark the task done"}
+              </button>
+            </>
+          )}
+          {!(line.tie && line.kind === "check") && line.text && (
+            <button type="button" role="menuitem" onClick={make(false)}>
+              <ListTodo aria-hidden="true" /> Make a task
+            </button>
+          )}
+          {line.kind === "plain" && !line.tie && line.text && (
+            <button type="button" role="menuitem" onClick={make(true)}>
+              <ListPlus aria-hidden="true" /> Make a task and keep it here
+            </button>
+          )}
+          <div className="nb-sep" role="separator" />
+        </>
+      )}
       {(fold || others.length > 0) && (
         <>
           {fold && (

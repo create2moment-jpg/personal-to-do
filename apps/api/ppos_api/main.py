@@ -49,6 +49,7 @@ from ppos_api.routes import (
     brainstorm,
     career,
     checklists,
+    diagram,
     documents,
     goals,
     habits,
@@ -266,6 +267,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(board_outcomes.router)
     app.include_router(brainstorm.router)
     app.include_router(boards.router)
+    app.include_router(diagram.router)
     app.include_router(people.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)

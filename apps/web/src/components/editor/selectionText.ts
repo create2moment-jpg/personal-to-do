@@ -1,4 +1,5 @@
 import type { EditorState } from "@tiptap/pm/state";
+import { TASK_HREF, TASK_LABEL } from "../../lib/taskLinks";
 
 /** Selected text as a person would read it out: no `==`, and [[links|like this]] as their words. */
 export function readable(text: string): string {
@@ -11,7 +12,13 @@ export function readable(text: string): string {
 /** What a task made from the selection is called, and the rest of the text for its description when it is longer than a title. */
 export function taskFrom(state: EditorState, noteTitle: string): { title: string; description: string } | null {
   const { from, to } = state.selection;
-  const text = readable(state.doc.textBetween(from, to, "\n", (n) => (n.type.name === "hardBreak" ? "\n" : " "))).trim();
+  const tr = state.tr;
+  const chips: [number, number][] = []; // the chips of tied lines are not words of the text
+  state.doc.nodesBetween(from, to, (n, pos) => {
+    if (n.isText && n.text === TASK_LABEL && n.marks.some((m) => m.type.name === "link" && TASK_HREF.test(String(m.attrs.href)))) chips.push([Math.max(pos, from), Math.min(pos + n.nodeSize, to)]);
+  });
+  for (const [a, b] of chips.reverse()) tr.delete(a, b);
+  const text = readable(tr.doc.textBetween(from, tr.mapping.map(to), "\n", (n) => (n.type.name === "hardBreak" ? "\n" : " "))).trim();
   const lines = text.split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (!lines.length) return null;
   const first = lines[0]!;

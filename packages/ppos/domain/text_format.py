@@ -81,6 +81,11 @@ def _code(text: str) -> list[tuple[int, int]]:
     return out
 
 
+def code_in(text: str) -> list[tuple[int, int]]:
+    """Where the code of a note is (fenced, indented and inline)."""
+    return _code(text) if re.search(r"`|~~~|^[ \t]", text, re.MULTILINE) else []
+
+
 def _tags(text: str) -> list[re.Match[str]]:
     """The formatting tags of a text, without those in code."""
     found = list(_TAG.finditer(text))
