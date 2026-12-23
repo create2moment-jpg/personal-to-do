@@ -27,6 +27,7 @@
 }
 /* a phone has no room for both side by side: zoom stands above the tools */
 @media (max-width: 700px) {
+  .b-smart-long { display: none; }
   .b-tools { max-width: calc(100% - 24px); }
   .b-zoom { bottom: calc(5.6rem + 50px); }
   .b-minimap { bottom: calc(5.6rem + 98px); }

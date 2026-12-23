@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import { addKanbanColumn, addMindNode, type BoardItem, bounds, commentAnchor, DEFAULT_SIZE, fitBox, formatTable, isBox, isPinned, isVotable, mindMapLayout, newId, newKanban, parseTable, PIN, place, resizedTable, snap, totalVotes, visibleBox, votesOf } from "../../lib/board";
 import { linkedCopy, newArrow, type Side } from "../../lib/boardArrows";
 import { copyItems } from "../../lib/boardCopy";
+import { fitArrows } from "../../lib/boardFit";
 import { group, ungroup } from "../../lib/boardGroups";
 import { applyStep } from "../../lib/boardHistory";
 import { focusable } from "../../lib/boardKeys";
@@ -14,7 +15,7 @@ import type { WithConflicts } from "./useBoardConflicts";
 export function useBoardEditing(board: WithConflicts) {
   const {
     boardId, ui, items, setTool, selRef, setSel, editing, setEditing, cell, cellRef, cellDraft, editDraft, commentDraft, flushDraftsRef, setCellBoth,
-    gridSnap, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
+    gridSnap, smart, announce, say, editingRef, openCommentRef, kbdEdit, stage, history, staleEdit, itemsRef, setOpenComment, setVoting, setResultsOpen, liveView,
     setFinder, screen, setVp, centerOn, toWorld, kbdItem, focusItem, sync, commit, update,
   } = board;
   /** Delete what is selected, except pinned items (unpin them first). */
@@ -154,11 +155,17 @@ export function useBoardEditing(board: WithConflicts) {
     setFinder(null);
   };
   const arrange = (pos: { id: string; x: number; y: number }[]) => pos.length && commit(place(items, pos));
+  /** With smart drawing on, an arrow that is new here is fitted from the start. */
+  const fitNew = (next: BoardItem[]) => {
+    if (!smart) return next;
+    const had = new Set(itemsRef.current.map((i) => i.id));
+    return fitArrows(next, new Set(next.filter((i) => i.kind === "connector" && !had.has(i.id)).map((i) => i.id))) ?? next;
+  };
   /** Mind map: add a child or sibling of a sticky or shape, lay the tree out again; one undo step. */
   const mindAdd = (id: string, mode: "child" | "sibling") => {
     const r = addMindNode(itemsRef.current, id, mode);
     if (!r) return false;
-    commit(r.items);
+    commit(fitNew(r.items));
     setSel(new Set([r.id]));
     setEditing(r.id);
     return true;
@@ -167,7 +174,7 @@ export function useBoardEditing(board: WithConflicts) {
   const addLinked = (id: string, side: Side) => {
     const r = linkedCopy(itemsRef.current, id, side);
     if (!r) return;
-    commit(r.items);
+    commit(fitNew(r.items));
     setSel(new Set([r.id]));
     kbdEdit.current = r.id;
     setEditing(r.id);
@@ -181,7 +188,7 @@ export function useBoardEditing(board: WithConflicts) {
     const [from, to] = [...selRef.current].filter((id) => itemsRef.current.some((i) => i.id === id && isBox(i)));
     if (!from || !to) return;
     const c = newArrow(from, to, topZ());
-    commit([...itemsRef.current, c]);
+    commit(fitNew([...itemsRef.current, c]));
     setSel(new Set([c.id]));
     announce("Items connected with an arrow.");
   };
@@ -350,8 +357,8 @@ export function useBoardEditing(board: WithConflicts) {
   };
 
   /** Copies next to the originals. */
-  const duplicate = (chosen: BoardItem[]) => {
-    const made = copyItems(chosen, itemsRef.current, 30, 30).items;
+  const duplicate = (chosen: BoardItem[], sameBoard = true) => {
+    const made = copyItems(chosen, itemsRef.current, 30, 30, sameBoard).items;
     commit([...itemsRef.current, ...made]);
     setSel(new Set(made.map((i) => i.id)));
   };
@@ -383,7 +390,7 @@ export function useBoardEditing(board: WithConflicts) {
   return {
     removeSelection, commitText, addComment, saveCommentText, closeComment, resolveComment, deleteComment, goToComment, vote, clearVotes, toggleVoting,
     arrange, addLinked, connectSelected, groupSelected, ungroupSelected, mindAdd, mindLayout, insertKanban, addColumn, undo, redo, topZ, add, startEdit, endCell, tableOp, toggleHeader, duplicate,
-    placeImage,
+    placeImage, fitNew,
   };
 }
 export type WithEditing = WithConflicts & ReturnType<typeof useBoardEditing>;

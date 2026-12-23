@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type BoardItem, bounds, commentAnchor, findItems, fitBox, PIN, slideArea, slides } from "../../lib/board";
 import { arrowShape } from "../../lib/boardArrows";
+import { framesOfItems, moveShow, type ShowAt, type ShowMove, slidePlan } from "../../lib/boardSteps";
 import type { BoardState } from "./useBoardState";
 import { useLiveView } from "./useLiveView";
 
 /** The view of a board: zoom and position, bringing things into view, find, the minimap and presenting. */
 export function useBoardView(board: BoardState) {
-  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting } = board;
+  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting, setSteps, announce } = board;
   const { liveView, vp } = useLiveView();
   // ---- find, minimap, present (B-046, B-047)
   const [finder, setFinder] = useState<string | null>(null);
@@ -19,7 +20,8 @@ export function useBoardView(board: BoardState) {
       return true;
     }
   });
-  const [presenting, setPresenting] = useState<number | null>(null);
+  /** Presenting: the slide, how many of its steps are shown, and whether the last move brought something new. */
+  const [show, setShow] = useState<(ShowAt & { came: boolean }) | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [screen, setScreen] = useState({ w: 800, h: 600 });
@@ -27,8 +29,7 @@ export function useBoardView(board: BoardState) {
   const setVp = (v: { x: number; y: number; zoom: number }) => liveView.jump(v);
   liveView.screen = screen;
   const savedVp = useRef<{ x: number; y: number; zoom: number } | null>(null);
-  const presentingRef = useRef(presenting);
-  presentingRef.current = presenting;
+  const presentingRef = useRef<number | null>(null);
   const observed = useRef<{ el: HTMLElement; ro: ResizeObserver } | null>(null);
   useEffect(() => {
     // the stage element changes when the board loads or unlocks: observe the current one
@@ -44,6 +45,14 @@ export function useBoardView(board: BoardState) {
   useEffect(() => () => observed.current?.ro.disconnect(), []);
   const matches = useMemo(() => (finder === null ? [] : findItems(items, refs, finder)), [finder, items, refs]);
   const slideList = useMemo(() => slides(items), [items]);
+  const stepCounts = useMemo(() => {
+    const on = framesOfItems(items);
+    return slideList.map((s) => slidePlan(items, s.id, on).count);
+  }, [items, slideList]);
+  // a slide taken away meanwhile (another tab) must not leave the show past the last one, with everything uncovered
+  const presenting = show ? Math.max(0, Math.min(show.slide, slideList.length - 1)) : null;
+  const showing = show && { ...show, slide: presenting! };
+  presentingRef.current = presenting;
   const centerOn = (wx: number, wy: number, zoom = liveView.current.zoom) => setVp({ zoom, x: screen.w / 2 - wx * zoom, y: screen.h / 2 - wy * zoom });
   const showMatch = (n: number) => {
     const m = matches[n];
@@ -68,24 +77,27 @@ export function useBoardView(board: BoardState) {
     setSel(new Set());
     setEditing(null);
     setFinder(null);
-    setPresenting(0);
+    setSteps(null);
+    announce(""); // what was said before must not give away what has not come yet
+    setShow({ slide: 0, step: 0, came: false });
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
   };
   const stopPresent = () => {
-    setPresenting(null);
+    setShow(null);
     if (savedVp.current) setVp(savedVp.current);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
-  const stepSlide = (d: 1 | -1) => setPresenting((p) => (p === null ? p : Math.max(0, Math.min(slideList.length - 1, p + d))));
-  useEffect(() => {
+  const present = (move: ShowMove) => setShow((p) => (p === null ? p : { ...moveShow(p, stepCounts, move), came: move === "next" }));
+  // before the screen is painted: a new slide is never seen at the place of the one before it
+  useLayoutEffect(() => {
     if (presenting === null) return;
-    const s = slideList[Math.min(presenting, slideList.length - 1)];
-    if (s) setVp(fitBox(slideArea(s), screen.w, screen.h, 56));
+    const s = slideList[presenting];
+    if (s) setVp(fitBox(slideArea(s), screen.w, screen.h, 64));
   }, [presenting, screen, slideList]);
   useEffect(() => {
     const onFs = () => {
       if (!document.fullscreenElement && presentingRef.current !== null) {
-        setPresenting(null);
+        setShow(null);
         if (savedVp.current) setVp(savedVp.current);
       }
     };
@@ -142,8 +154,8 @@ export function useBoardView(board: BoardState) {
     requestAnimationFrame(() => stage.current?.querySelector<HTMLElement>(`[data-pin="${CSS.escape(i.id)}"]`)?.focus({ preventScroll: true }));
   };
   return {
-    liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, setPresenting, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
-    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem,
+    liveView, vp, finder, setFinder, hit, setHit, showMap, presenting, show: showing, stepCounts, present, exportOpen, setExportOpen, moreOpen, setMoreOpen, screen, setVp,
+    presentingRef, matches, slideList, centerOn, showMatch, toggleMap, startPresent, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem,
     focusStop,
   };
 }

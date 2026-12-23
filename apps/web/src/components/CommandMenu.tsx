@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, FileText, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, Search, SquareCheck, SquarePen, Sun, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/c
 import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
 import { api } from "../lib/api";
+import { loadMisc } from "../lib/miscPrefs";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
@@ -101,6 +102,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   };
   const today = isoDay(); // "today" is the workspace's day
   const action = parseCommand(q, tasks, today, checklists, when);
+  // "Draw" is offered on an open board, while Smart drawing is on
+  const onBoard = loadMisc().smart && /^#\/boards\/[^/?]/.test(location.hash);
   const hint = action ? null : commandHint(q, tasks, when, tasks.length >= TASK_CAP);
   const doAction = async (a: Action) => {
     try {
@@ -287,6 +290,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new recurring meeting series repeat weekly daily" onSelect={run(() => ui.openScheduleMeeting({ recurring: true }))}>
             <Repeat /> New recurring meeting
           </Command.Item>
+          {onBoard && (
+            <Command.Item value="draw a diagram flowchart tree from words" onSelect={run(() => window.dispatchEvent(new Event("ppos:draw")))}>
+              <Workflow /> Draw a diagram
+            </Command.Item>
+          )}
           <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
             <ListChecks /> Checklists…
           </Command.Item>

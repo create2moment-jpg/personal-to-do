@@ -6,6 +6,47 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a pointer while presenting
+
+- **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.
+  Hold the button and drag to **draw a line that fades** after about two seconds; nothing of it is saved.
+- The bar and the mouse arrow **go away** after three seconds without movement.
+
+### Added: step by step while presenting a board
+
+- A frame can show its items **one by one**: select it, *Steps* → *Show one by one*. An order is proposed (reading order, along the
+  arrows; an arrow comes with the item it leads to, a group as one, pinned items are there from the start). Click items in the order
+  you want, *Together with the one before*, *Always there*, earlier or later; each change is one undo step.
+- While presenting: → / Space / click (or a swipe) shows the next step, then the next slide; ← goes one back; Shift with → or ← a whole
+  slide; Home and End. The bar shows slide and step. What has not come yet is not in the page at all; exports show every slide complete.
+  The dots of the canvas are no longer shown on a slide, and in the dark a frame on screen is a quiet surface instead of mid-grey.
+  A drawing placed by *Draw* is shown box by box, along its arrows; pictures of later steps are loaded when their slide opens.
+
+### Added: smart drawing on boards (step 1)
+
+- A switch **Smart drawing**, beside *Snap* and in Settings, Boards. It is **off at first**; off, nothing is suggested, offered or fitted.
+- **Fitted arrows:** the sides that face each other, a straight line when the items are in line, else an elbow; around other items
+  where there is a simple way; several arrows on one side spread evenly, a tree's branches from one trunk; labels stand clear. They
+  follow their items, and look the same in exports, slides and notes. New arrows are fitted while the switch is on; *Fit arrows* does
+  it for the selection. An arrow whose route you picked stays as you made it.
+- **Quiet suggestions** after you move, add or resize: line up, space evenly, make the same size. One small chip with a preview;
+  *Apply* does it (Tab too, where Tab would do nothing else; one Undo takes it back), *No* or Esc drops it for good. Three in a row turned down: quiet until the board
+  is opened again. Pinned items never move; groups move as a whole.
+- **Tidy drawing** for the selection: sizes, rows, columns, gaps and arrows at once, shown first.
+
+### Added: words to a diagram on boards (Smart drawing, step 2; no model needed)
+
+- **Draw** (top bar and ⌘K while *Smart drawing* is on): write `Order -> Check? -> Ship`, `Check? -> Tell customer: no`, an indented list
+  for a tree, or a plain Mermaid flowchart. The preview grows on the board as you type; **Place** adds ordinary shapes and arrows as one
+  group and one undo step, in a free place of the view. A line that is not understood is marked and named; the rest still draws.
+  At most 60 boxes.
+- **Edit drawing** (toolbar of a selected drawing): change the text. Boxes are matched by name; what you moved stays, words you wrote in a
+  box stay, new boxes stand beside their neighbour, removed ones are marked red before you press *Update*.
+- On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
+  copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
+- The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
+  drawing changes while its text is open (another window), the text takes that in and says so.
+
 ### Added: one command for everything
 
 - **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds

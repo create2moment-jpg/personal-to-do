@@ -11,14 +11,16 @@ export interface MiscPrefs {
   gettingStarted: boolean;
   /** The minimap on the board canvas. */
   minimap: boolean;
+  /** Smart drawing on boards: off until the owner turns it on. */
+  smart: boolean;
   /** Prompt Book: two pages side by side on a wide screen. */
   spread: boolean;
   /** The note remembered for the "Open beside" pane of Notes; null = none. */
   beside: string | null;
 }
 
-export const MISC_KEYS = { gettingStarted: "ppos.gettingStarted.dismissed", minimap: "ppos-board-minimap", spread: "ppos.bookSpread", beside: BESIDE_KEY } as const;
-export const DEFAULT_MISC: MiscPrefs = { gettingStarted: true, minimap: true, spread: true, beside: null };
+export const MISC_KEYS = { gettingStarted: "ppos.gettingStarted.dismissed", minimap: "ppos-board-minimap", smart: "ppos-board-smart", spread: "ppos.bookSpread", beside: BESIDE_KEY } as const;
+export const DEFAULT_MISC: MiscPrefs = { gettingStarted: true, minimap: true, smart: false, spread: true, beside: null };
 const EVENT = "ppos-misc-changed";
 
 type Getter = (key: string) => string | null;
@@ -36,6 +38,7 @@ export function parseMisc(get: Getter): MiscPrefs {
   return {
     gettingStarted: get(MISC_KEYS.gettingStarted) !== "1",
     minimap: get(MISC_KEYS.minimap) !== "0",
+    smart: get(MISC_KEYS.smart) === "1",
     spread: get(MISC_KEYS.spread) !== "off",
     beside: beside && /^[\w-]{1,80}$/.test(beside) ? beside : null,
   };
@@ -46,6 +49,7 @@ export function serializeMisc(m: MiscPrefs): Record<keyof typeof MISC_KEYS, stri
   return {
     gettingStarted: m.gettingStarted ? null : "1",
     minimap: m.minimap ? null : "0",
+    smart: m.smart ? "1" : null,
     spread: m.spread ? null : "off",
     beside: m.beside && /^[\w-]{1,80}$/.test(m.beside) ? m.beside : null,
   };

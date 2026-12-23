@@ -139,6 +139,7 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
     const raw = serializeMisc({
       gettingStarted: m.gettingStarted !== false,
       minimap: m.minimap !== false,
+      smart: m.smart === true,
       spread: m.spread !== false,
       beside: typeof m.beside === "string" ? m.beside : null,
     });
