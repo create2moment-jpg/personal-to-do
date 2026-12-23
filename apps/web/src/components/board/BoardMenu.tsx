@@ -1,9 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lookOf } from "../../lib/boardLook";
 import { pictureOf, SLIDE_BACKGROUND } from "../../lib/boardPicture";
 import { ConfirmDialog } from "../ConfirmDialog";
 import type { LoadedBoard } from "./types";
+import { copiedLook } from "./useBoardActions";
 
-export type MenuEntry = { label: string; keys?: string; run: () => void; disabled?: boolean };
+/** `gap`: a line above, where a new kind of action starts. */
+export type MenuEntry = { label: string; keys?: string; run: () => void; disabled?: boolean; gap?: boolean };
 
 /** The right-click menu of what is selected, and the question a locked board asks first. */
 export function BoardMenu({ board }: { board: LoadedBoard }) {
@@ -12,6 +15,12 @@ export function BoardMenu({ board }: { board: LoadedBoard }) {
   if (menu && pictureOf(items, sel)) {
     entries.push({ label: "Copy as picture", keys: "Ctrl+Shift+C", run: () => board.copyAsPicture() });
     entries.push({ label: "Copy as picture, slide background", run: () => board.copyAsPicture(SLIDE_BACKGROUND) });
+  }
+  const chosen = menu ? items.filter((i) => sel.has(i.id) && i.kind !== "comment") : [];
+  if (chosen.length) {
+    const one = chosen.length === 1 ? chosen[0]! : null;
+    entries.push({ label: "Copy look", keys: "Ctrl+Alt+C", run: board.copyLook, disabled: !one || !lookOf(one), gap: true });
+    entries.push({ label: "Paste look", keys: "Ctrl+Alt+V", run: board.pasteLook, disabled: !copiedLook });
   }
   return (
     <>
@@ -79,8 +88,9 @@ function Menu({ at, entries, onClose }: { at: { x: number; y: number }; entries:
       }}
     >
       {entries.map((x) => (
+        <Fragment key={x.label}>
+        {x.gap && <hr />}
         <button
-          key={x.label}
           role="menuitem"
           disabled={x.disabled}
           onClick={() => {
@@ -91,6 +101,7 @@ function Menu({ at, entries, onClose }: { at: { x: number; y: number }; entries:
           <span>{x.label}</span>
           {x.keys && <kbd>{x.keys}</kbd>}
         </button>
+        </Fragment>
       ))}
     </div>
   );

@@ -87,3 +87,29 @@ test.describe("copy as picture", () => {
     await request.post("/api/lock/lock");
   });
 });
+
+const load = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/boards/${id}`)).json()).items as Item[]).map(({ updated_at: _u, ...i }) => i).sort((a, b) => a.id.localeCompare(b.id));
+const by = async (request: APIRequestContext, id: string) => Object.fromEntries((await load(request, id)).map((i) => [i.id, i]));
+const saved = (page: Page) => expect(page.locator(".board-save")).toHaveText("Saved");
+
+test("the look goes from one item to others of another kind, in one step", async ({ page, request }) => {
+  const id = await open(page, request, [
+    item("a", "sticky", 100, 150, 160, 90, { color: "pink", style: { font: "serif", size: "l", votes: 2 } }),
+    item("b", "shape", 360, 150, 200, 110, { style: { shape: "ellipse" } }),
+    item("c", "text", 100, 320),
+  ]);
+  const before = await load(request, id);
+  await page.locator('[data-item="a"]').click();
+  await page.keyboard.press("Control+Alt+c");
+  await expect(page.getByText("Look copied")).toBeVisible();
+  await page.locator('[data-item="b"]').click();
+  await page.locator('[data-item="c"]').click({ modifiers: ["Shift"] });
+  await page.keyboard.press("Control+Alt+v");
+  await expect.poll(async () => (await by(request, id)).b!.color).toBe("pink");
+  const got = await by(request, id);
+  expect(got.b).toMatchObject({ w: 200, h: 110, text: "Step b", style: { shape: "ellipse", font: "serif", size: "l", align: "left", valign: "top" } });
+  expect(got.c!.style).toEqual({ font: "serif", textSize: "l" });
+  expect(got.b!.style.votes).toBeUndefined();
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => load(request, id)).toEqual(before);
+});

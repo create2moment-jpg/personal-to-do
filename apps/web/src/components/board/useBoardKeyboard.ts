@@ -13,7 +13,7 @@ import { boardClip } from "./useBoardState";
 export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, copyAsPicture,
+    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, copyAsPicture, copyLook, pasteLook,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -76,6 +76,11 @@ export function useBoardKeyboard(board: WithActions) {
         e.preventDefault(); // not the browser's "find next"
         if (e.shiftKey) ungroupSelected();
         else groupSelected();
+      } else if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && sel.size) {
+        // by the key, not the letter: with Alt a Mac writes another one
+        e.preventDefault();
+        if (e.code === "KeyC") copyLook();
+        else pasteLook();
       } else if (mod && e.shiftKey && !e.altKey && k === "c" && sel.size) {
         e.preventDefault(); // while something is selected this is not the browser's element picker
         copyAsPicture();

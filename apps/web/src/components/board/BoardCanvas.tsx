@@ -61,7 +61,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         Skip to the board
       </a>
       <p id="board-kbd-hint" className="sr-only">
-        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. Control Shift C copies the selection as a picture, and the right-click menu or the menu key has more. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
+        Arrow keys move between items. Page Down and Page Up step through every item, then the arrows, then the comments. Enter or F2 edits the item or an arrow label. Delete removes it. Shift with arrows moves it. Control with an arrow key adds a linked item on that side. Control A selects everything, Control G groups what is selected, Control Shift G takes a group apart. Control Shift C copies the selection as a picture, Control Alt C and V copy and paste its look, and the right-click menu or the menu key has more. While you edit a text, Control B, I and U make the selected words bold, italic or underlined, and Control Shift 7, 8 or 9 makes a list. N adds a sticky note in the middle of the view. Escape leaves the board.
       </p>
       <BoardTopBar board={loaded} />
 

@@ -2,12 +2,16 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { withGroups } from "../../lib/boardGroups";
 import { pictureOf } from "../../lib/boardPicture";
+import { type Look, lookOf, withLook } from "../../lib/boardLook";
 import { copyPicture } from "../boardExtras";
 import type { WithGestures } from "./useBoardGestures";
 
+/** The look that was copied: kept across boards, and holds no words. */
+export let copiedLook: Look | null = null;
+
 /** Daily helps: the right-click menu and what it does. */
 export function useBoardActions(board: WithGestures) {
-  const { itemsRef, selRef, setSel, refs, meta, editing, votingRef, presentingRef } = board;
+  const { itemsRef, selRef, setSel, refs, meta, editing, votingRef, presentingRef, update } = board;
   /** Where the right-click menu is open (screen pixels); null: closed. */
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   /** A locked board asks before readable content leaves it; this is what runs on yes. */
@@ -27,6 +31,19 @@ export function useBoardActions(board: WithGestures) {
     else run();
   };
 
+  const copyLook = () => {
+    const chosen = itemsRef.current.filter((i) => selRef.current.has(i.id));
+    const look = chosen.length === 1 ? lookOf(chosen[0]!) : null;
+    if (!look) return void toast.warning(chosen.length === 1 ? "This item has no look to copy" : "Select one item to copy its look");
+    copiedLook = look;
+    toast.success("Look copied");
+  };
+  /** One step to undo; what has nothing in common with the copied look is left as it is. */
+  const pasteLook = () => {
+    const look = copiedLook;
+    if (!look) return void toast.warning("Copy a look first", { description: "Ctrl+Alt+C on one item." });
+    if (selRef.current.size) update(selRef.current, (i) => withLook(i, look));
+  };
   /** Right-click (or the menu key): what was clicked is selected and the menu opens. On text boxes the browser's own stays. */
   const onContextMenu = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -40,6 +57,6 @@ export function useBoardActions(board: WithGestures) {
     setMenu(byKey ? { x: r.left + 8, y: r.top + 8 } : { x: e.clientX, y: e.clientY });
   };
 
-  return { onContextMenu, menu, setMenu, leaving, setLeaving, copyAsPicture };
+  return { onContextMenu, menu, setMenu, leaving, setLeaving, copyAsPicture, copyLook, pasteLook };
 }
 export type WithActions = WithGestures & ReturnType<typeof useBoardActions>;

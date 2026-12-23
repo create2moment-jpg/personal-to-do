@@ -11,6 +11,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Copy as picture:** the selection, or one frame, to the clipboard as a PNG (2x), drawn like the export: *Ctrl+Shift+C*, the new
   right-click menu, or *More actions* (for touch). White or the slide's background. A locked board asks first. Where the browser
   refuses the clipboard, the file is offered instead.
+- **Copy and paste the look** (*Ctrl+Alt+C*, *Ctrl+Alt+V*, or the menu): fill, line, font, text size and alignment, also between
+  kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
 
 ### Added: smart drawing on boards (step 1)
 
