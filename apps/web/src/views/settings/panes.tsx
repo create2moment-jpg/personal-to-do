@@ -5,8 +5,10 @@ import { toast } from "sonner";
 import { AiSettings } from "../../components/AiSettings";
 import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
+import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { DurationInput } from "../../components/DurationPicker";
 import { LayoutsPane } from "./LayoutsPane";
+import { UpdateSettings, useRunningVersion } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
@@ -629,7 +631,7 @@ function PictureWords() {
         ? `${reading.done} read, ${reading.waiting} to go.`
         : "Off. Switching it off forgets what was read.";
   return (
-    <Group title="Pictures" footer="Read on this computer only. Pictures of locked notes and boards are never read, and locking forgets their words.">
+    <Group title="Pictures" footer="Read on this computer only. Pictures of locked notes and boards are never read, and locking forgets their words. Backups made while it is on hold the words, also of pictures locked later.">
       <Row id="picture-text" className="switch-row" help={`Search finds words in pictures of notes and boards. ${state}`}>
         {(l) => <Switch checked={!!s?.picture_text} labelledBy={l} disabled={!s || (!reading?.available && !s.picture_text)} onChange={change} />}
       </Row>
@@ -783,6 +785,9 @@ export function BackupPane() {
       <Block id="backup-copy">
         <BackupCopy />
       </Block>
+      <Block id="board-versions">
+        <BoardVersionSpace />
+      </Block>
       <Group title="Command line" footer="Archives are verified and checksummed. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.">
         <Row id="import-data" help="Todoist, Trello, Notion, Jira, Microsoft To Do and Planner, Excel, Markdown, OneNote or Evernote exports, meeting logs. A dry run is the default; --apply backs up first." stack>
           <div className="sx-code">ppos import --help</div>
@@ -844,19 +849,21 @@ export function KeyboardPane() {
 
 export function AboutPane() {
   const { data: health } = useHealth();
+  const version = useRunningVersion(health?.build);
   return (
     <>
       <Group title="This app">
-        <Row id="about-version" help={`App ${health?.version ?? "…"} · database schema v${health?.schema_version ?? "…"}`}>
+        <Row id="about-version" help={[`App ${health?.version ?? "…"}`, version, `database schema v${health?.schema_version ?? "…"}`].filter(Boolean).join(" · ")}>
           <span className={health?.demo ? "chip orange" : "chip green"}>{health?.demo ? "Demo" : "Private"}</span>
         </Row>
         <Row id="about-data" stack>
-          <div className="sx-help" style={{ display: "flex", gap: 6, alignItems: "center" }}>
-            <HardDrive size={14} /> Lives apart from the app: upgrades never touch it.
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <HardDrive size={14} aria-hidden />
+            <div className="sx-code">{health?.data_dir ?? "…"}</div>
           </div>
-          <div className="sx-code">{health?.data_dir ?? "…"}</div>
         </Row>
       </Group>
+      <UpdateSettings />
       <Group title="Documentation" footer="The guides are in the docs folder of the project.">
         <Row id="about-docs" stack>
           <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>

@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -19,7 +19,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { pasteScreenshot, pictureFromFile } from "./ShotHost";
-import { showPicture } from "../lib/readPicture";
+import { showBoardPicture, showPicture } from "../lib/readPicture";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
 import { vault } from "../lib/vault";
@@ -29,6 +29,7 @@ import { IS_APPLE } from "../lib/platform";
 import { openCommands } from "../lib/blankEvents";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
+import { askForCheck } from "../lib/updateRun";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -321,6 +322,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
                 onSelect={run(() => {
                   ui.navigate(h.entity_type === "board" ? "boards" : "notes", h.entity_id);
                   if (h.entity_type === "note") showPicture(h.picture);
+                  else showBoardPicture(h.entity_id, h.picture);
                 })}
               >
                 <ImageIcon />
@@ -407,6 +409,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <FolderInput /> Move this note to…
             </Command.Item>
           )}
+          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => (askForCheck(), ui.navigate("settings", "about-update")))}>
+            <RefreshCw /> Check for updates
+          </Command.Item>
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>

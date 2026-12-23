@@ -172,7 +172,7 @@ with a reason).
 | B-108 | Vault: ask before a set-aside way-back file put back by hand is used; clear the notice after a new set-up; measure the lock timer while typing with "lock after 1 minute"; sync over a real ssh server; a full walk through the screens | 2026-12-22 | idea — night review of 2026-12-22; nothing above low, the rest was not tested | — |
 | B-109 | Notes prepared again: talking points with a table or code are added as a whole when one line is new; the evidence intro stays beside the new one; say so when three objectives leave no room; "save a version" keeps the app's label | 2026-12-22 | idea — no text is lost | — |
 | B-110 | "Back up now" runs the integrity check too | 2026-12-22 | idea | — |
-| B-111 | Settings → About: "Check for updates" (asks GitHub only on a click, shows what is new) and "Update now" (saves open text, backup, update, restart, reload; on a failure the present version stays) | 2026-12-22 | planned — the owner wants it, but later: after their test | — |
+| B-111 | Settings → About: "Check for updates" (asks GitHub only on a click, shows what is new) and "Update now" (saves open text, backup, builds the new version beside the running one, switches, restarts, reloads; on a failure the present version stays) | 2026-12-22 | done — `infrastructure/updater.py` and `update_job.py` run the steps with the scripts in `commands/`; `routes/update.py` (this computer only); the page's version is checked on every change. Tests `test_update.py`, `test_update_api.py`, `e2e/update.spec.ts`. To be tried on the owner's machine (macOS) | Settings |
 | B-112 | Boards: smart drawing with one switch to turn it off: arrows that fit the boxes, alignment suggested and confirmed, words to a diagram, the local model on top, and more for presenting to others | 2026-12-23 | done — all four steps; to be tried with a real local model; [spec](specs/smart-drawing.md) | Boards |
 | B-113 | Boards: frames bound to a week, project or status: a task card dropped in is planned there | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-114 | Boards: links to items and other boards, a board as a card, "on boards: …" at tasks and notes | 2026-12-22 | idea — wait for the owner's choice | Boards |
@@ -180,7 +180,7 @@ with a reason).
 | B-116 | Boards: tags with filter and dim; own templates from a selection; named versions; fold frames and an outline; pen strokes tidied into shapes; `/` insert on the canvas; arrows between task cards as dependencies | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-117 | Small daily helps, boards: copy the selection or a frame as a picture; copy and paste the look of an item; change type (sticky, shape, text) keeping words and arrows; make room by dragging empty canvas; `B` for a black screen while presenting | 2026-12-23 | done — right-click menu, Ctrl+Shift+C, Ctrl+Alt+C / V, hold M, `B`; `lib/board*.ts`, tests `e2e/board-helps.spec.ts` | Boards |
 | B-118 | Small daily helps, notes: copy button on code blocks; "exact words" and minus in search; a template into the open note from `/`; scratchpad "Add to an existing note"; a Decision callout | 2026-12-23 | done — tests `e2e/note-helps.spec.ts` | Notes |
-| B-119 | Meeting page: a real note from a meeting with date, people, template and the open points of last time | 2026-12-23 | in progress; [spec](specs/meeting-notes-tasks.md), priority 1 — with B-120 and B-121; from the market research | Meetings, Notes |
+| B-119 | Meeting page: a real note from a meeting with date, people, template and the open points of last time | 2026-12-23 | built (one note per meeting, template per series, open from last time, signs, Prepare 1:1), in review; [spec](specs/meeting-notes-tasks.md), priority 1 — with B-120 and B-121; from the market research | Meetings, Notes |
 | B-120 | Tasks tied to their line in a note: ticking one ticks the other | 2026-12-23 | done — chip, box by the task, Make a task, From note, exports; [spec](specs/meeting-notes-tasks.md), priority 1; from the market research | Notes, Tasks |
 | B-121 | Open points: every unticked line of all notes in one list, by note, person or project | 2026-12-23 | built (list, tick, task from a line, person pages), in review; [spec](specs/meeting-notes-tasks.md), priority 1; from the market research | Notes, People |
 | B-122 | Presenting: speaker notes with clock and next slide in a second window; slide list (order, skip, jump); zoom into one item | 2026-12-23 | done — `components/board/slides/`, `components/board/present/` | Boards |
@@ -219,10 +219,11 @@ with a reason).
 | B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
 | B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
 | B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
-| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Boards |
+| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | done — docs/specs/board-versions.md | Boards |
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
 | B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
+| B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 | B-162 | Notes: clicking a picture that is already selected deselects it; the next click selects it again (appears to be the editor library's own behaviour) | 2026-12-23 | idea, priority 4 | Notes |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
@@ -232,7 +233,7 @@ with a reason).
 | Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
 | 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
-| 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
+| 3 | B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
 | 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |

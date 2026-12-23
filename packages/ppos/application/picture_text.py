@@ -18,8 +18,9 @@ from ppos.application.ports import UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.domain.pictures import Picture
 from ppos.domain.search_query import Term, parse
+from ppos.domain.settings import WorkspaceSettings
 from ppos.shared.clock import Clock
-from ppos.shared.errors import PposError, ValidationError
+from ppos.shared.errors import PposError, ReadingStoppedError, ValidationError
 
 log = logging.getLogger("ppos.picture_text")
 
@@ -38,6 +39,8 @@ class PictureHit:
 
 def _find(term: Term, text: str) -> re.Match[str] | None:
     """Plain words match by their beginning; quoted and left-out ones as whole words, in order."""
+    if term.words[0].lower() not in text.lower():
+        return None  # much quicker than the pattern, and most texts end here
     words = r"\W+".join(map(re.escape, term.words))
     end = r"(?!\w)" if term.quoted or term.minus else ""
     return re.search(rf"(?<!\w){words}{end}", text, re.IGNORECASE)
@@ -60,6 +63,10 @@ class PictureTextService:
         self.available = available
         self._clock = clock
         self._one = threading.Lock()  # one picture at a time
+        self._hands = 0  # reads asked for by hand: they go before the queue
+        # the settings under which there was nothing to do; a change or a restore makes new ones
+        self._idle: WorkspaceSettings | None = None
+        self.should_stop: Callable[[], bool] = lambda: False  # a restore is waiting
 
     def status(self) -> tuple[bool, bool, int, int]:
         """(switched on, can read here, pictures read, pictures still to read)."""
@@ -73,10 +80,19 @@ class PictureTextService:
         )
 
     def read(self, picture: Picture) -> int:
-        """Read one picture now (asked for by hand, or by ``step``); how many words it has."""
+        """Read one picture because someone asked for it; how many words it has."""
+        self._hands += 1
+        try:
+            return self._read_one(picture, by_hand=True)
+        finally:
+            self._hands -= 1
+
+    def _read_one(self, picture: Picture, by_hand: bool) -> int:
         if not self.available():
             raise ValidationError("reading pictures needs Tesseract on this computer")
         with self._one:
+            if self.should_stop():
+                raise ReadingStoppedError("the reading was stopped; try again in a moment")
             with self._uow.read() as uow:
                 if picture not in uow.picture_text.owners():
                     raise ValidationError("this picture is not in an open note or board")
@@ -85,22 +101,31 @@ class PictureTextService:
                 data, locked = self._pictures.read(picture)
                 if not locked:
                     text = " ".join(self._read(data).split())
+            except ReadingStoppedError:
+                raise  # nothing is kept: it is read later
             except (PposError, OSError) as exc:  # kept as read without words: not tried again
                 log.warning("a picture could not be read (%s)", type(exc).__name__)
             with self._uow() as uow:  # under the write lock: locked meanwhile means nothing is kept
                 if picture not in uow.picture_text.owners():
                     return 0
+                if not by_hand and not self._settings.get().picture_text:
+                    return 0  # switched off while it was read
                 uow.picture_text.put(picture, text, self._clock.now().isoformat())
+                self._idle = None
                 uow.commit()
             return len(text.split())
 
     def step(self) -> bool:
         """One step of the background reading: words of pictures no note or board shows openly go,
         and, when switched on, the next picture is read. True: one was read."""
-        on = self._settings.get().picture_text
+        settings = self._settings.get()
+        on = settings.picture_text
+        if settings is self._idle:
+            return False  # switched off and nothing kept: the database is not even opened
         with self._uow.read() as uow:
             texts = uow.picture_text.texts()
             if not on and not texts:  # never asked for: no note is looked at
+                self._idle = settings
                 return False
             owners = uow.picture_text.owners()
         stale = texts.keys() - owners.keys()
@@ -111,16 +136,13 @@ class PictureTextService:
                     uow.wipe()
                 uow.commit()
         todo = owners.keys() - texts.keys()
-        if not todo or not on or not self.available():
+        if not todo or not on or not self.available() or self._hands or self.should_stop():
             return False
-        self.read(min(todo))
+        try:
+            self._read_one(min(todo), by_hand=False)
+        except ReadingStoppedError:
+            return False
         return True
-
-    def forget_all(self) -> None:
-        with self._uow() as uow:
-            if uow.picture_text.forget_all():
-                uow.wipe()
-            uow.commit()
 
     def find(self, query: str) -> list[PictureHit]:
         """Pictures whose words match. With tag:, person: or in: nothing: those sort items."""

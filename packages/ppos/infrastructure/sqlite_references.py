@@ -23,6 +23,8 @@ NOT_A_USE = {
     "upgrade_steps": "bookkeeping",
     "picture_text": "words read from pictures",
     "note_versions": "older texts of a note; its text now is looked at",
+    "board_versions": "older states of a board; its items now are looked at",
+    "board_version_pictures": "names of pictures",
     "prompt_versions": "older texts of a prompt",
     "document_chunks": "text of imported files",
     "schema_migrations": "bookkeeping",

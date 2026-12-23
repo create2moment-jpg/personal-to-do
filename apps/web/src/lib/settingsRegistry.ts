@@ -123,12 +123,14 @@ export const ROWS: RowMeta[] = [
   r("privacy", "privacy-workspace", "Workspace", "Everything runs on this machine. No telemetry, no cloud calls, no account.", "private demo telemetry local offline"),
   r("backup", "backup", "Backup and restore", "Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first.", "archive export restore safety encrypted keep"),
   r("backup", "backup-copy", "Copies in a second place", "One encrypted copy a day on a USB disk, a network share or in a synced folder, with a reminder when it is overdue.", "automatic encrypted off-site second usb disk external cloud nas sync passphrase reminder overdue"),
+  r("backup", "board-versions", "Earlier versions of boards", "How much they hold, and removing old ones without a name. Nothing is removed by itself.", "history free space size remove old versions board"),
   r("backup", "import-data", "Move data in from other tools", "Todoist, Trello, Notion, Jira, Excel, Markdown and more, with the `ppos import` command.", "import migrate todoist trello notion jira csv markdown onenote evernote"),
   r("backup", "backup-cli", "Back up, restore, export (command line)", "The same archives the buttons make: ppos backup, ppos restore, ppos export.", "terminal cli command"),
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),
   ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys ${combo}`)),
   r("about", "about-version", "Version", "The app and database versions.", "build schema release"),
-  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app, so upgrades never touch it.", "folder path directory where"),
+  r("about", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
+  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app; an update backs it up first.", "folder path directory where"),
   r("about", "about-docs", "Documentation", "Guides for backups, importing, and how the app is built.", "help docs guide readme"),
 ];
 

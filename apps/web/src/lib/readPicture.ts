@@ -22,3 +22,18 @@ export function showPicture(name: string, tries = 40) {
   if (img) return void img.scrollIntoView({ block: "center" });
   if (tries) setTimeout(() => showPicture(name, tries - 1), 100);
 }
+
+/** The picture a search result asked a board to show. The board takes it once it has its items; a request left over goes stale. */
+export const SHOW_ON_BOARD = "ppos-show-picture";
+let wanted: { board: string; name: string; until: number } | null = null;
+
+export function showBoardPicture(board: string, name: string) {
+  wanted = { board, name, until: Date.now() + 10_000 };
+  window.dispatchEvent(new Event(SHOW_ON_BOARD)); // the board may be the one already open
+}
+
+export const wantedOnBoard = (board: string) => (wanted && wanted.board === board && Date.now() < wanted.until ? wanted.name : null);
+
+export const boardPictureShown = () => {
+  wanted = null;
+};

@@ -9,6 +9,7 @@ import type { Attendance, Meeting } from "../lib/types";
 import { clockTime, cx, formatMinutes, isoDay, parseDuration, zonedInstant } from "../lib/util";
 import { TextPromptDialog } from "./ConfirmDialog";
 import { EditMeetingDialog } from "./MeetingDialogs";
+import { MeetingNoteButton } from "./notes/MeetingNoteButton";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/work-growth.css";
 
@@ -109,6 +110,11 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
           {m.kind === "call" ? <Phone size={13} /> : m.series_key ? <Repeat size={13} /> : null}
           <span>{m.title}</span>
           {cancelled && <span className="chip warn">Cancelled in calendar</span>}
+          {m.off_pattern && (
+            <span className="chip" title="The series no longer has this day. It stayed because it has your notes, a rating or a status.">
+              Kept: the series changed
+            </span>
+          )}
         </div>
         {!compact && (
           <div className="m-meta">
@@ -143,6 +149,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
           </div>
           <span className="m-stars-slot">{(ended || m.rating !== null) && !skipped && <Stars value={m.rating} onChange={(v) => void update({ rating: v })} />}</span>
           <span className="m-icons">
+            <MeetingNoteButton m={m} />
             <button className="btn icon sm ghost" aria-label={`Edit ${m.title}`} title="Edit title, time, people and notes" onClick={() => setEditing(true)}>
               <Pencil />
             </button>
@@ -152,6 +159,11 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
               </button>
             )}
           </span>
+        </div>
+      )}
+      {m.all_day && (
+        <div className="m-actions">
+          <MeetingNoteButton m={m} />
         </div>
       )}
       <EditMeetingDialog id={m.id} open={editing} onClose={() => setEditing(false)} />

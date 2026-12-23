@@ -198,7 +198,7 @@ export function SelectionToolbar({ board }: { board: LoadedBoard }) {
                   </button>
                 </>
               )}
-              <button className="btn icon sm ghost" aria-label="Tidy into a grid" title="Tidy into a grid" onClick={() => arrange(tidy(selected))}>
+              <button className="btn icon sm ghost" aria-label="Tidy into a grid" title="Tidy into a grid" onClick={() => arrange(tidy(selected), "tidy")}>
                 <LayoutGrid />
               </button>
             </>

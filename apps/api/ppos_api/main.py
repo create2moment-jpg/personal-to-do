@@ -22,9 +22,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.infrastructure.backup import restore_notice
-from ppos.infrastructure.config import Settings
+from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.migrations import current_version
+from ppos.infrastructure.ocr import sweep_leftovers
+from ppos.infrastructure.updater import Updater
 from ppos.shared.clock import Clock
 from ppos.shared.errors import (
     ConflictError,
@@ -70,6 +72,7 @@ from ppos_api.routes import (
     sprints,
     tasks,
     timebox,
+    update,
     workflows,
 )
 from ppos_api.routes import time as time_routes
@@ -116,6 +119,14 @@ class _ImmutableAssets(StaticFiles):
         return response
 
 
+def _built_at(settings: Settings) -> int:
+    """Without git, the web build's time tells one install from the next."""
+    try:
+        return int((settings.web_dist_dir / "index.html").stat().st_mtime)
+    except OSError:
+        return 0
+
+
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     workspace = open_workspace(settings, clock)
@@ -127,8 +138,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.container = workspace.container
     app.state.api_token = workspace.api_token
     app.state.maintenance = workspace.maintenance
+    app.state.updater = Updater(REPO_ROOT, settings.local_data_dir, settings=settings)
+    # the version this process runs: a page that loaded another one must not go on saving
+    build = app.state.updater.running_build or f"{__version__}-{_built_at(settings)}"
     if secrets_vault.switched_off(settings) is None:
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
+    sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
@@ -139,6 +154,21 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     )
 
     app.add_middleware(_StaticGZip)
+
+    @app.middleware("http")
+    async def _outdated(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """A page left open from before an update names its version: its writes are refused (503,
+        so it keeps the text and tries again after it was reloaded)."""
+        seen = request.headers.get("x-ppos-build")
+        if seen and seen != build and request.method not in ("GET", "HEAD", "OPTIONS"):
+            return JSONResponse(
+                {"detail": "Reload this page to go on.", "error": "Updated"},
+                status_code=503,
+                headers={"X-PPOS-Updated": build},
+            )
+        return await call_next(request)
 
     @app.middleware("http")
     async def _maintenance(
@@ -258,6 +288,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 ai={"enabled": False, "provider": "none", "note": ""},
                 restore_epoch=maintenance.epoch,
                 restoring=True,
+                build=build,
             )
         ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
@@ -286,6 +317,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             restore_notice=(restore_notice(settings) or {}).get("message"),
             backup_problem=(ws.auto_backup.problem or {}).get("message"),
             copy_reminder=ws.copier.status()["reminder"],
+            build=build,
             disk_full=full.message if full else None,
             disk_low=low.message if low else None,
             disk_help=disk.help or None if (disk := full or low) else None,
@@ -322,6 +354,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(reviews.router)
     app.include_router(assistant.router)
     app.include_router(backup.router)
+    app.include_router(update.router)
     app.include_router(time_routes.router)
 
     dist = settings.web_dist_dir

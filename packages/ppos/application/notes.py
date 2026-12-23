@@ -16,6 +16,7 @@ from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
+from ppos.domain.note_content import closed_box, closer
 from ppos.domain.note_homes import NoteHome, Placement, placement
 from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
@@ -145,6 +146,11 @@ class NoteService:
             note = _require_note(uow, note_id)
             if note.locked:
                 return self._open(uow, note)
+            # a meeting's note: what its small box said before goes under the lock with it
+            meeting_id = uow.meetings.meeting_of_note(note_id)
+            meeting = uow.meetings.get(meeting_id) if meeting_id else None
+            if meeting:
+                self.keep_box_history(uow, note, meeting.id, closed_box(meeting.note))
             uow.pictures.closed |= pictures_in(note.body)
             for v in uow.notes.versions(note_id):
                 uow.pictures.closed |= pictures_in(v.body)
@@ -538,6 +544,23 @@ class NoteService:
             uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         return before
+
+    def keep_box_history(self, uow: UnitOfWork, note: Note, meeting_id: str, current: str) -> None:
+        """For a note that is locked, or is being locked: earlier texts of its meeting's small box
+        (other than ``current``) are kept as a version of the note, and their words leave the
+        meeting's history. In the caller's transaction."""
+        earlier: dict[str, str] = {}  # text -> the day it was saved
+        for at, text in uow.audit.meeting_texts(meeting_id):
+            if (was := closed_box(text)) and was != current:
+                earlier.setdefault(was, at.astimezone().date().isoformat())
+        if earlier:
+            body = note.body
+            kept = [body.rstrip("\n"), closer(body), "Earlier texts of the meeting's notes box:"]
+            kept += [f"{day}:\n\n{text}" for text, day in earlier.items()]
+            self.rewrite_in(uow, note, "\n\n".join(x for x in kept if x), "earlier meeting box")
+            self.rewrite_in(uow, note, body, "earlier meeting box")
+        uow.audit.forget_meeting_texts(meeting_id)
+        uow.wipe()
 
     def version_in(self, uow: UnitOfWork, note: Note, version: int) -> str:
         """The text of a version, in the caller's transaction."""

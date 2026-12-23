@@ -117,6 +117,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from uvicorn.config import LOGGING_CONFIG
 
     from ppos.infrastructure.pairing import new_pairing_code
+    from ppos.infrastructure.updater import finish_go_back
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
@@ -132,10 +133,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if said := finish_go_back(REPO_ROOT, settings.local_data_dir):  # an update that was cut off
+        print(f"WARNING: {said}", file=sys.stderr)
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     settings.port = port
     app = create_app(settings)
+    app.state.served_by_cli = True  # so it can be restarted the same way after an update
     # the browser opens by itself on a normal desktop start (a terminal, a loopback server);
     # --open / --no-open decide
     want = args.open if args.open is not None else (is_loopback(host) and _interactive())
@@ -226,6 +230,8 @@ def cmd_migrate(args: argparse.Namespace) -> int:
                 state = "pending" if m in todo else "applied"
                 print(f"  {m.version:04d}_{m.name}: {state}")
             return 0
+        if args.action == "down" and (n := _board_versions_going(conn, args.steps)):
+            print(f"this removes all earlier versions of all boards: {n}. The boards stay.")
         if args.action == "down" and not args.yes:
             print("refusing to downgrade without --yes (downgrades can drop data)")
             return 2  # before any backup is written
@@ -242,6 +248,18 @@ def cmd_migrate(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     return 0
+
+
+def _board_versions_going(conn: sqlite3.Connection, steps: int) -> int:
+    """How many earlier versions of boards this downgrade would take along."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'board_versions'").fetchone():
+        return 0
+    going = conn.execute(
+        "SELECT name FROM (SELECT name FROM schema_migrations ORDER BY version DESC LIMIT ?)"
+        " WHERE name = 'board_versions'",
+        (max(steps, 0),),
+    ).fetchone()
+    return int(conn.execute("SELECT count(*) FROM board_versions").fetchone()[0]) if going else 0
 
 
 def _passphrase(confirm: bool, file: str | None = None) -> str:

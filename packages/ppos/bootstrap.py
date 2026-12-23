@@ -29,6 +29,7 @@ from ppos.application.habits import HabitService
 from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
 from ppos.application.meaning import MeaningMatcher
+from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.meetings import MeetingService
 from ppos.application.note_content import NoteContentService
 from ppos.application.note_homes import NoteHomeService
@@ -107,6 +108,7 @@ class Container:
     settings_service: SettingsService
     timeline: TimelineService
     meetings: MeetingService
+    meeting_notes: MeetingNoteService
     sprints: SprintService
     weeks: WeekService
     book: BookService
@@ -286,7 +288,7 @@ def build_container(
 
     def read_scan(data: bytes) -> list[ExtractedPage]:
         if ocr_tools() is not None:
-            return ocr_pdf(data, settings.ocr_lang)
+            return ocr_pdf(data, settings.local_data_dir / "cache" / "ocr", settings.ocr_lang)
         template = load_template(settings.prompts_dir, "10_documents/ocr_page/v1.md")
         return vision_ocr(
             data,
@@ -356,6 +358,16 @@ def build_container(
         note=note_vault,
         attempts=AttemptFile(settings.local_data_dir / "config" / "vault_attempts"),
     )
+    open_points = OpenPointsService(uow, notes, tasks)
+    meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
+    picture_reading = PictureTextService(
+        uow,
+        workspace,
+        pictures,
+        lambda data: ocr_image(data, settings.ocr_lang, lambda: picture_reading.should_stop()),
+        lambda: settings.ocr_enabled and shutil.which("tesseract") is not None,
+        clock,
+    )
     return Container(
         settings=settings,
         clock=clock,
@@ -405,14 +417,7 @@ def build_container(
         diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
         pictures=pictures,
-        picture_text=PictureTextService(
-            uow,
-            workspace,
-            pictures,
-            lambda data: ocr_image(data, settings.ocr_lang),
-            lambda: settings.ocr_enabled and shutil.which("tesseract") is not None,
-            clock,
-        ),
+        picture_text=picture_reading,
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,
@@ -426,8 +431,9 @@ def build_container(
         snippets=SnippetService(uow),
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
-        open_points=OpenPointsService(uow, notes, tasks),
-        people=PeopleService(uow, clock, notes, workspace.tz),
+        open_points=open_points,
+        meeting_notes=meeting_notes,
+        people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         workflows=WorkflowService(

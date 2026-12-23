@@ -202,6 +202,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
         <EmojiPicker value={project.emoji} label="Project emoji" onChange={(e) => void save({ emoji: e })} />
         <input
           className="input project-name-input"
+          ref={name.ref}
           value={name.value}
           placeholder="Name"
           aria-label="Project name"
@@ -211,6 +212,7 @@ const ProjectDetail = forwardRef<HTMLElement, { project: Project; areas: string[
         />
         <input
           className="input project-area-input"
+          ref={area.ref}
           value={area.value}
           placeholder="Area"
           aria-label="Project area"

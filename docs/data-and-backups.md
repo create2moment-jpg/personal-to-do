@@ -61,6 +61,10 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 (a new backup replaces it), or at least make the old token useless: set a new one (`PPOS_API_TOKEN`, or delete
 `config/api_token` and restart) and sign every browser out with `ppos pair --reset`.
 
+**Words read from pictures are part of the database.** Backups made while **Words in pictures** is on (or after a
+picture was read by hand) hold the words, also of pictures you lock later. Locking removes them from the data folder,
+not from older backups.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
@@ -126,6 +130,7 @@ next use of the app.
   what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
+- **Earlier versions** of a board you lock are encrypted with it, with their names and what changed in words, those from before too.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
   and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
@@ -180,6 +185,8 @@ included automatically. Only derived data is left out and listed under
 `excluded`: the full-text index and search-by-meaning vectors, both rebuilt by
 the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
+
+Earlier versions of boards (`board_versions`) are compressed: `content` is base64 of zlib-compressed JSON, the list of items.
 
 Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
 try passwords for as long as they like, so treat it like a backup and use a strong lock password.

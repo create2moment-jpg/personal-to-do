@@ -88,7 +88,7 @@ def test_words_go_when_the_note_goes_or_the_switch_is_off(container: Container) 
     assert container.picture_text.status()[2:] == (0, 0)
     _, picture = note_with(container, "badger")
     container.picture_text.read(picture)
-    container.picture_text.forget_all()
+    container.settings_service.update({"picture_text": False})  # any caller, not only the route
     assert container.picture_text.find("badger") == []
 
 

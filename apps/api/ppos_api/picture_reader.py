@@ -19,6 +19,12 @@ def start(
     service: PictureTextService, maintenance: Maintenance, stop: threading.Event | None = None
 ) -> threading.Thread:
     stop = stop or threading.Event()
+    service.should_stop = lambda: maintenance.restoring  # a restore does not wait for a reading
+
+    try:
+        service.step()  # before any request: switched off and nothing kept, it then rests
+    except Exception:
+        log.warning("pictures are read at a later try", exc_info=True)
 
     def run() -> None:
         read: list[bool] = [False]

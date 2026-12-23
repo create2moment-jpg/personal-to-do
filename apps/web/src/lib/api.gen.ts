@@ -197,10 +197,28 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardVersionOut {
+  number: number;
+  made_at: string;
+  reason: string;
+  name: string;
+  changes: string;
+  items: number;
+}
+
+export interface BoardVersionSpaceOut {
+  count: number;
+  bytes: number;
+  old_count: number;
+  old_bytes: number;
+  old_locked: number;
+}
+
 export interface BoardsChangesIn {
   upserts?: (Record<string, unknown>)[];
   deletes?: string[];
   delete_bases?: Record<string, string>;
+  keep?: "tidy" | "draw" | "restore" | null;
 }
 
 export interface BookIn {
@@ -892,6 +910,7 @@ export interface HealthOut {
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
+  build: string;
   disk_full: string | null;
   disk_low: string | null;
   disk_help: string | null;
@@ -1100,6 +1119,16 @@ export interface MeetingBlockOut {
 
 export type MeetingKind = "meeting" | "call";
 
+export interface MeetingNoteOpen {
+  deleted?: "restore" | "new" | null;
+  use?: string | null;
+}
+
+export interface MeetingNoteOut {
+  note_id: string;
+  deleted: boolean;
+}
+
 export interface MeetingOut {
   id: string;
   source: "ics" | "manual";
@@ -1124,9 +1153,25 @@ export interface MeetingOut {
   cadence: string | null;
   source_cancelled: boolean;
   upcoming: boolean;
+  note_id: string | null;
+  note_from: OldNoteOut | null;
+  off_pattern: boolean;
+}
+
+export interface MeetingPageOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+  all_day: boolean;
+  people: string[];
+  last_time: OpenPointsOut;
+  box_unlocked: boolean;
 }
 
 export interface MeetingUpdate {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
   status?: string | null;
   attended_minutes?: number | null;
   rating?: number | null;
@@ -1401,6 +1446,12 @@ export interface NoteVersionOut {
   reason: string;
 }
 
+export interface OldNoteOut {
+  meeting_id: string;
+  title: string;
+  start_at: string;
+}
+
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
@@ -1618,6 +1669,24 @@ export interface PointUndo {
   version: number;
 }
 
+export interface PrepTarget {
+  note_id: string | null;
+}
+
+export interface PrepUndo {
+  note_id: string;
+  rev: number;
+  version: number;
+}
+
+export interface PreparedOut {
+  id: string;
+  title: string;
+  added: boolean;
+  rev: number;
+  undo: number | null;
+}
+
 export interface ProgressOut {
   value: number | null;
   basis: string;
@@ -1732,6 +1801,10 @@ export interface RemovableMeetingOut {
   title: string;
   start_at: string;
   keeps_notes: boolean;
+}
+
+export interface RemoveVersionsIn {
+  before: string;
 }
 
 export interface ResetIn {
@@ -1945,6 +2018,7 @@ export interface SeriesOut {
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
+  template_id: string | null;
 }
 
 export interface SeriesPlanPatch {
@@ -1975,6 +2049,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  template_id?: string | null;
 }
 
 export interface SetupIn {
@@ -2467,6 +2542,52 @@ export interface UndoneOut {
   inbox: string[];
 }
 
+export interface UpdateChangeOut {
+  id: string;
+  date: string;
+  title: string;
+}
+
+export interface UpdateJobOut {
+  status: string;
+  id: string | null;
+  steps: UpdateStepOut[];
+  message: string | null;
+  command: string | null;
+  backup: string | null;
+  from_build: string | null;
+  to_build: string | null;
+  output: string;
+}
+
+export interface UpdateRunIn {
+  confirm: boolean;
+  source?: string | null;
+}
+
+export interface UpdateStatusOut {
+  running_build: string;
+  running_date: string;
+  folder_build: string;
+  stale: boolean;
+  checked_at: number | null;
+  check_problem: string | null;
+  folder: string;
+  problem: string | null;
+  changed_files: string[];
+  source: string;
+  new_source: boolean;
+  new_count: number;
+  changes: UpdateChangeOut[];
+  notes: string[];
+}
+
+export interface UpdateStepOut {
+  key: string;
+  label: string;
+  state: string;
+}
+
 export interface UseIn {
   values?: Record<string, string>;
   body?: string | null;
@@ -2478,6 +2599,10 @@ export interface ValidationError {
   type: string;
   input: unknown;
   ctx: Record<string, unknown>;
+}
+
+export interface VersionName {
+  name: string;
 }
 
 export interface VersionOut {

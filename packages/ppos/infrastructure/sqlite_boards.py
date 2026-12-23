@@ -126,7 +126,7 @@ class SqliteBoardRepository:
         )
 
     def purge_trash(self, board_id: str) -> list[str]:
-        """Remove one board that is in the trash, items with it. Never touches a live board.
+        """Remove one board that is in the trash, items and versions with it. Never touches a live board.
         Returns the picture names it used (the caller marks them; the files go later)."""
         row = self._c.execute(
             "SELECT id FROM boards WHERE id = ? AND deleted_at IS NOT NULL", (board_id,)
@@ -136,9 +136,12 @@ class SqliteBoardRepository:
         names = [
             r[0]
             for r in self._c.execute(
-                "SELECT text FROM board_items WHERE board_id = ? AND kind = 'image'", (board_id,)
+                "SELECT text FROM board_items WHERE board_id = ? AND kind = 'image'"
+                " UNION SELECT name FROM board_version_pictures WHERE board_id = ?",
+                (board_id, board_id),
             )
         ]
+        self._c.execute("DELETE FROM board_versions WHERE board_id = ?", (board_id,))
         self._c.execute("DELETE FROM board_items WHERE board_id = ?", (board_id,))
         self._c.execute("DELETE FROM boards WHERE id = ?", (board_id,))
         return names
@@ -222,10 +225,12 @@ class SqliteBoardRepository:
         return {r[0] for r in rows}
 
     def image_in_use(self, name: str) -> bool:
-        """Used by any board, a board in the trash included."""
+        """Used by any board or a version of one, a board in the trash included."""
         return (
             self._c.execute(
-                "SELECT 1 FROM board_items WHERE kind = 'image' AND text = ? LIMIT 1", (name,)
+                "SELECT 1 FROM board_items WHERE kind = 'image' AND text = ?"
+                " UNION ALL SELECT 1 FROM board_version_pictures WHERE name = ? LIMIT 1",
+                (name, name),
             ).fetchone()
             is not None
         )

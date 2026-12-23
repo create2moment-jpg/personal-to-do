@@ -267,6 +267,9 @@ class BoardOutcomeService:
                         "this board is locked: what is made from it is not. "
                         "Confirm that its text may be copied (allow_locked)"
                     )
+                self._boards.versions.before_change(
+                    uow, board, items, {"group": "tidy", "to_mindmap": "draw"}.get(request["what"])
+                )
                 op = make(uow, board, items, made_id)
                 op.key, op.print, op.private = key, fingerprint, board.locked
                 op.comments = {i.id for i in items if i.kind == "comment"}
@@ -787,6 +790,7 @@ class BoardOutcomeService:
             result = UndoResult(op.outcome.board_id)
             with self._uow() as uow:
                 board, items = self._boards.open_in(uow, op.outcome.board_id)
+                self._boards.versions.before_change(uow, board, items)
                 if op.note is not None:
                     self._undo_note(uow, op, op.note, board, items, result)
                 elif op.tasks:

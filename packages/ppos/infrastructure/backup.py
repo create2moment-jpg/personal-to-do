@@ -353,6 +353,11 @@ def space_for_backup(settings: Settings) -> int:
     return 4 * db + others
 
 
+def carried_files(root: Path) -> list[Path]:
+    """The files of a data folder that a backup carries (the database is apart)."""
+    return _data_files(root)
+
+
 def _clean_snapshot(dst: sqlite3.Connection) -> None:
     """A database from before ``secure_delete`` that is not cleaned yet: a new backup must not carry
     what is left of locked text. A backup that cannot be cleaned is still better than none."""

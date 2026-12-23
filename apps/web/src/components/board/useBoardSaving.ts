@@ -9,9 +9,10 @@ import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
 import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
+import type { Keep } from "../../lib/boardVersions";
 import { onUnlocked } from "../../lib/lock";
 import { onLockSignal } from "../../lib/lockSignal";
-import { registerUnsaved } from "../../lib/unsaved";
+import { registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
 import type { WithView } from "./useBoardView";
@@ -122,7 +123,7 @@ export function useBoardSaving(board: WithView) {
   const {
     boardId, ui, qc, meta, setMeta, setItems, setRefs, setSel, editing, setEditing, cell, cellRef, flushDraftsRef, setCellBoth, drag, saveStateRef,
     setSaveState, say, commitRef, confirmGoneRef, keepBothRef, goneRef, offerGoneRef, keptRef, editingRef, openCommentRef, history, itemsRef, setClip,
-    openComment, setOpenComment, vp, setFinder, presenting, setVp, presentingRef,
+    openComment, setOpenComment, vp, setFinder, presenting, setVp, presentingRef, setVersionsOpen,
   } = board;
   // ---- load
   const [lockedOut, setLockedOut] = useState(false);
@@ -294,7 +295,7 @@ export function useBoardSaving(board: WithView) {
   const syncRef = useRef<BoardSync>(null as unknown as BoardSync);
   if (!syncRef.current || (syncRef.current as BoardSync & { board?: string }).board !== boardId) {
     const s = new BoardSync(
-      (upserts, deletes, deleteBases) => api.boardChanges(boardId, upserts, deletes, deleteBases),
+      (upserts, deletes, deleteBases, keep) => api.boardChanges(boardId, upserts, deletes, deleteBases, keep),
       () => itemsRef.current,
       {
         status: (st) => {
@@ -455,6 +456,14 @@ export function useBoardSaving(board: WithView) {
     () => registerUnsaved(() => sync.dirty || sync.sending.size > 0 || pendingBox.current !== null || saveStateRef.current === "error" || flushDraftsRef.current()),
     [sync],
   );
+  useEffect(
+    () =>
+      registerFlush(() => {
+        flushDraftsRef.current(); // text still in an open box
+        return sync.settle();
+      }),
+    [sync, flushDraftsRef],
+  );
   // leaving this board (another screen, or an error screen): keep what is unsaved
   const metaRef = useRef(meta);
   metaRef.current = meta;
@@ -512,7 +521,7 @@ export function useBoardSaving(board: WithView) {
       try {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
         const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));
-        const body = JSON.stringify({ upserts: sync.keepalivePatches(box), deletes: box.del.map((d) => d.id), delete_bases });
+        const body = JSON.stringify({ upserts: sync.keepalivePatches(box), deletes: box.del.map((d) => d.id), delete_bases, keep: sync.keep });
         if (body.length < 60_000) void apiFetch(`/api/boards/${boardId}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true }).catch(() => undefined);
       } catch {
         /* the outbox copy restores it on the next visit */
@@ -591,6 +600,7 @@ export function useBoardSaving(board: WithView) {
     setCellBoth(null);
     setOpenComment(null);
     setFinder(null);
+    setVersionsOpen(false);
     setSaveState("saved");
     setLockedOut(true);
   }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -603,7 +613,8 @@ export function useBoardSaving(board: WithView) {
 
   /** Apply a change: remember the previous state for undo, mark what to save. */
   const commit = useCallback(
-    (next: BoardItem[], opts: { record?: boolean } = {}) => {
+    (next: BoardItem[], opts: { record?: boolean; keep?: Keep } = {}) => {
+      if (opts.keep) sync.keep = opts.keep;
       const prev = itemsRef.current;
       const prevById = new Map(prev.map((i) => [i.id, i]));
       let cut = 0;
@@ -645,9 +656,9 @@ export function useBoardSaving(board: WithView) {
     [flush, sync],
   );
   commitRef.current = (next) => commit(next);
-  const update = (ids: Set<string> | string[], patch: Partial<BoardItem> | ((i: BoardItem) => Partial<BoardItem>)) => {
+  const update = (ids: Set<string> | string[], patch: Partial<BoardItem> | ((i: BoardItem) => Partial<BoardItem>), opts?: { keep?: Keep }) => {
     const set = new Set(ids);
-    commit(itemsRef.current.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)));
+    commit(itemsRef.current.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === "function" ? patch(i) : patch) } : i)), opts);
   };
   return {
     lockedOut, boardGone, goneForGood, loadError, setLoadError, announceRef, persistRef, pendingBox, lockedRef, goneCopy, load, sync, flush, settle,

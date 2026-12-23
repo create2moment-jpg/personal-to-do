@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -40,12 +41,13 @@ from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
 from ppos.infrastructure.search_similar import TitleWords, similar_match
 from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
+from ppos.infrastructure.sqlite_board_versions import SqliteBoardVersionRepository
 from ppos.infrastructure.sqlite_boards import SqliteBoardRepository
 from ppos.infrastructure.sqlite_book import SqliteBookRepository
 from ppos.infrastructure.sqlite_career import SqliteCareerRepository
@@ -1254,6 +1256,33 @@ class SqliteAuditLog:
     def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
         forget_titles(self._c, entity_type, entity_id, present)
 
+    def meeting_texts(self, meeting_id: str) -> list[tuple[datetime, str]]:
+        out: list[tuple[datetime, str]] = []
+        for _row, at, details in self._meeting_rows(meeting_id):
+            stamp = _dt(at)
+            assert stamp is not None
+            out.append((stamp, str(details["note"])))
+        return out
+
+    def forget_meeting_texts(self, meeting_id: str) -> None:
+        # the log refuses UPDATE; the row keeps its number, time and everything else
+        for row, _at, details in self._meeting_rows(meeting_id):
+            self._c.execute(
+                "INSERT OR REPLACE INTO audit_log (id, at, actor, entity_type, entity_id, action,"
+                " details) SELECT id, at, actor, entity_type, entity_id, action, ? FROM audit_log"
+                " WHERE id = ?",
+                (json.dumps(details | {"note": ""}), row),
+            )
+
+    def _meeting_rows(self, meeting_id: str) -> list[tuple[int, str, dict[str, Any]]]:
+        rows = self._c.execute(
+            "SELECT id, at, details FROM audit_log WHERE entity_type = 'meeting'"
+            " AND entity_id = ? ORDER BY id",
+            (meeting_id,),
+        ).fetchall()
+        read = [(r[0], r[1], json.loads(r[2])) for r in rows]
+        return [(i, at, d) for i, at, d in read if d.get("note")]
+
     def request_print(self, request: str) -> str | None:
         r = self._c.execute(
             "SELECT json_extract(details, '$.print') FROM audit_log WHERE entity_type = 'board'"
@@ -1327,6 +1356,7 @@ class SqliteUnitOfWork:
         self.embeddings = SqliteEmbeddingStore(conn)
         self.workflows = SqliteWorkflowRunRepository(conn)
         self.boards = SqliteBoardRepository(conn, self.pictures.opened)
+        self.board_versions = SqliteBoardVersionRepository(conn, self.pictures.opened)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
         self.scratch = SqliteScratchRepository(conn)
@@ -1335,6 +1365,22 @@ class SqliteUnitOfWork:
     def wipe(self) -> None:
         self.conn.execute(MERGE_SEARCH_INDEX)
         self.wiped = True
+
+    def optional(self, work: Callable[[], object]) -> Exception | None:
+        self.conn.execute("SAVEPOINT optional")
+        try:
+            work()
+        except Exception as exc:
+            if not self.conn.in_transaction:  # SQLite took back everything: no save without it
+                raise
+            self.conn.execute("ROLLBACK TO optional")
+            self.conn.execute("RELEASE optional")
+            file = self.conn.execute("PRAGMA database_list").fetchone()[2]
+            if out_of_room(exc, [Path(file).parent, Path(tempfile.gettempdir())]):
+                raise
+            return exc
+        self.conn.execute("RELEASE optional")
+        return None
 
     def commit(self) -> None:
         if self.read_only:
