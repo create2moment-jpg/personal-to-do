@@ -474,6 +474,7 @@ class HealthOut(BaseModel):
     ai: dict[str, Any]
     restore_epoch: int = 0  # bumped by every in-app restore; other tabs compare and reload
     restoring: bool = False
+    workspace: str = ""  # which data this is: what a browser keeps is offered only there
     restore_notice: str | None = None  # an interrupted restore was finished/undone at start
     backup_problem: str | None = None  # the last automatic backup failed (full disk, permissions)
     copy_reminder: str | None = None  # the encrypted copy in a second place is overdue

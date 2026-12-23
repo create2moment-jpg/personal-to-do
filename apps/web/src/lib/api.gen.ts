@@ -967,6 +967,7 @@ export interface HealthOut {
   ai: Record<string, unknown>;
   restore_epoch: number;
   restoring: boolean;
+  workspace: string;
   restore_notice: string | null;
   backup_problem: string | null;
   copy_reminder: string | null;
@@ -1445,6 +1446,16 @@ export interface NoteLinePlanOut {
   headings: string[];
   suggestions: NoteLineRefOut[];
   recent: NoteLineRefOut[];
+}
+
+export interface NoteLinePutAwayIn {
+  key: string;
+  text: string;
+  note_id?: string | null;
+}
+
+export interface NoteLinePutAwayOut {
+  state: "arrived" | "kept" | "waiting";
 }
 
 export interface NoteLineRefOut {

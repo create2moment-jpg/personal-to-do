@@ -3,6 +3,8 @@
  * what has to happen to browser copies when a note is locked or the lock is opened.
  */
 import { api } from "./api";
+import { keptLines, type Kept as Line } from "./captureKept";
+import { lineGone } from "./lineQueue";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { askOlder } from "./askOlder";
@@ -51,6 +53,53 @@ export async function readableCopiesGone(id: string, recover: () => void, ms = 6
     if (!peekOutboxes(id).length) return true;
     if (Date.now() > until) return false;
     await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+/** The note a kept line is for; one that was still to be made is asked for by name. */
+export const noteOfLine = async (line: Line): Promise<string | null> => line.note_id ?? (await api.noteLinePlan({ text: line.text })).note_id;
+
+/**
+ * A kept line of a locked note (or one about to be locked) must not stay readable in the browser. The server says it
+ * arrived, or (with a note) makes a locked copy of it and uses up its key; only then is it forgotten here. Without a
+ * note it only asks: that is done first, as a note can be renamed, and a journal is a new one each day.
+ */
+export async function putLineAway(line: Line, noteId: string | null): Promise<"arrived" | "kept" | "waiting"> {
+  const { state } = await api.noteLinePutAway({ key: line.key, text: line.text, note_id: noteId });
+  if (state !== "waiting") lineGone(line, state);
+  return state;
+}
+
+/** Before a note is locked: its kept lines are put away. null when one could not be: the caller must not lock then. */
+export async function keptLinesGone(noteId: string): Promise<number | null> {
+  let copies = 0;
+  try {
+    for (const line of keptLines()) {
+      if ((await putLineAway(line, null)) !== "waiting" || (await noteOfLine(line)) !== noteId) continue;
+      if ((await putLineAway(line, noteId)) === "kept") copies++;
+    }
+    return copies;
+  } catch {
+    return null;
+  }
+}
+
+/** Locked, in the trash too. */
+export const lineNoteLocked = async (noteId: string, locked: string[]) => locked.includes(noteId) || (await noteIsLocked(noteId));
+
+/** The lock is open: kept lines of locked notes are put away. */
+export async function putLockedLinesAway(): Promise<void> {
+  const lines = keptLines();
+  if (!lines.length) return;
+  const locked = (await api.lockStatus()).locked_notes ?? [];
+  for (const line of lines) {
+    try {
+      if ((await putLineAway(line, null)) !== "waiting") continue;
+      const id = await noteOfLine(line);
+      if (id && (await lineNoteLocked(id, locked))) await putLineAway(line, id);
+    } catch {
+      /* still there for the next time */
+    }
   }
 }
 
@@ -145,6 +194,7 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
   if (running) return;
   running = true;
   try {
+    await putLockedLinesAway().catch(() => undefined);
     const open = new Set(allSavers().map((s) => s.noteId));
     const ids = storedNoteIds().filter((id) => !open.has(id)); // dismissed ones too: they are still readable
     for (const id of ids) {
@@ -156,6 +206,7 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
       }
       if (!note.locked || note.sealed || shown.has(id)) continue; // shown: opened since the list was made
       setSecretNote(id, true);
+      const copied = new Set<string>(); // two pages that left the same text make one copy
       for (const r of claimOutboxes(id, { ownIsLeftover: true })) {
         try {
           const plan = planRecovery(r.entry, note, false);
@@ -163,7 +214,10 @@ export async function recoverLockedEntries(changed: (id: string) => void): Promi
             note = await api.updateNote(id, { ...(plan.changes as Partial<Note>), base_rev: note.rev });
             changed(id);
           }
-          else if (plan.kind === "copy") await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
+          else if (plan.kind === "copy" && !copied.has(plan.body)) {
+            await createNoteCopy(id, { title: note.title, copy_label: "unsaved copy", body: plan.body, client_key: copyKey(`recover:${r.key}`, plan.body) });
+            copied.add(plan.body);
+          }
           if (plan.ask) askOlder(r, id, note, plan.ask, { read: () => api.note(id), save: (c, rev) => api.updateNote(id, { ...(c as Partial<Note>), base_rev: rev }).then(() => changed(id)) });
           else r.done();
         } catch {

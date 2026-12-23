@@ -141,6 +141,9 @@ test("a locked note shows only while the lock is open", async ({ page, request }
   await expect.poll(() => stored(request, id)).toContain("Zqsecret words Zqmore");
   const kept = () => page.evaluate(() => JSON.stringify(Object.entries(localStorage)) + JSON.stringify(Object.entries(sessionStorage)));
   expect(await kept()).not.toContain("Zqmore");
+  // changed elsewhere while the lock is open: the small window follows it too
+  await request.patch(`/api/notes/${id}`, { data: { body: "Zqabove\nZqsecret words Zqmore\nZqbelow" } });
+  await expect(text).toHaveValue("Zqabove\nZqsecret words Zqmore\nZqbelow", { timeout: 15_000 });
   await request.post("/api/lock/lock"); // closed from elsewhere (as the idle time does)
   await expect(small.getByRole("region", { name: "Note" })).toContainText("locked", { timeout: 15_000 });
   expect(await small.content()).not.toMatch(/Zqsecret|Zqmore|Locked draft/);

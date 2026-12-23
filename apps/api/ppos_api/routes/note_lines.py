@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from typing import Literal
 
 from fastapi import APIRouter, status
 from pydantic import BaseModel, Field
@@ -122,6 +123,24 @@ def _added(added: LineAdded) -> AddedLineOut:
 @router.post("/api/note-lines", response_model=AddedLineOut, status_code=status.HTTP_201_CREATED)
 def add_line(body: NoteLineIn, c: ContainerDep) -> AddedLineOut:
     return _added(c.note_lines.add(body.request()))
+
+
+class NoteLinePutAwayIn(BaseModel):
+    key: str = Field(min_length=1, max_length=200)
+    text: str = Field(min_length=1, max_length=MAX_NOTE_BYTES)
+    note_id: str | None = None
+
+
+class NoteLinePutAwayOut(BaseModel):
+    state: Literal["arrived", "kept", "waiting"]
+
+
+@router.post("/api/note-lines/put-away", response_model=NoteLinePutAwayOut)
+def put_line_away(body: NoteLinePutAwayIn, c: ContainerDep) -> NoteLinePutAwayOut:
+    """Whether the line is written already; if not and a note is named, keep it as a locked copy
+    and use up its key."""
+    state = c.note_lines.put_away(body.key, body.text, body.note_id)
+    return NoteLinePutAwayOut.model_validate({"state": state})
 
 
 @router.post("/api/note-lines/undo", response_model=NoteLineUndoneOut)
