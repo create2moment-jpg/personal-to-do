@@ -58,3 +58,36 @@ test.describe("code blocks", () => {
     expect(stored.body).toBe(`Before\n\n\`\`\`sh\n${code}\n\`\`\`\n\nAfter`);
   });
 });
+
+test("/template puts a filled template at the cursor, keeps the rest, and undoes in one step", async ({ page, request }) => {
+  const s = stamp();
+  const tpl = await request.post("/api/notes", { data: { title: `Meet ${s}`, body: "## {{title}} on {{date}}\n\n- [ ] agenda\n- other {{thing}}", kind: "template" } });
+  expect(tpl.ok()).toBe(true);
+  const target = await note(request, `Target ${s}`, "first line\n\nlast line");
+  await page.goto(`/#/notes/${target.id}`);
+  const editor = page.locator(".ProseMirror").first();
+  await editor.getByText("first line").click();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("/template");
+  await page.getByRole("listbox", { name: "Insert" }).getByRole("option", { name: "Template Insert one here" }).click();
+  const dialog = page.getByRole("dialog", { name: "Insert a template" });
+  await dialog.getByPlaceholder("Which template?").fill(`Meet ${s}`);
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  await expect(editor.locator("h2")).toHaveText(`Target ${s} on ${today}`);
+  await expect(editor).toContainText("first line");
+  await expect(editor).toContainText("last line");
+  await expect(editor).toContainText("other {{thing}}");
+  await expect.poll(async () => ((await (await request.get(`/api/notes/${target.id}`)).json()) as { body: string }).body).toContain("agenda");
+  const stored = ((await (await request.get(`/api/notes/${target.id}`)).json()) as { body: string }).body;
+  expect(stored.indexOf("first line")).toBeLessThan(stored.indexOf("agenda"));
+  expect(stored.indexOf("agenda")).toBeLessThan(stored.indexOf("last line"));
+  await page.keyboard.press("Control+z");
+  await expect(editor.locator("h2")).toHaveCount(0);
+  await expect(editor).toContainText("first line");
+  await expect(editor).toContainText("last line");
+  await expect(editor).not.toContainText("agenda");
+});

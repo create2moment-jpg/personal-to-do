@@ -25,7 +25,7 @@ import {
   Heading2,
   Heading3,
   Info,
-  LayoutDashboard,
+  LayoutDashboard, LayoutTemplate,
   Lightbulb,
   Link2,
   List,
@@ -188,6 +188,9 @@ function insertMath(e: Editor, source: string, back: number) {
   e.commands.setTextSelection(e.state.selection.from - back);
 }
 
+/** Asks the page to show the template picker for this editor. */
+export const TEMPLATE_EVENT = "ppos-insert-template";
+
 export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "h1", label: "Heading 1", hint: "Big section title", keywords: "title h1 heading", icon: Heading1, run: (e) => e.chain().focus().setNode("heading", { level: 1 }).run() },
   { id: "h2", label: "Heading 2", hint: "Section", keywords: "h2 heading subtitle", icon: Heading2, run: (e) => e.chain().focus().setNode("heading", { level: 2 }).run() },
@@ -216,6 +219,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "link", label: "Link to a note", hint: "[[Note]]", keywords: "link wiki note reference", icon: Link2, run: (e) => e.chain().focus().insertContent("[[").run() },
   { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
   { id: "board", label: "Embed a board", hint: "[[board:Name]]", keywords: "board whiteboard miro embed", icon: LayoutDashboard, run: (e) => e.chain().focus().insertContent("[[board:").run() },
+  { id: "template", label: "Template", hint: "Insert one here", keywords: "template snippet insert meeting daily", icon: LayoutTemplate, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(TEMPLATE_EVENT)) },
   {
     id: "date",
     label: "Today's date",
