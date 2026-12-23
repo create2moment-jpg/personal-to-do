@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import os
+import shutil
 import sqlite3
 import threading
 import weakref
+from collections.abc import Iterable
 from pathlib import Path
 
 
@@ -37,6 +40,37 @@ def connect(path: Path | str) -> sqlite3.Connection:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = NORMAL")
     return conn
+
+
+# With less than this free, an I/O error of SQLite comes from the full disk: a connection needs room
+# for its -shm file (32 KB and more). With more, it is another trouble (a bad disk, a lost share).
+NO_ROOM = 1024 * 1024
+
+
+def free_space(path: Path) -> int | None:
+    """Free bytes on the disk of this path, which need not exist yet. None: not known."""
+    for folder in (path, *path.parents):
+        try:
+            return shutil.disk_usage(folder).free
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return None
+    return None
+
+
+def out_of_room(exc: BaseException, folders: Iterable[Path]) -> bool:
+    """Is a full disk the cause of this error? ``folders``: where it may have been writing."""
+    if isinstance(exc, sqlite3.Error):
+        code = getattr(exc, "sqlite_errorcode", None)  # Python 3.11 and later
+        text = str(exc)
+        if (code is not None and code & 0xFF == 13) or "database or disk is full" in text:
+            return True  # SQLITE_FULL
+        if (code is not None and code & 0xFF != 10) or (code is None and "disk I/O" not in text):
+            return False  # not SQLITE_IOERR
+        free = (free_space(f) for f in folders)
+        return any(f is not None and f < NO_ROOM for f in free)
+    return isinstance(exc, OSError) and exc.errno == errno.ENOSPC
 
 
 def fold_in_the_log(conn: sqlite3.Connection) -> bool:

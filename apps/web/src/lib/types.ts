@@ -103,6 +103,7 @@ export type CapturePreview = Api.CapturePreviewOut;
  * - `restore_notice`: Set when an interrupted restore was finished or undone at start-up.
  * - `backup_problem`: The last automatic backup failed.
  * - `copy_reminder`: The encrypted copy in a second place is overdue.
+ * - `disk_full`: Nothing can be saved now; `disk_low`: little space is left; `disk_help`: what helps.
  */
 export type Health = Narrow<Api.HealthOut, { ai: { enabled: boolean; note: string } }>;
 

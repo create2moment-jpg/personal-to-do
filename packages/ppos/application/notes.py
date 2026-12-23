@@ -99,8 +99,35 @@ class NoteService:
     def _version_body(self, note: Note, v: NoteVersion) -> NoteVersion:
         if not note.locked:
             return v
-        body = self._lock_service().open(f"note:{note.id}@{v.version}", v.body)
-        return NoteVersion(v.note_id, v.version, v.title, body, v.created_at, v.reason)
+        locks = self._lock_service()
+        body = locks.open(f"note:{note.id}@{v.version}", v.body)
+        try:
+            title = locks.open(_title_label(note.id, v.version), v.title)
+        except (LockedError, ValueError):  # typed by the person: it only looks sealed
+            title = v.title
+        return NoteVersion(v.note_id, v.version, title, body, v.created_at, v.reason)
+
+    def _hide_old_titles(self, uow: UnitOfWork, note: Note) -> None:
+        """A locked note shows its present title only: what it was called before is sealed in its
+        versions and blanked in the history. It may be the first line of the text."""
+        self._seal_titles(uow, note.id)
+        uow.audit.forget_titles("note", note.id, note.title)
+        uow.wipe()
+
+    def _seal_titles(self, uow: UnitOfWork, note_id: str | None = None) -> None:
+        locks = self._lock_service()
+        for i, version, title in uow.notes.older_titles(note_id):
+            uow.notes.set_version_title(i, version, locks.seal(_title_label(i, version), title))
+
+    def seal_old_titles(self) -> None:
+        """The versions of notes locked by an older version of the app. Needs the lock open."""
+        with self._uow.read() as uow:
+            if not uow.notes.older_titles():
+                return
+        with self._uow() as uow:
+            self._seal_titles(uow)
+            uow.wipe()
+            uow.commit()
 
     def _save_locked(self, uow: UnitOfWork, note: Note, at: Any, reason: str = "") -> None:
         locks = self._lock_service()
@@ -127,7 +154,7 @@ class NoteService:
             uow.notes.replace_links(note_id, [])
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
-            uow.wipe()
+            self._hide_old_titles(uow, note)
             uow.commit()
             note.locked, note.sealed = True, False
             return note
@@ -140,7 +167,10 @@ class NoteService:
                 return note
             self._open(uow, note)
             for v in uow.notes.versions(note_id):
-                uow.notes.set_version_body(note_id, v.version, self._version_body(note, v).body)
+                opened = self._version_body(note, v)
+                uow.notes.set_version_body(note_id, v.version, opened.body)
+                if opened.title != v.title:
+                    uow.notes.set_version_title(note_id, v.version, opened.title)
             uow.notes.set_body(note_id, note.body, False)
             note.locked = False
             _index_links(uow, note)
@@ -411,6 +441,8 @@ class NoteService:
                 "update",
                 details={"fields": sorted(changes), "version": note.version},
             )
+            if note.locked and note.title != old_title:
+                self._hide_old_titles(uow, note)
             uow.commit()
             return note
 
@@ -882,6 +914,10 @@ def _resolver(uow: UnitOfWork) -> dict[str, tuple[str, str]]:
     for nid, title, _kind, _updated in uow.notes.titles():  # newest first
         out.setdefault(title_key(title), (nid, title))
     return out
+
+
+def _title_label(note_id: str, version: int) -> str:
+    return f"note-title:{note_id}@{version}"
 
 
 def _snapshot(note: Note, at: Any, reason: str = "") -> NoteVersion:

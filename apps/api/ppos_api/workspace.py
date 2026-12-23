@@ -21,6 +21,7 @@ from ppos.infrastructure.backup import (
 )
 from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.config import Settings
+from ppos.infrastructure.disk_space import DiskSpace
 from ppos.infrastructure.leftovers import LeftoverCleaner
 from ppos.infrastructure.pairing import Devices, install_id
 from ppos.shared.clock import Clock
@@ -34,6 +35,7 @@ class Workspace:
     auto_backup: AutoBackup
     leftovers: LeftoverCleaner  # of text locked by an older version, in the database file
     copier: BackupCopier  # the encrypted copies in a second place
+    disk: DiskSpace  # is there room to save?
     api_token: str  # for scripts
     install_id: str  # names this workspace's device cookie
     devices: Devices  # the browsers paired with it
@@ -75,6 +77,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
             create_backup(settings, label="pre-lock-pictures", damaged="refuse")
 
     pictures.backup = backup_for_pictures
+    pictures.titles = container.notes.seal_old_titles
     container.locks.on_unlocked = pictures.start
 
     def wiped() -> None:  # something was locked or deleted for good
@@ -89,6 +92,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         auto_backup=AutoBackup(settings),
         leftovers=leftovers,
         copier=BackupCopier(settings, maintenance.reading),
+        disk=DiskSpace(settings),
         api_token=load_or_create_token(settings),
         install_id=install_id(settings),
         devices=Devices(settings),

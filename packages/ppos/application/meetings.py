@@ -750,7 +750,8 @@ class MeetingService:
             if s is None:
                 raise NotFoundError("meeting series", key)
             topic = next((t.name for t in uow.topics.find() if t.id == s.topic_id), None)
-            refuse_stale(uow, base, changes, {**vars(s), "topic": topic, "people": s.people_ids})
+            now = {**vars(s), "topic": topic, "people": s.people_ids}
+            refuse_stale(uow, f"series:{key}", base, changes, now)
             for k, v in changes.items():
                 if k == "default_status":
                     if v not in ("attending", "skipped"):

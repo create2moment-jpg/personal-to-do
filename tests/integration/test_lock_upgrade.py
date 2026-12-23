@@ -284,7 +284,8 @@ def test_a_manipulated_header_gives_an_error_and_never_takes_the_memory(tmp_path
     cases = [_with(b, at, v) for b in (new, old_file) for at in (24, 28, 32) for v in (0, huge)]
     cases += [_with(new, HEADER, v) for v in (0, 15, 2**20 + 17, huge)]  # a chunk's length
     cases += [new[:n] for n in (8, 20, HEADER - 1, HEADER, HEADER + 2, HEADER + 40, len(new) - 1)]
-    cases += [new[:8] + b"\0" + new[9:], new + b"\0", _with(new, 28, 2), b"PPOSENC1" + new[8:]]
+    salt = new[:8] + bytes([new[8] ^ 1]) + new[9:]
+    cases += [salt, new + b"\0", _with(new, 28, 2), b"PPOSENC1" + new[8:]]
     for i, blob in enumerate(cases):
         bad = tmp_path / f"bad{i}.enc"
         bad.write_bytes(blob)
