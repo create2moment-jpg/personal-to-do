@@ -50,6 +50,7 @@ async function markUpAndSave(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Mark up picture" });
   const canvas = dialog.getByLabel("Picture being marked up");
   await expect.poll(async () => canvas.evaluate((c: HTMLCanvasElement) => c.width)).toBe(400);
+  await page.waitForTimeout(400); // the dialog grows into place
   const box = (await canvas.boundingBox())!;
   const k = box.width / 400;
   const drag = async (a: [number, number], b: [number, number]) => {
@@ -86,6 +87,7 @@ test("B-131 board: what is blacked out or cut off is not in the new file; the or
     await page.setViewportSize({ width: 1920, height: 1080 });
     await page.screenshot({ path: `${process.env.SHOTS}/markup-saved-light.png` });
     await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
+    await page.waitForTimeout(600);
     await page.screenshot({ path: `${process.env.SHOTS}/markup-saved-dark.png` });
   }
 
