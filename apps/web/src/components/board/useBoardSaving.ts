@@ -10,7 +10,8 @@ import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoabl
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
-import { onUnlocked } from "../../lib/lock";
+import { type LockStatus, onUnlocked } from "../../lib/lock";
+import { lockClock, lockWasOpen, stillCounts } from "../../lib/lockOrder";
 import { onLockSignal } from "../../lib/lockSignal";
 import { registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
@@ -180,8 +181,15 @@ export function useBoardSaving(board: WithView) {
       for (;;) {
         const overtaken = sync.overtaken();
         locksBefore = lockCount.current;
+        const asked = lockClock();
         try {
           r = await api.board(boardId);
+          // it could be read, so the lock was open: an older "closed" in the cache must not lock the screen again
+          if (r.board.locked) {
+            lockWasOpen(asked);
+            const known = qc.getQueryData<LockStatus>(["lock"]);
+            if (known && !stillCounts(known)) void qc.invalidateQueries({ queryKey: ["lock"] });
+          }
         } catch (e) {
           if (e instanceof ApiError && e.status === 423) {
             setAside(); // the screen is about to be replaced by the locked panel
@@ -580,7 +588,8 @@ export function useBoardSaving(board: WithView) {
   // The lock timed out while this board is open: wipe the decrypted content and show the locked panel.
   const { data: lock } = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, refetchInterval: meta?.locked ? 5000 : 15_000, staleTime: 2000 });
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && qc.invalidateQueries({ queryKey: ["lock"] }))), [qc]); // closed in another window: look now, not in 5 s
-  const lockedNow = !!meta?.locked && !!lock && lock.configured && !lock.unlocked;
+  const lockClosed = !!lock && lock.configured && !lock.unlocked && stillCounts(lock);
+  const lockedNow = !!meta?.locked && lockClosed;
   useEffect(() => {
     if (!lockedNow) return;
     // what is unsaved (open text boxes too) only lives in memory: put it aside before the items are cleared; load() replays it
@@ -609,7 +618,6 @@ export function useBoardSaving(board: WithView) {
     setLockedOut(true);
   }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
   // copied on a locked board and taken to another one: not to be pasted there once the lock is closed
-  const lockClosed = !!lock && lock.configured && !lock.unlocked;
   useEffect(() => {
     if (lockClosed && boardClipLocked) setClip([]);
   }, [lockClosed]); // eslint-disable-line react-hooks/exhaustive-deps

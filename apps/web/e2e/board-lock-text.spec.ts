@@ -500,3 +500,56 @@ test("Discard leaves a closed tab's copy that is newer than what was taken over;
   await expect.poll(() => texts(request, id), { timeout: 20_000 }).toContain("SECRET written since");
   await expect.poll(() => inStorage(page, "SECRET")).toBe(false);
 });
+
+/** Lets the page's questions about the lock wait: each is asked at once, and its answer comes when `release` is called. */
+async function lateStatus(page: Page) {
+  const late = { on: true, waiting: 0, release: () => {} };
+  const gate = new Promise<void>((ok) => (late.release = () => ((late.on = false), ok())));
+  await page.route(/\/api\/lock$/, async (r) => {
+    if (!late.on || r.request().method() !== "GET") return r.continue();
+    const answer = await r.fetch();
+    late.waiting++;
+    await gate;
+    await r.fulfill({ response: answer });
+  });
+  return late;
+}
+
+test("an answer about the lock from before the unlock, arriving after it, does not lock the board again", async ({ page, request }) => {
+  const { id } = await make(request, "Late answer");
+  await open(page, id);
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+  await panel(page).getByRole("button", { name: "Unlock" }).click();
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toBeVisible();
+  const late = await lateStatus(page);
+  await expect.poll(() => late.waiting, { timeout: 20_000 }).toBeGreaterThan(0); // "closed", on its way
+  await unlockHere(page);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  late.release();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await expect(panel(page)).toHaveCount(0);
+  // closed for real: that still counts
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+});
+
+test("a board that could be read is not locked by what was known about the lock before", async ({ page, request }) => {
+  const { id } = await make(request, "Known before");
+  await closeLock(request);
+  await page.goto("/#/notes");
+  await expect(page.locator(".lock-indicator")).toHaveCount(0);
+  const late = await lateStatus(page); // no newer answer for a while
+  await expect.poll(() => late.waiting, { timeout: 25_000 }).toBeGreaterThan(0);
+  await unlock(request); // elsewhere: this page is not told
+  await page.evaluate((b) => (location.hash = `#/boards/${b}`), id);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  late.release();
+  await page.waitForTimeout(1500);
+  await expect(page.locator('[data-item="a"]')).toBeVisible();
+  await closeLock(request);
+  await expect(panel(page)).toBeVisible({ timeout: 15_000 });
+});

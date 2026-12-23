@@ -69,6 +69,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 - What you copied on a locked board can no longer be pasted once the lock closes, on other boards too. A stroke that is being drawn when
   the lock closes is dropped.
 
+### Fixed: a board could show as locked right after unlocking
+
+- An answer about the lock that was asked for before the unlock, but came after it, set the board back to "Locked board". Now only an
+  answer asked for after the last change counts, everywhere the app looks at the lock. Text was not lost; a lock that really closes
+  still clears the screen as before.
+
 ### Added: pens, a marker and an eraser on boards
 
 - Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
