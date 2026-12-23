@@ -1,9 +1,9 @@
 import { Check, PencilRuler, Workflow, X } from "lucide-react";
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fitBox, union, visibleBox } from "../../../lib/board";
-import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, newDrawing, type Plan } from "../../../lib/diagramBoard";
+import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, lostByRemoving, newDrawing, type Plan } from "../../../lib/diagramBoard";
 import { arrange } from "../../../lib/diagramLayout";
-import { mergeDrawings } from "../../../lib/diagramMerge";
+import { takeIn } from "../../../lib/diagramMerge";
 import { type Direction, MAX_SOURCE, parseDiagram, withDirection } from "../../../lib/diagramText";
 import { setOutcome, useOutcomeState } from "../outcome/store";
 import type { LoadedBoard } from "../types";
@@ -89,12 +89,9 @@ function Panel({ board }: { board: LoadedBoard }) {
   const diagram = useMemo(() => parseDiagram(source), [source]);
   const gone = !!edit && !drawingParts(items, edit.ref).boxes.length;
 
-  // the drawing changed under the open text (another window, or by hand): take that into the text and say so
+  // the drawing changed under the open text (another window, or by hand): say so; the text is never changed unasked
   const now = edit && !gone ? drawingSource(items, edit.ref) : null;
-  useEffect(() => {
-    const s = drawState(boardId).edit;
-    if (s && now !== null && now !== s.was) setDraw(boardId, { edit: { ...s, text: mergeDrawings(s.was, now, s.text), was: now, moved: true } });
-  }, [now, boardId]);
+  const elsewhere = !!edit && now !== null && now !== edit.was;
 
   /** The part of the canvas that the panel does not cover. */
   const room = () => (screen.w > 640 ? { w: screen.w - PANEL, h: screen.h } : { w: screen.w, h: screen.h * 0.42 });
@@ -103,7 +100,7 @@ function Panel({ board }: { board: LoadedBoard }) {
   const home = useRef(liveView.current);
   const planFor = (now = itemsRef.current): Plan | null => {
     if (!diagram.nodes.length || gone) return null;
-    if (edit) return changedDrawing(diagram, source, now, edit.ref);
+    if (edit) return changedDrawing(diagram, source, now, edit.ref, edit.was);
     const layout = arrange(diagram);
     const view = visibleBox(home.current, room().w, room().h);
     const held = at.current;
@@ -146,9 +143,9 @@ function Panel({ board }: { board: LoadedBoard }) {
   };
   const changes = plan ? plan.added.length + plan.removed.length + plan.changed.length : 0;
   const stale = source !== text;
-  const ready = !!plan && !stale && (now === null || now === edit?.was) && (edit ? text !== edit.was || changes > 0 : true);
+  const ready = !!plan && !stale && (edit ? text !== edit.was || changes > 0 : true);
   const place = () => {
-    if (!ready || (edit && drawingSource(itemsRef.current, edit.ref) !== edit.was)) return;
+    if (!ready) return;
     const made = planFor()!; // from the board as it is this moment
     commit(made.items);
     setSel(new Set(made.ids));
@@ -156,6 +153,20 @@ function Panel({ board }: { board: LoadedBoard }) {
     announce(edit ? "Drawing updated. Press Control Z to undo." : `Drawing placed: ${many(made.ids.length, "box", "boxes")}. Press Control Z to undo.`);
     stage.current?.focus({ preventScroll: true });
   };
+  const takeInTheirs = () => {
+    const s = drawState(boardId).edit;
+    const el = area.current;
+    if (!s || !el) return;
+    const theirs = drawingSource(itemsRef.current, s.ref);
+    const merged = takeIn(s.text, s.was, theirs);
+    setDraw(boardId, { edit: { ...s, was: theirs } });
+    if (merged === s.text) return;
+    // through the field itself, so that its own Undo takes it back
+    el.focus();
+    el.select();
+    if (!document.execCommand("insertText", false, merged)) setText(merged);
+  };
+  const lost = plan && edit ? lostByRemoving(plan, items) : [];
   const goTo = (line: number) => {
     const el = area.current;
     if (!el) return;
@@ -213,11 +224,19 @@ function Panel({ board }: { board: LoadedBoard }) {
           </button>
         </div>
       )}
-      {edit?.moved && (
-        <p className="bd-moved" role="status">
-          The drawing changed meanwhile, here or in another window. The text now includes that.
-        </p>
+      {elsewhere && (
+        <div className="bd-moved" role="status">
+          This drawing was changed in another window or on the board.{" "}
+          <button type="button" className="btn sm" onClick={takeInTheirs}>
+            Take in their changes
+          </button>
+        </div>
       )}
+      {lost.map((l, n) => (
+        <p key={n} className="bd-moved bd-lost">
+          “{l.name}” has {l.what}; it will be removed.
+        </p>
+      ))}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>
           {[...bad].map((line) => (

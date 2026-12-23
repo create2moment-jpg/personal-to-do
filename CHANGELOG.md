@@ -45,7 +45,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
   copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
 - The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
-  drawing changes while its text is open (another window), the text takes that in and says so.
+  drawing changes while its text is open (another window), the panel says so; *Take in their changes* adds them to your text.
+  Your text is never changed unasked, and what you were not shown is never removed.
 
 ### Added: one command for everything
 
