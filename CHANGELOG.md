@@ -28,6 +28,11 @@ downloads nothing ([steps for Linux](docs/speaking.md)). Only put model files yo
 - The sound goes only to PersonalOS on your computer and is not saved or logged. Locked notes: only while the lock is
   open. Never in the vault.
 
+### Fixed: the Scratchpad never comes back with everything selected
+
+- After Ctrl+A in the Scratchpad and a visit to another page, the whole text was still selected, so the next key replaced it. Now
+  only the place of the cursor is remembered.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
