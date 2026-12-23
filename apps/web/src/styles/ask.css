@@ -21,3 +21,4 @@
 .ask-foot { justify-content: flex-end; }
 .ask-foot .faint { margin-right: auto; font-size: 0.82rem; }
 .ask-result p { margin: 0 0 4px; }
+.ask-load td:not(:first-child) { white-space: nowrap; }

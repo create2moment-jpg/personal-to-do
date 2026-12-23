@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: ask in your own words, and let it prepare steps (local model only)
+
+- **Ask and prepare** on the Assistant page (and `ask …` in Ctrl+K): the local model looks things up itself (search, tasks, a note, a
+  board, meetings, the week, open points, marks). Each lookup is shown as it happens, the answer links what was really looked up,
+  claims without a source are marked, and **Stop** stops it.
+- **Plan my week**, **Prepare a meeting** and **Tasks from a note** give one list of steps. Change, untick or remove any; nothing changes
+  until **Do the ticked ones**, and one **Undo** takes back what you have not changed since. The load per day, before and after, is
+  counted by the app. When the model gives nothing usable for the week, the app offers its own order and says so.
+- Locked notes and boards, the vault and scratch pads are never read, locked titles are blanked where they stand elsewhere, and a
+  model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
+  only, not with a real model.
+
 ### Changed: "Back up now" checks the backup
 
 - The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
