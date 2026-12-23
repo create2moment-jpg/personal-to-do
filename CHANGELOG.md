@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: typing while a text is changed in another window
+
+- **Accents and input methods:** a change from elsewhere no longer replaces the text while a letter is still being composed (´ then e,
+  or a Chinese or Japanese input method). It waits, and you get the usual "changed somewhere else" choice.
+- **The cursor stays with its words** when a note, a prompt page or a saved field takes over newer text, so the next letters do not
+  land in the middle of other words.
+- **Smart drawing** no longer withholds its suggestion because a checkbox had the focus, and offers it after you leave a text field.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

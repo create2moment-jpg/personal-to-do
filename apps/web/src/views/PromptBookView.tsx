@@ -32,6 +32,7 @@ import { api, ApiError } from "../lib/api";
 import { planRecovery } from "../lib/noteRecover";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { adopt, allSavers, type Changes, claimOutboxes, clearOutbox, describeSaveError, followServer, hookUnload, NoteSaver, type OutboxEntry, peekOutboxes, saverFor, type SaveState, writeOutbox } from "../lib/noteSaver";
+import { afterComposition, replaceFocusedText } from "../lib/takeover";
 import { discardWaiting } from "../lib/outboxScan";
 import { cutTitle, TITLE_LIMIT, titleLength } from "../lib/titleFit";
 import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
@@ -667,6 +668,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   const [filling, setFilling] = useState(false);
   const [resolving, setResolving] = useState(false);
   const [titleCut, setTitleCut] = useState(false);
+  const [composed, setComposed] = useState(0); // a composition that held back a newer text is over
   const working = useRef(false);
   const changedRef = useRef(onChanged);
   changedRef.current = onChanged;
@@ -756,15 +758,23 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       setTitle(t === "Untitled page" ? "" : t);
       return;
     }
+    // a letter is being composed: look again once it is in
+    if (afterComposition(() => setComposed((n) => n + 1))) return;
+    const put = (next: string) => {
+      replaceFocusedText(document.activeElement, body, next); // the caret stays beside its words
+      setBody(next);
+    };
     // only a NEWER revision is news (a slow refetch answering after our own save carries older text), and only when nothing typed here is unsaved
     if (followServer(page.rev, saver, false)) {
       saver.setRev(page.rev, page.body);
-      setBody(page.body);
-      setTitle(page.title === "Untitled page" ? "" : page.title);
+      put(page.body);
+      const name = page.title === "Untitled page" ? "" : page.title;
+      replaceFocusedText(document.activeElement, title ?? "", name);
+      setTitle(name);
     } else if (saver.idle && saver.knownBody !== undefined && saver.knownBody !== body) {
-      setBody(saver.knownBody); // the saver stored text the field does not show (a recovered edit): show what is stored
+      put(saver.knownBody); // the saver stored text the field does not show (a recovered edit): show what is stored
     }
-  }, [page, body, saver, state]);
+  }, [page, body, saver, state, composed]);
 
   useEffect(() => {
     if (saver.state === "error" || saver.hasPending) void saver.retryNow(); // text kept from an earlier visit

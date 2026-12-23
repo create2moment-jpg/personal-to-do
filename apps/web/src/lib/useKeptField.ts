@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { type Kept, keptField, type KindName } from "./keptFields";
+import { afterComposition, replaceFocusedText } from "./takeover";
 
 /**
  * An inline field that saves itself and never loses what was typed (see keptFields.ts). `server` is the text the
@@ -20,7 +21,13 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
       if (kept.saver.dirty) void kept.saver.flush(); // leaving the field: now, not after the pause
     };
   }, [kept]);
-  useEffect(() => kept.follow(server), [kept, server]);
+  const [composed, setComposed] = useState(0);
+  useEffect(() => {
+    if (afterComposition(() => setComposed((n) => n + 1))) return; // text from elsewhere waits for the letter being composed
+    const old = kept.saver.value;
+    kept.follow(server);
+    replaceFocusedText(document.activeElement, old, kept.saver.value);
+  }, [kept, server, composed]);
   /** The text before the typing that is going on now: what an emptied field goes back to. */
   const start = useRef<string | null>(null);
   useEffect(() => void (start.current = null), [kept]);
