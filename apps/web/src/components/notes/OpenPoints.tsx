@@ -12,6 +12,7 @@ import { hasUnsavedText } from "../../lib/unsavedNote";
 import { useUi } from "../../lib/ui-store";
 import { EmptyState } from "../primitives";
 import "../../styles/open-points.css";
+import { tryUndo } from "../../lib/tryUndo";
 
 const PAGE = 200;
 
@@ -73,7 +74,7 @@ export function OpenPoints({ person, meeting }: { person?: string; meeting?: str
     // a tied line: the task is the truth, the note is not written
     const before = task.scheduled_date ? "planned" : "backlog";
     const move = (status: "done" | "planned" | "backlog") => api.moveTask(task.task_id, { status }).then(() => (invalidateTasks(qc), reread()));
-    return void act(l, () => move("done").then(() => toast.success("Completed", { description: task.title, action: { label: "Undo", onClick: () => void move(before).catch((e: Error) => toast.error(e.message)) } })));
+    return void act(l, () => move("done").then(() => toast.success("Completed", { description: task.title, action: { label: "Undo", onClick: () => tryUndo(() => move(before)) } })));
   };
   const make = (l: Line) =>
     void act(l, async () => {
@@ -83,7 +84,7 @@ export function OpenPoints({ person, meeting }: { person?: string; meeting?: str
       const show = { label: "Open", onClick: () => ui.openTask(made.task_id) };
       if (made.was === "kept") return void toast.success(`This line has its task: ${name}`, { description: "A link to a deleted task was taken off it.", action: show });
       const said = { new: "It is tied to this line.", trash: "The line’s old task is in the trash, so the line is tied to a new one.", purged: "The line’s old task was deleted for good, so the line is tied to a new one." };
-      toast.success(`Task made: ${name}`, { description: said[made.was], action: { label: "Undo", onClick: () => void unmake(l, made).catch((e: Error) => toast.error(errorText(e))) }, cancel: show });
+      toast.success(`Task made: ${name}`, { description: said[made.was], action: { label: "Undo", onClick: () => tryUndo(() => unmake(l, made)) }, cancel: show });
     });
   const unmake = async (l: Line, made: PointTask) => {
     const note = l.note.note_id;

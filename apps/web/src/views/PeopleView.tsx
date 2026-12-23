@@ -13,6 +13,7 @@ import { useKeptField } from "../lib/useKeptField";
 import { useFieldSaver } from "../lib/useFieldSaver";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
+import { tryUndo } from "../lib/tryUndo";
 
 /** People: a page per person — time together, meetings and calls, follow-ups, notes, 1:1 prep. */
 export function PeopleView({ personId }: { personId?: string }) {
@@ -132,7 +133,7 @@ function PersonPage({ id }: { id: string }) {
       await api.undoPrep(id, { note_id: made.id, rev: made.rev, version });
       fresh();
     };
-    toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => void undo().catch((e: Error) => toast.error(e.message)) }, cancel: show });
+    toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => undo()) }, cancel: show });
   };
   if ((isError && !p) || deletedPeople.has(id))
     return (
@@ -218,15 +219,13 @@ function PersonPage({ id }: { id: string }) {
               description: "Their talking points and meeting links go with them.",
               action: {
                 label: "Undo",
-                onClick: () =>
-                  void api
+                onClick: () => tryUndo(() => api
                     .undoDeletePerson(undo)
                     .then(() => {
                       deletedPeople.delete(id);
                       refresh(true);
                       toast.success(`${p.name} is back`, { description: "With their talking points and meeting links." });
-                    })
-                    .catch((e: Error) => toast.error(e.message)),
+                    })),
               },
             });
             deletedPeople.add(id);

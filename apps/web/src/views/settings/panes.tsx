@@ -36,6 +36,7 @@ import { cx, formatMinutes, setWorkspaceTimeZone } from "../../lib/util";
 import { DEFAULT_PREFS as WEEK_DEFAULTS, SEGMENTS, setFocusMode, useFocusMode, useWeekPrefs, type WeekPrefs } from "../../lib/weekPrefs";
 import { DEFAULT_ROWS } from "../../lib/weekModel";
 import { DEFAULT_ZOOM, setZoom, useZoom, ZOOM_STEPS } from "../../lib/zoom";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** A reused section (reminders, lock, backup ...) with its row id, so search can scroll to it and flash it. */
 export function Block({ id, children }: { id: string; children: ReactNode }) {
@@ -513,14 +514,12 @@ function GiveEstimate() {
               duration: 10000,
               action: {
                 label: "Undo",
-                onClick: () =>
-                  void api
+                onClick: () => tryUndo(() => api
                     .undoDefaultEstimate(r.minutes, r.items)
                     .then((u) => {
                       void qc.invalidateQueries();
                       toast(u.restored === r.ids.length ? `Took the estimate off ${u.restored} task${u.restored === 1 ? "" : "s"}` : `Took the estimate off ${u.restored} of ${r.ids.length} tasks; the others changed since`);
-                    })
-                    .catch((e: Error) => toast.error(e.message)),
+                    })),
               },
             });
           })

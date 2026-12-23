@@ -5,6 +5,7 @@ import { errorText } from "../../lib/errors";
 import { type AreaRow, areaRows, destinations, type Homes, homesApi } from "../../lib/noteHomes";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { refreshHomes, sayInbox } from "./moves";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** Delete an area: its notes always go somewhere, and the owner says where. Undo brings back folders and notes. */
 export function AreaDelete({ area, homes, onClose, onDeleted }: { area: AreaRow; homes: Homes | undefined; onClose: () => void; onDeleted: () => void }) {
@@ -35,7 +36,7 @@ export function AreaDelete({ area, homes, onClose, onDeleted }: { area: AreaRow;
       toast(`Deleted “${area.name}”`, {
         description: done.moved ? `${done.moved} note${done.moved === 1 ? " is" : "s are"} now in ${target?.path ?? "the Inbox"}.` : undefined,
         duration: 12_000,
-        action: { label: "Undo", onClick: () => void homesApi.restoreAreas(done).then((back) => (refresh(), sayInbox(back.inbox.length))).catch((e: unknown) => toast.error(errorText(e))) },
+        action: { label: "Undo", onClick: () => tryUndo(() => homesApi.restoreAreas(done).then((back) => (refresh(), sayInbox(back.inbox.length)))) },
       });
     } catch (e) {
       toast.error(errorText(e));

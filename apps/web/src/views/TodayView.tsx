@@ -9,6 +9,7 @@ import {
   
   useSensor,
   useSensors } from "@dnd-kit/core";
+import { snapshot, undoMoves } from "../lib/bulk";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
@@ -134,7 +135,7 @@ export function TodayView({ initialDay }: { initialDay?: string } = {}) {
           if (allTop) celebrate("top3");
           toast.success(allTop ? "🎉 All top priorities done" : "Completed", {
             description: t.title,
-            action: { label: "Undo", onClick: () => move.mutate({ id: t.id, status: prev }) },
+            action: { label: "Undo", onClick: () => undoMoves([snapshot(t)]) },
           });
         },
       },

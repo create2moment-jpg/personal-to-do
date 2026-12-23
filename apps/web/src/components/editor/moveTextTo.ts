@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { againOption } from "../../lib/tryUndo";
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
@@ -70,7 +71,7 @@ async function takeBackAdd(done: ContentAdded, qc: QueryClient) {
     toast.success("Taken out again");
   } catch (e) {
     if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
-    toast.error("Not undone", { description: errorText(e) });
+    toast.error("Not undone", { description: errorText(e), ...againOption(e, () => void takeBackAdd(done, qc)) });
   } finally {
     for (const queryKey of [keys.note(id), keys.versions(id), ["notes"]]) void qc.invalidateQueries({ queryKey });
   }
@@ -201,6 +202,6 @@ async function takeBackMove(done: ContentMoved, qc: QueryClient) {
   } catch (e) {
     for (const id of ids) void qc.invalidateQueries({ queryKey: keys.note(id) });
     if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
-    toast.error("Not undone", { description: errorText(e) });
+    toast.error("Not undone", { description: errorText(e), ...againOption(e, () => void takeBackMove(done, qc)) });
   }
 }

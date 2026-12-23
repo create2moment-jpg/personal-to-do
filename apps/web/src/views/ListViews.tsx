@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { tryUndo, undoEach } from "../lib/tryUndo";
 import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,6 +20,8 @@ import { addDays, cx, formatMinutes, isoDay, relativeTime } from "../lib/util";
 import "../styles/planning.css";
 import { AddRow } from "./TodayView";
 import { errorText } from "../lib/errors";
+
+const notBack = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} could not be put back`;
 
 type Sort = "priority" | "due" | "newest";
 const PAGE = 200;
@@ -82,7 +85,7 @@ export function BacklogView() {
     if (ok.length < targets.length) toast.error(`${targets.length - ok.length} of ${targets.length} tasks could not be changed`);
     if (!ok.length) return;
     toast.success(message(ok.length), {
-      action: { label: "Undo", onClick: () => void Promise.allSettled(ok.map((b) => api.updateTask(b.id, b.prev))).then(() => invalidateTasks(qc)) },
+      action: { label: "Undo", onClick: () => undoEach(ok, (b) => api.updateTask(b.id, b.prev), () => invalidateTasks(qc), notBack) },
     });
   };
   const removeChosen = async () => {
@@ -95,7 +98,7 @@ export function BacklogView() {
     if (!ok.length) return toast.error("Nothing could be deleted");
     toast(`Moved ${ok.length} ${ok.length === 1 ? "task" : "tasks"} to the trash`, {
       description: "Kept in the trash until you empty it — restore them below, under Recently deleted.",
-      action: { label: "Undo", onClick: () => void Promise.allSettled(ok.map((t) => api.restoreTask(t.id))).then(() => (invalidateTasks(qc), void qc.invalidateQueries({ queryKey: ["trash"] }))) },
+      action: { label: "Undo", onClick: () => undoEach(ok, (t) => api.restoreTask(t.id), () => (invalidateTasks(qc), void qc.invalidateQueries({ queryKey: ["trash"] })), notBack) },
     });
   };
 
@@ -109,10 +112,12 @@ export function BacklogView() {
         action: {
           label: "Undo",
           onClick: () =>
-            void api.restoreTask(t.id).then(() => {
-              invalidateTasks(qc);
-              void qc.invalidateQueries({ queryKey: ["trash"] });
-            }),
+            tryUndo(() =>
+              api.restoreTask(t.id).then(() => {
+                invalidateTasks(qc);
+                void qc.invalidateQueries({ queryKey: ["trash"] });
+              }),
+            ),
         },
       });
     } catch (e) {

@@ -9,6 +9,7 @@ import { TASK_LABEL, taskHref } from "../../lib/taskLinks";
 import { serializerOf, turnInto, type Unit } from "./blockModel";
 import { readable } from "./selectionText";
 import { cutTie, findTies } from "./taskTie";
+import { tryUndo } from "../../lib/tryUndo";
 
 /** "Make a task" on a line of a note (B-120): the task is made, and on a checklist line it is tied to that line. */
 
@@ -145,7 +146,7 @@ export async function makeTask(editor: Editor, { note, at, keep, task, open }: M
   };
   toast.success(`Task made: ${short(made.title)}`, {
     description: after ? "It is tied to this line." : tie ? "The line changed meanwhile, so the note was not changed." : "It is in the backlog. The note was not changed.",
-    action: { label: "Undo", onClick: () => void undo().catch((e: Error) => toast.error(e.message)) },
+    action: { label: "Undo", onClick: () => tryUndo(() => undo()) },
     cancel: { label: "Open", onClick: () => open(made.id) },
   });
 }

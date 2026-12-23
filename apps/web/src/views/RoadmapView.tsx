@@ -37,6 +37,7 @@ import type { Task, TaskKind } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx } from "../lib/util";
 import "../styles/roadmap.css";
+import { tryUndo } from "../lib/tryUndo";
 
 /** Where the inline "add" row is: as the last child of `parentId` (null: the top level). */
 interface Composer {
@@ -117,11 +118,9 @@ export function RoadmapView() {
         description: t.title,
         action: {
           label: "Undo",
-          onClick: () =>
-            void api
+          onClick: () => tryUndo(() => api
               .updateTask(plan.id, before)
-              .then(() => (invalidateTasks(qc), (pendingFocus.current = plan.id)))
-              .catch((e: unknown) => toast.error(errorText(e))),
+              .then(() => (invalidateTasks(qc), (pendingFocus.current = plan.id)))),
         },
       });
     } catch (e) {
@@ -146,7 +145,7 @@ export function RoadmapView() {
       invalidateTasks(qc);
       toast.success(`Now ${KIND_META[kind].label === "Initiative" ? "an" : KIND_META[kind].label === "Epic" ? "an" : "a"} ${KIND_META[kind].label.toLowerCase()}`, {
         description: t.title,
-        action: { label: "Undo", onClick: () => void api.updateTask(t.id, { kind: t.kind }).then(() => invalidateTasks(qc)).catch((e: unknown) => toast.error(errorText(e))) },
+        action: { label: "Undo", onClick: () => tryUndo(() => api.updateTask(t.id, { kind: t.kind }).then(() => invalidateTasks(qc))) },
       });
     } catch (e) {
       toast.error(errorText(e));

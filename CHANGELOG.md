@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Undo that failed, and the weekly tidy
+
+- An **Undo** that could not reach the app says so and offers **Try again**; before, its message was gone. When the app refuses it
+  (changed since), it only says why.
+- **Undo of "Completed"** puts a task back where it was: its place in the list, and no day it did not have.
+- **Tidy the Inbox**: closing it offers Undo once more, and the keys go on working after a save that failed.
+
 ### Fixed: small things in notes that are prepared again
 
 - One new talking point beside a table or a code block is added alone, not with the whole table or code again.
