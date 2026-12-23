@@ -9,7 +9,7 @@ import pytest
 from ppos.bootstrap import Container
 from ppos.domain.meetings import MeetingKind
 from ppos.domain.note_marks import marked
-from ppos.domain.notes import preview
+from ppos.domain.notes import preview, without_mark_words
 from ppos.shared.errors import ConflictError, ValidationError
 
 BODY = """---
@@ -108,3 +108,39 @@ def test_locked_notes_leave_nothing_readable(container: Container) -> None:
     assert c.note_marks.list().notes == []  # also while the lock is open: never indexed
     c.locks.lock()
     assert c.note_marks.list().notes == []
+
+
+def test_a_mark_inside_a_format_tag_or_bold_is_read(container: Container) -> None:
+    c = container
+    body = (
+        '<span style="display: block; text-align: center">{question} mitte</span>\n\n'
+        "- **{follow up} bold**\n"
+    )
+    note = c.notes.create(title="N", body=body)
+    listed = c.note_marks.list().notes[0]
+    assert [x.text for x in listed.lines] == ["mitte", "bold"]
+    assert preview(body) == "mitte bold"
+    line = listed.lines[0]
+    c.note_marks.done(note.id, line.position, line.digest, note.rev, "question", True)
+    assert c.notes.get(note.id).body == body.replace("{question}", "{question done}")
+
+
+def test_marks_not_yet_listed_are_read_at_start(container: Container) -> None:
+    c = container
+    c.notes.create(title="N", body="{important} old one\n")
+    c.notes.create(title="M", body="`{important}` only in code\n")
+    with c.uow() as uow:  # as an older version leaves it after a save
+        uow.conn.execute("DELETE FROM note_points WHERE position < 0")
+        uow.commit()
+    assert c.note_marks.list().notes == []
+    assert c.notes.ensure_note_points() == 1
+    assert [n.title for n in c.note_marks.list().notes] == ["N"]
+    assert c.notes.ensure_note_points() == 0
+
+
+def test_search_snippets_leave_the_word_out() -> None:
+    lit = ("<", ">")
+    assert without_mark_words("- [ ] {<question>} who\n{important} a {decision} b", lit) == (
+        "- [ ] who\na {decision} b"
+    )
+    assert without_mark_words("…\n> {follow up done} <ask>", lit) == "…\n> <ask>"

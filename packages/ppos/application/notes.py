@@ -300,6 +300,21 @@ class NoteService:
         uow.audit.record("note", note.id, "create", details=details)
         return note
 
+    def create_once(self, client_key: str, title: str, body: str, **fields: Any) -> Note:
+        """``create``, but a retry of a request whose answer was lost makes no second note."""
+        with self._copy_lock:
+            again = self._recent.get(client_key)
+            if again is not None:
+                try:
+                    first = self.get(again)
+                    if first.body == body:  # else it is another note to make
+                        return first
+                except NotFoundError:
+                    pass
+            made = self.create(title, body, **fields)
+            self._recent.remember(client_key, made.id)
+            return made
+
     def create_copy(
         self,
         title: str,
@@ -642,15 +657,23 @@ class NoteService:
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
     # ---------------------------------------------------------------- pictures pasted into notes
-    def save_attachment(self, data: bytes) -> str:
-        """Store a picture for notes (content-addressed, type from the bytes); its file name."""
+    def save_attachment(self, data: bytes, note_id: str | None = None) -> str:
+        """Store a picture for notes (content-addressed, type from the bytes); its file name.
+        For a locked note (``note_id``) it is never written in the open."""
         if self._files is None:
             raise ValidationError("image storage is not available")
-        if not data or len(data) > MAX_IMAGE:
+        if not data:
+            raise ValidationError("that file is empty")
+        if len(data) > MAX_IMAGE:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
         sha = hashlib.sha256(data).hexdigest()
-        self._files.save(sha, ext, data)
+        if note_id and self.get(note_id).locked:
+            if self._pictures is None:
+                raise ValidationError("image storage is not available")
+            self._pictures.add_locked(Picture(FOLDERS["notes"], f"{sha}{ext}"), data)
+        else:
+            self._files.save(sha, ext, data)
         return f"{sha}{ext}"
 
     def attachment(self, name: str) -> tuple[bytes, str, bool]:
@@ -715,14 +738,24 @@ class NoteService:
 
     def ensure_note_points(self) -> int:
         """Read the checklist lines of the notes written before they were kept (once, after
-        migration 0044; later writes keep them up to date). No note is changed."""
+        migration 0044; later writes keep them up to date), and the marked lines of notes that
+        have none listed (B-155). No note is changed."""
         with self._uow.read() as uow:
-            if not uow.notes.index_pending():
+            if not uow.notes.index_pending() and not uow.notes.marks_unread():
                 return 0
         with self._uow() as uow:
-            count = uow.notes.build_index() if uow.notes.index_pending() else 0
+            if uow.notes.index_pending():
+                count = uow.notes.build_index()
+            else:
+                unread = uow.notes.marks_unread()
+                uow.notes.reindex(unread)
+                count = len(unread)
             uow.commit()
             return count
+
+    def locked_ids(self) -> list[str]:
+        with self._uow.read() as uow:
+            return uow.notes.locked_ids()
 
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""

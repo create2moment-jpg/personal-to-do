@@ -1,0 +1,40 @@
+/* Pictures in a note (B-151). */
+.ProseMirror .note-pic { display: inline-block; position: relative; max-width: 100%; vertical-align: bottom; line-height: 0; }
+.ProseMirror .note-pic img { max-width: 100%; height: auto; }
+.ProseMirror .note-pic.ProseMirror-selectednode img { outline: 2px solid var(--accent); }
+.ProseMirror .note-pic-caption { display: block; line-height: 1.4; margin-top: 0.2857rem; font-size: 0.8571rem; color: var(--text-3); text-align: center; overflow-wrap: anywhere; }
+.ProseMirror .note-pic-caption[hidden] { display: none; }
+.ProseMirror .note-pic-handle { position: absolute; display: none; right: -6px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); border: 2px solid var(--surface); cursor: nwse-resize; touch-action: none; }
+.ProseMirror .note-pic img + .note-pic-handle { bottom: -6px; }
+.ProseMirror .note-pic:has(.note-pic-caption:not([hidden])) .note-pic-handle { bottom: 1.2rem; }
+.ProseMirror[contenteditable="true"] .note-pic.ProseMirror-selectednode .note-pic-handle { display: block; }
+
+.note-pic-bar { position: absolute; z-index: 20; transform: translateY(calc(-100% - 6px)); display: flex; align-items: center; gap: 0.1429rem; padding: 0.2857rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: 0 6px 20px rgb(0 0 0 / 0.14); white-space: nowrap; max-width: 100%; }
+.note-pic-bar .btn.on { background: var(--surface-hover); color: var(--accent); }
+.note-pic-bar form { display: flex; gap: 0.2857rem; }
+.note-pic-bar .note-pic-width { width: 6rem; margin: 0 0.2857rem; accent-color: var(--accent); }
+
+.note-upload { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; margin: 0 0.1429rem; padding: 0.2857rem 0.4286rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); font-size: 0.8571rem; color: var(--text-3); vertical-align: middle; user-select: none; }
+.note-upload.failed { border-color: var(--red); color: var(--text-2); }
+.ProseMirror .note-upload img { width: 3rem; height: 2.2rem; object-fit: cover; opacity: 0.6; }
+
+.note-viewer { display: flex; flex-direction: column; }
+.note-viewer-top { display: flex; align-items: center; gap: 0.4286rem; padding: 0.5714rem 0.7143rem; border-bottom: 1px solid var(--border); }
+.note-viewer-top .grow { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.note-viewer-stage { overflow: auto; height: 68vh; padding: 0.7143rem; display: flex; }
+.note-viewer-stage img { margin: auto; }
+.note-viewer-stage.fit img { max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* The box that asks where a pasted picture goes. */
+.shot { display: flex; flex-direction: column; gap: 0.7143rem; padding: 1rem; }
+.shot-pictures { display: flex; gap: 0.4286rem; flex-wrap: wrap; justify-content: center; max-height: 14rem; overflow: auto; }
+.shot-pictures img { max-width: 100%; max-height: 12rem; object-fit: contain; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.shot-pictures img:not(:only-child) { max-height: 6rem; }
+.shot-empty { margin: 0; padding: 1.4286rem 0.7143rem; text-align: center; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); color: var(--text-2); }
+.shot-targets { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.1429rem; }
+.shot-targets label { display: flex; align-items: center; gap: 0.5714rem; padding: 0.3571rem 0.5714rem; border-radius: var(--radius-sm); cursor: pointer; overflow-wrap: anywhere; }
+.shot-targets label.on { background: var(--surface-hover); }
+.shot-targets input { accent-color: var(--accent); }
+.shot-foot { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8571rem; }
+.shot-foot .grow { flex: 1; }
+.shot-failed { margin: 0; color: var(--red); font-size: 0.8571rem; }

@@ -58,8 +58,10 @@ _KIND_BY_FOLDER.update(
 )
 _DAY_STEM = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _IMAGE_EXT = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
-_API_FILE = re.compile(r"!\[([^\]]*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))\)")
-_MD_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
+_API_FILE = re.compile(
+    r"!\[((?:\\.|[^\]\\])*)\]\(/api/notes/files/([0-9a-f]{64}\.(?:png|jpg|gif|webp))(\s+\"(?:\\.|[^\"\\])*\")?\)"
+)
+_MD_IMAGE = re.compile(r"!\[((?:\\.|[^\]\\])*)\]\(([^)\s]+?)(\s+\"[^\"]*\")?\)")
 _EMBED_IMAGE = re.compile(
     r"!\[\[([^\]|#]+?\.(?:png|jpe?g|gif|webp))(?:\|([^\]]*))?\]\]", re.IGNORECASE
 )
@@ -406,7 +408,7 @@ class VaultService:
                     pictures[name] = self._notes.attachment(name)[0]
                 except Exception:  # missing file: leave the link as it is
                     return m.group(0)
-            return f"![{m.group(1)}](attachments/{name})"
+            return f"![{m.group(1)}](attachments/{name}{m.group(3) or ''})"
 
         return _API_FILE.sub(swap, body)
 

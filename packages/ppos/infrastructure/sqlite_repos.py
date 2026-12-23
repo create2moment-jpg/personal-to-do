@@ -36,6 +36,7 @@ from ppos.domain.notes import (
     NoteSummary,
     NoteVersion,
     inline_tags,
+    without_mark_words,
 )
 from ppos.domain.pictures import Picture, pictures_in
 from ppos.domain.projects import Project, ProjectStatus
@@ -730,6 +731,27 @@ class SqliteNoteRepository:
             is not None
         )
 
+    def locked_ids(self) -> list[str]:
+        return [r[0] for r in self._c.execute("SELECT id FROM notes WHERE locked = 1")]
+
+    def marks_unread(self) -> list[str]:
+        """Notes with marks that are not listed: written before the marks were kept, or saved since
+        by an older version of the app, which keeps only the checklist lines."""
+        rows = self._c.execute(
+            "SELECT id, body FROM notes WHERE locked = 0 AND (body LIKE '%{important}%'"
+            " OR body LIKE '%{decision}%' OR body LIKE '%{question%' OR body LIKE '%{follow up%')"
+            " AND id NOT IN (SELECT note_id FROM note_points WHERE position < 0)"
+        ).fetchall()
+        return [r[0] for r in rows if marked(r[1])]
+
+    def reindex(self, note_ids: list[str]) -> None:
+        for note_id in note_ids:
+            row = self._c.execute(
+                "SELECT body FROM notes WHERE id = ? AND locked = 0", (note_id,)
+            ).fetchone()
+            if row:
+                self._index(note_id, row[0], False)
+
     def build_index(self) -> int:
         """Work out what ``_index`` keeps for the notes written before it did (once)."""
         ids = [r[0] for r in self._c.execute("SELECT id FROM notes WHERE locked = 0")]
@@ -1240,7 +1262,7 @@ class SqliteSearchIndex:
         entity_types: tuple[str, ...] | None,
         marks: tuple[str, str],
     ) -> list[SearchHit]:
-        return self._hits(*self._select(q, match, limit, entity_types, marks))
+        return self._hits(*self._select(q, match, limit, entity_types, marks), lit=marks)
 
     def _select(
         self,
@@ -1271,17 +1293,22 @@ class SqliteSearchIndex:
             )
         return sql, [*args, limit]
 
-    def _hits(self, sql: str, args: list[Any]) -> list[SearchHit]:
+    def _hits(self, sql: str, args: list[Any], lit: tuple[str, str] = ("", "")) -> list[SearchHit]:
         return [
             SearchHit(
                 EntityType(r["entity_type"]),
                 r["entity_id"],
                 r["title"],
-                _MD_ESCAPE.sub(r"\1", r["snip"]),  # the editor's \[ \* \| escapes are noise here
+                _snippet(r["entity_type"], r["snip"], lit),
                 -r["score"],
             )
             for r in self._c.execute(sql, args).fetchall()
         ]
+
+
+def _snippet(entity_type: str, text: str, lit: tuple[str, str]) -> str:
+    text = _MD_ESCAPE.sub(r"\1", text)  # the editor's \[ \* \| escapes are noise here
+    return without_mark_words(text, lit) if entity_type == "note" else text
 
 
 class SqliteAuditLog:

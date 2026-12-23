@@ -23,10 +23,12 @@ KINDS = ("important", "question", "decision", "follow up")
 CAN_BE_DONE = ("question", "follow up")
 
 _MARK = r"\{(?:important|decision|(?:question|follow up)(?: done)?)\}"
-# what may stand before the first mark: quote signs, a list mark, a box (also escaped)
+# what may stand before the first mark: quote signs, a list mark, a box (also escaped), and the
+# signs that open a format around the whole line (bold, an alignment or colour tag)
+_OPENS = r'(?:<span style="[^"<>\n]*">|<u>|\*\*|__|~~|==|[*_](?![ \t]))*'
 AT_START = re.compile(
     r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?"
-    rf"((?:{_MARK}(?:[ \t]+|\r?$|(?=\{{)))+)"
+    rf"{_OPENS}((?:{_MARK}(?:[ \t]+|\r?$|(?=\{{)))+)"
 )
 _ONE = re.compile(_MARK)
 

@@ -33,6 +33,10 @@ test("a mark is set by a key and the / menu, listed, said done and gone to", asy
   await group.getByRole("button", { name: "Question" }).click();
   await expect.poll(() => body(page, note.id)).toContain(`{question done} ask about`);
   await expect(group).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => body(page, note.id)).toContain(`{question} ask about`);
+  await group.getByRole("button", { name: "Question" }).click();
+  await expect.poll(() => body(page, note.id)).toContain(`{question done} ask about`);
   await page.getByLabel("Show done").check();
   await group.getByRole("button", { name: `ask about ${stamp}` }).click();
   await expect(page.locator(".ProseMirror").first().locator(".lm-done")).toBeVisible();

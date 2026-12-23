@@ -4,7 +4,7 @@ import { Editor } from "@tiptap/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { guardMarkdown } from "../../lib/noteGuard";
 import { noteExtensions } from "../../lib/noteMarkdown";
-import { markLines, toggleMark, withoutMarks } from "./lineMarks";
+import { drawn, drawnAfresh, markLines, toggleMark, withoutMarks } from "./lineMarks";
 import { lineAt } from "./makeTask";
 import { noteTools } from "./noteTools";
 import { findPointLine } from "./reveal";
@@ -56,6 +56,52 @@ describe("marks written without a space", () => {
     const e = open("{question}{follow up} both");
     expect(markLines(e.state.doc).flatMap((l) => l.marks.map((m) => m.kind))).toEqual(["question", "follow up"]);
     expect(withoutMarks("{question}{follow up} both")).toBe("both");
+  });
+});
+
+describe("a callout's title", () => {
+  it("gets no mark, so it stays a callout; the lines under it do", () => {
+    const e = open("> [!note] Title here\n> under it");
+    at(e, "Title");
+    expect(toggle(e, "question")).toBeFalsy();
+    e.commands.selectAll();
+    toggle(e, "decision");
+    expect(md(e)).toContain("[!note] Title here");
+    expect(md(e)).not.toContain("{decision} [!note]");
+    expect(md(e)).toContain("{decision} under it");
+  });
+});
+
+describe("a note that cannot be typed in (embedded)", () => {
+  it("does not offer a click on its signs", () => {
+    const e = open("- {question} one");
+    const title = () => e.view.dom.querySelector<HTMLElement>(".lm-sign")!.title;
+    expect(title()).toContain("Click");
+    const read = new Editor({ element: document.body.appendChild(document.createElement("div")), extensions: [...noteExtensions(), ...noteTools(null)], content: "- {question} one", editable: false });
+    editors.push(read);
+    expect(read.view.dom.querySelector<HTMLElement>(".lm-sign")!.title).toBe("Question");
+  });
+});
+
+describe("what is drawn", () => {
+  it("is the same after changes as when read afresh", () => {
+    const e = open("- {question} one\n- two\n\nthree\n\n{important} four\n\n```\n{decision} code\n```\n\n> {follow up} five");
+    const check = () => expect(drawn(e.state)).toEqual(drawnAfresh(e.state));
+    const change = (work: () => unknown) => (work(), check());
+    check();
+    change(() => (at(e, "two"), toggle(e, "decision")));
+    change(() => e.commands.insertContent("x"));
+    change(() => (at(e, "three"), e.commands.splitBlock()));
+    change(() => e.commands.joinBackward());
+    change(() => (at(e, "three"), e.commands.toggleBulletList()));
+    change(() => (at(e, "four"), e.commands.toggleCodeBlock()));
+    change(() => e.commands.undo());
+    change(() => (e.commands.selectAll(), e.commands.toggleBold()));
+    change(() => e.commands.undo());
+    change(() => e.commands.deleteRange({ from: 3, to: 20 }));
+    change(() => e.commands.undo());
+    change(() => (e.commands.selectAll(), e.commands.deleteSelection()));
+    change(() => e.commands.undo());
   });
 });
 

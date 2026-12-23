@@ -14,6 +14,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
 - **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
   ups can be ticked done. Locked notes are never listed.
+- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
+  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
+- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
 
 ### Added: a page for a meeting
 
@@ -31,6 +34,40 @@ migrations (`ppos migrate up`); a backup is taken first.
   for them. "Edit meeting" refuses to save the box over a text written meanwhile.
 - Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
 - Schema 0046: back up, then `ppos migrate up`.
+
+### Added: screenshots and pictures in notes
+
+- **Ctrl+V with a picture on the clipboard**, outside a text field (also in quick capture), shows it and asks where it goes: a new note,
+  today's journal, the note opened last, or the open board, with an optional line of text. Enter takes the choice used last; Escape drops
+  the picture (a typed line only with **Discard**). Nothing is sent before that. On an open board a paste goes straight onto the board, as before.
+- **Paste a screenshot** and **Picture from a file** in Ctrl+K and in a note's "/" menu.
+- **A selected picture in a note** has a corner handle for its width, left/centre/right, a caption, a large view with zoom (double click),
+  copy, save as file, replace and delete; all can be undone. A file's bare name does not show as a caption. The width is written as `![caption|400](…)`, which Obsidian reads too.
+  Enter on a selected picture starts a new line and keeps the picture.
+- While a picture is stored, a placeholder marks its place and typing goes on; a failed one stays with **Try again**.
+- A picture for a locked note is stored encrypted from the first moment.
+- Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
+  you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
+
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, and builds the new
+  version in a folder of its own while the one you use keeps running. Only then it restarts on the same port and data folder; the page
+  reloads itself. If a step fails, or the new one does not start and your data was not changed, you are back on the version you had;
+  where that is not certain to be harmless, nothing is moved and the page says what to do. Changed files, or a file of yours where the
+  new version brings one, stop it by name; nothing is stashed, reset or thrown away. So does a disk without room. After an update the
+  app runs in the background: stop it with `ppos stop`.
+- **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
+  `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
+- An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
+  says only "Reload to go on".
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
 
 ### Added: a line for a note without opening it
 

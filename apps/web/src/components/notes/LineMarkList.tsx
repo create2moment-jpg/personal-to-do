@@ -41,7 +41,9 @@ export function LineMarkList() {
     working.current = true;
     setBusy(true);
     try {
-      await api.markDone({ note_id: note.note_id, position: line.position, digest: line.digest, rev: note.rev, kind: kind as "question" | "follow up", done });
+      const ref = { note_id: note.note_id, position: line.position, kind: kind as "question" | "follow up" };
+      const { rev } = await api.markDone({ ...ref, digest: line.digest, rev: note.rev, done });
+      toast.success(done ? "Marked done" : "Open again", { description: line.text, action: { label: "Undo", onClick: () => void undo(ref, rev, !done) } });
       qc.removeQueries({ queryKey: ["note", note.note_id] }); // it opens with the new text
       void qc.invalidateQueries({ queryKey: ["notes"] });
     } catch (e) {
@@ -50,6 +52,23 @@ export function LineMarkList() {
       await qc.invalidateQueries({ queryKey: ["open-points"] });
       setBusy(false);
       working.current = false;
+    }
+  };
+
+  // only on the text this change left behind: anything written since stays as it is
+  const undo = async (ref: { note_id: string; position: number; kind: "question" | "follow up" }, rev: number, done: boolean) => {
+    if (hasUnsavedText(ref.note_id)) return void toast.error("This note has text that is not saved yet", { description: "Nothing was changed. Try again in a moment." });
+    try {
+      const note = (await api.noteMarks()).notes.find((n) => n.note_id === ref.note_id);
+      const line = note?.rev === rev ? note.lines.find((l) => l.position === ref.position) : undefined;
+      if (!line) return void toast.error("The note changed meanwhile", { description: "Nothing was written." });
+      await api.markDone({ ...ref, digest: line.digest, rev, done });
+      qc.removeQueries({ queryKey: ["note", ref.note_id] });
+      void qc.invalidateQueries({ queryKey: ["notes"] });
+    } catch (e) {
+      toast.error(errorText(e), { description: "Nothing was written." });
+    } finally {
+      void qc.invalidateQueries({ queryKey: ["open-points"] });
     }
   };
 
