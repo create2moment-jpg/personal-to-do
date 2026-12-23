@@ -11,6 +11,14 @@ export interface ActionOut {
   params: Record<string, unknown>;
 }
 
+export interface AddedLineOut {
+  note: NoteOut;
+  before: string;
+  line: string;
+  title: string;
+  heading: string | null;
+}
+
 export interface AddressIn {
   address: string;
 }
@@ -1216,6 +1224,13 @@ export interface NoteLineIn {
   recent?: string[];
 }
 
+export interface NoteLineOut {
+  note_id: string;
+  title: string;
+  line: string;
+  link_id: string;
+}
+
 export interface NoteLinePlanOut {
   status: string;
   message: string;
@@ -1245,14 +1260,6 @@ export interface NoteLineUndoIn {
   rev: number;
   before: string;
   line: string;
-}
-
-export interface NoteLinesNoteLineOut {
-  note: NoteOut;
-  before: string;
-  line: string;
-  title: string;
-  heading: string | null;
 }
 
 export interface NoteMadeOut {
@@ -2101,13 +2108,6 @@ export interface TaskUpdate {
   unschedule?: boolean;
   timebox_start?: string | null;
   kind?: TaskKind | null;
-}
-
-export interface TasksNoteLineOut {
-  note_id: string;
-  title: string;
-  line: string;
-  link_id: string;
 }
 
 export interface TasksOut {

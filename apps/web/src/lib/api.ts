@@ -78,6 +78,7 @@ import type {
   TaskStatus,
   Today,
 } from "./types";
+import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn } from "./api.gen";
 import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { LockStatus } from "./lock";
@@ -604,6 +605,9 @@ export const api = {
   /** Read day/time phrases with the capture grammar: one answer per text (null: not a date). */
   parseDates: (texts: string[]) => request<{ results: ({ day: string | null; start_time: string | null; deadline?: boolean } | null)[] }>("POST", "/api/dates/parse", { texts }),
   capturePreview: (text: string) => request<CapturePreview>("POST", "/api/capture/preview", { text }),
+  noteLinePlan: (ask: NoteLineIn) => request<NoteLinePlanOut>("POST", "/api/note-lines/plan", ask),
+  addNoteLine: (ask: NoteLineIn) => request<AddedLineOut>("POST", "/api/note-lines", ask),
+  undoNoteLine: (ask: NoteLineUndoIn) => request<Note>("POST", "/api/note-lines/undo", ask),
   health: () => request<Health>("GET", "/api/health"),
   updateProject: (id: string, changes: Partial<Project>) => request<Project>("PATCH", `/api/projects/${id}`, changes),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),

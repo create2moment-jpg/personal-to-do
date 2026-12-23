@@ -11,6 +11,9 @@ import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
+import { addNoteLine, undoNoteLine, whereText } from "../lib/noteLine";
+import { requestUnlock } from "../lib/lock";
+import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
 
 export function QuickCapture({ open, initial, onClose }: { open: boolean; initial?: string; onClose: () => void }) {
@@ -58,8 +61,10 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const [aiWarning, setAiWarning] = useState<string | null>(null);
   const [understanding, setUnderstanding] = useState(false);
 
+  const line = useNoteLine(text); // "log: …" or ">Note: …": a line for a note
+
   const understand = async () => {
-    if (!ai?.enabled || text.trim().length < 3 || understanding) return;
+    if (!ai?.enabled || line.on || text.trim().length < 3 || understanding) return;
     setUnderstanding(true);
     try {
       const r = await api.captureAi(text);
@@ -78,7 +83,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
 
   // Live, server-side parse preview (same deterministic parser that saves).
   useEffect(() => {
-    if (!text.trim()) {
+    if (!text.trim() || line.on) {
       setPreview(null);
       return;
     }
@@ -91,8 +96,43 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   const giveBack = useGiveBack(text, setText);
   const boxNow = useRef(text);
   boxNow.current = text;
+  const asking4Line = useRef(false);
+  const submitLine = async (keepOpen: boolean) => {
+    if (asking4Line.current) return;
+    asking4Line.current = true;
+    const typed = text;
+    const ask = line.ask(typed);
+    try {
+      // where it goes is asked once more: nothing is made or written that the preview does not show
+      const plan = await api.noteLinePlan(ask);
+      line.show(plan);
+      if (plan.status === "locked") void requestUnlock().then(() => ref.current?.focus());
+      if (plan.status !== "ready" || boxNow.current !== typed) return;
+      setText("");
+      const putBack = giveBack(typed);
+      void saveInTurn({
+        lane: "capture",
+        text: typed,
+        putBack,
+        save: async () => {
+          const added = await addNoteLine(qc, ask, plan);
+          const [title, under] = whereText(plan);
+          const label = `Line added · ${title!.replace(" (new)", "")} · ${under}`;
+          const undo = { label: "Undo", onClick: () => void undoNoteLine(qc, added).then(() => toast.success("Line taken out again")).catch((e) => toast.error(errorText(e))) };
+          if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: label }, ...l].slice(0, 4));
+          toast.success("Line added", { description: label.slice("Line added · ".length), action: undo, duration: 8000 });
+          if (!keepOpen && !boxNow.current) onClose();
+        },
+      });
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      asking4Line.current = false;
+    }
+  };
   const submit = (keepOpen: boolean) => {
     if (!text.trim()) return;
+    if (line.on) return void submitLine(keepOpen);
     const typed = text;
     const own = before; // your own words, when your local AI rewrote the line
     // the box clears at once, so the next line can be typed and entered while this one is still being saved
@@ -161,7 +201,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
             }
           }}
         />
-        {ai?.enabled && text.trim().length >= 3 && before === null && (
+        {ai?.enabled && !line.on && text.trim().length >= 3 && before === null && (
           <button className="btn sm ghost understand-btn" onClick={() => void understand()} disabled={understanding} title="Turn plain language into a capture line (⌘/Ctrl+I)">
             {understanding ? <Loader2 className="spin" /> : <Sparkles />} Understand
           </button>
@@ -206,8 +246,9 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
 
       <div className="capture-preview" aria-live="polite">
         <AnimatePresence initial={false}>
-          {preview && <PreviewChips key="chips" p={preview} />}
+          {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
+        {line.on && <NoteLinePreview text={text} line={line} setText={setText} focus={() => ref.current?.focus()} />}
         {preview?.kind === "task" && preview.project_hint && !preview.project_name && (
           <NewProject
             key={preview.project_hint}
@@ -243,6 +284,8 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
         <span><code>+project</code> project</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
+        <span><code>log: rang the bank</code> a line in today’s journal, with the time</span>
+        <span className="wide"><code>&gt;Note title #Heading: text</code> a line in a note, without opening it (<code>&gt;</code> alone lists the last ones)</span>
         <span><code>call: Priya / topic ~30m</code> log a call</span>
         <span className="wide"><code>meeting: Planning @mon @10:00 ~1h every 2 weeks with Ana</code> add a meeting · repeats: <code>daily</code> <code>weekdays</code> <code>weekly</code> <code>monthly</code> <code>every tue,thu</code> <code>until 2027-03-01</code> <code>6 times</code></span>
         <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>

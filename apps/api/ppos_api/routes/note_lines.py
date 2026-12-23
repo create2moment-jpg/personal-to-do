@@ -49,7 +49,7 @@ class NoteLinePlanOut(BaseModel):
     recent: list[NoteLineRefOut]
 
 
-class NoteLineOut(BaseModel):
+class AddedLineOut(BaseModel):
     note: NoteOut
     before: str
     line: str
@@ -70,10 +70,10 @@ def plan_line(body: NoteLineIn, c: ContainerDep) -> NoteLinePlanOut:
     return NoteLinePlanOut(**asdict(c.note_lines.plan(LineRequest(**body.model_dump()))))
 
 
-@router.post("/api/note-lines", response_model=NoteLineOut, status_code=status.HTTP_201_CREATED)
-def add_line(body: NoteLineIn, c: ContainerDep) -> NoteLineOut:
+@router.post("/api/note-lines", response_model=AddedLineOut, status_code=status.HTTP_201_CREATED)
+def add_line(body: NoteLineIn, c: ContainerDep) -> AddedLineOut:
     added = c.note_lines.add(LineRequest(**body.model_dump()))
-    return NoteLineOut(
+    return AddedLineOut(
         note=NoteOut.model_validate(added.note),
         before=added.before,
         line=added.line,
