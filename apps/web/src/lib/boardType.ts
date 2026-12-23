@@ -1,6 +1,7 @@
 /** A sticky, a shape or a text becomes one of the others (no React). The item is the same one: its id, words with their format,
  *  arrows, group, comments, votes and place in the presentation all stay. */
 import type { BoardItem } from "./board";
+import { isIconItem } from "./boardShapes";
 import { growToFit, sizeOf } from "./boardText";
 
 export const TYPES = [
@@ -12,7 +13,7 @@ export const TYPES = [
 ] as const;
 export type ItemType = (typeof TYPES)[number][0];
 
-export const canChangeType = (i: BoardItem) => i.kind === "sticky" || i.kind === "shape" || i.kind === "text";
+export const canChangeType = (i: BoardItem) => i.kind === "sticky" || (i.kind === "shape" && !isIconItem(i)) || i.kind === "text";
 export const typeOf = (i: BoardItem): ItemType => (i.kind === "shape" ? ((i.style.shape as ItemType | undefined) ?? "rect") : (i.kind as ItemType));
 
 export function changeType(i: BoardItem, to: ItemType): BoardItem {

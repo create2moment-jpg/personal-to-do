@@ -11,6 +11,20 @@ export interface ActionOut {
   params: Record<string, unknown>;
 }
 
+export interface AddedLineOut {
+  note: NoteOut;
+  before: string | null;
+  line: string;
+  title: string;
+  heading: string | null;
+  at: number;
+  above: string;
+  count: number;
+  made_note: boolean;
+  made_heading: string | null;
+  repeated: boolean;
+}
+
 export interface AddressIn {
   address: string;
 }
@@ -992,7 +1006,7 @@ export interface Item {
   h?: number;
   type: "shape" | "line" | "table" | "picture";
   id?: string | null;
-  geom?: "rect" | "round" | "ellipse" | "diamond" | "none" | null;
+  geom?: "rect" | "round" | "ellipse" | "diamond" | "cylinder" | "cloud" | "document" | "hexagon" | "parallelogram" | "triangle" | "callout" | "none" | null;
   fill?: string | null;
   line?: string | null;
   line_width?: number;
@@ -1013,6 +1027,7 @@ export interface Item {
   header?: boolean;
   header_fill?: string;
   name?: string | null;
+  data?: string | null;
 }
 
 export interface ItemsOut {
@@ -1189,6 +1204,7 @@ export interface NodePatch {
   tags?: string[] | null;
   rating?: number | null;
   base_rev?: number | null;
+  keep_stored?: boolean;
 }
 
 export interface NoteCreate {
@@ -1223,11 +1239,73 @@ export interface NoteHomesUndoIn {
 
 export type NoteKind = "general" | "journal" | "meeting" | "technical" | "project" | "idea" | "learning" | "career_evidence" | "template";
 
+export interface NoteLineIn {
+  text: string;
+  note_id?: string | null;
+  under?: number | null;
+  under_text?: string;
+  first?: boolean;
+  create_note?: boolean;
+  create_heading?: boolean;
+  recent?: string[];
+  key?: string | null;
+  shown?: NoteLineShown | null;
+}
+
 export interface NoteLineOut {
   note_id: string;
   title: string;
   line: string;
   link_id: string;
+}
+
+export interface NoteLinePlanOut {
+  status: string;
+  message: string;
+  note_id: string | null;
+  title: string;
+  journal: boolean;
+  new_note: boolean;
+  heading: string | null;
+  under: number;
+  new_heading: boolean;
+  first: boolean;
+  line: string;
+  line_clock: string | null;
+  locked: boolean;
+  headings: string[];
+  suggestions: NoteLineRefOut[];
+  recent: NoteLineRefOut[];
+}
+
+export interface NoteLineRefOut {
+  id: string;
+  title: string;
+  locked: boolean;
+}
+
+export interface NoteLineShown {
+  note_id?: string | null;
+  new_note?: boolean;
+  heading?: string | null;
+  new_heading?: boolean;
+  first?: boolean;
+}
+
+export interface NoteLineUndoIn {
+  note_id: string;
+  rev: number;
+  before?: string | null;
+  line: string;
+  at: number;
+  above: string;
+  count: number;
+  made_note?: boolean;
+  made_heading?: string | null;
+}
+
+export interface NoteLineUndoneOut {
+  note: NoteOut | null;
 }
 
 export interface NoteMadeOut {
@@ -1311,6 +1389,7 @@ export interface NoteUpdate {
   base_rev?: number | null;
   propagate_links?: boolean;
   reason?: "autosave" | "saved" | "before improve" | "before restore" | "before raw delete" | "before raw convert" | "before rewrite" | "improved" | null;
+  keep_stored?: boolean;
 }
 
 export interface NoteVersionOut {

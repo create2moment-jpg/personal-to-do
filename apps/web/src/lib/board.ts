@@ -12,7 +12,7 @@ export interface BoardItem {
   z: number;
   text: string;
   color: string | null;
-  style: { shape?: "rect" | "ellipse" | "diamond"; size?: "s" | "m" | "l" | "xl"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; group?: string; align?: "left" | "center" | "right"; valign?: "top" | "middle" | "bottom"; font?: string; textSize?: string; textColor?: string; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
+  style: { shape?: ShapeName; icon?: string; size?: "s" | "m" | "l" | "xl"; end?: "arrow" | "none"; start?: "arrow" | "none"; route?: "straight" | "elbow" | "curved"; line?: "solid" | "dashed"; lineColor?: string; fromAt?: [number, number]; toAt?: [number, number]; vw?: number; vh?: number; stroke?: number; pinned?: boolean; group?: string; align?: "left" | "center" | "right"; valign?: "top" | "middle" | "bottom"; font?: string; textSize?: string; textColor?: string; votes?: number; resolved?: boolean; colWidths?: number[]; header?: boolean } & Record<string, unknown>;
   ref_type: "task" | "note" | null;
   ref_id: string | null;
   from_id: string | null;
@@ -104,7 +104,9 @@ export const inside = (outer: { x: number; y: number; w: number; h: number }, i:
 
 export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / step) * step : v);
 
-import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint } from "./boardArrows";
+import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint, LINE_COLORS } from "./boardArrows";
+import { iconSvg } from "./boardIcons";
+import { iconPlace, isIconItem, moreShapeOf, outlinePaths, type ShapeName, textRoom } from "./boardShapes";
 import { markIndent, markRoom, plainWords } from "./boardFormat";
 import { COLORS, FONTS } from "./textFormat";
 import { bySetOrder, isSkipped } from "./slideOrder";
@@ -214,7 +216,8 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
   const fitted = (i: BoardItem) => {
     if (!i.text.trim()) return "";
     const sp = textSpec(i);
-    const r = { x: i.x + (i.w - sp.w) / 2, y: i.y + (i.h - sp.h) / 2, w: sp.w, h: sp.h };
+    const room = textRoom(i) ?? { x: 0, y: 0, w: i.w, h: i.h };
+    const r = { x: i.x + room.x + (room.w - sp.w) / 2, y: i.y + room.y + (room.h - sp.h) / 2, w: sp.w, h: sp.h };
     return inFont(i, () => draw(i, fitItemText(i), r, { bold: sp.bold, align: alignNow(i), valign: valignNow(i), ink: COLORS.find((c) => c.id === i.style.textColor)?.light }));
   };
   const cardTitle = (i: BoardItem, title: string) => {
@@ -229,9 +232,17 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
     else if (i.kind === "shape") {
       const f = fill(i.color, "white");
       const shape = i.style.shape ?? "rect";
-      if (shape === "ellipse") parts.push(`<ellipse cx="${i.x + i.w / 2}" cy="${i.y + i.h / 2}" rx="${i.w / 2}" ry="${i.h / 2}" fill="${f}" stroke="#55555c"/>`);
+      const more = moreShapeOf(i);
+      if (more) {
+        const p = outlinePaths(more, i.w, i.h, i.x, i.y);
+        parts.push(`<path d="${p.d}" fill="${f}" stroke="#55555c"/>${p.over ? `<path d="${p.over}" fill="none" stroke="#55555c"/>` : ""}`);
+      } else if (isIconItem(i)) {
+        /* an icon stands on the board without a box */
+      } else if (shape === "ellipse") parts.push(`<ellipse cx="${i.x + i.w / 2}" cy="${i.y + i.h / 2}" rx="${i.w / 2}" ry="${i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else if (shape === "diamond") parts.push(`<polygon points="${i.x + i.w / 2},${i.y} ${i.x + i.w},${i.y + i.h / 2} ${i.x + i.w / 2},${i.y + i.h} ${i.x},${i.y + i.h / 2}" fill="${f}" stroke="#55555c"/>`);
       else parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="${f}" stroke="#55555c"/>`);
+      const at = iconPlace(i);
+      if (at && typeof i.style.icon === "string") parts.push(iconSvg(i.style.icon, i.x + at.x, i.y + at.y, at.size, LINE_COLORS[i.style.lineColor ?? ""] ?? "#1d1d22"));
       parts.push(fitted(i));
     } else if (i.kind === "text") parts.push(fitted(i));
     else if (i.kind === "card") {

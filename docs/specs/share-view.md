@@ -27,7 +27,7 @@ are not part of the window: turn on Do not disturb when sharing more than the wi
 | Sidebar, right panel, widgets, other tabs, More menu, mobile bar | not mounted |
 | Command menu (Ctrl+K), search, quick capture, shortcut help, `g` chords, scratchpad, layout shortcuts | not mounted; the keys do nothing |
 | Browser's own search, history, bookmarks (Ctrl+K, E, H, J, O, D, L, P) | held back where the browser allows a page to |
-| Card picker (tasks and notes), mind map of a note, Turn into, Ideas | not mounted; Insert holds only the kanban |
+| Card picker (tasks and notes), mind map of a note, Turn into, Ideas | not mounted; Insert holds only icons and the kanban (the icon search shows no "last used" there) |
 | `[[` suggestions, mentions | the board's text box has none |
 | Comments and their pins, adding one | hidden |
 | Speaker notes in the slide list | no notes button or field |

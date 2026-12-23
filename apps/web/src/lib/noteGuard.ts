@@ -118,6 +118,7 @@ export function canon(src: string): string {
   s = canonQuote(canonList(s.split("\n"))).join("\n");
   if (!/```|~~~|^(?: {4}|\t)/m.test(s)) s = joinBlanks(s.replace(/(?<=\S)[ \t]{2,}(?=\S)/g, " ")); // runs of blanks inside text read as one
   s = s
+    .replace(/\\\[(\[[^[\]\n]+)\]\\\]\(/g, "[$1]]\\(") // `[[a]](b)` as text: once written `\[[a]\](b)`, which was no link
     .replace(/(<br\s*\/?>)[ \t]+/g, "$1") // the space after a break tag is not kept
     .replace(/\*\*_(?=\S)([^_\n]+?)_\*\*|\*__(?=\S)([^_\n]+?)__\*|_\*\*(?=\S)([^*\n]+?)\*\*_|__\*(?=\S)([^*\n]+?)\*__/g, (_m, a, b, c, d) => `***${a ?? b ?? c ?? d}***`) // bold and italic together
     .replace(/^([^\n]+)\n={2,}$/, "# $1") // setext headings

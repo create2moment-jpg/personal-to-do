@@ -280,6 +280,7 @@ class NoteUpdate(BaseModel):
     base_rev: int | None = None  # the revision this edit was based on; stale -> 409
     propagate_links: bool = True  # a rename rewrites [[links]] in other notes
     reason: NoteVersionReason | None = None  # why a version is kept (History shows it)
+    keep_stored: bool = False  # written over unseen text: that text goes into History first
 
 
 class NoteVersionOut(Out):

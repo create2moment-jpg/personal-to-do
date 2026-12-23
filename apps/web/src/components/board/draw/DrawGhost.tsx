@@ -1,11 +1,14 @@
 import { arrowShape } from "../../../lib/boardArrows";
 import { type BoardItem, fill, isBox } from "../../../lib/board";
 import { fitItemText, LINE_HEIGHT } from "../../../lib/boardText";
+import { moreShapeOf, outlinePaths } from "../../../lib/boardShapes";
 import { useDrawState } from "./store";
 
 /** The outline of a box of this shape. */
 function Outline({ item, grow = 0, ...paint }: { item: BoardItem; grow?: number; className: string; style?: React.CSSProperties }) {
   const [x, y, w, h] = [item.x - grow, item.y - grow, item.w + 2 * grow, item.h + 2 * grow];
+  const more = moreShapeOf(item);
+  if (more) return <path {...paint} d={outlinePaths(more, w, h, x, y).d} />;
   if (item.kind === "shape" && item.style.shape === "diamond") return <path {...paint} d={`M${x + w / 2},${y} L${x + w},${y + h / 2} L${x + w / 2},${y + h} L${x},${y + h / 2} Z`} />;
   if (item.kind === "shape" && item.style.shape === "ellipse") return <ellipse {...paint} cx={x + w / 2} cy={y + h / 2} rx={w / 2} ry={h / 2} />;
   return <rect {...paint} x={x} y={y} width={w} height={h} rx={8} />;
