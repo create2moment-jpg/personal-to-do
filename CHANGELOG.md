@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: small things in notes that are prepared again
+
+- One new talking point beside a table or a code block is added alone, not with the whole table or code again.
+- **Plan my week** says which objectives were left out because a week holds three, and says so when none fitted.
+- "Save a version" keeps the app's label ("prepared") on the text the app wrote.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).

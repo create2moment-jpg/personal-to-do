@@ -21,6 +21,10 @@ Fresh = Sequence[tuple[str, str]]  # (heading, "" for the lines above the first 
 _TAG = re.compile(r"</?[a-zA-Z][^<>]*>")
 _MARK = re.compile(r"^(?:[\s>]|[-*+](?=\s|$)|\d{1,9}[.)](?=\s)|\[[ xX]\](?=\s))+")
 _ONE_THING = re.compile(r"^\s*(?:```|~~~|\$\$|\||<|#{1,6}\s)", re.MULTILINE)  # not cut into lines
+# code and tables that start at the margin: each stays whole, the lines around them do not
+_BLOCK = re.compile(
+    r"^(?:(?P<fence>`{3,}|~{3,}).*\n(?:.*\n)*?(?P=fence)[`~]*[ \t]*|\|.*(?:\n\|.*)*)$", re.MULTILINE
+)
 
 
 def _plain(line: str) -> str:
@@ -69,15 +73,27 @@ def _items(text: str) -> list[list[str]]:
 def _news(text: str, known: str) -> str:
     """What of ``text`` is not in ``known`` yet."""
     have = {_plain(line) for line in known.splitlines()} | {""}
-    if _ONE_THING.search(text):
+    if _ONE_THING.search(_BLOCK.sub("", text)):  # headings, formulas, HTML, code never closed
         return "" if all(_plain(x) in have for x in text.splitlines()) else text.strip("\n")
+    out: list[str] = []
+    at = 0
+    for block in _BLOCK.finditer(text):
+        out += _new_lines(text[at : block.start()], have)
+        if any(_plain(x) not in have for x in block[0].splitlines()):
+            out += [*([""] if out else []), block[0], ""]
+        at = block.end()
+    out += _new_lines(text[at:], have)
+    return "\n".join(out).strip("\n")
+
+
+def _new_lines(text: str, have: set[str]) -> list[str]:
     out: list[str] = []
     for head, *below in _items(text):
         if _plain(head) not in have:
             out += [head, *below]
         elif fresh := [x for x in below if _plain(x) not in have]:
             out += [head, *fresh]
-    return "\n".join(out)
+    return out
 
 
 def add_news(body: str, fresh: Fresh, written: Iterable[str], nothing: Sequence[str] = ()) -> str:

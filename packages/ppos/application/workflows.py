@@ -209,7 +209,8 @@ class WorkflowService:
                 a.outcome = "skipped"
                 continue
             try:
-                self._execute(a)
+                if said := self._execute(a):
+                    run.notes.append(said)
                 a.outcome = "applied"
             except PposError as exc:
                 a.outcome = f"failed: {exc}"[:300]
@@ -240,7 +241,8 @@ class WorkflowService:
         return WorkflowRun(new_id(), workflow, self._clock.now(), title, "")
 
     # ------------------------------------------------------------ executors
-    def _execute(self, a: Action) -> None:
+    def _execute(self, a: Action) -> str | None:
+        """Returns what the person has to know about it, if anything."""
         p = a.params
         if a.kind == "schedule_task":
             self._tasks.move(p["task_id"], scheduled_date=date.fromisoformat(p["day"]))
@@ -250,8 +252,13 @@ class WorkflowService:
             mine = self._weeks.view(week_start).plan.objectives
             named = {o.text.strip().casefold() for o in mine}
             more = [t for t in p["objectives"] if t.strip().casefold() not in named]
-            room = MAX_WEEKLY_OBJECTIVES - len(mine)
-            if more[: max(0, room)]:
+            room = max(0, MAX_WEEKLY_OBJECTIVES - len(mine))
+            if more and not room:
+                raise ValidationError(
+                    f"the week already has {len(mine)} objectives, the most it holds. "
+                    "Yours stay, none was added"
+                )
+            if more:
                 self._weeks.update_plan(
                     week_start,
                     {
@@ -261,6 +268,9 @@ class WorkflowService:
                         ]
                     },
                 )
+            if more[room:]:
+                left = "; ".join(more[room:])
+                return f"A week holds {MAX_WEEKLY_OBJECTIVES} objectives. This was left out: {left}"
         elif a.kind == "set_week_review":
             week_start = date.fromisoformat(p["week_start"])
             plan = self._weeks.view(week_start).plan
@@ -282,6 +292,7 @@ class WorkflowService:
                 self._notes.bring_up_to_date(existing, pack, ["- No evidence yet."])
             else:
                 self._notes.create(title=title, body=write(pack), reason=PREPARED)
+        return None
 
     # ------------------------------------------------------- 1. plan my week
     def _plan_week(self, params: dict[str, Any]) -> WorkflowRun:
