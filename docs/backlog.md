@@ -173,7 +173,7 @@ with a reason).
 | B-109 | Notes prepared again: talking points with a table or code are added as a whole when one line is new; the evidence intro stays beside the new one; say so when three objectives leave no room; "save a version" keeps the app's label | 2026-12-22 | idea — no text is lost | — |
 | B-110 | "Back up now" runs the integrity check too | 2026-12-22 | idea | — |
 | B-111 | Settings → About: "Check for updates" (asks GitHub only on a click, shows what is new) and "Update now" (saves open text, backup, update, restart, reload; on a failure the present version stays) | 2026-12-22 | planned — the owner wants it, but later: after their test | — |
-| B-112 | Boards: drawing assistant. Typed text (`Order -> Check -> Ship`, Mermaid subset, indented list) becomes a diagram of normal items with our own layout; the local model only writes that text; ghost preview, Place, one undo; follow-ups change the diagram | 2026-12-22 | wanted by the owner (2026-12-22), after their test | Boards |
+| B-112 | Boards: smart drawing with one switch to turn it off: arrows that fit the boxes, alignment suggested and confirmed, words to a diagram, the local model on top, and more for presenting to others | 2026-12-23 | in progress — steps 1 and 2; [spec](specs/smart-drawing.md) | Boards |
 | B-113 | Boards: frames bound to a week, project or status: a task card dropped in is planned there | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-114 | Boards: links to items and other boards, a board as a card, "on boards: …" at tasks and notes | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-115 | Boards: live map of initiative → epic → story → task with status colours | 2026-12-22 | idea — wait for the owner's choice | Boards |
