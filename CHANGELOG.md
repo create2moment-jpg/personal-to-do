@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: words in pictures are found by search
+
+Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).
+
+- **Settings → Notes → Words in pictures**, off at first: pictures of notes and boards are read in the background, one at
+  a time. **Read the words in this picture** does one by hand. Search shows them under **In pictures**.
+- Read on this computer only. Pictures of locked notes and boards are never read; locking removes what was read, also
+  from the database file. Switching the setting off removes it too.
+
 ### Added: screenshots and pictures in notes
 
 - **Ctrl+V with a picture on the clipboard**, outside a text field (also in quick capture), shows it and asks where it goes: a new note,

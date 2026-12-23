@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { pasteScreenshot, pictureFromFile } from "./ShotHost";
+import { showPicture } from "../lib/readPicture";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
 import { vault } from "../lib/vault";
@@ -53,7 +54,7 @@ function rank(value: string, search: string, keywords?: string[]): number {
 const SUGGEST_VALUE = "complete-value ";
 const SUGGEST_NAME = "complete-name ";
 const SIMILAR = "similar-match ";
-const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], notices: [] };
+const NOTHING: SearchFound = { hits: [], documents: [], similar: [], similar_documents: [], pictures: [], notices: [] };
 
 const OPEN: TaskStatus[] = ["backlog", "planned", "in_progress", "blocked"];
 /** How many open tasks ⌘K can match by name (the newest first); beyond that it says so instead of "no match". */
@@ -310,6 +311,28 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         {hits.length > 0 && <Command.Group heading="Results">{hits.map((h) => hitRow(h, ""))}</Command.Group>}
 
         {docHits.length > 0 && <Command.Group heading="Documents">{docHits.map((h) => passageRow(h, ""))}</Command.Group>}
+
+        {(found.pictures?.length ?? 0) > 0 && (
+          <Command.Group heading="In pictures">
+            {found.pictures!.map((h) => (
+              <Command.Item
+                key={`pic-${h.picture}`}
+                value={`pic ${h.title} ${h.picture} ${q}`}
+                onSelect={run(() => {
+                  ui.navigate(h.entity_type === "board" ? "boards" : "notes", h.entity_id);
+                  if (h.entity_type === "note") showPicture(h.picture);
+                })}
+              >
+                <ImageIcon />
+                <span>{h.title}</span>
+                <span className="cmd-snippet">
+                  <Marked snippet={h.snippet} />
+                </span>
+                <span className="cmd-hint">in a picture</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
 
         {found.similar.length + found.similar_documents.length > 0 && (
           <Command.Group heading="Similar (spelled a little differently)">

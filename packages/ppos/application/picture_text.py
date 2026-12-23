@@ -97,8 +97,12 @@ class PictureTextService:
     def step(self) -> bool:
         """One step of the background reading: words of pictures no note or board shows openly go,
         and, when switched on, the next picture is read. True: one was read."""
+        on = self._settings.get().picture_text
         with self._uow.read() as uow:
-            owners, texts = uow.picture_text.owners(), uow.picture_text.texts()
+            texts = uow.picture_text.texts()
+            if not on and not texts:  # never asked for: no note is looked at
+                return False
+            owners = uow.picture_text.owners()
         stale = texts.keys() - owners.keys()
         if stale:
             with self._uow() as uow:
@@ -107,7 +111,7 @@ class PictureTextService:
                     uow.wipe()
                 uow.commit()
         todo = owners.keys() - texts.keys()
-        if not todo or not self._settings.get().picture_text or not self.available():
+        if not todo or not on or not self.available():
             return False
         self.read(min(todo))
         return True
@@ -125,8 +129,9 @@ class PictureTextService:
             return []
         hits: list[PictureHit] = []
         with self._uow.read() as uow:
-            owners = uow.picture_text.owners()
-            for picture, text in uow.picture_text.texts().items():
+            texts = uow.picture_text.texts()
+            owners = uow.picture_text.owners() if texts else {}
+            for picture, text in texts.items():
                 found = [_find(t, text) for t in q.wanted]
                 first = found[0]
                 if picture not in owners or first is None or None in found:
