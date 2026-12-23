@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer } from "./vaultServer";
+import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer, VAULT_PORT } from "./vaultServer";
 
 // The vault's copy in a private Git repository, between two computers (two servers) and a real repository in a folder. Everything typed is made up.
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 
-const PORT = Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794) + 2;
+const PORT = VAULT_PORT + 2;
 let one: VaultServer;
 let two: VaultServer;
 let place = "";

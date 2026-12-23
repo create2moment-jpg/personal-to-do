@@ -76,4 +76,10 @@ class Computer(Rig):
         return self.sync.run()
 
     def join(self, repo: Path, passphrase: str = PASS) -> None:
-        self.vault._took(self.sync.start_from(str(repo), passphrase, understood=True))
+        # Without the run the app plans for a few seconds later: on a slow machine it falls into the
+        # middle of a test, which starts its runs itself.
+        start, self.sync.start = self.sync.start, lambda: None  # type: ignore[method-assign]
+        try:
+            self.vault._took(self.sync.start_from(str(repo), passphrase, understood=True))
+        finally:
+            self.sync.start = start  # type: ignore[method-assign]

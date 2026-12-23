@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
-import { lockNow, SLOW, startVaultServer, unlock as open, type VaultServer } from "./vaultServer";
+import { lockNow, SLOW, startVaultServer, unlock as open, type VaultServer, VAULT_PORT } from "./vaultServer";
 
 // The screens of the password vault. All entries are made up. The rules are docs/specs/vault.md, "Binding for the screens".
 // (vault.spec.ts is about the Markdown export of the notes, which is called a vault too.)
@@ -17,7 +17,7 @@ const errors: string[] = [];
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(180_000);
-  v = await startVaultServer(browser, Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794));
+  v = await startVaultServer(browser, VAULT_PORT);
   ({ ctx, page } = v);
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("request", (r) => r.url().includes("/api/secrets-vault") && calls.push(`${r.method()} ${r.url().replace(v.base, "")}`));
