@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from ppos.domain.reviews import period_label
 from ppos_api.deps import ContainerDep
+from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
 
@@ -51,15 +52,13 @@ class OpenIn(BaseModel):
     period: str = Field(max_length=10)
 
 
-class ReviewPatch(BaseModel):
+class ReviewPatch(BasedOn):
     highlights: str | None = Field(default=None, max_length=20_000)
     challenges: str | None = Field(default=None, max_length=20_000)
     learnings: str | None = Field(default=None, max_length=20_000)
     next_focus: str | None = Field(default=None, max_length=20_000)
     ai_model: str | None = Field(default=None, max_length=200)
     ai_template: str | None = Field(default=None, max_length=200)
-    # section -> the text this save was based on: another tab may have changed it since (409)
-    base: dict[str, str] | None = None
 
 
 class DraftOut(BaseModel):
@@ -100,8 +99,7 @@ def get(review_id: str, c: ContainerDep) -> ReviewOut:
 
 @router.patch("/{review_id}", response_model=ReviewOut)
 def update(review_id: str, body: ReviewPatch, c: ContainerDep) -> ReviewOut:
-    changes = body.model_dump(exclude_unset=True, exclude={"base"})
-    return _out(c.reviews.update(review_id, changes, base=body.base))
+    return _out(c.reviews.update(review_id, *body.parts()))
 
 
 @router.post("/{review_id}/refresh", response_model=ReviewOut)

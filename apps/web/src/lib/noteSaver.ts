@@ -234,7 +234,7 @@ export class NoteSaver<N extends { rev: number }> {
   // ---------------------------------------------------------------- the outbox mirror
   /** Everything typed or sent that the server has not confirmed (later text wins), with what the server held. */
   outboxEntry(): OutboxEntry {
-    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, ...(this.label ? { label: this.label } : {}), at: Date.now() };
+    return { pending: { ...this.sendingChanges, ...this.pending }, ...this.stored, ...(this.revision !== null ? { rev: this.revision } : {}), ...(this.label ? { label: this.label } : {}), at: Date.now() };
   }
   /**
    * Keep this tab's outbox entry in step with the text that is not stored yet, a moment after each change: when the
@@ -399,6 +399,8 @@ export interface OutboxEntry {
   /** The body that was being sent when the page closed (it may have been stored), and the last one known to be stored. */
   sending?: string;
   known?: string;
+  /** The revision the server was last known to hold. */
+  rev?: number;
   /** The title the note or page had (so its waiting text can be named when it no longer exists). */
   label?: string;
   at: number;

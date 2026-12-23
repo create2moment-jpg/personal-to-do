@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.goals import GoalService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -120,13 +121,16 @@ class SkillService:
             uow.commit()
             return s
 
-    def update(self, skill_id: str, changes: Mapping[str, Any]) -> Skill:
+    def update(
+        self, skill_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Skill:
         allowed = {"name", "category", "description", "target_level", "position"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             s = self._require(uow, skill_id)
+            refuse_stale(uow, base, changes, s)
             other = uow.skills.by_name(str(changes["name"]).strip()) if "name" in changes else None
             if other is not None and other.id != s.id:
                 raise ConflictError("another skill already has that name")

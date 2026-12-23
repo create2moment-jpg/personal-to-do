@@ -17,6 +17,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A meeting with a note is kept when its series ends or changes, or the calendar file drops it.
 - Schema 0045: back up, then `ppos migrate up`.
 
+### Fixed: after unlocking a board, the page could show the text from before your last change
+
+- The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
+
 ### Added: open points
 
 - **Notes → Open points** (also in Ctrl+K) lists every unticked checklist line of your notes, by note, person or project, with a filter.
@@ -49,6 +53,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
 - An older version of the app shows a locked picture as missing. Nothing is lost.
 
+### Fixed: a board that locks no longer asks for the password by itself because you had just moved the view
+
+### Changed: a calmer bar above a board
+
+- The bar keeps Find, **Present** (its arrow opens the slide list), Draw, Ideas, Comments (with a number only when there
+  are some), the lock, Export and **More**. Labels give way before anything is moved.
+- **Image, Card, Insert kanban and Mind map of a note** are under **Insert** in the tool bar on the left. **Vote, Link for
+  a note and Delete board** are under More.
+- All of them are also found by name in Ctrl+K on an open board. The menus work with the arrow keys and Esc.
+
 ### Added: a note as a mind map, and new tasks under an epic or story
 
 - **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
@@ -57,6 +71,13 @@ migrations (`ppos migrate up`); a backup is taken first.
   A locked note going onto an open board asks first.
 - **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
   path) or a new one. One Undo takes all of it back.
+
+### Added: narrower searches
+
+- **tag:, person: and in:** in Ctrl+K and the notes filter, together with "exact words" and -word. `in:` takes notes, tasks, boards, documents, prompts, inbox, library, archive, or a project or folder name. Known tags, people and places are suggested while you type. Anything else with a colon is plain text.
+- **Spelled a little differently:** when a search finds little, close words are tried and their results are listed apart as "Similar". Never for quoted words.
+- **No kind is crowded out:** when a word matches very many items, a search still shows the best few tasks, notes, boards, prompts and document passages that would not have made the list.
+- **Nothing left out silently:** the search says when there are more matches than shown, when documents are still being read or have no text, and that locked notes and boards are not searched by their contents.
 
 ### Changed: a busy local model is found again by itself
 
@@ -112,6 +133,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Ctrl+K → Commands** finds such blocks, the code blocks of starred notes, and Prompt Book pages with blanks or a rating.
 - The last values are remembered on this computer, never for names that sound secret (they are hidden) and never for locked notes.
 - The Prompt Book's variables now understand the same defaults and choices.
+
+### Fixed: the last words typed before a page is closed
+
+- **A newer text of another window is never overwritten** when you close the page right after typing in a field (a task, day, week, sprint,
+  project, board or document title, a meeting topic, a skill category, a person's role). The save says what it was typed over; what is
+  refused is kept in this browser, and at the next start you are asked, or both texts are kept.
+- **Every such field** is now sent with a request that outlives its page; before, only task fields and reviews were. A text over 64 KB is
+  saved at the next start.
+- **Quick add is one step:** the task with the day and project of its list, or nothing. "Try again" never makes a second one, also when only
+  the answer was lost, after a reload or a restart; also for notes and meetings. What it made and you deleted since is not made again by
+  itself. A line whose page was closed before the answer came is back in its row at the next start.
+- **A text that had arrived never comes back** over what another device wrote after it.
+- **A role is asked about,** not written together with the other one into its one line. A role, talking points and reviews that could not
+  be saved go on being sent when you leave their page.
+- **When the browser's storage is full or off,** the message says that no copy is kept, and closing the page asks first.
+- Pages still open from before the update save as before, without these checks: reload them once.
 
 ### Added: daily helps on boards
 

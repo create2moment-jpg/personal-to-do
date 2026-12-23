@@ -113,7 +113,8 @@ test("from a board: the headings of a huge note, placed beside what is there; a 
   await post(request, `/api/notes/${secret.id}/lock`, {});
   const id = await board(request, "Puffin board", [sticky("a", "Already here", 300)]);
   await page.goto(`/#/boards/${id}`);
-  await page.getByRole("button", { name: "Mind map of a note" }).click();
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Mind map of a note" }).click();
   const dialog = page.getByRole("dialog", { name: "Mind map of a note" });
   await dialog.getByLabel("Find a note").fill("puffin ind");
   await dialog.getByRole("button", { name: "Puffin index" }).click();
@@ -126,7 +127,8 @@ test("from a board: the headings of a huge note, placed beside what is there; a 
   await expect(page.locator(".b-sticky")).toHaveCount(4);
   await expect(page.locator(".b-sticky", { hasText: "Cliffs" })).toBeInViewport();
 
-  await page.getByRole("button", { name: "Mind map of a note" }).click();
+  await page.getByRole("button", { name: "Insert", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Mind map of a note" }).click();
   await dialog.getByLabel("Find a note").fill("puffin sec");
   await dialog.getByRole("button", { name: "Puffin secret" }).click();
   const yes = dialog.getByRole("checkbox", { name: /This note is locked/ });

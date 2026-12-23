@@ -184,13 +184,13 @@ def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
 
 @router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
 def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[str, str]:
-    changes = body.model_dump(exclude_unset=True)
+    changes, base = body.parts()
     if "template_id" in changes:
         c.meeting_notes.set_template(series_key, changes.pop("template_id"))
         if not changes:
             found = c.meetings.series_of(series_key)
             return {"series_key": found.series_key, "default_status": found.default_status}
-    s = c.meetings.update_series(series_key, changes)
+    s = c.meetings.update_series(series_key, changes, base)
     return {"series_key": s.series_key, "default_status": s.default_status}
 
 

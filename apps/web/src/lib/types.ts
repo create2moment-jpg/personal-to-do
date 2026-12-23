@@ -86,6 +86,8 @@ export type Capacity = Api.CapacityOut;
 export type Today = Api.TodayOut;
 
 export type SearchHit = Api.SearchHitOut;
+export type SearchFound = Api.SearchFoundOut;
+export type SearchWords = Api.SearchWordsOut;
 export type Snippet = Api.SnippetOut;
 
 export type CaptureResult = Narrow<Api.CaptureOut, { series: { series_key: string; title: string; cadence: string } | null }>;

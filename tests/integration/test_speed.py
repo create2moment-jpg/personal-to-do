@@ -107,7 +107,8 @@ LIMITS: dict[str, tuple[int, int, int]] = {
     f"/api/notes/{HUB_NOTE}/connections": (12, 1100, 66),
     f"/api/notes/{COMMON_NOTE}/connections": (12, 6600, 660),
     f"/api/notes/{PLAIN_NOTE}/connections": (12, 20, 40),
-    "/api/search?q=planning": (11, 30, 1140),
+    # rows: the kinds the best 20 left out get 3 places each, and a note among them its home
+    "/api/search?q=planning": (11, 45, 1140),
     "/api/projects": (6, 20, 40),
     "/api/projects/stats": (6, 20, 1900),
     "/api/goals": (12, 1500, 1160),

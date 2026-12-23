@@ -364,9 +364,10 @@ function SectionEditor({
     label: `${section.label} text`,
     server: review[section.key],
     readOnly: final,
-    send: async (v, base, keepalive) => {
+    limit: 20_000,
+    send: async (v, base, keepalive, keys) => {
       const extra = carry.current;
-      const next = await api.updateReview(review.id, { [section.key]: v, base: { [section.key]: base }, ...extra }, keepalive);
+      const next = await api.updateReview(review.id, { [section.key]: v, base: { [section.key]: base }, ...keys, ...extra }, keepalive);
       carry.current = {};
       onSaved(next);
     },

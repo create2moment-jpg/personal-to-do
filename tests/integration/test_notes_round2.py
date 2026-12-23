@@ -284,7 +284,7 @@ def test_path_links_follow_duplicate_titles(container: Container) -> None:
 
 # --- N-13: documents are found among many notes
 def test_documents_are_found_when_many_notes_match(settings: Settings, clock: FixedClock) -> None:
-    from ppos.application.documents import _MARKS
+    from ppos.application.documents import MARKS
 
     container = build_container(settings, clock, jobs=InlineJobRunner())
 
@@ -294,7 +294,7 @@ def test_documents_are_found_when_many_notes_match(settings: Settings, clock: Fi
     assert r.document.id
     hits = container.documents.search("xylophonist")
     assert hits and hits[0].document_id == r.document.id
-    assert _MARKS[0] in hits[0].snippet  # matched words are marked with control characters
+    assert MARKS[0] in hits[0].snippet  # matched words are marked with control characters
     assert any(h.entity_type.value == "chunk" for h in container.search("xylophonist", 20))
 
 
