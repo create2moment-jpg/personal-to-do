@@ -237,7 +237,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   choose 1–60), on **Lock now** (sidebar or Ctrl/⌘ K) and when the app stops. A
   **recovery key** is shown once when you set the password: without the
   password or that key, locked content cannot be opened by anyone, including
-  this app. Board images are not encrypted.
+  this app. Their pictures are encrypted too, unless something unlocked uses them.
 - **Workflows** (`g f`): multi-step helpers that propose a checklist you
   approve — **Plan my week** (fits overdue, due and sprint work into each
   day's free capacity, never after a due date; objectives from your goals),

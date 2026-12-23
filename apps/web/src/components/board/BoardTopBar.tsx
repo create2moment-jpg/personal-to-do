@@ -1,17 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Columns3, Copy, Download, ImagePlus, Link2, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, Search, Trash2, Vote } from "lucide-react";
+import { ArrowLeft, Columns3, Copy, Download, ImagePlus, Link2, Lock, LockOpen, MessageSquare, MoreHorizontal, GitFork, Presentation, Search, Trash2, Vote } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { type BoardMeta, openComments } from "../../lib/board";
 import { loadGone } from "../../lib/boardGone";
-import { ensureUnlocked } from "../../lib/lock";
+import { ensureUnlocked, lockedPicturesNote } from "../../lib/lock";
 import { cx } from "../../lib/util";
 import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
+import { setOutcome } from "./outcome/store";
 import { SlidesButton } from "./slides/SlidesPanel";
-import { EXPORTS, NOTES_EXPORT } from "./tools";
+import { EXPORTS, NOTES_EXPORTS } from "./tools";
 import type { LoadedBoard } from "./types";
 
 /** Delete a board now (it waits in "Recently deleted" until you delete it for good); the toast's Undo brings it back. */
@@ -60,7 +61,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     placeImage, askLeaving,
   } = board;
   const openCount = openComments(items).length;
-  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, NOTES_EXPORT] : EXPORTS;
+  const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, ...NOTES_EXPORTS] : EXPORTS;
   const copyLink = async () => {
     await navigator.clipboard.writeText(`[[board:${meta.title}]]`).catch(() => undefined);
     toast.success("Link copied", { description: `Paste [[board:${meta.title}]] into any note.` });
@@ -81,7 +82,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
       setMeta(b);
       void qc.invalidateQueries({ queryKey: ["boards"] });
       if (b.locked) await load({ keepView: true }); // saves onto the board what closed tabs left in this browser, then removes it
-      toast.success(b.locked ? "Board locked" : "Lock removed");
+      toast.success(b.locked ? "Board locked" : "Lock removed", { description: b.locked ? lockedPicturesNote(b.pictures_open) : undefined });
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -117,7 +118,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
           <button className="btn sm ghost" title="Copy a link to paste into a note — the note then shows this board" onClick={copyLink}>
             <Copy /> Link for a note
           </button>
-          <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
+          <button className="btn sm ghost" title={meta.locked ? "Store this board unencrypted again" : "Encrypt this board's text and pictures with your lock password; it is left out of search"} onClick={() => void toggleLock()}>
             {meta.locked ? <LockOpen /> : <Lock />} {meta.locked ? "Remove lock" : "Lock"}
           </button>
           <button className="btn sm ghost" onClick={() => imageInput.current?.click()} title="Add an image (or paste / drop one on the board)">
@@ -128,6 +129,9 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
           </button>
           <button className="btn sm ghost" onClick={() => setCardPicker(true)} title="Add a live card for a task or note">
             <Link2 /> Card
+          </button>
+          <button className="btn icon sm ghost" aria-label="Mind map of a note" title="Put a note on this board as a mind map" onClick={() => setOutcome(boardId, { mindmap: true })}>
+            <GitFork />
           </button>
           <button className="btn sm ghost" aria-pressed={commentsPanel} title="Your review comments on this board" onClick={() => setCommentsPanel((o) => !o)}>
             <MessageSquare /> Comments {openCount}
@@ -166,6 +170,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
                   ["Image", () => imageInput.current?.click()],
                   ["Insert kanban", insertKanban],
                   ["Card", () => setCardPicker(true)],
+                  ["Mind map of a note", () => setOutcome(boardId, { mindmap: true })],
                   [`Comments ${openCount}`, () => setCommentsPanel((o) => !o)],
                   ["Vote", toggleVoting],
                   ...exports.map(([label, fn]) => [`Export ${label}`, () => runExport(fn)] as const),

@@ -6,7 +6,42 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the password box stays away while a locked board is only looked at
+
+- Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
+
+### Fixed: the full export with a lock set up
+
+- **The JSON export of everything** failed as soon as a password for locked notes and boards was set. Locked things are in it
+  encrypted, with the lock's keys (encrypted too, as in a backup).
+
+### Added: a lock also encrypts the pictures
+
+- **Locking a note or board encrypts its pictures too,** those of older versions and the trash included. With the lock open they show as
+  before; the browser does not keep them. File names no longer tell which picture it is.
+- **A picture that something unlocked uses as well stays readable.** The message after locking says how many. It is encrypted once the last
+  unlocked use is gone. Removing the lock puts the pictures back.
+- **What you locked before** is done once, in the background after the next unlock, with a normal backup first (`...-pre-lock-pictures`).
+  **That backup and older ones still hold the open pictures;** delete them yourself if that matters to you.
+- An older version of the app shows a locked picture as missing. Nothing is lost.
+
+### Added: a note as a mind map, and new tasks under an epic or story
+
+- **Make a mind map** from a note (the fork button above it) or on a board (**Mind map of a note**). Headings and nested
+  lists become branches. You see them first; the note is not changed, and later changes do not follow.
+- A long point is shortened on its sticky, which links to the note. Over 150 branches, the headings are offered instead.
+  A locked note going onto an open board asks first.
+- **Turn into…** tasks or a project can file the tasks under an epic or story that exists (searched for, shown with its
+  path) or a new one. One Undo takes all of it back.
+
 ### Changed: a busy local model is found again by itself
+
+### Added: a board as PowerPoint
+
+- **Export → PowerPoint (.pptx):** one 16:9 slide per frame, in the order of the slide list, skipped ones left out; a board without
+  frames on one slide. Words, boxes, stickies and tables stay real and editable; straight and right-angle arrows stay tied to their
+  shapes; curved ones are editable lines. Speaker notes only with *PowerPoint with speaker notes*. A locked board asks first.
+  The file is made on your computer; nothing is sent anywhere. New dependency: `python-pptx` (run `commands/refresh.sh`).
 
 ### Added: zoom into one item while presenting
 
@@ -212,7 +247,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - Bold, italic or struck text that began or ended at a sign such as `&`, `<`, `_`, `[` or `!` right beside a letter could be stored with
   extra or wrong characters (`a&lt;b`, stray `**`). Every character is kept now: the sign itself is no longer bold there, because
-  Markdown cannot say so.
+  Markdown cannot say so. A `[[link]]` that is made bold inside a word stays a link.
 
 ### Added: groups on boards (B-057)
 

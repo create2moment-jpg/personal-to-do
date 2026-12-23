@@ -517,6 +517,9 @@ export function BackupSettings() {
         <p style={{ margin: "0 0 8px" }}>
           <b>This replaces all current data</b> with “{restoreTarget?.name}”. A safety backup of what you have now is made first, and the app reloads when it is done.
         </p>
+        <p className="s-help" style={{ margin: "0 0 8px" }}>
+          Locked notes and boards then open with the lock password from the time of this backup. The vault is not changed.
+        </p>
         {restoreTarget?.encrypted && <input className="input" type="password" autoComplete="off" placeholder="Backup passphrase" aria-label="Passphrase of this backup" value={restorePass} onChange={(e) => setRestorePass(e.target.value)} style={{ width: "100%", marginBottom: 8 }} />}
         <label className="s-help" style={{ display: "grid", gap: 4 }}>
           Type “restore” to confirm

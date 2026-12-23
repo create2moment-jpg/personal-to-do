@@ -18,7 +18,9 @@ from ppos.application.note_content import (
 )
 from ppos.domain.note_homes import NoteSort
 from ppos.domain.notes import EntityType
+from ppos.domain.pictures import FOLDERS, Picture
 from ppos_api.deps import ContainerDep
+from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
 from ppos_api.schemas import (
     LinkCreate,
@@ -127,18 +129,9 @@ async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]
 
 
 @router.get("/api/notes/files/{name}")
-def note_file(name: str, c: ContainerDep) -> Response:
+def note_file(name: str, request: Request, c: ContainerDep) -> Response:
     """A picture in a note (content-addressed, served as an image only)."""
-    data, mime = c.notes.attachment(name)
-    return Response(
-        content=data,
-        media_type=mime,
-        headers={
-            "Cache-Control": "private, max-age=31536000, immutable",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox",
-        },
-    )
+    return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 
 @router.get("/api/notes/trash")
@@ -416,9 +409,12 @@ def delete_link(link_id: str, c: ContainerDep) -> Response:
 
 
 @router.post("/api/notes/{note_id}/lock", response_model=NoteOut)
-def lock_note(note_id: str, c: ContainerDep) -> NoteOut:
-    """Encrypt this note with the lock password (the lock must be open)."""
-    return NoteOut.model_validate(c.notes.lock(note_id))
+def lock_note(note_id: str, response: Response, c: ContainerDep) -> NoteOut:
+    """Encrypt this note and its pictures with the lock password (the lock must be open)."""
+    out = NoteOut.model_validate(c.notes.lock(note_id))
+    out.pictures_open = c.pictures.still_open(note_id=note_id)
+    forget_cached_pictures(response, c)
+    return out
 
 
 @router.delete("/api/notes/{note_id}/lock", response_model=NoteOut)

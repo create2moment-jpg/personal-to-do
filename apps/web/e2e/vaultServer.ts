@@ -9,6 +9,10 @@ import { type Browser, type BrowserContext, expect, type Page } from "@playwrigh
 // (like pairing-bind.spec.ts), with the real encryption, and pair a real browser through a real link.
 const ppos = process.env.PPOS_BIN ?? resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../.venv/bin/ppos");
 
+/** Beside the port of this run's own server: two runs at once on one computer never meet. */
+const own = Number(process.env.PPOS_E2E_PORT);
+export const VAULT_PORT = Number(process.env.PPOS_E2E_VAULT_PORT ?? (own ? own + 11 : 8794));
+
 /** The passphrase is slow on purpose, more so on a busy computer. */
 export const SLOW = { timeout: 120_000 };
 

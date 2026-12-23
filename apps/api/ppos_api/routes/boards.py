@@ -14,8 +14,10 @@ from starlette.concurrency import run_in_threadpool
 from ppos.application.boards import BoardConflictError
 from ppos.domain import miro_import
 from ppos.domain.boards import TEMPLATES, Board
+from ppos.domain.pictures import on_board
 from ppos.shared.errors import ValidationError
 from ppos_api.deps import ContainerDep
+from ppos_api.pictures import forget_cached_pictures, picture
 
 router = APIRouter(prefix="/api/boards", tags=["boards"])
 
@@ -27,6 +29,7 @@ class BoardOut(BaseModel):
     viewport: dict[str, float]
     version: int
     locked: bool = False
+    pictures_open: int = 0  # just locked: pictures that stay readable, something open uses them
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
@@ -90,18 +93,9 @@ def create(body: BoardIn, c: ContainerDep) -> BoardOut:
 
 
 @router.get("/files/{name}")
-def board_image(name: str, c: ContainerDep) -> Response:
+def board_image(name: str, request: Request, c: ContainerDep) -> Response:
     """An image placed on a board (content-addressed, served as an image only)."""
-    data, mime = c.boards.image(name)
-    return Response(
-        content=data,
-        media_type=mime,
-        headers={
-            "Cache-Control": "private, max-age=31536000, immutable",
-            "X-Content-Type-Options": "nosniff",
-            "Content-Security-Policy": "sandbox",
-        },
-    )
+    return picture(request, c, on_board(name), c.boards.image)
 
 
 @router.get("/{board_id}")
@@ -222,9 +216,12 @@ async def import_board(filename: str, request: Request, c: ContainerDep) -> dict
 
 
 @router.post("/{board_id}/lock", response_model=BoardOut)
-def lock_board(board_id: str, c: ContainerDep) -> BoardOut:
-    """Encrypt this board's text with the lock password (the lock must be open)."""
-    return _board(c.boards.lock(board_id))
+def lock_board(board_id: str, response: Response, c: ContainerDep) -> BoardOut:
+    """Encrypt this board's text and pictures with the lock password (the lock must be open)."""
+    out = _board(c.boards.lock(board_id))
+    out.pictures_open = c.pictures.still_open(board_id=board_id)
+    forget_cached_pictures(response, c)
+    return out
 
 
 @router.delete("/{board_id}/lock", response_model=BoardOut)

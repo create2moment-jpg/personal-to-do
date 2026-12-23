@@ -9,6 +9,7 @@ from datetime import datetime
 from typing import Any, Protocol
 
 from ppos.application.locking import LockService
+from ppos.application.pictures import LockedPictures
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.boards import (
@@ -16,6 +17,7 @@ from ppos.domain.boards import (
     MADE_NOTE,
     MAX_IMAGE,
     MAX_ITEMS,
+    MIME,
     SEALABLE_KINDS,
     SEALED_STYLE,
     TEMPLATES,
@@ -25,6 +27,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
@@ -283,12 +286,16 @@ class BoardService:
         tasks: TaskService,
         files: FileStore | None = None,
         locks: LockService | None = None,
+        pictures: LockedPictures | None = None,
     ) -> None:
         self._uow = uow
         self._clock = clock
         self._tasks = tasks
         self._files = files
         self._locks = locks
+        self._pictures = pictures
+        if pictures is not None:
+            pictures.boards = self
         # told after a board's words changed (saved, imported, restored, unlocked); must be quick
         self.on_change: Callable[[str], None] = lambda board_id: None
 
@@ -300,10 +307,11 @@ class BoardService:
 
     def _items(self, uow: UnitOfWork, board: Board) -> list[BoardItem]:
         """Items with readable text (a locked board needs the lock open)."""
-        items = uow.boards.items(board.id)
+        items = [self._named(board, i) for i in uow.boards.items(board.id)]
         if not board.locked:
             return items
         locks = self._lock_service()
+        locks.key()  # also when it holds nothing but pictures
         return [self._sealed(board, i, locks.open) for i in items]
 
     @staticmethod
@@ -322,7 +330,58 @@ class BoardService:
             changes["style"] = item.style | words
         return replace(item, **changes) if changes else item
 
+    # -- pictures: a locked board holds a name that says nothing, and the real one encrypted, under
+    # a label (":picture") that no word of SEALED_STYLE has
+    def _named(self, board: Board, i: BoardItem) -> BoardItem:
+        sealed = i.style.get(SEALED_PICTURE)
+        if i.kind != "image" or not isinstance(sealed, str):
+            return i
+        if not board.locked and self._lock_service().key_if_open() is None:
+            return i  # an older version removed the lock: put right at the next unlock
+        style = {k: v for k, v in i.style.items() if k != SEALED_PICTURE}
+        try:
+            name = self._lock_service().open(f"board:{board.id}:{i.id}:picture", sealed)
+            return replace(i, text=name, style=style)
+        except (LockedError, ValidationError):
+            if self._lock_service().key_if_open() is None:
+                raise
+            return i  # damaged, or not ours: one picture must not keep the board from opening
+
+    def _hide_name(self, uow: UnitOfWork, board: Board, i: BoardItem) -> BoardItem:
+        if self._pictures is None:
+            return i
+        picture = on_board(i.text)
+        uow.pictures.closed.add(picture)
+        sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text)
+        style = {**i.style, SEALED_PICTURE: sealed}
+        return replace(i, text=self._pictures.hidden_name(picture), style=style)
+
+    def pictures(self, uow: UnitOfWork, board_id: str) -> set[Picture]:
+        board = self._either(uow, board_id)
+        shown = (self._named(board, i) for i in uow.boards.items(board_id) if i.kind == "image")
+        return {on_board(i.text) for i in shown}
+
+    def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool:
+        items = uow.boards.items(board_id)
+        return any(i.kind == "image" and SEALED_PICTURE not in i.style for i in items)
+
+    def store_pictures_again(self, uow: UnitOfWork, board_id: str) -> None:
+        board = self._either(uow, board_id)
+        locks = self._lock_service()
+        for i in uow.boards.items(board_id):
+            if i.kind == "image":
+                i = self._named(board, i)
+                self._store(uow, board, self._sealed(board, i, locks.open) if board.locked else i)
+
+    def _either(self, uow: UnitOfWork, board_id: str) -> Board:
+        board = uow.boards.get(board_id) or uow.boards.get(board_id, trashed=True)
+        if board is None:
+            raise NotFoundError("board", board_id)
+        return board
+
     def _store(self, uow: UnitOfWork, board: Board, item: BoardItem) -> None:
+        if board.locked and item.kind == "image":
+            item = self._hide_name(uow, board, item)
         if board.locked:
             item = self._sealed(board, item, self._lock_service().seal)
         uow.boards.upsert_item(item)
@@ -386,28 +445,24 @@ class BoardService:
             raise ValidationError("images up to 10 MB are supported")
         ext = image_ext(data)
         with self._uow.read() as uow:
-            self._require(uow, board_id)
+            board = self._require(uow, board_id)
         sha = hashlib.sha256(data).hexdigest()
-        self._files.save(sha, ext, data)
         name = f"{sha}{ext}"
+        if board.locked and self._pictures is not None:
+            self._pictures.add_locked(on_board(name), data)
+            return name
+        self._files.save(sha, ext, data)
         with self._uow() as uow:  # a picture that was about to be removed gets a fresh grace period
             uow.boards.refresh_image_mark(name, self._clock.now())
             uow.commit()
         return name
 
-    def image(self, name: str) -> tuple[bytes, str]:
-        if self._files is None or not IMAGE_NAME.match(name):
+    def image(self, name: str) -> tuple[bytes, str, bool]:
+        """The picture, its type, and whether it is a locked one."""
+        if self._pictures is None or not IMAGE_NAME.match(name):
             raise NotFoundError("image", name)
-        try:
-            data = self._files.read(f"{self._files_folder}/{name[:2]}/{name}")
-        except (FileNotFoundError, PermissionError) as exc:
-            raise NotFoundError("image", name) from exc
-        mime = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
-        return data, mime[name.rsplit(".", 1)[1]]
-
-    @property
-    def _files_folder(self) -> str:
-        return getattr(self._files, "folder", "boards")
+        data, locked = self._pictures.read(on_board(name))
+        return data, MIME[name.rsplit(".", 1)[1]], locked
 
     def all(self) -> list[tuple[Board, int]]:
         with self._uow.read() as uow:

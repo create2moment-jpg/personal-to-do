@@ -1,6 +1,7 @@
 import type { TaskItemIn, ToNoteIn, ToTasksIn } from "../../../lib/api.gen";
 import { type BoardItem, type CardRef, inside, itemText } from "../../../lib/board";
 import { plainWords } from "../../../lib/boardFormat";
+import type { TaskKind } from "../../../lib/types";
 import { formatMinutes, parseDuration } from "../../../lib/util";
 
 /** What "Turn into…" shows before anything is saved (B-059). */
@@ -32,6 +33,11 @@ export interface Draft {
   project: string;
   name: string;
   title: string;
+  /** What the tasks are filed under: nothing, an epic or story that exists, or a new one. */
+  under: "" | "found" | "new";
+  parent: { id: string; kind: TaskKind; path: string } | null;
+  newKind: "epic" | "story";
+  newTitle: string;
   edited: boolean;
 }
 
@@ -82,6 +88,10 @@ export function makeDraft(items: BoardItem[], sel: ReadonlySet<string>, refs: Re
     project: "",
     name,
     title: name,
+    under: "",
+    parent: null,
+    newKind: "epic",
+    newTitle: "",
     edited: false,
   };
 }
@@ -95,6 +105,10 @@ export function refreshDraft(old: Draft, now: Draft): Draft {
     project: old.project,
     name: old.name,
     title: old.title,
+    under: old.under,
+    parent: old.parent,
+    newKind: old.newKind,
+    newTitle: old.newTitle,
     edited: old.edited,
     rows: now.rows.map((r) => {
       const was = before.get(r.id);
@@ -118,7 +132,10 @@ export function tasksRequest(d: Draft, allowLocked: boolean): { body: Omit<ToTas
   }
   const project = d.kind === "project" ? { new_project: line(d.name) } : { project_id: d.project || null };
   if (d.kind === "project" && !project.new_project) return { problem: "Give the project a name." };
-  return { body: { items, ...project, allow_locked: allowLocked } };
+  if (d.under === "found" && !d.parent) return { problem: "Choose the epic or story, or set it to No." };
+  if (d.under === "new" && !line(d.newTitle)) return { problem: `Give the new ${d.newKind} a name.` };
+  const parent = d.under === "found" ? { parent_id: d.parent!.id } : d.under === "new" ? { new_parent: { kind: d.newKind, title: line(d.newTitle) } } : {};
+  return { body: { items, ...project, ...parent, allow_locked: allowLocked } };
 }
 
 export function noteRequest(d: Draft, allowLocked: boolean): { body: Omit<ToNoteIn, "key"> } | { problem: string } {

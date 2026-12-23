@@ -1,8 +1,8 @@
-import type { ApplyIdeasIn, ApplySummaryIn, ApplyThemesIn, IdeasOut, ItemsOut, NoteMadeOut, SummaryOut, TasksOut, ThemesOut, ToNoteIn, ToTasksIn, UndoOut } from "../../../lib/api.gen";
+import type { ApplyIdeasIn, ApplySummaryIn, ApplyThemesIn, IdeasOut, ItemsOut, MindMapPlanIn, MindMapPlanOut, ToMindMapIn, NoteMadeOut, SummaryOut, TasksOut, ThemesOut, ToNoteIn, ToTasksIn, UndoOut } from "../../../lib/api.gen";
 import { ApiError, request } from "../../../lib/api";
 
-export type Asked = { tasks: Omit<ToTasksIn, "key">; note: Omit<ToNoteIn, "key">; themes: Omit<ApplyThemesIn, "key">; ideas: Omit<ApplyIdeasIn, "key">; summary: Omit<ApplySummaryIn, "key"> };
-export type Made = { tasks: TasksOut; note: NoteMadeOut; themes: ItemsOut; ideas: ItemsOut; summary: NoteMadeOut };
+export type Asked = { tasks: Omit<ToTasksIn, "key">; note: Omit<ToNoteIn, "key">; themes: Omit<ApplyThemesIn, "key">; mindmap: Omit<ToMindMapIn, "key">; ideas: Omit<ApplyIdeasIn, "key">; summary: Omit<ApplySummaryIn, "key"> };
+export type Made = { tasks: TasksOut; note: NoteMadeOut; themes: ItemsOut; mindmap: ItemsOut; ideas: ItemsOut; summary: NoteMadeOut };
 export type What = keyof Asked;
 
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -29,6 +29,7 @@ export async function makeOutcome<W extends What>(boardId: string, what: W, body
   }
 }
 
+export const mindMapPlan = (body: MindMapPlanIn) => request<MindMapPlanOut>("POST", "/api/boards/outcomes/mindmap-plan", body);
 export const undoOutcome = (undo: string) => request<UndoOut>("POST", "/api/boards/outcomes/undo", { undo });
 
 export type Scope = { frame_id?: string; item_ids?: string[] };

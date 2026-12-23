@@ -97,7 +97,7 @@ dated in the future (the clock was wrong) do not count and are kept until their 
 - in the app: Settings → Backup & Data → Restore from a file (up to 2 GB), or
 - in a terminal: `ppos restore <file>`, then `ppos migrate up` if the app says so.
 
-Everything comes back: notes with pictures, documents, boards, locked notes and boards (with their own lock password), the
+Everything comes back: notes with pictures, documents, boards, locked notes and boards (with the lock password from the time of the backup), the
 Scratchpad and your settings. The copies themselves have to be set up again on the new computer.
 
 Try it once: restore into an empty folder with `ppos --data-dir /tmp/try-restore restore <file>` and look at it with
@@ -121,7 +121,12 @@ next use of the app.
 - **New backups** hold none of these pieces.
 - **Older backups** were made while the text was open, and **still hold it**. The app deletes none of them. If that matters to you, delete
   them yourself in Settings → Backup & Data, in your second place, and wherever else you keep copies.
-- **Not covered:** pictures (they are not encrypted by a lock), titles, exports you made, and what a disk or its snapshots keep of
+- **Pictures** of what you lock are encrypted too (`note-files/locked`, `boards/locked`), its older versions and the trash included. A picture
+  that something unlocked uses as well stays readable, and the app says how many; it is encrypted once the last unlocked use is gone. For
+  what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
+  (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
+  picture as missing; it is not lost.
+- **Not covered:** titles, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 
 ## Restore
@@ -171,6 +176,9 @@ included automatically. Only derived data is left out and listed under
 `excluded`: the full-text index and search-by-meaning vectors, both rebuilt by
 the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
+
+Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
+try passwords for as long as they like, so treat it like a backup and use a strong lock password.
 
 ## Upgrading the code
 

@@ -1,7 +1,7 @@
 import { ArrowRight, Lock } from "lucide-react";
 import { type KeyboardEvent, useState } from "react";
 import { errorText } from "../../../lib/errors";
-import { ApiError } from "../../../lib/api";
+import { api, ApiError } from "../../../lib/api";
 import { useProjects, useSettings } from "../../../lib/queries";
 import { cx } from "../../../lib/util";
 import { plainWords } from "../../../lib/boardFormat";
@@ -9,6 +9,7 @@ import { Dialog } from "../../primitives";
 import type { LoadedBoard } from "../types";
 import { canTurn, count, type Draft, type Kind, leftOutText, makeDraft, noteRequest, refreshDraft, type Row, tasksRequest } from "./model";
 import { setOutcome, useOutcomeState } from "./store";
+import { UnderField } from "./UnderField";
 import { useOnScreen, useOutcomes } from "./useOutcomes";
 import "../../../styles/board-outcome.css";
 
@@ -86,12 +87,16 @@ function Preview({ board, draft }: { board: LoadedBoard; draft: Draft }) {
       else
         await make("tasks", asked.body, (m) => ({
           title: kind === "project" ? `Project “${draft.name.trim()}” made with ${count(m.tasks.length, "task")}` : `${count(m.tasks.length, "task")} made`,
-          description: "On the board they are live cards now.",
+          description: draft.under ? `On the board they are live cards now, filed under ${draft.under === "new" ? `the new ${draft.newKind} “${draft.newTitle.trim()}”` : `“${draft.parent!.path}”`}.` : "On the board they are live cards now.",
         }));
       setOutcome(boardId, { turn: null });
     } catch (e) {
       setBusy(false);
-      if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
+      const gone = e instanceof ApiError && e.status === 404 && draft.under === "found" && draft.parent && (await api.task(draft.parent.id).then((x) => !!x.deleted_at, () => true));
+      if (gone) {
+        change({ parent: null });
+        setProblem("That epic or story is not there any more. Choose another. Nothing was made.");
+      } else if (e instanceof ApiError && (e.status === 409 || e.status === 404)) {
         // somebody changed an item meanwhile: show its new words, keep what was written here
         await board.load({ keepView: true }).catch(() => false);
         setOutcome(boardId, (s) => (s.turn ? { turn: refreshDraft(s.turn, makeDraft(itemsRef.current, new Set(s.turn.of.split(" ")), refs, meta.title, 30)) } : {}));
@@ -175,6 +180,7 @@ function Preview({ board, draft }: { board: LoadedBoard; draft: Draft }) {
               <input className="input" placeholder="30m" value={same("time")} onChange={(e) => all({ time: e.target.value })} />
             </label>
           </div>
+          <UnderField draft={draft} change={change} />
           <ul className="bo-list bo-rows" aria-label="Tasks to make">
             {draft.rows.map((r, n) => (
               <li key={r.id} className={cx(!r.on && "off")}>

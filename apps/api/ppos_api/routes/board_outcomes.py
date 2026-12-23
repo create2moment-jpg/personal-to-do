@@ -95,7 +95,30 @@ class ToMindMapIn(_Request):
     x: float | None = Field(default=None, ge=-900_000, le=900_000)
     y: float | None = Field(default=None, ge=-900_000, le=900_000)
     levels: int = Field(default=6, ge=1, le=12)
+    headings_only: bool = False
     allow_locked: bool = False
+
+
+class MindMapPlanIn(BaseModel):
+    note_id: str = Field(min_length=1, max_length=64)
+    levels: int = Field(default=6, ge=1, le=12)
+    headings_only: bool = False
+
+
+class BranchPointOut(BaseModel):
+    text: str
+    depth: int
+    shortened: bool
+
+
+class MindMapPlanOut(BaseModel):
+    title: str
+    locked: bool
+    points: list[BranchPointOut]
+    count: int
+    left_out: int
+    too_deep: int
+    limit: int
 
 
 class ItemsOut(OutcomeOut):
@@ -184,6 +207,13 @@ def to_note(board_id: str, body: ToNoteIn, c: ContainerDep) -> NoteMadeOut:
 def to_mindmap(board_id: str, body: ToMindMapIn, c: ContainerDep) -> ItemsOut:
     """A note's headings and lists as a mind map on this board."""
     return _items(c.board_outcomes.to_mindmap(board_id, **body.model_dump()))
+
+
+@router.post("/outcomes/mindmap-plan", response_model=MindMapPlanOut)
+def mindmap_plan(body: MindMapPlanIn, c: ContainerDep) -> MindMapPlanOut:
+    """What a mind map of a note would hold. A POST because a locked note must be open first."""
+    plan = c.board_outcomes.mindmap_plan(**body.model_dump())
+    return MindMapPlanOut.model_validate(asdict(plan))
 
 
 @router.post("/{board_id}/outcomes/themes", response_model=ItemsOut)

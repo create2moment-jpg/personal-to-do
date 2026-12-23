@@ -10,7 +10,7 @@ import { expect, request as pwRequest, test } from "@playwright/test";
 // NM3: the device cookie is sent to EVERY port on 127.0.0.1, so it alone must not be a credential. This spec runs its OWN
 // server with pairing ON (the other specs use PPOS_REQUIRE_PAIRING=false), pairs a real browser through a real link,
 // uses the app (a picture, a download) and replays the cookie that a second local server captured.
-const PORT = Number(process.env.PPOS_E2E_PAIR_PORT ?? 8796); // + 1 for the attacker; clear of the e2e server (8799)
+const PORT = Number(process.env.PPOS_E2E_PAIR_PORT ?? Number(process.env.PPOS_E2E_PORT ?? 8778) + 18); // + 1 for the attacker; clear of the e2e server (8799)
 const EVIL_PORT = PORT + 1;
 const BASE = `http://127.0.0.1:${PORT}`;
 const ppos = process.env.PPOS_BIN ?? resolve(fileURLToPath(new URL(".", import.meta.url)), "../../../.venv/bin/ppos");

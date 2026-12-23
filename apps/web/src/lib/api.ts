@@ -168,7 +168,7 @@ export interface TrashedNode {
   deleted_at: string;
 }
 
-export async function request<T>(method: string, path: string, body?: unknown, keepalive = false): Promise<T> {
+export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET"): Promise<T> {
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
   const res = await apiFetch(path, {
     method,
@@ -179,7 +179,7 @@ export async function request<T>(method: string, path: string, body?: unknown, k
   if (!res.ok) {
     const err = await apiError(res);
     // Changing locked content: ask for the password (reads show a locked panel instead).
-    if (res.status === 423 && method !== "GET") window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
+    if (res.status === 423 && asksToUnlock) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
     throw err;
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
@@ -441,6 +441,8 @@ export const api = {
   createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: { title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes),
+  /** Where the board is looked at, saved by itself: never a reason to open the password box. */
+  saveBoardView: (id: string, viewport: { x: number; y: number; zoom: number }) => request<BoardMeta>("PATCH", `/api/boards/${id}`, { viewport }, false, false),
   deleteBoard: (id: string) => request<void>("DELETE", `/api/boards/${id}`),
   deletedBoards: () => request<DeletedBoard[]>("GET", "/api/boards/trash"),
   restoreDeletedBoard: (id: string) => request<BoardMeta>("POST", `/api/boards/trash/${id}/restore`),
