@@ -126,7 +126,7 @@ test("own views, sorting and the places are kept", async ({ page, request }) => 
   await page.goto("/#/notes");
   await places(page).getByRole("button", { name: "New view" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Name").fill(`Mine ${s}`);
+  await dialog.getByRole("textbox", { name: "Name" }).fill(`Mine ${s}`);
   await dialog.getByLabel("Tags (all of them)").fill(`#v${s}`);
   await dialog.getByRole("button", { name: "Create view" }).click();
   await expect(page.getByRole("heading", { name: `Mine ${s}` })).toBeVisible();
