@@ -1,5 +1,5 @@
 import type { TaskRef } from "./types";
-import { friendlyDate } from "./util";
+import { relativeDay } from "./util";
 
 /** A line of a note tied to a task (B-120): `[task](#/task/<id>)`. The server's twin is domain/task_links.py. */
 
@@ -22,7 +22,7 @@ export function chipOf(ref: TaskRef | undefined, gone: boolean): { text: string;
   if (!ref) return gone ? { text: "deleted", state: "deleted" } : { text: "", state: "unknown" };
   if (ref.deleted_at) return { text: "deleted", state: "deleted" };
   if (ref.status === "done") return { text: "Done", state: "done" };
-  const day = ref.scheduled_date ? friendlyDate(ref.scheduled_date) : "";
+  const day = ref.scheduled_date ? relativeDay(ref.scheduled_date) : "";
   const word = ref.status === "in_progress" ? "In progress" : ref.status === "blocked" ? "Waiting" : "";
   return { text: [word, day].filter(Boolean).join(", "), state: ref.status };
 }

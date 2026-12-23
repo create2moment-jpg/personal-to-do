@@ -55,7 +55,10 @@ export function useTaskTies(editor: Editor | null, note: { title: string; locked
     const st = editor && taskTieStorage(editor);
     if (!editor || !st) return;
     st.saved = note.updated_at;
-    for (const r of data?.refs ?? []) st.refs.set(r.id, r);
+    for (const r of data?.refs ?? []) {
+      st.refs.set(r.id, r);
+      if (!r.deleted_at) st.released.delete(r.id); // restored: tied again
+    }
     for (const id of data?.asked ?? []) {
       st.asked.add(id);
       if (!data!.refs.some((r) => r.id === id)) st.refs.delete(id);

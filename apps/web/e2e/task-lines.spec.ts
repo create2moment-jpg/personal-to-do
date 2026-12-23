@@ -28,6 +28,7 @@ const fromSlash = async (page: Page, words: string, item = "Make a task") => {
 };
 
 test("made on a checklist line, the box and the chip follow the task, and typing meanwhile loses nothing", async ({ page }) => {
+  test.slow(); // it waits for the next look at the tasks three times
   const { id, title } = await make(page, "- [ ] Send figures to Ana\n- [ ] other\n\nEnd\n");
   await fromSlash(page, "Send figures to Ana");
   await expect(toast(page, "Task made")).toContainText("tied to this line");
@@ -38,7 +39,7 @@ test("made on a checklist line, the box and the chip follow the task, and typing
   await expect(chip(page)).toHaveText("task");
 
   // ticked elsewhere while the note is being typed in: the box follows, nothing is written for it, no conflict
-  await editor(page).getByText("End").click();
+  await editor(page).getByText("End", { exact: true }).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" of the");
   await page.request.post(`/api/tasks/${tid}/move`, { data: { status: "done" } });
@@ -73,7 +74,8 @@ test("made on a checklist line, the box and the chip follow the task, and typing
   await box(page).click();
   await expect.poll(async () => (await stored(page, id)).body).toContain(`- [x] Send figures to Ana [task](#/task/${tid})`);
   await page.request.post(`/api/tasks/${tid}/restore`);
-  await expect(chip(page)).toHaveAttribute("data-tl", "", { timeout: 20_000 });
+  await expect(chip(page)).toHaveAttribute("data-state", "planned", { timeout: 20_000 }); // the day it was done on stays its day
+  await expect(chip(page)).toHaveAttribute("data-tl", "Today");
   await expect(box(page)).not.toBeChecked(); // tied again: the task is open
 });
 
@@ -86,7 +88,7 @@ test("a plain line is left as it is unless it is to be kept; one Undo takes back
   await expect(toast(page, "Task made")).toContainText("The note was not changed");
   expect((await stored(page, id)).body).toBe(before);
 
-  await editor(page).getByText("End").click();
+  await editor(page).getByText("End", { exact: true }).click();
   await editor(page).getByText("Send figures to Bob").click({ clickCount: 3 });
   await bar.getByRole("button", { name: "Make a task and keep it here" }).click();
   await expect.poll(() => tie(page, id)).toBeTruthy();

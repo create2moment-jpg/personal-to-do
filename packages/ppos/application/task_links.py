@@ -32,6 +32,7 @@ class NoteLine:
     note_id: str
     title: str
     line: str
+    link_id: str  # the id in that link (an earlier occurrence of a repeating task, maybe)
 
 
 def refs_in(uow: UnitOfWork, ids: list[str]) -> dict[str, TaskRef]:
@@ -89,7 +90,7 @@ class TaskLinkService:
                 ids.add(at)
             out: list[NoteLine] = []
             for note in uow.notes.holding(_MARK):
-                line = line_of(note.body, ids)
-                if line is not None:
-                    out.append(NoteLine(note.id, note.title, line))
+                found = line_of(note.body, ids)
+                if found is not None:
+                    out.append(NoteLine(note.id, note.title, found[1], found[0]))
             return out

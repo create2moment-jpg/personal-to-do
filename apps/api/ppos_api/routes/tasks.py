@@ -249,6 +249,7 @@ class NoteLineOut(Out):
     note_id: str
     title: str
     line: str
+    link_id: str
 
 
 @router.get("/refs", response_model=list[TaskRefOut])

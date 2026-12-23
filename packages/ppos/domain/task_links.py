@@ -75,8 +75,8 @@ def box_done(done: bool, deleted_at: datetime | None, note_saved: datetime) -> b
     return done
 
 
-def line_of(text: str, ids: set[str]) -> str | None:
-    """The words of the first line tied to one of these tasks (without marks and task links)."""
+def line_of(text: str, ids: set[str]) -> tuple[str, str] | None:
+    """(task id, words) of the first line tied to one of these tasks (without marks and links)."""
     for m in _links(text):
         if m[1] in ids:
             start = text.rfind("\n", 0, m.start()) + 1
@@ -84,5 +84,5 @@ def line_of(text: str, ids: set[str]) -> str | None:
             line = text[start : len(text) if end < 0 else end]
             line = _MARK.sub("", LINK.sub("", words_only(line)), count=1)
             line = re.sub(r"!?\[\[(?:[^\]\n|]*\|)?([^\]\n]*)\]\]", r"\1", line)
-            return " ".join(line.split())[:200]
+            return m[1], " ".join(line.split())[:200]
     return None
