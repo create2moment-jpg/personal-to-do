@@ -73,3 +73,12 @@
   z-index: 20;
   margin: 4px 0 0;
 }
+/* in the Draw box */
+.bd-speak {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.bd-speak .speak-panel {
+  align-self: stretch;
+}

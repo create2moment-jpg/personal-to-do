@@ -1,5 +1,9 @@
 import { Check, PencilRuler, Workflow, X } from "lucide-react";
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { replaceRange } from "../../../lib/scratchEdit";
+import { inShareView } from "../../../lib/shareView";
+import { spaced } from "../../../lib/speaking";
+import { useSpeak } from "../../Speak";
 import { fitBox, union, visibleBox } from "../../../lib/board";
 import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, lostByRemoving, newDrawing, type Plan } from "../../../lib/diagramBoard";
 import { arrange } from "../../../lib/diagramLayout";
@@ -55,6 +59,37 @@ export function EditDrawingButton({ board }: { board: LoadedBoard }) {
       </button>
       <span className="b-sep" />
     </>
+  );
+}
+
+/** Speaking into the Draw box (B-141): the words are put there to be corrected; placing stays yours.
+ *  Not part of a share view. */
+function DrawSpeak({ boardId, of, locked, box }: { boardId: string; of: string; locked: boolean; box: RefObject<HTMLTextAreaElement> }) {
+  const scope = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    scope.current = box.current?.closest("aside") ?? null; // the hold keys work anywhere in the panel
+  });
+  const speak = useSpeak({
+    scope,
+    boardId,
+    of,
+    locked,
+    insert: (heard) => {
+      const el = box.current;
+      if (!el) return false;
+      const from = el.selectionStart;
+      const words = spaced(el.value.slice(0, from), heard);
+      replaceRange(el, from, el.selectionEnd, words);
+      el.setSelectionRange(from + words.length, from + words.length);
+      return true;
+    },
+  });
+  if (!speak.button) return null;
+  return (
+    <div className="bd-speak">
+      {speak.button}
+      {speak.panel}
+    </div>
   );
 }
 
@@ -255,6 +290,7 @@ function Panel({ board }: { board: LoadedBoard }) {
           setText={setText}
         />
       )}
+      {!inShareView && <DrawSpeak boardId={boardId} of={edit?.ref.id ?? "new"} locked={!!meta?.locked} box={area} />}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>
           {[...bad].map((line) => (

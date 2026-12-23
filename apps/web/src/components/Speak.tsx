@@ -27,7 +27,9 @@ export interface SpeakAsk {
   insert: (text: string) => boolean;
   /** Another pad or note: what was not accepted is dropped. */
   of?: string;
+  /** The note or board the words are for: the server refuses them when its lock is closed. */
   noteId?: string;
+  boardId?: string;
   locked?: boolean;
   /** Where to show the panel, for a place that has a cursor. */
   place?: () => CSSProperties | undefined;
@@ -40,7 +42,7 @@ const DOT = "\u{1F534} ";
 let taken = false; // one recording at a time, wherever it was asked for
 
 /** A microphone button and what goes with it: recording, waiting, and the words to accept. */
-export function useSpeak({ scope, insert, of, noteId, locked, place }: SpeakAsk): { button: ReactNode; panel: ReactNode; busy: boolean } {
+export function useSpeak({ scope, insert, of, noteId, boardId, locked, place }: SpeakAsk): { button: ReactNode; panel: ReactNode; busy: boolean } {
   const { data: status } = useSpeechStatus();
   const lock = useLockStatus().data;
   const on = !!status?.enabled && !!status.available;
@@ -76,7 +78,7 @@ export function useSpeak({ scope, insert, of, noteId, locked, place }: SpeakAsk)
     setPhase({ at: "working" });
     try {
       const wav = await toWav(new Blob(chunks, { type: s.recorder!.mimeType }));
-      const { text } = await api.speechText(wav, noteId, s.abort.signal);
+      const { text } = await api.speechText(wav, { noteId, boardId }, s.abort.signal);
       if (session.current !== s) return;
       if (!text) {
         drop();

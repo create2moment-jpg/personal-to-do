@@ -736,6 +736,10 @@ class BoardService:
         self.on_change(board.id)
         return board
 
+    def is_locked(self, board_id: str) -> bool:
+        with self._uow.read() as uow:
+            return self._require(uow, board_id).locked
+
     def get(self, board_id: str) -> BoardView:
         with self._uow.read() as uow:
             board = self._require(uow, board_id)

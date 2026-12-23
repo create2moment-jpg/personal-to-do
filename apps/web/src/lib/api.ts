@@ -360,8 +360,8 @@ export const api = {
   speechStatus: () => request<SpeechStatusOut>("GET", "/api/speech"),
   speechTest: () => request<{ seconds: number }>("POST", "/api/speech/test", {}),
   /** The sound goes in the body of this one request and is kept nowhere. */
-  speechText: async (wav: Blob, noteId: string | undefined, signal: AbortSignal) => {
-    const res = await apiFetch(`/api/speech/text${qs({ note_id: noteId })}`, { method: "POST", body: wav, signal });
+  speechText: async (wav: Blob, into: { noteId?: string; boardId?: string }, signal: AbortSignal) => {
+    const res = await apiFetch(`/api/speech/text${qs({ note_id: into.noteId, board_id: into.boardId })}`, { method: "POST", body: wav, signal });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { text: string };
   },

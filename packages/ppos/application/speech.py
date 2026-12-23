@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.application.boards import BoardService
 from ppos.application.locking import LockService
 from ppos.application.notes import NoteService
 from ppos.application.settings import SettingsService
@@ -31,12 +32,18 @@ class SpeechStatus:
 
 class SpeechService:
     def __init__(
-        self, config: Settings, settings: SettingsService, locks: LockService, notes: NoteService
+        self,
+        config: Settings,
+        settings: SettingsService,
+        locks: LockService,
+        notes: NoteService,
+        boards: BoardService,
     ) -> None:
         self._config = config
         self._settings = settings
         self._locks = locks
         self._notes = notes
+        self._boards = boards
         self._one = threading.Lock()  # one recording at a time: it takes every core it gets
         self.should_stop: Callable[[], bool] = lambda: False  # a restore is waiting
 
@@ -54,15 +61,24 @@ class SpeechService:
     def busy(self) -> bool:
         return self._one.locked()
 
+    def _is_locked(self, note_id: str | None, board_id: str | None) -> bool:
+        if note_id:
+            return self._notes.get(note_id).locked
+        return self._boards.is_locked(board_id) if board_id else False
+
     def text(
-        self, wav: bytes, note_id: str | None = None, given_up: Callable[[], bool] = lambda: False
+        self,
+        wav: bytes,
+        note_id: str | None = None,
+        given_up: Callable[[], bool] = lambda: False,
+        board_id: str | None = None,
     ) -> str:
-        """The words of a recording. For a locked note only while the lock is open; the lock
-        closing while it works stops the program and drops everything."""
+        """The words of a recording. For a locked note or board only while the lock is open; the
+        lock closing while it works stops the program and drops everything."""
         if not self._settings.get().speaking:
             raise ValidationError("speaking is switched off (Settings → Notes)")
         speech.check_wav(wav)
-        locked = bool(note_id) and self._notes.get(note_id or "").locked
+        locked = self._is_locked(note_id, board_id)
 
         def closed() -> bool:
             return locked and not self._locks.is_unlocked()
@@ -76,12 +92,12 @@ class SpeechService:
             words = self._run(wav, stop)
         except ReadingStoppedError:
             if closed():
-                raise LockedError("the note was locked: the recording was dropped") from None
+                raise LockedError("it was locked: the recording was dropped") from None
             raise
-        # the note may have been locked while the program worked
-        locked = bool(note_id) and self._notes.get(note_id or "").locked
+        # the note or board may have been locked while the program worked
+        locked = self._is_locked(note_id, board_id)
         if closed():
-            raise LockedError("the note was locked: the recording was dropped")
+            raise LockedError("it was locked: the recording was dropped")
         return words
 
     def test(self, given_up: Callable[[], bool] = lambda: False) -> float:

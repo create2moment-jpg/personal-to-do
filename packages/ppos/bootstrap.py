@@ -426,7 +426,7 @@ def build_container(
         locks=locks,
         pictures=pictures,
         picture_text=picture_reading,
-        speech=SpeechService(settings, workspace, locks, notes),
+        speech=SpeechService(settings, workspace, locks, notes, boards),
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,

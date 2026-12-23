@@ -75,7 +75,10 @@ def status(c: ContainerDep) -> SpeechStatusOut:
 
 @router.post("/api/speech/text", response_model=SpeechTextOut)
 async def text(
-    request: Request, c: ContainerDep, note_id: str | None = Query(default=None, max_length=100)
+    request: Request,
+    c: ContainerDep,
+    note_id: str | None = Query(default=None, max_length=100),
+    board_id: str | None = Query(default=None, max_length=100),
 ) -> SpeechTextOut:
     data = bytearray()
     async for chunk in request.stream():  # kept in memory; a too long one is not read to its end
@@ -83,7 +86,7 @@ async def text(
         if len(data) > MAX_WAV_BYTES:
             raise ValidationError("a recording holds 2 minutes at most")
     wav = bytes(data)
-    words = await _run(request, c.speech, lambda gone: c.speech.text(wav, note_id, gone))
+    words = await _run(request, c.speech, lambda gone: c.speech.text(wav, note_id, gone, board_id))
     return SpeechTextOut(text=words)
 
 

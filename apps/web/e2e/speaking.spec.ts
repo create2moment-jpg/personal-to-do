@@ -121,3 +121,44 @@ test("Cancel while the words are being made gives the request up; the small wind
   await expect(panel(small)).toHaveCount(0);
   await expect(panel(page)).toHaveCount(0);
 });
+
+test("the Draw box of a board: spoken words are corrected there and placing stays a press; not in a share view", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("ppos-board-smart", "1"));
+  const board = (await (await request.post("/api/boards", { data: { title: "Spoken" } })).json()) as { id: string };
+  const items = async () => ((await (await request.get(`/api/boards/${board.id}`)).json()) as { items: unknown[] }).items.length;
+  await page.goto(`/#/boards/${board.id}`);
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  const box = page.getByLabel("What to draw", { exact: true });
+  await expect(box).toBeFocused();
+  await expect(speakButton(page)).toBeVisible();
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("Space");
+  await expect(panel(page)).toContainText("Recording");
+  await page.waitForTimeout(900);
+  await page.keyboard.up("Space");
+  await page.keyboard.up("Shift");
+  await page.keyboard.up("Control");
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await words.fill("Order -> Ship");
+  await expect(box).toHaveValue("");
+  await words.press("Control+Enter"); // accepts the words; it places nothing
+  await expect(box).toHaveValue("Order -> Ship");
+  expect(await items()).toBe(0);
+  await record(page);
+  await page.keyboard.press("Escape"); // drops the recording; the panel stays
+  await expect(panel(page)).toHaveCount(0);
+  await expect(box).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("draw.png") });
+  await page.getByRole("button", { name: "Place" }).click();
+  await expect.poll(items).toBeGreaterThan(0);
+
+  await page.goto(`/?share=${board.id}`);
+  await expect(page.locator(".share-shell")).toBeVisible();
+  const draw = page.getByRole("button", { name: "Draw", exact: true });
+  if (await draw.count()) {
+    await draw.click();
+    await expect(box).toBeVisible();
+  }
+  await expect(speakButton(page)).toHaveCount(0);
+});
