@@ -7,6 +7,7 @@ import { BackupCopy } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { DurationInput } from "../../components/DurationPicker";
+import { ExportAll } from "../../components/ExportAll";
 import { LayoutsPane } from "./LayoutsPane";
 import { UpdateSettings, useRunningVersion } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
@@ -758,6 +759,7 @@ export function BackupPane() {
       <Block id="board-versions">
         <BoardVersionSpace />
       </Block>
+      <ExportAll />
       <Group title="Command line" footer="Archives are verified and checksummed. A restore moves your current data aside and saves a safety backup first; nothing is deleted without you choosing it.">
         <Row id="import-data" help="Todoist, Trello, Notion, Jira, Microsoft To Do and Planner, Excel, Markdown, OneNote or Evernote exports, meeting logs. A dry run is the default; --apply backs up first." stack>
           <div className="sx-code">ppos import --help</div>

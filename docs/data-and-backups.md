@@ -178,6 +178,13 @@ If `vault/` or something in it is a link, the backup stops with a message: it wo
 
 ## Export
 
+**Settings → Backup & Data → Export everything** makes a zip to read without the app: notes (Markdown), boards (PNG, SVG, PDF),
+tasks, weeks, meetings and more as tables (CSV), your files and an `index.html` that lists them. It is built in memory, never written
+into the data folder and sent nowhere. Locked notes and boards are left out and listed, unless you ask for them with the lock open;
+then **anyone who has the zip can read them**. Passwords, the trash, earlier versions and settings are not in it, and it cannot be
+imported back: to keep or move your data, make a backup. With 5,000 notes of 300 words the server needed about 10 s for a zip of
+5 MB.
+
 `ppos export` writes all your data to a single JSON file — readable without
 this app. The tables are discovered from the database schema, so every
 feature (tasks, notes, meetings, sprints, goals, skills, reviews, career

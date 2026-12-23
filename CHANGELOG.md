@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: export everything, and printing
+
+- **Settings → Backup & Data → Export everything** makes one zip you can read without the app: notes as Markdown in their folders
+  with their pictures, every board as PNG, SVG and PDF (slide notes and comments as text), tasks, projects, weeks, days, meetings,
+  sprints, people, goals, reviews, habits, checklists, skills and career expectations as CSV for Excel, scratch pads, the prompt
+  book, your files, and an `index.html` that lists it all. Passwords are never in it.
+- Locked notes and boards are left out and listed by title. **Include locked notes and boards** needs the lock open and one more
+  yes: the zip is readable by anyone.
+- A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
+  the light colours also from a dark theme.
+
 ### Added: a page for a meeting
 
 - **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's

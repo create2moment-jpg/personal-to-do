@@ -655,6 +655,13 @@ export interface DrawTextOut {
   model: string;
 }
 
+export interface DrawnIn {
+  id: string;
+  name: string;
+  files?: ("pdf" | "png" | "svg" | "txt")[];
+  problem?: string;
+}
+
 export interface DroppedOut {
   text: string;
   reason: string;
@@ -716,6 +723,13 @@ export interface ExpectationPatch {
 export interface ExplainIn {
   original: string;
   improved: string;
+}
+
+export interface ExportIn {
+  include_locked?: boolean;
+  readable_by_anyone?: boolean;
+  separator?: "," | ";";
+  boards?: DrawnIn[];
 }
 
 export interface FactOut {

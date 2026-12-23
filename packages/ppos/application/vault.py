@@ -34,7 +34,7 @@ from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.task_links import task_ids, without_box_letters
 from ppos.domain.wikilinks import retarget_links, title_key
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ValidationError
+from ppos.shared.errors import LockedError, ValidationError
 from ppos.shared.text import decode_text
 
 MAX_ARCHIVE = 50 * 1024 * 1024
@@ -328,6 +328,13 @@ def _same_note(current: Note, e: _Entry, living: set[str]) -> bool:
     )
 
 
+@dataclass
+class NotesWritten:
+    files: list[tuple[str, str]] = field(default_factory=list)  # path in the zip, title
+    locked: list[str] = field(default_factory=list)  # titles of the locked notes left out
+    missing: list[str] = field(default_factory=list)  # pictures whose file is not there
+
+
 class VaultService:
     def __init__(self, notes: NoteService, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
         self._notes = notes
@@ -347,10 +354,50 @@ class VaultService:
 
     def export_zip_counted(self) -> tuple[bytes, int]:
         """The vault zip, and how many locked notes were left out of it."""
-        everything = self._notes.find(NoteQuery(limit=100_000))
-        notes = [n for n in everything if not n.locked]  # locked notes stay encrypted here
-        locked = len(everything) - len(notes)
         buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+            out = self.write_notes(z)
+            locked = len(out.locked)
+            z.writestr(
+                "README.txt",
+                "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
+                " per note in the folder of its place (Inbox, Projects, Areas, Library, Archive),"
+                " [[links]] by file name, metadata in front matter, pictures in attachments/.\n"
+                + (
+                    f"\n{locked} locked note(s) are not included: remove their lock to export"
+                    " them.\n"
+                    if locked
+                    else ""
+                ),
+            )
+        return buf.getvalue(), locked
+
+    def write_notes(
+        self,
+        z: zipfile.ZipFile,
+        *,
+        prefix: str = "",
+        include_locked: bool = False,
+        relative_pictures: bool = False,
+    ) -> NotesWritten:
+        """Every note as a Markdown file in ``z`` under ``prefix``, with its pictures.
+
+        Locked notes are left out, unless ``include_locked``: then the lock must be open (423
+        otherwise) and they are written readable. ``relative_pictures`` points picture links at
+        the pictures from the note's own folder, for readers that do not know a vault."""
+        everything = self._notes.find(NoteQuery(limit=100_000))
+        written = NotesWritten()
+        notes = []
+        for n in everything:
+            if not n.locked:
+                notes.append(n)
+            elif not include_locked:
+                written.locked.append(n.title)
+            else:
+                opened = self._notes.get(n.id)
+                if opened.sealed:
+                    raise LockedError("locked — enter your password to open it")
+                notes.append(opened)
         used: set[str] = set()
         paths: dict[str, tuple[str, str]] = {}  # note id -> (path, file stem)
         # find() lists ties newest insert first: reversed + a stable sort = creation order.
@@ -371,34 +418,27 @@ class VaultService:
         for n in sorted(notes, key=lambda x: x.updated_at, reverse=True):  # the newest wins a tie
             stem_for.setdefault(title_key(n.title), paths[n.id][1])
         pictures: dict[str, bytes] = {}
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-            for n in notes:
-                path, stem = paths[n.id]
-                bom, crlf = layout_of(n.body)  # a note keeps its byte-order mark and line endings
-                with self._uow.read() as uow:  # a tied line leaves with its box as the task is
-                    ticked = boxes_as_tasks(uow, plain_text(n.body), n.updated_at)
-                body = retarget_links(ticked, lambda t: stem_for.get(title_key(t)))
-                body = self._pictures_out(body, pictures)
-                aliases = [n.title] if stem != n.title else None
-                text = to_markdown(n, obsidian_body(body), aliases, homes[n.id].front)
-                z.writestr(path, with_layout(text, bom, crlf).encode("utf-8"))
-            for name, data in pictures.items():
-                z.writestr(f"attachments/{name}", data)
-            z.writestr(
-                "README.txt",
-                "Personal OS notes\n\nExported as an Obsidian-compatible vault: one Markdown file"
-                " per note in the folder of its place (Inbox, Projects, Areas, Library, Archive),"
-                " [[links]] by file name, metadata in front matter, pictures in attachments/.\n"
-                + (
-                    f"\n{locked} locked note(s) are not included: remove their lock to export"
-                    " them.\n"
-                    if locked
-                    else ""
-                ),
-            )
-        return buf.getvalue(), locked
+        for n in notes:
+            path, stem = paths[n.id]
+            bom, crlf = layout_of(n.body)  # a note keeps its byte-order mark and line endings
+            with self._uow.read() as uow:  # a tied line leaves with its box as the task is
+                ticked = boxes_as_tasks(uow, plain_text(n.body), n.updated_at)
+            body = retarget_links(ticked, lambda t: stem_for.get(title_key(t)))
+            up = "../" * path.count("/") if relative_pictures else ""
+            body = self._pictures_out(body, pictures, up, written.missing)
+            aliases = [n.title] if stem != n.title else None
+            text = to_markdown(n, obsidian_body(body), aliases, homes[n.id].front)
+            z.writestr(prefix + path, with_layout(text, bom, crlf).encode("utf-8"))
+            written.files.append((prefix + path, n.title))
+            # files kept with a note (B-154) go in here, next to its pictures, under the same rule
+            # for locked notes
+        for name, data in pictures.items():
+            z.writestr(f"{prefix}attachments/{name}", data)
+        return written
 
-    def _pictures_out(self, body: str, pictures: dict[str, bytes]) -> str:
+    def _pictures_out(
+        self, body: str, pictures: dict[str, bytes], up: str, missing: list[str]
+    ) -> str:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
 
         def swap(m: re.Match[str]) -> str:
@@ -406,9 +446,12 @@ class VaultService:
             if name not in pictures:
                 try:
                     pictures[name] = self._notes.attachment(name)[0]
+                except LockedError:
+                    raise
                 except Exception:  # missing file: leave the link as it is
+                    missing.append(name)
                     return m.group(0)
-            return f"![{m.group(1)}](attachments/{name}{m.group(3) or ''})"
+            return f"![{m.group(1)}]({up}attachments/{name}{m.group(3) or ''})"
 
         return _API_FILE.sub(swap, body)
 

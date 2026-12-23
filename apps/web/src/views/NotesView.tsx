@@ -60,7 +60,9 @@ import {
   LayoutDashboard,
   FolderSync,
   GitFork,
+  Printer,
 } from "lucide-react";
+import { printNotesInLight } from "../lib/printPage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
@@ -78,6 +80,7 @@ const POINTS = "~points";
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
+  useEffect(() => printNotesInLight(), []);
   const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
@@ -994,6 +997,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
+          </button>
+          <button className="btn sm ghost" disabled={held} onClick={() => window.print()} title="Print this note, or save it as PDF">
+            <Printer /> Print
           </button>
           <button
             className="btn sm ghost"
