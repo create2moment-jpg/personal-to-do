@@ -484,6 +484,7 @@ export interface CopyChangeIn {
   keep?: number | null;
   remind_days: number;
   confirm_delete?: boolean;
+  create?: boolean;
 }
 
 export interface CopyCheckIn {
@@ -497,6 +498,7 @@ export interface CopyIn {
 export interface CopySetUpIn {
   folder: string;
   passphrase: string;
+  create?: boolean;
 }
 
 export interface CreateIn {
@@ -1569,6 +1571,13 @@ export interface OldNoteOut {
   start_at: string;
 }
 
+export interface OneDriveFolderOut {
+  path: string;
+  suggested: string;
+  how: string;
+  note: string;
+}
+
 export interface OpenIn {
   kind: "month" | "bimonth" | "quarter" | "year";
   period: string;
@@ -2399,6 +2408,18 @@ export interface SummaryOut {
   title: string;
   points: PointOut[];
   dropped: DroppedOut[];
+}
+
+export interface SyncedFoldersOut {
+  onedrive: OneDriveFolderOut[];
+  risks: SyncedRiskOut[];
+}
+
+export interface SyncedRiskOut {
+  title: string;
+  service: string;
+  message: string;
+  steps: string[];
 }
 
 export interface TaskBlockOut {

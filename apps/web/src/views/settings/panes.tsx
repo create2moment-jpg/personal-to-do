@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronUp, Eye, EyeOff, HardDrive, Monitor, Moon, S
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AiSettings } from "../../components/AiSettings";
-import { BackupCopy } from "../../components/BackupCopy";
+import { BackupCopy, SyncedWarnings } from "../../components/BackupCopy";
 import { BackupSettings } from "../../components/BackupSettings";
 import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { DurationInput } from "../../components/DurationPicker";
@@ -825,6 +825,7 @@ export function PrivacyPane() {
 export function BackupPane() {
   return (
     <>
+      <SyncedWarnings />
       <Block id="backup">
         <BackupSettings />
       </Block>

@@ -125,7 +125,7 @@ export const ROWS: RowMeta[] = [
   r("privacy", "lock", "Lock", "Protect notes and boards behind a password, and lock again after a while.", "password encrypt secure auto-lock"),
   r("privacy", "privacy-workspace", "Workspace", "Everything runs on this machine. No telemetry, no cloud calls, no account.", "private demo telemetry local offline"),
   r("backup", "backup", "Backup and restore", "Verified, checksummed archives. A restore moves your current data aside and saves a safety backup first.", "archive export restore safety encrypted keep"),
-  r("backup", "backup-copy", "Copies in a second place", "One encrypted copy a day on a USB disk, a network share or in a synced folder, with a reminder when it is overdue.", "automatic encrypted off-site second usb disk external cloud nas sync passphrase reminder overdue"),
+  r("backup", "backup-copy", "Copies in a second place", "One encrypted copy a day on a USB disk, a network share or in a synced folder, with a reminder when it is overdue.", "automatic encrypted onedrive office 365 microsoft off-site second usb disk external cloud nas sync passphrase reminder overdue"),
   r("backup", "board-versions", "Earlier versions of boards", "How much they hold, and removing old ones without a name. Nothing is removed by itself.", "history free space size remove old versions board"),
   r("backup", "export-all", "Export everything", "A zip with your notes, boards, tasks, weeks and more, readable without the app.", "download zip markdown pdf csv excel take out leave everything offline"),
   r("backup", "export-locked", "Include locked notes and boards", "In the zip anyone can read them.", "lock private export zip"),

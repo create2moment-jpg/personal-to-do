@@ -231,6 +231,9 @@ SHARED_ON_PURPOSE = {
     "packages/ppos/infrastructure/kdf.py:_one_at_a_time",
     "packages/ppos/infrastructure/pairing.py:_FILE_LOCK",  # one writer at a time, of any file
     "packages/ppos/infrastructure/piped.py:_live",  # the tools running now: ended with the process
+    # questions to folders that may hang, by the full path: one waiting thread for a place
+    "packages/ppos/infrastructure/synced_folders.py:_open",
+    "packages/ppos/infrastructure/synced_folders.py:_open_lock",
 }
 
 

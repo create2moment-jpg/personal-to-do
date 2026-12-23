@@ -68,6 +68,11 @@ TAG = 16
 MIN_PASSPHRASE = 12
 
 
+_WRONG = "wrong passphrase, or the file is damaged, was altered or is not fully downloaded yet"
+_CUT = "the encrypted backup is incomplete: it is damaged or not fully downloaded yet"
+_BAD = "the encrypted backup is damaged, was altered or is not fully downloaded yet"
+
+
 class BackupCryptoError(PposError):
     """Wrong passphrase, or the encrypted file was damaged or altered."""
 
@@ -132,12 +137,14 @@ def _open_header(fin: BinaryIO, passphrase: str) -> tuple[bytes, AESGCM]:
     if magic == MAGIC_COPY:
         head += fin.read(COPY_HEADER - HEADER)
         if len(head) < COPY_HEADER:
-            raise BackupCryptoError("the encrypted backup is incomplete")
+            raise BackupCryptoError(_CUT)
         private, origin = open_copy_keys(head[:COPY_BLOCK], passphrase)
         ephemeral = head[COPY_BLOCK : COPY_BLOCK + 32]
         return head, AESGCM(_copy_key(private, ephemeral, ephemeral, origin))
     if not magic.startswith(FAMILY) or (len(head) < HEADER and magic in (MAGIC, MAGIC_SCRYPT)):
-        raise BackupCryptoError("not an encrypted Personal OS backup, or it is cut short")
+        raise BackupCryptoError(
+            "not an encrypted Personal OS backup, or it is damaged or not fully downloaded yet"
+        )
     if magic not in (MAGIC, MAGIC_SCRYPT):
         raise BackupCryptoError(
             "this encrypted backup was made by a newer version of the app (or is damaged); "
@@ -184,10 +191,10 @@ def _read_chunks(fin: BinaryIO, aead: AESGCM, head: bytes) -> Iterator[bytes]:
     size_raw = fin.read(4)
     while True:
         if len(size_raw) < 4:
-            raise BackupCryptoError("the encrypted backup is incomplete")
+            raise BackupCryptoError(_CUT)
         size = struct.unpack(">I", size_raw)[0]
         if not TAG <= size <= CHUNK + TAG:
-            raise BackupCryptoError("the encrypted backup is damaged or was altered")
+            raise BackupCryptoError(_BAD)
         sealed = fin.read(size)
         size_raw = fin.read(4)
         last = not size_raw
@@ -196,7 +203,7 @@ def _read_chunks(fin: BinaryIO, aead: AESGCM, head: bytes) -> Iterator[bytes]:
                 prefix + struct.pack(">I", counter), sealed, _aad(head, counter, last)
             )
         except (InvalidTag, ValueError) as exc:
-            raise BackupCryptoError("wrong passphrase, or the backup was altered") from exc
+            raise BackupCryptoError(_WRONG) from exc
         yield plain
         if last:
             return
@@ -231,7 +238,7 @@ def _copy_key(private: bytes, peer: bytes, ephemeral: bytes, origin: bytes) -> b
     try:
         shared = own.exchange(X25519PublicKey.from_public_bytes(peer))
     except ValueError as exc:  # a point that would make the result predictable
-        raise BackupCryptoError("the encrypted backup is damaged or was altered") from exc
+        raise BackupCryptoError(_BAD) from exc
     return HKDF(
         algorithm=hashes.SHA256(), length=32, salt=ephemeral, info=b"ppos backup copy v3"
     ).derive(shared + origin)
@@ -263,7 +270,7 @@ def open_copy_keys(block: bytes, passphrase: str) -> tuple[bytes, bytes]:
             "the header of this encrypted backup is damaged or was altered; try another copy"
         ) from exc
     except InvalidTag as exc:
-        raise BackupCryptoError("wrong passphrase, or the backup was altered") from exc
+        raise BackupCryptoError(_WRONG) from exc
     return plain[:32], plain[32:]
 
 
