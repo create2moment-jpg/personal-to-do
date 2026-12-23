@@ -1,53 +1,41 @@
-/** "Ask and prepare" on the Assistant page (B-140). The local model looks things up itself, each lookup shown as it
- *  happens; for three jobs it prepares steps that do nothing until the ticked ones are approved. */
+/** "Ask and prepare" (B-140), under the one question box of the Assistant page. The local model looks things up
+ *  itself, each lookup shown as it happens; for three jobs it prepares steps that do nothing until the ticked ones
+ *  are approved. */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Search, Square, Undo2, X } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Loader2, Undo2, X } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { ask, type AskEvent, askStore, NOTHING_KEPT, type Picked } from "../../lib/ask";
+import { ask, type AskAnswer, type AskEvent, askStore, NOTHING_KEPT, type Picked } from "../../lib/ask";
 import { errorText } from "../../lib/errors";
-import type { AssistantAnswer } from "../../lib/types";
 import { cx, formatMinutes, isoDay } from "../../lib/util";
 import "../../styles/ask.css";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
-export function AskCard({ answer }: { answer: (a: AssistantAnswer) => ReactNode }) {
-  const { data: status } = useQuery({ queryKey: ["ask-status"], queryFn: ask.status, staleTime: 0, refetchOnMount: "always" });
-  if (!status?.on) return null; // switched off, or no local model: no trace of it
-  return (
-    <section className="card ask-card" aria-label="Ask and prepare">
-      <h3>
-        <Search size={16} /> Ask and prepare
-      </h3>
-      {status.why ? <p className="ask-why">{status.why}</p> : <Usable answer={answer} />}
-    </section>
-  );
-}
+type Job = { job: "week" | "meeting" | "notes"; meeting_id?: string; note_ids?: string[] };
 
-function Usable({ answer }: { answer: (a: AssistantAnswer) => ReactNode }) {
-  const kept = useSyncExternalStore(askStore.subscribe, askStore.get);
-  const [q, setQ] = useState(kept.question);
+/** One run at a time, of a question or a job. Leaving the page stops it. */
+export function useLookups(onAnswer: (a: AskAnswer) => void) {
   const [busy, setBusy] = useState(false);
-  const [job, setJob] = useState<"" | "meeting" | "notes">("");
   const running = useRef<AbortController | null>(null);
-  useEffect(() => () => running.current?.abort(), []); // leaving the page stops the work
+  useEffect(() => () => running.current?.abort(), []);
 
-  const run = async (question: string, start: (on: (e: AskEvent) => void, signal: AbortSignal) => Promise<void>) => {
+  const run = async (question: string, start: (on: (e: AskEvent) => void, signal: AbortSignal) => Promise<void>, failed: (why: string) => void) => {
     running.current?.abort();
     const stop = (running.current = new AbortController());
-    askStore.set({ ...NOTHING_KEPT, question });
+    // the Undo of what was done before stays until new steps are done
+    askStore.set({ ...NOTHING_KEPT, question, result: askStore.get().result });
     setBusy(true);
     try {
       await start((e) => {
         if (stop.signal.aborted) return;
         if (e.type === "look") askStore.set({ looked: [...askStore.get().looked, e] });
-        else if (e.type === "answer") askStore.set({ answer: e });
+        else if (e.type === "answer") onAnswer(e);
         else if (e.type === "steps") askStore.set({ plan: { ...e, steps: e.steps.map((s, key) => ({ ...s, key, on: true })) } });
-        else if (e.type === "error") toast.error("That did not work", { description: e.message });
+        else if (e.type === "error") failed(e.message);
       }, stop.signal);
     } catch (e) {
-      if (!stop.signal.aborted) toast.error("That did not work", { description: errorText(e) });
+      if (!stop.signal.aborted) failed(errorText(e));
     } finally {
       if (running.current === stop) {
         running.current = null;
@@ -55,56 +43,40 @@ function Usable({ answer }: { answer: (a: AssistantAnswer) => ReactNode }) {
       }
     }
   };
-  const lookUp = (question: string) => void run(question, (on, signal) => ask.question(question, on, signal));
-  const stop = () => {
-    running.current?.abort();
-    running.current = null;
-    setBusy(false);
+  return {
+    busy,
+    question: (question: string, failed: (why: string) => void) => void run(question, (on, signal) => ask.question(question, on, signal), failed),
+    prepare: (body: Job) => void run("", (on, signal) => ask.prepare(body, on, signal), (why) => toast.error("That did not work", { description: why })),
+    stop: () => {
+      running.current?.abort();
+      running.current = null;
+      setBusy(false);
+    },
   };
+}
 
-  useEffect(() => {
-    const fromMenu = () => {
-      const question = askStore.take();
-      if (!question) return;
-      setQ(question);
-      lookUp(question);
-    };
-    fromMenu();
-    return askStore.subscribe(fromMenu);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
+/** The chips of the three jobs, for the row under the box; the choice of a meeting or note opens below it. */
+export function JobChips({ job, setJob, busy, prepare }: { job: "" | "meeting" | "notes"; setJob: (j: "" | "meeting" | "notes") => void; busy: boolean; prepare: (body: Job) => void }) {
   return (
     <>
-      <form
-        className="ask-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (q.trim().length >= 3 && !busy) lookUp(q.trim());
-        }}
-      >
-        <input className="input" value={q} maxLength={500} aria-label="Question to look up" placeholder="In your own words, e.g. What is still open for Friday?" onChange={(e) => setQ(e.target.value)} />
-        {busy ? (
-          <button type="button" className="btn sm" onClick={stop}>
-            <Square /> Stop
-          </button>
-        ) : (
-          <button type="submit" className="btn sm primary" disabled={q.trim().length < 3}>
-            Look it up
-          </button>
-        )}
-      </form>
-      <div className="ask-jobs">
-        <button className="filter-chip" disabled={busy} onClick={() => (setJob(""), void run("", (on, signal) => ask.prepare({ job: "week" }, on, signal)))}>
-          Plan my week
-        </button>
-        <button className="filter-chip" disabled={busy} aria-expanded={job === "meeting"} onClick={() => setJob(job === "meeting" ? "" : "meeting")}>
-          Prepare a meeting…
-        </button>
-        <button className="filter-chip" disabled={busy} aria-expanded={job === "notes"} onClick={() => setJob(job === "notes" ? "" : "notes")}>
-          Tasks from a note…
-        </button>
-      </div>
-      {job && <Pick job={job} busy={busy} start={(body) => (setJob(""), void run("", (on, signal) => ask.prepare(body, on, signal)))} />}
+      <button className="filter-chip" disabled={busy} onClick={() => (setJob(""), prepare({ job: "week" }))}>
+        Plan my week
+      </button>
+      <button className="filter-chip" disabled={busy} aria-expanded={job === "meeting"} onClick={() => setJob(job === "meeting" ? "" : "meeting")}>
+        Prepare a meeting…
+      </button>
+      <button className="filter-chip" disabled={busy} aria-expanded={job === "notes"} onClick={() => setJob(job === "notes" ? "" : "notes")}>
+        Tasks from a note…
+      </button>
+    </>
+  );
+}
+
+/** What was looked up, the proposed steps, and what was done. */
+export function Progress({ busy }: { busy: boolean }) {
+  const kept = useSyncExternalStore(askStore.subscribe, askStore.get);
+  return (
+    <>
       <ul className="ask-looked" aria-label="Looked in" aria-live="polite">
         {kept.looked.map((l, i) => (
           <li key={i}>
@@ -117,14 +89,13 @@ function Usable({ answer }: { answer: (a: AssistantAnswer) => ReactNode }) {
           </li>
         )}
       </ul>
-      {kept.answer && answer(kept.answer)}
       {kept.plan && <Plan />}
       {kept.result && <Result />}
     </>
   );
 }
 
-function Pick({ job, busy, start }: { job: "meeting" | "notes"; busy: boolean; start: (body: { job: "meeting" | "notes"; meeting_id?: string; note_ids?: string[] }) => void }) {
+export function Pick({ job, busy, start }: { job: "meeting" | "notes"; busy: boolean; start: (body: { job: "meeting" | "notes"; meeting_id?: string; note_ids?: string[] }) => void }) {
   const { data } = useQuery({ queryKey: ["ask-choices"], queryFn: ask.choices, staleTime: 0, gcTime: 0 });
   const [id, setId] = useState("");
   if (!data) return <div className="faint">Reading the list…</div>;

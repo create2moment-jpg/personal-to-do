@@ -258,13 +258,15 @@ def review_draft(user_message: str) -> str:
 
 
 def agent(user_message: str) -> str:
-    """Ask and prepare: one lookup, then an answer from its first line. "slowly" answers late."""
+    """Ask and prepare: one lookup (open tasks, else a search), then an answer from its first line.
+    "slowly" answers late."""
     question = re.search(r"^Question: (.*)$", user_message, re.MULTILINE)
     found = user_message.split("Found so far.", 1)[1]
     if question and "slowly" in question[1]:
         time.sleep(3)
     if "nothing yet" in found:
-        return "LOOK tasks open"
+        asked = question[1] if question else "open"
+        return "LOOK tasks open" if "open" in asked else f"LOOK search {asked}"
     first = re.search(r"^\[1\] \w+: (.+)$", found, re.MULTILINE)
     return f"ANSWER\n{first[1]} [1]" if first else "ANSWER\nNothing."
 

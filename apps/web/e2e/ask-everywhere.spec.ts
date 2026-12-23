@@ -1,7 +1,9 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
 /** Ask and prepare (B-140) with the stand-in model (scripts/fake_llm.py). */
-const card = (page: Page) => page.getByRole("region", { name: "Ask and prepare" });
+const card = (page: Page) => page.locator(".assistant-column");
+const box = (page: Page) => page.getByLabel("Ask the assistant");
+const askButton = (page: Page) => page.getByRole("button", { name: "Ask", exact: true });
 const tasks = async (r: APIRequestContext) => (await (await r.get("/api/tasks?limit=1000")).json()) as { id: string; title: string; scheduled_date: string | null }[];
 
 // the other files on this server need the model as it was before
@@ -20,25 +22,29 @@ test.afterAll(async ({ request }) => {
 
 test("a question shows what was looked up and names its source; Stop stops", async ({ page }) => {
   await page.goto("/#/ai");
-  const question = card(page).getByLabel("Question to look up");
+  const question = box(page);
+  await expect(page.locator("textarea")).toHaveCount(1); // one box to ask in
   await question.fill("what is open?");
-  await card(page).getByRole("button", { name: "Look it up" }).click();
+  await askButton(page).click();
   await expect(card(page).getByRole("list", { name: "Looked in" })).toContainText(/looked in: open tasks, \d+ found/);
   const answer = card(page).getByRole("article", { name: "Answer: what is open?" });
   await expect(answer).toBeVisible();
   await expect(answer.locator(".source").first()).toBeVisible();
 
   await question.fill("answer slowly please");
-  await card(page).getByRole("button", { name: "Look it up" }).click();
+  await askButton(page).click();
   await card(page).getByRole("button", { name: "Stop" }).click();
   await page.waitForTimeout(3600);
-  await expect(card(page).getByRole("article")).toHaveCount(0);
-  await card(page).getByRole("button", { name: "Look it up" }).click();
+  const slow = card(page).getByRole("article", { name: "Answer: answer slowly please" });
+  await expect(slow).toHaveCount(0);
+  await askButton(page).click();
   await card(page).getByRole("button", { name: "Stop" }).click();
   await page.waitForTimeout(3600);
-  await question.fill("what is open?"); // a stopped question gives its place back
-  await card(page).getByRole("button", { name: "Look it up" }).click();
-  await expect(card(page).getByRole("article", { name: "Answer: what is open?" })).toBeVisible();
+  await expect(slow).toHaveCount(0);
+  await question.fill("what is still open?"); // a stopped question gives its place back
+  await askButton(page).click();
+  await expect(card(page).getByRole("article", { name: "Answer: what is still open?" })).toBeVisible();
+  await expect(card(page).getByRole("article")).toHaveCount(2); // the earlier answer stays
 });
 
 test("plan my week: loads before and after, one step left out, done and undone", async ({ page, request }) => {
@@ -87,8 +93,13 @@ test("tasks from a note, a title changed, and Ctrl+K asks", async ({ page, reque
 test("switched off, there is no trace of it", async ({ page, request }) => {
   expect((await request.patch("/api/settings", { data: { ask_ai: false } })).ok()).toBe(true);
   await page.goto("/#/ai");
-  await expect(page.getByLabel("Ask the assistant")).toBeVisible();
-  await expect(card(page)).toHaveCount(0);
+  await expect(box(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Plan my week" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Plan my day" })).toBeEnabled();
+  await box(page).fill("what is open?");
+  await askButton(page).click(); // the single question, as before
+  await expect(page.getByRole("article", { name: "Answer: what is open?" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Looked in" })).toHaveCount(0);
   await page.keyboard.press("Control+k");
   await page.keyboard.type("ask what is open");
   await expect(page.getByRole("option", { name: /Ask:/ })).toHaveCount(0);

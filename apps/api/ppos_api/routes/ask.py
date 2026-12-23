@@ -22,7 +22,7 @@ class AskStatusOut(BaseModel):
 
 
 class QuestionIn(BaseModel):
-    question: str = Field(min_length=3, max_length=500)
+    question: str = Field(min_length=3, max_length=2000)  # as the single question
 
 
 class PrepareIn(BaseModel):

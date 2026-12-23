@@ -1,6 +1,4 @@
 /* Ask and prepare (B-140) */
-.ask-card { padding: 0.8rem 0.9rem; margin-bottom: 0.9rem; display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
-.ask-card h3 { display: flex; align-items: center; gap: 0.4rem; margin: 0; font-size: 0.98rem; }
 .ask-row { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; min-width: 0; }
 .ask-row > .input:not([type="date"]), .ask-row > .select[aria-label^="Meeting"], .ask-row > .select[aria-label^="Note"] { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
 .ask-jobs { display: flex; gap: 0.4rem; flex-wrap: wrap; }
@@ -22,3 +20,4 @@
 .ask-foot .faint { margin-right: auto; font-size: 0.82rem; }
 .ask-result p { margin: 0 0 4px; }
 .ask-load td:not(:first-child) { white-space: nowrap; }
+.ask-step .ask-row > .input, .ask-step .ask-row > .select { width: auto; flex: 0 1 auto; }

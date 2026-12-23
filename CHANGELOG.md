@@ -18,6 +18,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Added: ask in your own words, and let it prepare steps (local model only)
 
+- The Assistant has one box to ask in. With Ask and prepare on, **Ask** looks things up (slower than the single question on a small
+  computer: at least two model calls); **Search** stays, and **Plan my day** is a chip under the box. Switched off, Ask works as before.
 - **Ask and prepare** on the Assistant page (and `ask …` in Ctrl+K): the local model looks things up itself (search, tasks, a note, a
   board, meetings, the week, open points, marks). Each lookup is shown as it happens, the answer links what was really looked up,
   claims without a source are marked, and **Stop** stops it.

@@ -73,6 +73,7 @@ class _Seen:
 
     def __init__(self, veil: Veil) -> None:
         self.veil = veil
+        self.semantic = False  # search by meaning took part
         self.sources: list[Source] = []
         self._by: dict[tuple[str, str], Source] = {}
         self.blocks: list[str] = []
@@ -173,8 +174,8 @@ class AskService:
         or lookup is made."""
         self.require()
         question = " ".join(question.split())
-        if not 3 <= len(question) <= 500:
-            raise ValidationError("ask in a sentence or two (up to 500 characters)")
+        if not 3 <= len(question) <= 2000:
+            raise ValidationError("ask in a sentence or two (up to 2,000 characters)")
         return self._guarded(self._ask(question))
 
     def _guarded(self, events: Generator[Event]) -> Generator[Event]:
@@ -267,7 +268,7 @@ class AskService:
             "cited": check.cited,
             "invalid": check.invalid,
             "model": model,
-            "semantic": False,
+            "semantic": seen.semantic,
             "sentences": [asdict(s) for s in check.sentences],
             "factual": check.factual,
             "cited_sentences": check.cited_sentences,
@@ -310,7 +311,7 @@ class AskService:
     def _look(self, look: Look, seen: _Seen) -> tuple[str, list[Row]]:
         words = look.words
         if look.what == "search":
-            return f"search “{words}”", self._search(words, seen.veil)
+            return f"search “{words}”", self._search(words, seen)
         if look.what == "tasks":
             return self._tasks(words, seen.veil)
         if look.what == "note":
@@ -325,10 +326,12 @@ class AskService:
             return self._open_points(words, seen.veil)
         return "marked lines", self._marked()
 
-    def _search(self, words: str, veil: Veil) -> list[Row]:
+    def _search(self, words: str, seen: _Seen) -> list[Row]:
         if len(words) < 2 or not keyword_terms(words):
             return []
-        sources, _ = self._assistant.search(words, MAX_ROWS)
+        sources, semantic = self._assistant.search(words, MAX_ROWS)
+        seen.semantic |= semantic
+        veil = seen.veil
         return [
             Row(s.kind, s.id, s.title, s.link, f"{s.title}: {s.text[:220]}")
             for s in sources

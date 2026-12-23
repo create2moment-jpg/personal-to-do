@@ -80,8 +80,8 @@ test("assistant: grounded answer with sources, search by meaning, plan my day wi
   await page.keyboard.press("Escape");
 
   await open(page, "ai");
-  const plan = page.getByRole("complementary", { name: "Plan my day" });
-  await plan.getByRole("button", { name: "Propose a plan" }).click();
+  await page.getByRole("button", { name: "Plan my day" }).click();
+  const plan = page.getByRole("region", { name: "Plan my day" });
   await expect(plan.locator("ol li")).toHaveCount(2);
   await expect(plan).toContainText("1 suggestion(s) ignored");
   await plan.getByRole("button", { name: "Approve" }).click();

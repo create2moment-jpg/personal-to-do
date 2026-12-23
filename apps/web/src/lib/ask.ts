@@ -72,11 +72,10 @@ export type Picked = Step & { key: number; on: boolean };
 export interface Kept {
   question: string;
   looked: Looked[];
-  answer: AskAnswer | null;
   plan: (Omit<Prepared, "steps"> & { steps: Picked[] }) | null;
   result: { done: string[]; failed: Left[]; undo: string; undone?: number; left?: Left[] } | null;
 }
-export const NOTHING_KEPT: Kept = { question: "", looked: [], answer: null, plan: null, result: null };
+export const NOTHING_KEPT: Kept = { question: "", looked: [], plan: null, result: null };
 
 let kept: Kept = NOTHING_KEPT;
 let asked = ""; // a question from the command menu, taken by the page when it shows
