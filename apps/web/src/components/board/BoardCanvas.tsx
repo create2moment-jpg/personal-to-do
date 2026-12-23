@@ -13,6 +13,7 @@ import { forgetDraw } from "./draw/store";
 import { IdeasPanel } from "./outcome/IdeasPanel";
 import { TurnIntoDialog } from "./outcome/TurnInto";
 import { SelectionToolbar } from "./SelectionToolbar";
+import { SlidesPanel } from "./slides/SlidesPanel";
 import { SmartChip } from "./SmartDrawing";
 import { useSmart } from "./useSmart";
 import { StepsBar } from "./steps/Steps";
@@ -102,6 +103,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
         <BoardTools board={loaded} />
         <IdeasPanel board={loaded} />
         <DrawPanel board={loaded} />
+        <SlidesPanel board={loaded} />
         {items.length === 0 && (
           <div className="b-hint" aria-hidden>
             Double-click anywhere for a sticky note · <b>S</b> sticky · <b>T</b> text · <b>R</b> shape · <b>F</b> frame · <b>L</b> arrow · drag a dot at an item’s edge to connect · Alt+drag to copy · <b>P</b> pen · <b>B</b> table · paste or drop images · Ctrl+scroll to zoom · Space+drag to pan

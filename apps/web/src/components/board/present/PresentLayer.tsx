@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { slideArea } from "../../../lib/board";
 import { framesOfItems } from "../../../lib/boardSteps";
+import { nextShown, slideNumbers } from "../../../lib/slideOrder";
 import { cx } from "../../../lib/util";
 import { PresentBar } from "../../boardExtras";
 import type { LoadedBoard } from "../types";
@@ -77,6 +78,9 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
   const count = stepCounts[presenting] ?? 0;
   const step = Math.min(show?.step ?? 0, count);
   const tap = (back: boolean) => present(back ? "back" : "next");
+  const skip = slideList.map((s) => s.skip);
+  const numbers = slideNumbers(skip);
+  const number = numbers[presenting] ?? null;
   return (
     <div className={cx("b-show", idle && "idle")}>
       {slide && (
@@ -111,13 +115,13 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
       />
       {pointer && <Pointer start={mouse.current} slide={presenting} onTap={tap} />}
       <PresentBar
-        index={presenting}
-        total={slideList.length}
+        index={number === null ? null : number - 1}
+        total={skip.filter((s) => !s).length}
         title={slide?.title ?? ""}
         step={step}
         steps={count}
-        atStart={presenting === 0 && step === 0}
-        atEnd={presenting >= slideList.length - 1 && step >= count}
+        atStart={nextShown(skip, presenting, -1) === null && step === 0}
+        atEnd={nextShown(skip, presenting, 1) === null && step >= count}
         pointer={pointer}
         onPointer={() => setPointer(!pointer)}
         onStep={(d) => tap(d < 0)}

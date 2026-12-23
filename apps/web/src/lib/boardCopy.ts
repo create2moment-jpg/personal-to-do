@@ -53,7 +53,9 @@ function ownDrawings(copied: BoardItem[], all: BoardItem[], sameBoard: boolean):
 
 /** Copies moved by `dx`, `dy`. An arrow chosen without its items keeps its place, with loose ends. `ids`: from each original to its copy. */
 export function copyItems(chosen: BoardItem[], all: BoardItem[], dx: number, dy: number, sameBoard = true): { items: BoardItem[]; ids: Map<string, string> } {
-  const src = ownDrawings(stepsForCopies(freezeArrows(chosen, all)), all, sameBoard);
+  let src = ownDrawings(stepsForCopies(freezeArrows(chosen, all)), all, sameBoard);
+  // a place among the slides means nothing on another board (and would put that slide before all of its own)
+  if (!sameBoard) src = src.map((i) => (i.style?.slide === undefined ? i : { ...i, style: (({ slide: _place, ...rest }) => rest)(i.style) }));
   const ids = new Map(src.filter((i) => i.kind !== "comment").map((i) => [i.id, newId()]));
   const moved = (i: BoardItem) => ({ ...i, id: ids.get(i.id)!, x: i.x + dx, y: i.y + dy, updated_at: undefined });
   const boxes = src.filter(isBox).map((i) => ({ ...moved(i), z: i.kind === "frame" ? i.z : i.z + 0.5 }));

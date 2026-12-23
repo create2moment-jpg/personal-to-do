@@ -8,7 +8,7 @@ import { useLiveView } from "./useLiveView";
 
 /** The view of a board: zoom and position, bringing things into view, find, the minimap and presenting. */
 export function useBoardView(board: BoardState) {
-  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting, setSteps, announce } = board;
+  const { items, refs, setSel, setEditing, stage, itemsRef, setOpenComment, setVoting, setSteps, setSlidesOpen, announce } = board;
   const { liveView, vp } = useLiveView();
   // ---- find, minimap, present (B-046, B-047)
   const [finder, setFinder] = useState<string | null>(null);
@@ -71,7 +71,10 @@ export function useBoardView(board: BoardState) {
   };
   const startPresent = () => {
     if (!slideList.length) return toast("Add something to the board first");
+    const first = slideList.findIndex((s) => !s.skip);
+    if (first < 0) return toast("Every slide is skipped", { description: "Open the slide list and take one back in." });
     savedVp.current = liveView.current;
+    setSlidesOpen(false);
     setVoting(false);
     setOpenComment(null);
     setSel(new Set());
@@ -79,7 +82,7 @@ export function useBoardView(board: BoardState) {
     setFinder(null);
     setSteps(null);
     announce(""); // what was said before must not give away what has not come yet
-    setShow({ slide: 0, step: 0, came: false });
+    setShow({ slide: first, step: 0, came: false });
     void document.documentElement.requestFullscreen?.().catch(() => undefined);
   };
   const stopPresent = () => {
@@ -87,7 +90,7 @@ export function useBoardView(board: BoardState) {
     if (savedVp.current) setVp(savedVp.current);
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   };
-  const present = (move: ShowMove) => setShow((p) => (p === null ? p : { ...moveShow(p, stepCounts, move), came: move === "next" }));
+  const present = (move: ShowMove) => setShow((p) => (p === null ? p : { ...moveShow(p, stepCounts, move, slideList.map((s) => s.skip)), came: move === "next" }));
   // before the screen is painted: a new slide is never seen at the place of the one before it
   useLayoutEffect(() => {
     if (presenting === null) return;

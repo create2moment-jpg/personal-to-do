@@ -17,7 +17,7 @@ function download(blob: Blob, name: string) {
 }
 
 /** Board images as data URLs, so exported files carry them. */
-async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
+export async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
   await Promise.all(
     items
@@ -65,7 +65,9 @@ export async function exportPng(items: BoardItem[], refs: Record<string, CardRef
 /** The print page: one landscape page per frame (or the whole board), each scaled to fit. */
 export function printHtml(items: BoardItem[], refs: Record<string, CardRef>, title: string, images: Record<string, string> = {}): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const pages = slides(items).map((s) => {
+  const all = slides(items);
+  const shown = all.filter((s) => !s.skip);
+  const pages = (shown.length ? shown : all).map((s) => {
     const svg = toSvg(items, refs, s.title || title, { box: s, images });
     return `<section class="page">${s.title ? `<h2>${esc(s.title)}</h2>` : ""}<img alt="${esc(s.title || title)}" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}"></section>`;
   });
@@ -202,7 +204,7 @@ export function FindBar({ query, onQuery, count, index, onStep, onClose }: { que
 // ---------------------------------------------------------------- present (B-046)
 
 export function PresentBar({ index, total, title, step, steps, atStart, atEnd, pointer, onPointer, onStep, onExit }: {
-  index: number; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
+  index: number | null; total: number; title: string; step: number; steps: number; atStart: boolean; atEnd: boolean; pointer: boolean;
   onPointer: () => void; onStep: (d: 1 | -1) => void; onExit: () => void;
 }) {
   return (
@@ -212,7 +214,7 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
         <ChevronLeft />
       </button>
       <span className="b-present-pos" aria-live="polite">
-        {index + 1} / {total}
+        {index === null ? "Skipped" : `${index + 1} / ${total}`}
         {title ? ` · ${title}` : ""}
       </span>
       {steps > 0 && (

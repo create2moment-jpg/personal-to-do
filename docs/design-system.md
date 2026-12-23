@@ -123,6 +123,8 @@ Drawn boxes are blue, decisions yellow, round ends green.
 
 ## Presenting a board
 
+- The slide list is a side panel like Ideas and Draw: one row per slide (number, small picture, name, an eye to skip it). The
+  picture is the drag handle; a skipped slide is faded and has "–" for a number.
 - Nothing of the editor on a slide: no dots, toolbars, pins, comments or toasts. What has not come yet is not in the page.
 - A step fades in over 0.28 s, only when going forwards; not with reduced motion. Going back is instant.
 - While an order is set, small accent numbers sit on the items' corners (constant screen size), "–" with a dashed ring for "always

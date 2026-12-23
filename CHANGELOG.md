@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: the slide list of a board
+
+- The button beside *Present* (or **Shift+F**) lists the frames as slides with small pictures. **Drag** one to set the order (or
+  Alt with ↑ ↓), **skip** one, or **rename** it (the name is the frame's title). The show and the PDF use that order; a board
+  where nobody set one is in reading order, as before.
+
 ### Added: a pointer while presenting
 
 - **P** (press for on and off, or hold it), or the button in the bar: a bright dot with a short trail follows the mouse or finger.

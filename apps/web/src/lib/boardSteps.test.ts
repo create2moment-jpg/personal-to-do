@@ -158,3 +158,19 @@ describe("copies, groups and broken values", () => {
     expect(order(propose(nested, "f")!)).toBe("b");
   });
 });
+
+describe("moving past skipped slides", () => {
+  const counts = [0, 1, 0, 2];
+  const skip = [true, false, true, false];
+  it("goes over them both ways, to the first and last that are shown", () => {
+    expect(moveShow({ slide: 1, step: 1 }, counts, "next", skip)).toEqual({ slide: 3, step: 0 });
+    expect(moveShow({ slide: 3, step: 0 }, counts, "back", skip)).toEqual({ slide: 1, step: 1 });
+    expect(moveShow({ slide: 1, step: 0 }, counts, "back", skip)).toEqual({ slide: 1, step: 0 });
+    expect(moveShow({ slide: 3, step: 2 }, counts, "home", skip)).toEqual({ slide: 1, step: 0 });
+    expect(moveShow({ slide: 1, step: 0 }, counts, "end", skip)).toEqual({ slide: 3, step: 2 });
+  });
+  it("goes on from a skipped one that was opened", () => {
+    expect(moveShow({ slide: 2, step: 0 }, counts, "next", skip)).toEqual({ slide: 3, step: 0 });
+    expect(moveShow({ slide: 2, step: 0 }, counts, "back", skip)).toEqual({ slide: 1, step: 1 });
+  });
+});

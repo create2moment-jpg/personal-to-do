@@ -10,6 +10,7 @@ import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
+import { SlidesButton } from "./slides/SlidesPanel";
 import { EXPORTS } from "./tools";
 import type { LoadedBoard } from "./types";
 
@@ -108,6 +109,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         <button className="btn sm ghost" title="Present: each frame becomes a slide (← → to move, P for the pointer, Esc to stop)" onClick={startPresent}>
           <Presentation /> <span className="lbl">Present</span>
         </button>
+        <SlidesButton board={board} />
         <IdeasButton board={board} />
         <DrawButton board={board} />
         <span className="board-wide">
