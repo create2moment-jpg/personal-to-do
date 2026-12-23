@@ -80,8 +80,18 @@ Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed
 - **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the
   file. The points and the pen's pressure are encrypted now too. For boards you locked earlier this is done once, by itself, at the next
   unlock; nothing on the board changes. **Backups made before that unlock still hold them**; the app deletes none.
-- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board.
-- An older version of the app cannot open a locked board with drawings any more. Nothing is lost: this version opens it.
+- The place, size, colour and pen of a stroke stay readable, as for every item on a locked board. How many points it has is told only in
+  steps (up to 64, 128, 256 …); a stroke encrypted before this step came keeps its length until it is changed or the board is locked again.
+- An older version of the app does not open a locked board with drawings and says "a drawing is a list of x,y points". Nothing is lost:
+  update the app, and the board opens.
+- What you copied on a locked board can no longer be pasted once the lock closes, on other boards too. A stroke that is being drawn when
+  the lock closes is dropped.
+
+### Fixed: a board could show as locked right after unlocking
+
+- An answer about the lock that was asked for before the unlock, but came after it, set the board back to "Locked board". Now only an
+  answer asked for after the last change counts, everywhere the app looks at the lock. Text was not lost; a lock that really closes
+  still clears the screen as before.
 
 ### Added: pens, a marker and an eraser on boards
 

@@ -1,4 +1,5 @@
 import type { PictureReadingOut } from "./api.gen";
+import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
@@ -534,13 +535,14 @@ export const api = {
     if (!res.ok) throw new ApiError(res.status, typeof data.detail === "string" ? data.detail : res.statusText);
     return data;
   },
-  lockStatus: () => request<LockStatus>("GET", "/api/lock"),
-  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }),
-  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret),
-  lockNow: () => request<void>("POST", "/api/lock/lock"),
+  /** Always one that was asked for after the last change this page knows of (lib/lockOrder). */
+  lockStatus: () => askInOrder(() => request<LockStatus>("GET", "/api/lock")),
+  lockSetup: (password: string) => request<LockStatus & { recovery_key: string }>("POST", "/api/lock/setup", { password }).then((s) => (lockWasOpen(), s)),
+  unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret).then((s) => (lockWasOpen(), s)),
+  lockNow: () => request<void>("POST", "/api/lock/lock").then(() => lockWasClosed()),
   /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
-  lockUse: () => request<LockStatus>("POST", "/api/lock/use"),
-  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body),
+  lockUse: () => askInOrder(() => request<LockStatus>("POST", "/api/lock/use")),
+  changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body).then((s) => (lockWasOpen(), s)),
   setLockIdle: (idle_minutes: number) => request<LockStatus>("PATCH", "/api/lock", { idle_minutes }),
   lockNote: (id: string) =>
     request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),
