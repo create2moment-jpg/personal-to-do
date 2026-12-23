@@ -2,23 +2,46 @@ import { type Changes, type OutboxEntry, sameText } from "./noteSaver";
 
 /**
  * What to do with text another tab (closed or crashed) or an earlier load left in the outbox.
- * - `drop`: nothing to recover (it was saved after all, or it only held a title that is already stored).
+ * - `drop`: nothing to recover (it was saved after all).
  * - `queue`: the note is still as that text was typed on top of: type it back in and save it.
  * - `copy`: the note moved on since, so the text goes to a note of its own (never merged blindly, never dropped).
+ * `ask`: a title, kind, tags or rating typed over something that changed since: the person says which one stays.
  */
-export type RecoveryPlan = { kind: "drop" } | { kind: "queue"; changes: Changes } | { kind: "copy"; body: string };
+export type RecoveryPlan = ({ kind: "drop" } | { kind: "queue"; changes: Changes } | { kind: "copy"; body: string }) & { ask?: Changes };
 
-export function planRecovery(entry: OutboxEntry, stored: { body: string; title: string; rev?: number }, saverHasText: boolean): RecoveryPlan {
+export interface StoredNote extends Omit<Changes, "body" | "title"> {
+  body: string;
+  title: string;
+  rev?: number;
+}
+
+const FIELDS = ["title", "kind", "tags", "rating"] as const;
+type Field = (typeof FIELDS)[number];
+
+function same(field: Field, a: unknown, b: unknown): boolean {
+  if (field === "title") return String(a ?? "").trim().replace(/\s+/g, " ") === String(b ?? "").trim().replace(/\s+/g, " ");
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+export function planRecovery(entry: OutboxEntry, stored: StoredNote, saverHasText: boolean): RecoveryPlan {
   const { pending } = entry;
-  if (pending.body === undefined && pending.title === undefined && pending.kind === undefined && pending.tags === undefined) return { kind: "drop" };
-  if (pending.body !== undefined && sameText(stored.body, pending.body)) {
-    const { body: _saved, ...rest } = pending;
-    return Object.keys(rest).length ? { kind: "queue", changes: rest } : { kind: "drop" }; // saved after all
+  const steps = entry.rev !== undefined && stored.rev !== undefined ? stored.rev - entry.rev : undefined;
+
+  const write: Changes = {};
+  const ask: Changes = {};
+  for (const f of FIELDS) {
+    if (pending[f] === undefined || same(f, pending[f], stored[f])) continue; // it had arrived
+    // One revision on with the value it was typed over: something else changed. Further on, it may have arrived and been put back.
+    const untouched = steps === 0 || (steps === 1 && entry.was !== undefined && f in entry.was && same(f, entry.was[f], stored[f]));
+    Object.assign(untouched && !saverHasText ? write : ask, { [f]: pending[f] });
   }
-  if (pending.body === undefined) return { kind: "queue", changes: pending };
+  const asked = Object.keys(ask).length ? { ask } : {};
+  const queue = (changes: Changes): RecoveryPlan => (Object.keys(changes).length ? { kind: "queue", changes, ...asked } : { kind: "drop", ...asked });
+
+  if (pending.body === undefined || sameText(stored.body, pending.body)) return queue(write); // saved after all
   // The old text, but two or more revisions on: what was typed had arrived, and somebody put the old text back since.
-  const putBack = entry.rev !== undefined && stored.rev !== undefined && stored.rev > entry.rev + 1;
+  const putBack = steps !== undefined && steps > 1;
   const based = (sameText(stored.body, entry.known) && !putBack) || sameText(stored.body, entry.sending); // the note is as the typing started from
-  if (based && !saverHasText) return { kind: "queue", changes: pending };
-  return { kind: "copy", body: pending.body };
+  if (based && !saverHasText) return queue({ ...write, body: pending.body });
+  return { kind: "copy", body: pending.body, ...(Object.keys({ ...write, ...ask }).length ? { ask: { ...write, ...ask } } : {}) };
 }

@@ -19,12 +19,14 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.old_titles import any_left, forget_all
 
 log = logging.getLogger("ppos.leftovers")
 
 MERGE_SEARCH_INDEX = "INSERT INTO search_index(search_index) VALUES ('optimize')"
 # ``PRAGMA user_version``: inside the database, so a backup, a restore and a moved folder keep it.
-CLEAN = 1
+# 1: no text of locked things in the free parts; 2: nor their earlier titles in the history.
+CLEAN = 2
 # In the audit log, before each try: a restored older database has none, and is cleaned at once.
 _TRY = ("database", "database", "clean_up")
 RETRY_AFTER = timedelta(days=1)
@@ -35,10 +37,14 @@ def mark_clean(conn: sqlite3.Connection) -> None:
 
 
 def needs_cleaning(conn: sqlite3.Connection) -> bool:
-    """Something was locked, and parts of this file may be older than ``secure_delete``."""
-    if conn.execute("PRAGMA user_version").fetchone()[0] >= CLEAN:
+    """Something was locked, and parts of this file may be older than ``secure_delete``, or the
+    history still says what it was called before."""
+    done = conn.execute("PRAGMA user_version").fetchone()[0]
+    if done >= CLEAN:
         return False
-    return bool(
+    if any_left(conn):
+        return True
+    return done == 0 and bool(
         conn.execute(
             "SELECT EXISTS (SELECT 1 FROM audit_log"
             " WHERE action = 'lock' AND entity_type IN ('note', 'board'))"
@@ -50,6 +56,13 @@ def clean(conn: sqlite3.Connection) -> None:
     """Write the whole database anew, without its free space. Killed in here, SQLite goes back to
     the file as it was, and it runs again next time: the mark comes last."""
     conn.execute("PRAGMA secure_delete = ON")
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        forget_all(conn)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
     conn.execute(MERGE_SEARCH_INDEX)  # first: VACUUM copies the index as it is, old words included
     conn.execute("VACUUM")
     mark_clean(conn)

@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-from ppos.application.bases import refuse_stale
+from ppos.application.bases import one_line, refuse_stale
 from ppos.application.ports import SearchHit, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.documents import (
     DOC_KINDS,
@@ -257,7 +257,8 @@ class DocumentService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             d = self._require(uow, doc_id)
-            refuse_stale(uow, base, changes, d)
+            made = {"title": lambda t: one_line(t) or d.filename}
+            refuse_stale(uow, f"document:{doc_id}", base, changes, d, made)
             for k, v in changes.items():
                 setattr(d, k, v)
             d.updated_at = self._clock.now()
