@@ -165,7 +165,7 @@ with a reason).
 | B-101 | Vault: a way back in after a forgotten passphrase, with a code sent to one's own mailbox and answers to one's own questions | 2026-12-22 | done (core, API and screens); next its security check | [spec](specs/vault.md), section 14; `domain/vault_recovery.py`, `application/vault_recovery.py`, `infrastructure/vault_recovery.py` |
 | B-102 | Notes: full formatting (underline, strikethrough, alignment, colour, font, size, clear) with one toolbar, the text toolbar with an Aa menu, keys and the / menu; stored as a fixed list of tags in the Markdown file | 2026-12-22 | done; a default font and size per note is left out for now | `web/src/lib/noteFormats.ts`, `components/editor/textFormats.ts`, `FormatBar.tsx`; `domain/text_format.py`, migration 0043; tests `noteFormats.test.ts`, `textFormats.test.ts`, `test_note_formats.py`, `e2e/note-format.spec.ts` |
 | B-103 | Inline fields keep typed text when a save fails: kept in the browser, sent again, says so (task sheet, objectives, weekly review, sprint, board title, Roadmap names, quick-add) | 2026-12-22 | done — `lib/useKeptField.ts`, `lib/fieldSaver.ts`, `lib/saveInTurn.ts`; tests `e2e/field-saves.spec.ts` | — |
-| B-104 | Bold, italic or struck text that starts or ends at a sign beside a letter (`&`, `<`, `_`) is stored with wrong characters; embedded notes show formatting; why a callout title cannot be aligned | 2026-12-22 | in progress — branch `notes-format-2`: compare with the old writer first, no case may be worse | — |
+| B-104 | Bold, italic or struck text that starts or ends at a sign beside a letter (`&`, `<`, `_`) is stored with wrong characters; embedded notes show formatting; why a callout title cannot be aligned | 2026-12-22 | done — `lib/noteMarkdown.ts` (`own`, `holdEmphasis`), `FormatsOnly` in `lib/noteFormats.ts`; tests `lib/noteSigns.test.ts`, `e2e/note-format.spec.ts`. The name of a callout: the app says why it cannot be aligned | — |
 | B-105 | Undo and tidy: a failed Undo offers "Try again"; closing the weekly tidy offers Undo; the tidy keeps the keyboard after a failed save; Undo of "done" on the Roadmap puts the task back in its place | 2026-12-22 | idea — night review of 2026-12-22 | — |
 | B-106 | Boards: "Turn into…" cards do not overlap; one arrow route differed after undo (seed 2, step 23; to be checked) | 2026-12-22 | idea — night review of 2026-12-22 | — |
 | B-107 | Looks: Roadmap names get the space first; meetings at the same time side by side in the day timeline; one meaning for the eye icon in the layout editor; false "window is too narrow" message; forms keep a draft after Esc; use of 4K space | 2026-12-22 | idea — night review of 2026-12-22 | — |
@@ -188,8 +188,8 @@ with a reason).
 | B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | done — tests `e2e/blanks.spec.ts` | Prompt Book, Notes |
 | B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | done — tests `e2e/search-operators.spec.ts` | Search |
 | B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
-| B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | wishlist, priority 2; from the market research | Capture, Notes |
-| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
+| B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | done — [spec](specs/note-lines.md); three independent reviews | Capture, Notes |
+| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | done: eight shapes, icons on their own or in a shape, search by everyday words | Boards |
 | B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
 | B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
 | B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
@@ -207,6 +207,7 @@ with a reason).
 | B-143 | Pictures in a locked note or board are not encrypted by the lock (only the text is; the docs say so): encrypt them when locking, open them after unlocking, and leave pictures alone that something unlocked uses too | 2026-12-23 | done — [spec](specs/lock-pictures.md); three independent reviews | Lock, Notes, Boards |
 | B-144 | Week lanes: the e2e test "a row divider resizes" failed in full runs, 4 to 9 px off the first height after the double-click. The test compared pixels although the rows share the room the tray leaves them (one more line of chips is 28 px, 9 px a row); it now compares each row's share | 2026-12-23 | done | Week |
 | B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | done — `infrastructure/disk_space.py`, `lib/diskFull.ts`; tests `test_disk_full.py` and `e2e/disk-full.spec.ts` on a real full tmpfs | Data |
+| B-146 | Notes, rare mixes at signs: (1) a few very dense mixes of bold, italic and signs inside words (`[*z]*`) keep every letter but come up as a source block when the note is opened again; (2) `$` before a link and `$` after it (`$[a](…)$`) is read as a formula, with or without bold; (3) underlined text that starts or ends inside a `[[link with a blank]]` typed straight after a web address, without a blank between them, cuts the link | 2026-12-23 | open — both were so before B-104 | — |
 | B-147 | Boards: a text that arrived as the page closed, its answer lost, is written again at the next start when another device put exactly the old text back meanwhile (any other text there is kept, yours becomes a copy). The item's revision cannot tell: locking the board moves it too. A key per save, as inline fields have, would | 2026-12-23 | open | Boards |
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
 | B-149 | Present a board to someone without exposing the other tools: show one board and nothing else | 2026-12-23 | done — [spec](specs/share-view.md) | Boards |
@@ -217,23 +218,24 @@ with a reason).
 | B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
 | B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
 | B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
-| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Boards |
+| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | done — docs/specs/board-versions.md | Boards |
 | B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
 | B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
 | B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
+| B-163 | Earlier versions of large boards take about 40 KB each at 500 items, and every backup carries them: keep only the differences, or share the compression between versions | 2026-12-23 | idea, priority 4 — from the review of B-158; the size is shown in Settings → Backup & Data | Boards, Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
 | Order | Item | Why |
 |---|---|---|
-| Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page, B-127 line into a note, B-104 formatting | being built |
+| Now | B-111 update in Settings, B-151 screenshots, B-129 text in pictures, B-119 meeting page | being built |
 | 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
-| 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
-| 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
+| 2 | B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
+| 3 | B-154 files with a note | nothing gets lost, everything in one place |
 | 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
 | 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
 | 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
-| Between | B-093 to B-096, B-105 to B-110, B-147, B-148 | small corrections and upkeep, taken along |
+| Between | B-093 to B-096, B-105 to B-110, B-146 to B-148 | small corrections and upkeep, taken along |
 | Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.

@@ -1,5 +1,6 @@
 /** Keyboard and screen-reader helpers for boards (no React). */
 import { arrowShape } from "./boardArrows";
+import { iconWords } from "./boardIcons";
 import { isBox, itemWords, type BoardItem, type CardRef } from "./board";
 
 export type Dir = "left" | "right" | "up" | "down";
@@ -17,7 +18,7 @@ const KIND_LABEL: Record<string, string> = {
 
 /** "Sticky note: Call the bank" — what a screen reader says for an item. */
 export function itemLabel(i: BoardItem, refs: Record<string, CardRef> = {}): string {
-  const kind = i.kind === "card" ? (i.ref_type === "task" ? "Task card" : "Note card") : (KIND_LABEL[i.kind] ?? i.kind);
+  const kind = i.style?.shape === "icon" ? `Icon ${iconWords(String(i.style.icon ?? ""))}`.trim() : i.kind === "card" ? (i.ref_type === "task" ? "Task card" : "Note card") : (KIND_LABEL[i.kind] ?? i.kind);
   const text = itemWords(i, refs).replace(/\s+/g, " ").trim().slice(0, 80);
   const empty = i.kind === "image" || i.kind === "drawing" ? "" : "empty";
   return `${kind}: ${text || empty}`.replace(/: $/, "") + (i.style?.pinned ? " (pinned)" : "") + (i.style?.group ? " (in a group)" : "");

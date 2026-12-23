@@ -79,18 +79,19 @@ function canonQuote(lines: string[]): string[] {
   return kept.map((p) => `${"> ".repeat(p.depth)}${p.text}`.trimEnd());
 }
 
+const trim = (s: string) => s.replace(/^[ \t]+|[ \t]+$/g, ""); // other kinds of blanks are text
 /** One table row as its cells (unescaped pipes split; the outer pipes are optional), or null when it has no pipe. */
 function cells(line: string): string[] | null {
-  const t = line.trim();
+  const t = trim(line);
   if (!t.includes("|")) return null;
   const out: string[] = [];
   let cur = "";
   for (let i = 0; i < t.length; i++) {
     if (t[i] === "\\" && i + 1 < t.length) cur += t[i]! + t[++i]!;
-    else if (t[i] === "|") (out.push(cur.trim()), (cur = ""));
+    else if (t[i] === "|") (out.push(trim(cur)), (cur = ""));
     else cur += t[i]!;
   }
-  out.push(cur.trim());
+  out.push(trim(cur));
   if (t.startsWith("|")) out.shift();
   if (t.endsWith("|") && !t.endsWith("\\|")) out.pop();
   return out;
@@ -116,6 +117,7 @@ export function canon(src: string): string {
   s = canonQuote(canonList(s.split("\n"))).join("\n");
   if (!/```|~~~|^(?: {4}|\t)/m.test(s)) s = joinBlanks(s.replace(/(?<=\S)[ \t]{2,}(?=\S)/g, " ")); // runs of blanks inside text read as one
   s = s
+    .replace(/\\\[(\[[^[\]\n]+)\]\\\]\(/g, "[$1]]\\(") // `[[a]](b)` as text: once written `\[[a]\](b)`, which was no link
     .replace(/(<br\s*\/?>)[ \t]+/g, "$1") // the space after a break tag is not kept
     .replace(/\*\*_(?=\S)([^_\n]+?)_\*\*|\*__(?=\S)([^_\n]+?)__\*|_\*\*(?=\S)([^*\n]+?)\*\*_|__\*(?=\S)([^*\n]+?)\*__/g, (_m, a, b, c, d) => `***${a ?? b ?? c ?? d}***`) // bold and italic together
     .replace(/^([^\n]+)\n={2,}$/, "# $1") // setext headings

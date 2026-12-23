@@ -78,6 +78,16 @@ def closer(text: str) -> str:
     return "-->" if marks and marks[-1].group() == "<!--" else ""
 
 
+def closed_box(box: str) -> str:
+    """The text of a meeting's small box, with a code block or comment it leaves open closed: what
+    comes after it in a note must not become part of it. "" when there is nothing in it."""
+    said = box.strip("\n")
+    for _ in range(2):
+        if end := closer(said):
+            said = f"{said}\n{end}"
+    return said if said.strip() else ""
+
+
 def _list_kind(line: str) -> str:
     m = _BULLET.match(line)
     if not m:

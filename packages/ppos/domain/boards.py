@@ -38,10 +38,11 @@ MAX_TABLE_COLS = 12
 MAX_COORD = 1_000_000.0
 MADE_NOTE = "made_note"  # in an item's style: the id of the note that was made from it
 # In an item's style, words of the board all the same (a drawing made from words keeps the name of a
-# box and its whole text; a frame keeps the speaker notes of its slide): encrypted on locked boards
+# box and its whole text; a frame keeps the speaker notes of its slide; the name of the icon an item
+# shows says what it shows): encrypted on locked boards
 # like the item's own text. Longest allowed. The editor stops notes at 4000: the rest is for two
 # people's notes written at once, and it fits MAX_SEALED even as ciphertext of 4-byte signs.
-SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000}
+SEALED_STYLE = {"drawName": 200, "drawSrc": 6000, "notes": 10_000, "icon": 80}
 
 
 def _own_limit(style: Mapping[str, Any]) -> list[str]:
@@ -114,7 +115,7 @@ def check_style(item: BoardItem, before: Mapping[str, Any] | None = None) -> Non
         if words is None or (before is not None and before.get(key) == words):
             continue
         if not isinstance(words, str) or len(words) > most:
-            whose = "a slide's" if key == "notes" else "a drawing's"
+            whose = {"notes": "a slide's", "icon": "an item's"}.get(key, "a drawing's")
             raise ValidationError(f"{whose} {key} is at most {most} characters of text")
     group = item.style.get("group")
     is_new = group is not None and (before is None or before.get("group") != group)

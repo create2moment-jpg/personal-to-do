@@ -741,7 +741,7 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
           ).map(([k, label, ph]) => (
             <label key={k}>
               {label}
-              <textarea className="textarea" rows={3} placeholder={ph} value={fields[k].value} onChange={(e) => fields[k].change(e.target.value)} onBlur={() => void fields[k].flush()} />
+              <textarea className="textarea" rows={3} placeholder={ph} ref={fields[k].ref} value={fields[k].value} onChange={(e) => fields[k].change(e.target.value)} onBlur={() => void fields[k].flush()} />
             </label>
           ))}
         </div>

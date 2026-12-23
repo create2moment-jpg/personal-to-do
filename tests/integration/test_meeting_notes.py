@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from fastapi.testclient import TestClient
 
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container, build_container
@@ -148,13 +149,13 @@ def test_prepare_adds_to_the_page(container: Container) -> None:
     assert c.people.prep_note(person.person.id).body == made.body
 
 
-def test_migration_0045_up_down_up_with_data(settings: Settings, clock: FixedClock) -> None:
+def test_migration_0046_up_down_up_with_data(settings: Settings, clock: FixedClock) -> None:
     c = build_container(settings, clock)
     mid = _meeting(c)
     note_id = c.meeting_notes.open(mid).note_id
     migrations = mig.discover(DEFAULT_MIGRATIONS_DIR)
     conn = connect(settings.db_path)
-    mig.downgrade(conn, migrations, steps=len(migrations) - 44)
+    mig.downgrade(conn, migrations, steps=len(migrations) - 45)
     assert conn.execute("SELECT count(*) FROM notes WHERE id = ?", (note_id,)).fetchone()[0] == 1
     mig.upgrade(conn, migrations)
     conn.close()
@@ -291,24 +292,15 @@ def test_a_single_meeting_made_repeating_keeps_its_note(container: Container) ->
     assert c.meeting_notes.noted() == {new: nid}
 
 
-def test_not_certain_offers_the_old_note_and_a_purged_one_lets_go(container: Container) -> None:
+def test_a_cancelled_one_whose_note_is_purged_lets_go(container: Container) -> None:
     c = container
     day = c.clock.today() + timedelta(2)
-    far = day + timedelta(20)
     c.meetings.import_ics("w.ics", _ics(("e1", f"{day:%Y%m%d}T100000Z", "")))
     old = _imported(c, day)[0]
     nid = c.meeting_notes.open(old).note_id
-    moved = _ics(("e1", f"{far:%Y%m%d}T100000Z", "RRULE:FREQ=WEEKLY;COUNT=2\n"))
+    moved = _ics(("x", f"{day + timedelta(20):%Y%m%d}T100000Z", ""))
     c.meetings.import_ics("w.ics", moved, remove_missing=True)
-    new = _imported(c, far)[0]
-    assert c.meeting_notes.noted() == {old: nid}
-    assert c.meeting_notes.offers()[new].meeting_id == old
-    c.meeting_notes.use(new, old)
-    assert c.meeting_notes.noted() == {new: nid}
-    # back on the old one, whose note is then deleted for good: it goes at the next import
-    with c.uow() as uow:
-        uow.meetings.move_note(new, old)
-        uow.commit()
+    assert c.meeting_notes.offers() == {}
     c.notes.delete(nid)
     c.notes.purge_deleted(nid)
     assert old in _imported(c, day)
@@ -386,7 +378,9 @@ def test_a_daily_series_that_loses_the_day_and_grows_moves_nothing(container: Co
     longer = [*days[1:], days[-1] + timedelta(1)]
     c.meetings.import_ics("w.ics", _series("d", longer), True)
     assert c.meeting_notes.noted() == {first: nid}
-    assert c.meeting_notes.offers() == {}
+    # it may be offered: one day of that week was cancelled and one made by the same import
+    made = _imported(c, longer[-1])[0]
+    assert list(c.meeting_notes.offers()) == [made]
 
 
 @pytest.mark.parametrize("seed", range(40))
@@ -478,7 +472,8 @@ def test_moving_the_box_leaves_no_words_behind_and_loses_none(
         c, "quokkawage is final", "other text\n", "wombatbonus first", "okapiraise next"
     )
     words = ("quokkawage", "wombatbonus", "okapiraise")
-    assert all(_words_left(c, w) for w in words)
+    # locking took the earlier texts out of the history; the box itself is not locked
+    assert [w for w in words if _words_left(c, w)] == ["quokkawage"]
     # a failure in the middle: everything stays as it was
     from ppos.infrastructure.sqlite_repos import SqliteAuditLog
 
@@ -498,22 +493,116 @@ def test_moving_the_box_leaves_no_words_behind_and_loses_none(
     assert "wombatbonus first" in history and "okapiraise next" in history
 
 
+def _twice(c: Container) -> tuple[list[date], list[date]]:
+    """A Monday and Thursday series, and the Tuesday and Friday it moves to."""
+    monday = _monday(c)
+    return (
+        [monday, monday + timedelta(3)],
+        [monday + timedelta(1), monday + timedelta(4)],
+    )
+
+
+def test_offers_only_between_what_one_import_cancelled_and_made(container: Container) -> None:
+    c = container
+    old, new = _twice(c)
+    c.meetings.import_ics("w.ics", _series("s", old))
+    mid = _imported(c, old[1])[0]
+    nid = c.meeting_notes.open(mid).note_id
+    c.meetings.import_ics("w.ics", _series("s", [old[0]]), True)  # Thursday out
+    assert c.meeting_notes.offers() == {}  # Monday was there all along
+    c.meetings.import_ics("w.ics", _series("s", new), True)
+    assert c.meeting_notes.offers() == {}  # Thursday was cancelled by an earlier import
+    c.meetings.import_ics("w.ics", _series("s", old), True)
+    later = [old[0] + timedelta(2), old[0] + timedelta(5)]
+    c.meetings.import_ics("w.ics", _series("s", later), True)  # both moved at once
+    friday = _imported(c, later[1])[0]
+    assert {k: v.meeting_id for k, v in c.meeting_notes.offers().items()} == {friday: mid}
+    c.meeting_notes.use(friday, mid)
+    assert c.meeting_notes.noted() == {friday: nid}
+
+
 def test_an_own_note_in_the_trash_is_not_replaced_by_an_offer(container: Container) -> None:
     c = container
-    day = _monday(c)
-    later = day + timedelta(2)
-    c.meetings.import_ics("w.ics", _ics(("e", f"{day:%Y%m%d}T100000Z", "")))
-    old = _imported(c, day)[0]
-    c.meeting_notes.open(old)
-    c.meetings.import_ics("w.ics", _series("e", [later, later + timedelta(7)]))
-    new = _imported(c, later)[0]
-    if new not in c.meeting_notes.noted():
-        assert new in c.meeting_notes.offers()
-    else:  # carried: give it back and offer it again
-        with c.uow() as uow:
-            uow.meetings.move_note(new, old)
-            uow.commit()
-    own = c.meeting_notes.open(new).note_id
+    old, new = _twice(c)
+    c.meetings.import_ics("w.ics", _series("s", old))
+    c.meeting_notes.open(_imported(c, old[1])[0])
+    c.meetings.import_ics("w.ics", _series("s", new), True)
+    friday = _imported(c, new[1])[0]
+    assert friday in c.meeting_notes.offers()
+    own = c.meeting_notes.open(friday).note_id
     c.notes.delete(own)
-    assert new not in c.meeting_notes.offers()
-    assert c.meeting_notes.open(new).deleted
+    assert friday not in c.meeting_notes.offers()
+    assert c.meeting_notes.open(friday).deleted
+
+
+@pytest.mark.parametrize("seed", range(30))
+def test_random_offers_only_within_one_import(container: Container, seed: int) -> None:
+    import random
+
+    c = container
+    rng = random.Random(seed)
+    monday = _monday(c)
+
+    def pick() -> list[date]:
+        days = rng.sample(range(7), rng.choice([1, 2, 2, 3]))
+        out = sorted(monday + timedelta(7 * w + d) for w in range(3) for d in days)
+        return [d for d in out if rng.random() < 0.85] or out[:1]
+
+    def all_meetings() -> dict[str, tuple[date, bool]]:
+        with c.uow.read() as uow:
+            gone = uow.meetings.cancelled_ids()
+            every = uow.meetings.same_event("r")
+        return {m.id: (m.start_at.date(), m.id in gone) for m in every}
+
+    c.meetings.import_ics("w.ics", _series("r", pick()))
+    allowed: set[tuple[str, str]] = set()  # (new, old)
+    for _ in range(5):
+        before = all_meetings()
+        for mid, (_day, cancelled) in before.items():
+            if not cancelled and rng.random() < 0.6 and mid not in c.meeting_notes.noted():
+                c.meeting_notes.open(mid)
+        c.meetings.import_ics("w.ics", _series("r", pick()), rng.random() < 0.8)
+        after = all_meetings()
+        cancelled_now = [
+            i for i, (_d, x) in after.items() if x and i in before and not before[i][1]
+        ]
+        made = [i for i, (_d, x) in after.items() if i not in before and not x]
+        weeks: dict[tuple[int, int], tuple[list, list]] = {}
+        for side, ids in enumerate((cancelled_now, made)):
+            for i in sorted(ids, key=lambda i: after[i][0]):
+                weeks.setdefault(after[i][0].isocalendar()[:2], ([], []))[side].append(i)
+        for olds, news in weeks.values():
+            if len(olds) == len(news):
+                allowed |= set(zip(news, olds, strict=True))
+        offered = {(new, old.meeting_id) for new, old in c.meeting_notes.offers().items()}
+        assert offered <= allowed, offered - allowed
+
+
+def test_the_box_in_edit_meeting_never_overwrites_a_newer_one(client: TestClient) -> None:
+    made = client.post(
+        "/api/meetings",
+        json={"title": "T", "start_at": "2026-11-24T09:00:00Z", "minutes": 30, "note": "first"},
+    ).json()
+    url = f"/api/meetings/{made['id']}"
+    assert (
+        client.patch(url, json={"note": "other window", "base": {"note": "first"}}).status_code
+        == 200
+    )
+    r = client.patch(url, json={"note": "mine", "base": {"note": "first"}})
+    assert r.status_code == 409 and client.get(url).json()["note"] == "other window"
+    assert client.patch(url, json={"rating": 4}).status_code == 200  # the box is not sent
+
+
+def test_locking_the_note_takes_the_old_box_texts_along(container: Container) -> None:
+    c = container
+    mid = _meeting(c)
+    c.meetings.update(mid, {"note": "pangolin raise"})
+    c.meetings.update(mid, {"note": ""})  # deleted by hand: only the history has it
+    nid = c.meeting_notes.open(mid).note_id
+    body = c.notes.get(nid).body
+    assert _words_left(c, "pangolin")
+    c.locks.setup("correct horse battery")
+    c.notes.lock(nid)
+    assert not _words_left(c, "pangolin")
+    assert c.notes.get(nid).body == body
+    assert any("pangolin raise" in v.body for v in c.notes.versions(nid))

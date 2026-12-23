@@ -15,7 +15,7 @@ from ppos.application.idempotency import Request
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.settings import SettingsService
 from ppos.application.undo import UndoBin
-from ppos.domain.meeting_match import moved_pairs
+from ppos.domain.meeting_match import moved_pairs, offered_pairs
 from ppos.domain.meetings import (
     Attendance,
     DayTime,
@@ -154,6 +154,25 @@ def _carry_notes(
     return moved
 
 
+def _offer_notes(
+    uow: UnitOfWork, cancelled: set[str], made: set[str], now: datetime, tz: tzinfo
+) -> None:
+    """Which meetings of this import may take over the note of one it cancelled: the only offers
+    there are (see ``meeting_match.offered_pairs``)."""
+    linked = uow.meetings.with_note()
+    keys = (m.external_key for i in cancelled & linked if (m := uow.meetings.get(i)))
+    for uid in {k.split("|")[0] for k in keys if k}:
+        events = uow.meetings.same_event(uid)
+        pairs = offered_pairs(
+            [m for m in events if m.id in cancelled],
+            [m for m in events if m.id in made and m.start_at >= now and not m.source_cancelled],
+            tz,
+        )
+        for old, new in pairs:
+            if old.id in linked and new.id not in linked:
+                uow.meetings.add_offer(new.id, old.id)
+
+
 @dataclass
 class ImportResult:
     events: int
@@ -270,6 +289,7 @@ class MeetingService:
         created = updated = 0
         made: set[str] = set()
         with self._uow() as uow:
+            cancelled_before = uow.meetings.cancelled_ids()
             for s in series:
                 uow.meetings.upsert_series(s.series_key, s.title, s.cadence)
             linked = {k: v.people_ids for k, v in uow.meetings.series().items() if v.people_ids}
@@ -321,6 +341,13 @@ class MeetingService:
                 uow.meetings.unlink_note(m.id)
                 if not annotated(m):
                     uow.meetings.cancel([m.id])
+            _offer_notes(
+                uow,
+                uow.meetings.cancelled_ids() - cancelled_before,
+                made,
+                now,
+                self._settings.tz(),
+            )
             uow.meetings.record_import(filename, (start, end), len(events), len(series))
             uow.audit.record(
                 "calendar",
@@ -657,7 +684,12 @@ class MeetingService:
             m = self._require(uow, meeting_id)
             return m, uow.meetings.series()
 
-    def update(self, meeting_id: str, changes: Mapping[str, Any]) -> Meeting:
+    def update(
+        self,
+        meeting_id: str,
+        changes: Mapping[str, Any],
+        base: Mapping[str, Any] | None = None,
+    ) -> Meeting:
         allowed = {
             "status",
             "attended_minutes",
@@ -676,6 +708,8 @@ class MeetingService:
         tz = self._settings.tz()
         with self._uow() as uow:
             m = self._require(uow, meeting_id)
+            # the small box is typed into: never over a text the writer has not seen
+            refuse_stale(uow, f"meeting:{m.id}", base, changes, {"note": m.note})
             imported_only = {"title", "start_at", "minutes"} & set(changes)
             if imported_only and m.source != "manual":
                 raise ValidationError(

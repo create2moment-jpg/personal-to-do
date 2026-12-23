@@ -22,6 +22,7 @@ export function MeetingPanel({ noteId }: { noteId: string }) {
     if (hasUnsavedText(noteId)) return void toast.error("This note has text that is not saved yet", { description: "Nothing was moved. Try again in a moment." });
     try {
       await api.takeMeetingBox(noteId);
+      qc.removeQueries({ queryKey: ["meeting", data.meeting_id] }); // "Edit meeting" must not open with the old text
       await qc.invalidateQueries({ queryKey: keys.note(noteId) });
       for (const k of ["open-points", "meetings", "today", "week"]) void qc.invalidateQueries({ queryKey: [k] });
       toast.success("Moved into the note");

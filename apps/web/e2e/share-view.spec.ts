@@ -107,7 +107,7 @@ test("the share view shows the board and nothing else, through the usual actions
   await clean(view, "with the right-click menu open");
   await view.keyboard.press("Escape");
   await view.getByRole("button", { name: "Insert" }).click();
-  await expect(view.getByRole("menuitem")).toHaveText(["Insert kanban"]);
+  await expect(view.getByRole("menuitem")).toHaveText(["Icon", "Insert kanban"]);
   await clean(view, "with Insert open");
   await view.keyboard.press("Escape");
   // find
@@ -148,6 +148,14 @@ test("the share view shows the board and nothing else, through the usual actions
   await expect(view.locator(".b-sticky")).toHaveCount(2);
   await expect(view.locator(".sidebar")).toHaveCount(0);
   await clean(view, "after a changed address and a reload");
+  // nor is there a way to the board's earlier versions: no button, no Ctrl+K, no address
+  await expect(view.getByRole("button", { name: /versions/i })).toHaveCount(0);
+  await view.keyboard.press("Control+k");
+  await expect(view.getByRole("dialog")).toHaveCount(0);
+  await view.evaluate((id) => (window.location.href = `/#/boards/${id}/versions`), w.board);
+  await view.reload();
+  await expect(view.locator(".b-sticky")).toHaveCount(2);
+  await expect(view.getByText(/earlier version/i)).toHaveCount(0);
   // a reminder of the meeting that starts now stays in the main window
   await view.evaluate(() => window.dispatchEvent(new Event("focus")));
   await view.waitForTimeout(1000);

@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import { type Box, type BoardItem, type CardRef, bounds, fill, isBox, slides, toSvg, visibleBox } from "../lib/board";
 import { apiFetch } from "../lib/bind";
 import { boardDeck } from "../lib/boardPptx";
+import { needIcons } from "../lib/boardIcons";
 
 // ---------------------------------------------------------------- export (B-046)
 
@@ -17,6 +18,14 @@ function download(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+const dataUrl = (blob: Blob) =>
+  new Promise<string>((ok, bad) => {
+    const r = new FileReader();
+    r.onload = () => ok(String(r.result));
+    r.onerror = bad;
+    r.readAsDataURL(blob);
+  });
+
 /** Board images as data URLs, so exported files carry them. */
 export async function imageData(items: BoardItem[]): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -26,12 +35,7 @@ export async function imageData(items: BoardItem[]): Promise<Record<string, stri
       .map(async (i) => {
         try {
           const blob = await (await apiFetch(`/api/boards/files/${i.text}`)).blob();
-          out[i.text] = await new Promise<string>((ok, bad) => {
-            const r = new FileReader();
-            r.onload = () => ok(String(r.result));
-            r.onerror = bad;
-            r.readAsDataURL(blob);
-          });
+          out[i.text] = await dataUrl(blob);
         } catch {
           /* left as a placeholder */
         }
@@ -40,7 +44,7 @@ export async function imageData(items: BoardItem[]): Promise<Record<string, stri
   return out;
 }
 
-async function svgToPng(svg: string, want = 2): Promise<Blob> {
+async function svgToPng(svg: string, want = 2, background: string | null = "#ffffff"): Promise<Blob> {
   const img = new Image();
   img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   await img.decode();
@@ -49,24 +53,28 @@ async function svgToPng(svg: string, want = 2): Promise<Blob> {
   canvas.width = Math.max(1, Math.round(img.width * scale));
   canvas.height = Math.max(1, Math.round(img.height * scale));
   const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (background) {
+    ctx.fillStyle = background;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   return new Promise((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("could not make the PNG"))), "image/png"));
 }
 
 export async function exportSvg(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+  await needIcons(items);
   download(new Blob([toSvg(items, refs, title, { images: await imageData(items) })], { type: "image/svg+xml" }), fileName(title, "svg"));
 }
 
 /** The whole board as a PNG (2× for sharp text). */
 export async function exportPng(items: BoardItem[], refs: Record<string, CardRef>, title: string) {
+  await needIcons(items);
   download(await svgToPng(toSvg(items, refs, title, { images: await imageData(items) })), fileName(title, "png"));
 }
 
 /** A picture of part of the board on the clipboard, drawn like the export (2×). Where the browser refuses, `file` saves it instead. */
 export async function copyPicture(items: BoardItem[], refs: Record<string, CardRef>, title: string, box: Box | undefined, background?: string): Promise<{ copied: true } | { copied: false; file: () => void }> {
-  const png = (async () => svgToPng(toSvg(items, refs, title, { box, background, images: await imageData(items) })))();
+  const png = (async () => (await needIcons(items), svgToPng(toSvg(items, refs, title, { box, background, images: await imageData(items) }))))();
   png.catch(() => undefined); // reported below
   try {
     // the promise itself goes in: some browsers allow the clipboard only right at the key press
@@ -80,7 +88,15 @@ export async function copyPicture(items: BoardItem[], refs: Record<string, CardR
 
 /** PowerPoint: real text, shapes and tables, written by this computer's server; nothing goes out. */
 export async function exportPptx(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
-  const res = await apiFetch("/api/board-export/pptx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(boardDeck(items, refs, title, withNotes)) });
+  await needIcons(items);
+  const deck = boardDeck(items, refs, title, withNotes);
+  // icons go along as small pictures
+  for (const el of deck.slides.flatMap((s) => s.items)) {
+    if (el.type !== "picture" || !el.svg) continue;
+    el.data = await dataUrl(await svgToPng(el.svg, 1, null));
+    delete el.svg;
+  }
+  const res = await apiFetch("/api/board-export/pptx", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(deck) });
   if (!res.ok) throw new Error(res.status === 422 ? "the board holds more than a presentation can take" : `the server answered ${res.status}`);
   download(await res.blob(), fileName(title, "pptx"));
 }
@@ -112,6 +128,7 @@ p { margin: 4mm 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 
 
 /** Opens the system print dialog; "Save as PDF" there gives one page per frame. */
 export async function exportPdf(items: BoardItem[], refs: Record<string, CardRef>, title: string, withNotes = false) {
+  await needIcons(items);
   const all = slides(items);
   if (all.length && all.every((s) => s.skip)) throw new Error("every slide is skipped. Open the slide list and take one back in");
   const frame = document.createElement("iframe");

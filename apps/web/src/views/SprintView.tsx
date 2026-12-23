@@ -150,6 +150,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
           <input
             className="objective-input"
             style={{ fontSize: "1.7143rem", fontWeight: 680, color: "var(--text)", letterSpacing: "-0.03em", marginTop: 4 }}
+            ref={goal.ref}
             value={goal.value}
             placeholder="Set a sprint goal…"
             aria-label="Sprint goal"
@@ -262,6 +263,7 @@ function ReviewNotes({ sprint, live }: { sprint: Sprint; live: React.MutableRefO
     <textarea
       className="textarea"
       rows={6}
+      ref={notes.ref}
       value={notes.value}
       placeholder="Jot down what's working, what isn't, surprises… These become the sprint's lessons."
       aria-label="Notes for the review"
@@ -387,6 +389,7 @@ function SprintName({ sprint, onSaved }: { sprint: Sprint; onSaved: () => void }
   return (
     <input
       className="sprint-name"
+      ref={name.ref}
       value={name.value}
       aria-label="Sprint name"
       size={Math.max(6, name.value.length + 1)}

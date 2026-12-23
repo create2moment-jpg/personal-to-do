@@ -92,3 +92,20 @@ test("a locked meeting note offers to take in the small box", async ({ page }) =
   expect(((await (await page.request.get(`/api/meetings/${m.id}`)).json()) as { note: string }).note).toBe("");
   await page.request.post("/api/lock/lock");
 });
+
+test("Edit meeting never puts an old text back into the box", async ({ page, context }) => {
+  const stamp = Date.now();
+  const m = await meeting(page, `Box ${stamp}`, new Date().toISOString(), [], "first words");
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: `Edit Box ${stamp}` }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Edit meeting" });
+  await dialog.locator("textarea").fill("typed here");
+  await page.request.patch(`/api/meetings/${m.id}`, { data: { note: "typed there" } });
+  await dialog.getByRole("button", { name: /Save/ }).click();
+  await expect(dialog.getByRole("alert")).toContainText("typed there");
+  await expect(dialog.locator("textarea")).toHaveValue("typed here");
+  const box = async () => ((await (await context.request.get(`/api/meetings/${m.id}`)).json()) as { note: string }).note;
+  expect(await box()).toBe("typed there");
+  await dialog.getByRole("button", { name: /Save/ }).click();
+  await expect.poll(box).toBe("typed here");
+});

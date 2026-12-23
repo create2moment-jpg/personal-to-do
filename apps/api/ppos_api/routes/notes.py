@@ -479,6 +479,7 @@ def update_note(note_id: str, body: NoteUpdate, c: ContainerDep) -> NoteOut:
     base_rev = changes.pop("base_rev", None)
     propagate = bool(changes.pop("propagate_links", True))
     reason = changes.pop("reason", None)
+    keep = bool(changes.pop("keep_stored", False))
     return NoteOut.model_validate(
         c.notes.update(
             note_id,
@@ -487,6 +488,7 @@ def update_note(note_id: str, body: NoteUpdate, c: ContainerDep) -> NoteOut:
             base_rev=base_rev,
             propagate_links=propagate,
             reason=reason,
+            keep_stored=keep,
         )
     )
 

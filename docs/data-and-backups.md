@@ -126,6 +126,7 @@ next use of the app.
   what you locked with an earlier version, this is done once, in the background after the next unlock, with a normal backup first
   (`...-pre-lock-pictures.tar.gz`). That backup and older ones **still hold the open pictures**. An older version of the app shows such a
   picture as missing; it is not lost.
+- **Earlier versions** of a board you lock are encrypted with it, with their names and what changed in words, those from before too.
 - **Earlier titles** of a locked note or board are removed from the history (`audit_log`), and encrypted in the versions of a note. The
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
   and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
@@ -181,8 +182,32 @@ included automatically. Only derived data is left out and listed under
 the app. Original document files stay in `documents/` (see
 `documents[].storage_path`) and are part of every backup.
 
+Earlier versions of boards (`board_versions`) are compressed: `content` is base64 of zlib-compressed JSON, the list of items.
+
 Locked notes and boards are in it encrypted, together with the lock's encrypted keys, as in a backup. Whoever gets the file can
 try passwords for as long as they like, so treat it like a backup and use a strong lock password.
+
+## Notes written in another program
+
+Opening a note never changes it. **As soon as you type one letter in it, the whole note is saved in this app's way of writing
+Markdown**, not only the line you typed in. Every word stays and the note looks the same, but a comparison (Git, a sync program) can
+show many changed lines the first time. After that it stays the same, and only what you edit changes. What is written differently:
+
+| In the file | After the first edit |
+|---|---|
+| List signs `*` and `+`; sub-lists indented with a tab or four spaces | `-`; two spaces |
+| `__bold__`, `_italic_` | `**bold**`, `*italic*` |
+| A heading underlined with `====` or `----`; `# Heading #` | `# Heading`, `## Heading` |
+| Tables: `|---|:--|`, rows without the outer `|`, columns lined up with blanks | `| --- | :--- |`, one blank on each side of a cell |
+| Lines such as `***` or `* * *` | `---` |
+| Code fences `~~~` | three backticks |
+| Blanks at the start and end of a line, two or more blanks between words | taken away, one blank (two at the end of a line stay: they are a line break) |
+| Several empty lines; no empty line after a heading | one empty line |
+| `>` missing on the second line of a quote | written on every line |
+
+What the app cannot write back with the same meaning (HTML, code indented with a tab, lists that mix signs or are numbered `1)`,
+and similar) is kept exactly as it is, sign by sign, and shown as a source block. Front matter, Windows line endings and the empty
+lines at the end of the file are kept, too.
 
 ## Upgrading the code
 
