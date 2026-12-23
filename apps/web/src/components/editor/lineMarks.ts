@@ -2,6 +2,7 @@ import { type Editor, Extension } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { type EditorState, Plugin, PluginKey, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { CALLOUT } from "../../lib/noteFormats";
 import "../../styles/line-marks.css";
 
 /**
@@ -54,7 +55,8 @@ export function markLines(doc: PMNode, from = 0, to = doc.content.size): MarkLin
     let code: [number, number][] = [];
     const line = (end: number) => {
       // (every line of the paragraph is looked at; only those inside the range are given)
-      if (end >= from && start <= to) {
+      // (a callout's title gets no mark: a word before "[!note]" would undo the callout)
+      if (end >= from && start <= to && !(start === pos + 1 && CALLOUT.test(node.textContent))) {
         const marks: FoundMark[] = [];
         ONE.lastIndex = 0;
         for (let m = ONE.exec(text); m; m = ONE.exec(text)) {
@@ -83,6 +85,10 @@ export function markLines(doc: PMNode, from = 0, to = doc.content.size): MarkLin
   });
   return out;
 }
+
+/** What is drawn (for the tests): each sign and hidden word, by place. */
+export const drawn = (state: EditorState) => (key.getState(state)?.find() ?? []).map((d) => `${d.from}-${d.to}`).sort();
+export const drawnAfresh = (state: EditorState) => draw(state.doc).find().map((d) => `${d.from}-${d.to}`).sort();
 
 /** The mark set on every line of the range, or taken off when all of them have it. One transaction, so one Undo. */
 export function toggleMark(state: EditorState, kind: MarkKind, from = state.selection.from, to = state.selection.to): Transaction | null {
@@ -125,13 +131,13 @@ export function findMarkLine(doc: PMNode, position: number, text: string): numbe
 
 const key = new PluginKey<DecorationSet>("lineMarks");
 
-function sign(mark: FoundMark) {
+function sign(mark: FoundMark, editable: boolean) {
   const { name, sign: glyph } = MARKS[mark.kind];
   const el = document.createElement("span");
   el.className = `lm-sign lm-${mark.kind.replace(" ", "-")}${mark.done ? " lm-done" : ""}`;
   el.contentEditable = "false";
   const word = `${name}${mark.done ? ", done" : ""}`;
-  el.title = canBeDone(mark.kind) ? `${word}. Click to ${mark.done ? "open it again" : "say it is done"}.` : word;
+  el.title = editable && canBeDone(mark.kind) ? `${word}. Click to ${mark.done ? "open it again" : "say it is done"}.` : word;
   const seen = el.appendChild(document.createElement("span"));
   seen.setAttribute("aria-hidden", "true");
   seen.textContent = mark.done ? "✓" : glyph;
@@ -141,14 +147,31 @@ function sign(mark: FoundMark) {
   return el;
 }
 
-function draw(doc: PMNode) {
+function decorations(doc: PMNode, from = 0, to = doc.content.size) {
   const decos: Decoration[] = [];
-  for (const l of markLines(doc))
+  for (const l of markLines(doc, from, to))
     for (const m of l.marks) {
-      decos.push(Decoration.widget(m.from, () => sign(m), { side: -1, key: `lm|${m.kind}|${m.done}`, ignoreSelection: true }));
+      decos.push(Decoration.widget(m.from, (view) => sign(m, view.editable), { side: -1, key: `lm|${m.kind}|${m.done}`, ignoreSelection: true }));
       decos.push(Decoration.inline(m.from, m.to, { class: "lm-word" }));
     }
-  return DecorationSet.create(doc, decos);
+  return decos;
+}
+const draw = (doc: PMNode) => DecorationSet.create(doc, decorations(doc));
+
+/** Only the blocks that changed are read again: a long note is not gone through at every key. */
+function redraw(tr: Transaction, old: DecorationSet): DecorationSet {
+  const start = tr.before.content.findDiffStart(tr.doc.content);
+  if (start === null) return old.map(tr.mapping, tr.doc);
+  const end = Math.max(start, tr.before.content.findDiffEnd(tr.doc.content)!.b);
+  let set = old.map(tr.mapping, tr.doc);
+  const size = tr.doc.content.size;
+  tr.doc.nodesBetween(Math.max(0, Math.min(start, size) - 1), Math.min(size, end + 1), (node, pos) => {
+    if (!node.isTextblock) return true;
+    const [from, to] = [pos + 1, pos + node.nodeSize - 1];
+    set = set.remove(set.find(from, to)).add(tr.doc, decorations(tr.doc, from, to));
+    return false;
+  });
+  return set;
 }
 
 /** The line whose words start where the cursor is, when it has marks. */
@@ -204,7 +227,7 @@ export const LineMarks = Extension.create({
         key,
         state: {
           init: (_, state) => draw(state.doc),
-          apply: (tr, old) => (tr.docChanged ? draw(tr.doc) : old),
+          apply: (tr, old) => (tr.docChanged ? redraw(tr, old) : old),
         },
         appendTransaction(transactions, _old, state) {
           const { selection } = state;

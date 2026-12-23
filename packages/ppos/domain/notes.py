@@ -57,10 +57,42 @@ def front_matter_end(text: str) -> int:
 
 
 _MD_MARKS = re.compile(
-    r"^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?)"
+    r"^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?"
+    r"(?:\*\*|__|~~|==|[*_](?![ \t]))*)"
     r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:[ \t]+|$|(?=\{)))+",
     re.MULTILINE,
 )
+
+
+_BRACED = re.compile(r"\{[^{}\n]{0,40}\}[ \t]?")
+_BEFORE_MARK = re.compile(
+    r"(?:.*…)?(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\[[ xX]\][ \t]+)?(?:\*\*|__)?"
+)
+_MARK_WORD = re.compile(r"\{(?:important|decision|(?:question|follow up)(?: done)?)\}[ \t]?")
+
+
+def without_mark_words(text: str, lit: tuple[str, str]) -> str:
+    """A search snippet without the words of the marks at the start of its lines (B-155); ``lit``
+    are the signs around the words that were found."""
+    if "{" not in text:
+        return text
+
+    def bare(part: str) -> str:
+        return part.replace(lit[0], "").replace(lit[1], "")
+
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        at = 0
+        while found := _BRACED.search(line, at):
+            if _MARK_WORD.fullmatch(bare(found[0])) and _BEFORE_MARK.fullmatch(
+                bare(line[: found.start()])
+            ):
+                line = line[: found.start()] + line[found.end() :]
+                at = found.start()
+            else:
+                at = found.end()
+        lines[i] = line
+    return "\n".join(lines)
 
 
 def preview(text: str, title: str = "", limit: int = 240) -> str:
@@ -71,9 +103,10 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
     elif re.match(r"---\r?\n[A-Za-z_][\w-]*[ \t]*:", text):
         return ""  # front matter longer than what was read
     text = _MD_TASK.sub("", text)  # the chip of a tied line is not words
-    text = _MD_MARKS.sub(r"\1", text)  # nor are the marks at the start of a line (B-155)
+    # nor are the marks at the start of a line (B-155), also inside a format tag
+    text = _MD_MARKS.sub(r"\1", words_of_start(text))
     # pictures first: an escaped bracket in a caption must still be escaped to be read as part of it
-    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", words_of_start(text)))
+    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", text))
     text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     text = _MD_LINK.sub(r"\1", text)
     lines = [
