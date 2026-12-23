@@ -224,8 +224,8 @@ Not planned: real-time collaboration (D-003), a plugin marketplace, a web clippe
 | D-001 | Live Microsoft Graph (Outlook) sync | Owner only needs a read-only overview; file import needs no network or IT approval. Revisit on request. |
 | D-003 | Real-time multi-user collaboration on boards (Miro) / sync and publish (Obsidian) | The app is single-user and local-first by design (ADR-0002); "mostly for office", stays on this laptop. |
 | D-002 | PostgreSQL as primary database | SQLite fits single-user local-first better (ADR-0001); Postgres stays possible behind the same ports. |
-| D-003 | Meeting recording and meeting bots; AI that files or draws without asking; outside AI tools reading the notes | Consent and office rules; the AI only proposes; notes stay on this computer. |
-| D-004 | A plugin system or scripts in notes; types and fields on everything; one page that is note and board at once; another diagram language | Hard to maintain for years, or rebuilds what is there; the useful part is in B-068, B-112 and B-130. |
+| D-004 | Meeting recording and meeting bots; AI that files or draws without asking; outside AI tools reading the notes | Consent and office rules; the AI only proposes; notes stay on this computer. |
+| D-005 | A plugin system or scripts in notes; types and fields on everything; one page that is note and board at once; another diagram language | Hard to maintain for years, or rebuilds what is there; the useful part is in B-068, B-112 and B-130. |
 
 ## How requests are handled
 
