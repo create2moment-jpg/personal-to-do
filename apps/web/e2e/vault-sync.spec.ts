@@ -32,6 +32,18 @@ test.afterAll(async () => {
 const settings = (page: Page) => page.getByRole("button", { name: "Vault settings" }).click();
 const upToDate = (page: Page) => expect(page.getByText("Up to date", { exact: true })).toBeVisible(SLOW);
 const syncNow = (page: Page) => page.getByRole("button", { name: "Sync now" }).click();
+/** "Sync now", and wait until that very sync is through: "Up to date" may still be on the screen from the one before. */
+async function syncedNow(page: Page) {
+  const from = Date.now();
+  const through = page.waitForResponse(async (r) => {
+    if (!r.url().includes("/api/secrets-vault/") || !r.ok()) return false;
+    const last = ((await r.json().catch(() => null)) as { sync?: { last_ok?: string | null } } | null)?.sync?.last_ok;
+    return !!last && Date.parse(last) >= from;
+  }, SLOW);
+  await syncNow(page);
+  await through;
+  await upToDate(page);
+}
 async function rename(page: Page, from: string, to: string) {
   await page.getByRole("option", { name: from }).click();
   await page.getByRole("button", { name: "Edit" }).click();
@@ -195,8 +207,7 @@ test("a place that is gone is said outside the settings too; pause and disconnec
 
 test("a passphrase of my own needs a yes of its own while the sync is on", async () => {
   const { page } = two;
-  await syncNow(page); // first what the other computer sent, or two passphrases meet again
-  await upToDate(page);
+  await syncedNow(page); // first what the other computer sent, or two passphrases meet again
   await page.getByRole("button", { name: "Change…" }).click();
   await page.getByLabel("The passphrase of now").fill(words);
   await page.getByRole("button", { name: "Use my own passphrase" }).click();

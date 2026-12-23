@@ -21,7 +21,13 @@ async function open(page: Page, request: APIRequestContext, title: string) {
   return id;
 }
 
-test.afterAll(async ({ request }) => useModel(request, false));
+// the other files on this server need the model as it was before
+let before: object | null = null;
+test.beforeAll(async ({ request }) => void (before = ((await (await request.get("/api/ai/config")).json()) as { config: object }).config));
+test.afterAll(async ({ request }) => {
+  const r = await request.put("/api/ai/config", { data: before });
+  expect(r.ok(), await r.text()).toBeTruthy();
+});
 
 test("a wish becomes text and a preview; a wish on a drawing shows what changes", async ({ page, request }) => {
   await useModel(request, true);

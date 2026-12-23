@@ -154,8 +154,7 @@ test.describe("locked", () => {
     await page.reload();
     await expect(editor(page)).toContainText("Send figures to Eve");
     await expect(editor(page).locator(".tl-chip, li[data-tl-id]")).toHaveCount(0);
-    await page.goto("/#/backlog");
-    await page.getByText("Send figures to Eve").first().click();
+    await page.goto(`/#/task/${tid}`); // not by a click in the backlog: other tests may have filled it
     await expect(sheet).toBeVisible();
     await page.waitForTimeout(1000); // time for the answer
     await expect(sheet.locator(".from-notes")).toHaveCount(0);

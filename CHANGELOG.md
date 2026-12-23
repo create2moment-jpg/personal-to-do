@@ -6,10 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
-### Fixed: a busy local model is not called off
+### Changed: a busy local model is found again by itself
 
 - When the local model answers the first short check too late (busy, or still loading), the app asks again every 5 seconds. Before,
-  "Local AI off" stayed until the page was opened again.
+  "not reachable" could stay for a minute, or until the page was opened again.
 
 ### Added: daily helps on boards
 
