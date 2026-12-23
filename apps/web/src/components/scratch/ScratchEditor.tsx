@@ -63,7 +63,9 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
     el.focus({ preventScroll: true });
     const c = getCaret(el.dataset.pad ?? "");
     const n = el.value.length;
-    el.setSelectionRange(Math.min(c?.start ?? n, n), Math.min(c?.end ?? n, n));
+    // only the caret: a selection brought back (Ctrl+A to copy, then another page) would be replaced by the next key
+    const at = Math.min(c?.end ?? n, n);
+    el.setSelectionRange(at, at);
     el.scrollTop = c?.top ?? el.scrollHeight;
   }, []);
   const opened = useRef(false);
