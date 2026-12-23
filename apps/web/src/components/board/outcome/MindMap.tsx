@@ -64,7 +64,8 @@ function FromNote({ note, onClose }: { note: { id: string; title: string }; onCl
   const qc = useQueryClient();
   const ui = useUi();
   const [target, setTarget] = useState(NEW_BOARD);
-  const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
+  const { data: all = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards });
+  const boards = all.filter((b) => !b.is_template);
   return (
     <Preview
       noteId={note.id}

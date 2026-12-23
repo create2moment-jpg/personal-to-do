@@ -13,8 +13,8 @@ export function useOpenByTitle() {
     const go = open ?? ((id: string) => ui.navigate("notes", id));
     if (title.toLowerCase().startsWith("board:")) {
       const name = title.slice(6).trim();
-      const boards = qc.getQueryData<{ id: string; title: string }[]>(["boards"]) ?? (await api.boards());
-      const b = boards.find((x) => titleKey(x.title) === titleKey(name));
+      const boards = qc.getQueryData<{ id: string; title: string; is_template?: boolean }[]>(["boards"]) ?? (await api.boards());
+      const b = boards.find((x) => !x.is_template && titleKey(x.title) === titleKey(name));
       if (b) return ui.navigate("boards", b.id);
       toast.error(`No board called “${name}”`, { description: "Create it in Boards, or fix the link." });
       return;

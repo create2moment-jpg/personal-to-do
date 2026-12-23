@@ -14,6 +14,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from ppos.infrastructure.updater import Updater
+from ppos_api.deps import current_workspace, program_updater, started_by_command
 from ppos_api.security import is_loopback
 
 router = APIRouter(prefix="/api/update", tags=["update"])
@@ -67,14 +68,13 @@ class UpdateRunIn(BaseModel):
 
 def _local(request: Request) -> Updater:
     """This computer only: a loopback server, a loopback caller and a loopback name."""
-    settings = request.app.state.workspace.settings
+    settings = current_workspace(request).settings
     peer = request.client.host if request.client else None
     host = request.headers.get("host", "").strip().lower()
     name = host[1:].split("]")[0] if host.startswith("[") else host.rsplit(":", 1)[0]
     if not (is_loopback(settings.host) and is_loopback(peer) and is_loopback(name)):
         raise HTTPException(403, "Updating works only on the computer that runs Personal OS.")
-    updater: Updater = request.app.state.updater
-    return updater
+    return program_updater(request)
 
 
 def _own_page(request: Request) -> Updater:
@@ -111,9 +111,9 @@ def run(body: UpdateRunIn, request: Request) -> dict[str, Any]:
     updater = _own_page(request)
     if not body.confirm:
         raise HTTPException(422, "confirm must be true")
-    if not getattr(request.app.state, "served_by_cli", False):
+    if not started_by_command(request):
         raise HTTPException(409, "Start the app with ppos to update it from here.")
-    settings = request.app.state.workspace.settings
+    settings = current_workspace(request).settings
     return updater.start(
         host=settings.host, port=settings.port, server_pid=os.getpid(), source=body.source
     )

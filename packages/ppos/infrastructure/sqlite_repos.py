@@ -1331,6 +1331,15 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def made_from(self, board_id: str) -> list[str]:
+        rows = self._c.execute(
+            "SELECT entity_id FROM audit_log WHERE entity_type = 'board' AND action = 'create'"
+            " AND json_extract(details, '$.of') = ?"
+            " AND json_extract(details, '$.template') IN ('own', 'version') ORDER BY id",
+            (board_id,),
+        )
+        return [r[0] for r in rows]
+
     def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
         forget_titles(self._c, entity_type, entity_id, present)
 

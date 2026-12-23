@@ -14,17 +14,38 @@ migrations (`ppos migrate up`); a backup is taken first.
 - With a local model, **Propose a summary** suggests a few lines, each shown with the note's lines it rests on, to accept or
   drop one by one. Lines that name something the note does not are left out. Not offered for locked notes.
 
-### Added: marks on lines
+### Changed: "Back up now" checks the backup
 
-- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
-  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
-- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
-  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
-- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
-  ups can be ticked done. Locked notes are never listed.
-- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
-  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
-- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
+- The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
+  passphrase. A file that is not the same is thrown away, and you are told.
+- When the database itself is damaged, "Back up now" says so and makes no backup, as the daily one does. Older backups stay.
+  `ppos backup` in a terminal still copies what is there.
+
+### Added: a home for your boards
+
+- **Every board shows a small picture of itself,** in light and dark. It has boxes, lines and colours, no typed text (pen strokes are drawn, so handwriting on an open board can be read); a locked board shows a
+  lock and its title, never a picture, and its words are not found. Before a board is locked, copies and templates made from it are
+  named (they stay readable) and can be opened.
+- **Star, search, sort and file.** Starred boards come first; search looks in titles and in the text on boards; **Move to…** files a
+  board under a project or an area folder, the same ones notes use. Boards follow a folder that is merged or turned into a project
+  (and come back with Undo); deleting a project or area keeps its boards, unfiled, and says so.
+- **Six new templates** (Eisenhower, 5 whys, fishbone, lean canvas, pros and cons, user journey), each with a preview, and **Save as
+  template** for a board of your own.
+- Needs `ppos migrate up` (0048; a backup is taken first).
+
+### Added: export everything, and printing
+
+- **Settings → Backup & Data → Export everything** makes one zip you can read without the app: notes as Markdown in their folders
+  with their pictures, every board as PNG, SVG and PDF (slide notes and comments as text), tasks, projects, weeks, days, meetings,
+  sprints, people, goals, reviews, habits, checklists, skills and career expectations as CSV for Excel, scratch pads, the prompt
+  book, your files, and an `index.html` that lists it all. Passwords are never in it.
+- It is a copy to read, not a full copy to restore from (that is the backup); the index and Settings name what is not in it.
+  Links, task dependencies, goal and skill ties, meeting notes and series, skill ratings and sprint changes are tables too.
+- One export at a time, up to 1 GB of pictures, files and texts and 100,000 notes; beyond that it says so.
+- Locked notes and boards are left out and listed by title. **Include locked notes and boards** needs the lock open and one more
+  yes: the zip is readable by anyone.
+- A note, a week, a weekly review and a review have **Print**; "Save as PDF" in the print dialog makes the file. A note prints in
+  the light colours also from a dark theme.
 
 ### Added: words in pictures are found by search
 
@@ -43,6 +64,34 @@ Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed
 - An app killed while it read a scanned PDF left the pages, unencrypted, in `ppos-ocr-…` folders in the system's
   temporary folder. The pages now lie in a private folder in the data folder's cache, which is cleared at the next
   start, and old `ppos-ocr-…` folders of yours are removed once they are an hour old.
+
+### Added: a small window for the Scratchpad or one note
+
+- **Write beside other programs.** The Scratchpad or one note in a small window: from the Scratchpad, a note's buttons, Ctrl+K, or
+  Alt+Shift+W (again closes it). Text, tabs or title, Copy all, Turn into, Back to the app. Its size is remembered.
+- **On top of other programs** in Chrome, Chromium and Firefox 151 or newer, as far as your desktop allows it. Older browsers get an
+  ordinary pop-up that other windows can cover, and it says so.
+- It is part of the app's page: it closes when the app's tab is closed or reloaded, and what you typed is kept. While a note is in it,
+  the note is not edited in the app as well. A locked note shows only while the lock is open. Opening a share view closes it.
+- A note with an open conflict is not opened in it: the app's question is answered first. Text typed just as a lock closes is saved
+  when the lock is opened again, wherever that happens; closing the app before that asks first.
+
+### Fixed: text from a crashed tab comes back without opening the note again
+
+- A note opened within a few seconds after the browser page crashed left the typed text until the next opening. It now looks again
+  after a few seconds and puts it back.
+
+### Added: marks on lines
+
+- **Important, question, decision, follow up** on any line beside the checkbox: bullets, numbers, checkboxes, quotes and plain
+  lines, on several selected lines at once. Set and removed with Alt+Shift+I, Q, D and U, from the / menu or the line's menu; undo works.
+- A line shows a small sign with its word for screen readers. In the Markdown it is `{important}`, `{question}`, `{decision}`
+  or `{follow up}` at the start of the line, readable in any editor and kept by export and import.
+- **Marks** in Notes lists them all, filtered by mark, person, meeting and date. A click goes to the line. Questions and follow
+  ups can be ticked done. Locked notes are never listed.
+- A callout's title takes no mark. Marks are also read inside a centred, coloured or bold line, and notes written before this
+  version are listed from the first start. "Done" in the list has Undo. Search results leave the word out.
+- A note locked somewhere else (another browser, the API) loses its words from an open page within a few seconds.
 
 ### Added: a page for a meeting
 

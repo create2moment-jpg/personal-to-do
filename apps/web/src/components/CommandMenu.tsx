@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, ImageIcon, Flag } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, ImageIcon, PictureInPicture2, Flag } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import { pasteScreenshot, pictureFromFile } from "./ShotHost";
 import { showBoardPicture, showPicture } from "../lib/readPicture";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
+import { openSmallWindow, targetHere } from "../lib/smallWindow";
 import { vault } from "../lib/vault";
 import { beginLayoutEdit, switchToLayout } from "../lib/layoutEdit";
 import { comboLabel, shortcutsOf } from "../lib/layoutKeys";
@@ -401,6 +402,15 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
             <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
           </Command.Item>
+          {/* at once, not after a frame: a window opens only straight from the key or the click */}
+          <Command.Item value="small window scratchpad on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow({ kind: "scratch" }))}>
+            <PictureInPicture2 /> Scratchpad in a small window
+          </Command.Item>
+          {targetHere(location.hash).kind === "note" && (
+            <Command.Item value="small window this note on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow(targetHere(location.hash)))}>
+              <PictureInPicture2 /> This note in a small window <span className="cmd-hint"><Keys combo="Alt Shift W" /></span>
+            </Command.Item>
+          )}
           <Command.Item value="tidy the inbox weekly notes file sort" onSelect={run(openTidy)}>
             <Inbox /> Tidy the Inbox
           </Command.Item>
