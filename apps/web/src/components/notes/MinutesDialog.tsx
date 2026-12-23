@@ -1,8 +1,9 @@
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
+import { onLockSignal } from "../../lib/lockSignal";
 import { addSummaryLine, emailHtml, plainText } from "../../lib/minutes";
 import { noteExtensions } from "../../lib/noteMarkdown";
 import type { Minutes, MinutesSummary, Note } from "../../lib/types";
@@ -23,6 +24,17 @@ export function MinutesDialog({ open, onClose, noteId, note, minutes }: { open: 
     setAsked(false);
     onClose();
   };
+  // the note locked, or the lock closed: the draft holds its words, so it goes at once
+  useEffect(
+    () =>
+      onLockSignal((s) => {
+        if (!open || (s.type === "item-locked" && s.id !== noteId)) return;
+        setChanged(false);
+        setAsked(false);
+        onClose();
+      }),
+    [open, noteId, onClose],
+  );
   return (
     <Dialog open={open} onClose={close} label="Minutes" width={760}>
       {open && minutes && <Body noteId={noteId} note={note} minutes={minutes} asked={asked} close={close} onChanged={(v) => (setChanged(v), setAsked(false))} />}

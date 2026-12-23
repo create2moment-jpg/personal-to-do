@@ -35,6 +35,8 @@ Release from main_branch only.
 
 ## Open points
 
+<span style="display: block; text-align: center">{question} mitte</span>
+
 - ask Sam about hosting
 - {follow up done} old one
 
@@ -75,6 +77,7 @@ def test_decisions_and_open_points_come_from_headings_and_marks(container: Conta
         "- Who owns the index? Priya Raman (Priya Raman)",
         "- Priya: send the numbers by Friday (Priya Raman; until Friday)",
         "- a wrapped line that goes on until 2026-12-31 (until 2026-12-31)",
+        "- mitte",
         "- ask Sam about hosting",
     ]
     assert text.startswith("# Minutes: Release\n\nDate: Wednesday, 23 December 2026, ")

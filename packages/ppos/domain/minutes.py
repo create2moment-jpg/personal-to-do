@@ -121,7 +121,8 @@ def read_lines(body: str) -> list[Line]:
     at = 0
     for line in body.split("\n"):
         start, at = at, at + len(line) + 1
-        line = line.rstrip("\r")
+        # our format tags go first: a mark inside a centred or coloured line is read too
+        line = words_only(line.rstrip("\r"))
         while in_code < len(code) and code[in_code][1] <= start:
             in_code += 1
         fenced = in_code < len(code) and code[in_code][0] <= start
