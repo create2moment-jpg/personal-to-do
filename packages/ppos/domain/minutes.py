@@ -11,6 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ppos.domain.career import stem
+from ppos.domain.md_links import IMAGE, LINK
 from ppos.domain.note_marks import split
 from ppos.domain.notes import front_matter_end
 from ppos.domain.task_links import BOX, task_ids
@@ -25,8 +26,6 @@ _MARKS = re.compile(r"(?:\{(?:important|decision|(?:question|follow up)(?: done)
 _TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
 _CODE = re.compile(r"(`+)(.+?)\1")
 _WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
-_IMAGE = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
-_LINK = re.compile(r"\[([^\]]+)\]\(([^)\s]*)[^)]*\)")
 _SENDABLE = re.compile(r"(?:https?|mailto):", re.I)  # no other address goes into a copy
 _PAIRS = tuple(
     re.compile(p)
@@ -85,10 +84,10 @@ _SECTIONS = {
 
 
 def _plain(text: str) -> str:
-    text = _IMAGE.sub(r"\1", _TASK.sub("", words_only(text)))
+    text = IMAGE.sub(r"\1", _TASK.sub("", words_only(text)))
     text = _WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     # a web or mail address stays: it may be the point of the line
-    text = _LINK.sub(
+    text = LINK.sub(
         lambda m: f"{m[1]} ({m[2]})" if _SENDABLE.match(m[2]) and m[1] != m[2] else m[1], text
     )
     for pair in _PAIRS:

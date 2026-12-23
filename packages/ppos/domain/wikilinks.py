@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.domain.md_links import STORED, without_stored
 from ppos.domain.text_format import tag_ranges, words_of_start, words_only
 
 # [[ ... ]] with optionally escaped brackets; the inner part may not span lines.
@@ -197,10 +198,11 @@ def snippet(body: str, start: int, end: int, width: int = 70) -> str:
     """A short, single-line excerpt around a match, for backlink lists."""
     a, b = max(0, start - width), min(len(body), end + width)
     first, last = a, b
-    for x, y in tag_ranges(body):  # never half a tag
+    stored = [m.span() for m in STORED.finditer(body)]
+    for x, y in [*tag_ranges(body), *stored]:  # never half a tag or half of a file's address
         first = y if x < a < y else first
         last = x if x < b < y else last
-    text = " ".join(words_of_start(body[first:last]).split())
+    text = " ".join(words_of_start(without_stored(body[first:last])).split())
     return ("…" if a > 0 else "") + text + ("…" if b < len(body) else "")
 
 
