@@ -102,6 +102,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Scratchpad into a note:** "Add to an existing note" puts the pad's text (or the selected part) at the end of the note you pick. The pad stays as it is, and the message offers Undo.
 - **Decision callout:** "Decision" in the `/` menu (`> [!decision]`), with a calm teal look in light and dark. In the file and in exports it is plain Markdown.
 - **Scratchpad menus stay on screen:** on a narrow window "Make…" no longer runs off the right edge.
+- **Templates and added text behave better:** no "Template" inside a table; {{…}} inside code stays as written; indented text added after a list no longer becomes part of it.
   notes. It copies exactly the block's text.
 - **Search** (Ctrl+K, documents and the notes filter): `"exact words"` must stand together, `-word` (or `-"two words"`) leaves out
   what has it. Plain words work as before. Word endings are still ignored (*reviews* finds *review*).

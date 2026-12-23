@@ -291,8 +291,47 @@ def move_heading_links(
 TEMPLATE_VARS = ("date", "time", "weekday", "title")
 
 
+_QUOTE = re.compile(r"^(?:[ \t]{0,3}>[ \t]?)*")
+_ITEM = re.compile(r"[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+")
+_OPENING = re.compile(r"[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$")
+_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])+?(?<!`)\1(?!`)")
+
+
+def _template_code(body: str) -> list[tuple[int, int]]:
+    """Where a template is code: fenced and indented blocks (in quotes and lists too) and code
+    spans. Its ``{{…}}`` are part of the code."""
+    ranges: list[tuple[int, int]] = []
+    outside = list(body)  # the text with the blocks blanked, for the spans
+    fence, indented, in_list, blank, at = "", False, False, True, 0
+    for line in body.splitlines(keepends=True):
+        text = _QUOTE.sub("", line.rstrip("\r\n"))
+        code = bool(fence)
+        if fence:
+            closing = text.strip()
+            if closing.startswith(fence) and not closing.strip(fence[0]):
+                fence = ""
+        elif (m := _OPENING.match(text)) and not (m[1][0] == "`" and "`" in m[2]):
+            fence, code = m[1], True
+        elif text.startswith(("    ", "\t")) and (blank or indented) and not in_list:
+            code = True
+        indented = code and not fence
+        if _ITEM.match(text):
+            in_list = True
+        elif text and not text[0].isspace() and (blank or line.startswith(">")):
+            in_list = False
+        blank = not text.strip()
+        if code:
+            ranges.append((at, at + len(line)))
+            outside[at : at + len(line)] = [c if c == "\n" else " " for c in line]
+        at += len(line)
+    return ranges + [m.span() for m in _SPAN.finditer("".join(outside))]
+
+
 def render_template(body: str, values: dict[str, str]) -> str:
-    """Fill {{date}}, {{time}}, {{weekday}}, {{title}}; other braces stay as written."""
+    """Fill {{date}}, {{time}}, {{weekday}}, {{title}}; other braces, and any in code, stay."""
+    code = _template_code(body)
     return re.sub(
-        r"\{\{\s*(\w+)\s*\}\}", lambda m: values.get(m.group(1).lower(), m.group(0)), body
+        r"\{\{\s*(\w+)\s*\}\}",
+        lambda m: m[0] if _in(code, m.start()) else values.get(m[1].lower(), m[0]),
+        body,
     )

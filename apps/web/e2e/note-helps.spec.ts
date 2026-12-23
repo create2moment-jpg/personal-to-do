@@ -140,3 +140,18 @@ test("Scratchpad: every menu stays inside a narrow window", async ({ page }) => 
     await page.keyboard.press("Escape");
   }
 });
+
+test("no Template in the / menu while the cursor is in a table", async ({ page, request }) => {
+  const s = stamp();
+  const n = await note(request, `Grid ${s}`, "| a | b |\n| --- | --- |\n| cell | two |\n\nbelow");
+  await page.goto(`/#/notes/${n.id}`);
+  const editor = page.locator(".ProseMirror").first();
+  await editor.getByText("cell").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /tem");
+  await expect(page.getByRole("listbox", { name: "Insert" }).getByRole("option", { name: "Template Insert one here" })).toHaveCount(0);
+  await editor.getByText("below").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /tem");
+  await expect(page.getByRole("listbox", { name: "Insert" }).getByRole("option", { name: "Template Insert one here" })).toBeVisible();
+});

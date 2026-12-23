@@ -52,6 +52,7 @@ export async function addTextToNote(piece: string, to: NoteOutline, qc: QueryCli
     known = !(e instanceof UnclearError);
     if (!known) return void toast.error("It is not clear whether the text was added", { duration: Infinity, description: "Nothing is lost: the pad is as it was. Reload the page to see what is stored." });
     reload();
+    if (e instanceof ApiError && e.status === 410) return void toast.warning("It can’t be checked now", { duration: Infinity, description: `${errorText(e)} The pad still has the text.` });
     toast.error("Nothing was added", { description: errorText(e) });
   } finally {
     if (known) release();
