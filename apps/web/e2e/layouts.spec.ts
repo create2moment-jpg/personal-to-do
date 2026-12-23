@@ -925,3 +925,47 @@ test("the last address wins, however fast it changed", async ({ page }) => {
     await expect(page.locator(".lw-grid"), `back after ${wait} ms`).toBeVisible();
   }
 });
+
+test("layouts have shortcuts and can open a page; a taken combination is said at once; typed text stays", async ({ page }) => {
+  await today(page);
+  await page.goto("/#/settings/layouts");
+  const card = (id: string) => page.locator(`.lay-card[data-layout="${id}"]`);
+  await expect(card("focus").getByRole("button", { name: /Change the shortcut of Focus \(Alt Shift 2\)/ })).toBeVisible();
+  if (SHOTS) {
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await page.screenshot({ path: join(SHOTS, `layout-list-${scheme}.png`) });
+    }
+  }
+  // taken by another layout, and by the browser
+  const key = card("focus").locator(".lay-key");
+  await key.click();
+  await page.keyboard.press("Alt+Shift+Digit3");
+  await expect(card("focus").getByRole("alert")).toContainText("is the shortcut of “Wide”");
+  await page.keyboard.press("Control+Shift+KeyT");
+  await expect(card("focus").getByRole("alert")).toContainText("the browser uses it");
+  await page.keyboard.press("Alt+Shift+KeyW");
+  await expect(key).toHaveText(/Alt.*Shift.*W/);
+  await card("focus").getByLabel("Page opened with Focus").selectOption("boards");
+  await card("wide").getByRole("button", { name: "Remove the shortcut of Wide" }).click();
+  await expect(card("wide").locator(".lay-key")).toHaveText("None");
+
+  await page.goto("/#/today");
+  await page.locator(".lw-grid").waitFor();
+  await page.keyboard.press("Alt+Shift+KeyW");
+  await expect(page).toHaveURL(/#\/boards/);
+  await page.keyboard.press("Alt+Shift+Digit1"); // Balanced opens no page: stay
+  await expect(page).toHaveURL(/#\/boards/);
+  // from a field, with text in it
+  await page.goto("/#/scratch");
+  const pad = page.locator(".scratch-page textarea, .scratch-page [contenteditable=true]").first();
+  await pad.click();
+  await page.keyboard.type("half a thought");
+  await page.keyboard.press("Alt+Shift+Digit1");
+  await page.keyboard.type(" and the rest");
+  await expect(pad).toContainText("half a thought and the rest");
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("option", { name: /Layout: Focus/ })).toContainText("W");
+  await page.keyboard.press("Escape");
+});

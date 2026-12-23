@@ -20,9 +20,11 @@ import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { lockNow } from "./Lock";
 import { vault } from "../lib/vault";
-import { beginLayoutEdit } from "../lib/layoutEdit";
+import { beginLayoutEdit, switchToLayout } from "../lib/layoutEdit";
+import { comboLabel, shortcutsOf } from "../lib/layoutKeys";
+import { IS_APPLE } from "../lib/platform";
 import { openCommands } from "../lib/blankEvents";
-import { activate, allLayouts, useLayoutStore } from "../lib/layoutStore";
+import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
@@ -77,6 +79,7 @@ export function CommandMenu({ open, onClose }: { open: boolean; onClose: () => v
 function MenuBody({ onClose }: { onClose: () => void }) {
   const ui = useUi();
   const layoutStore = useLayoutStore();
+  const layoutKeys = shortcutsOf(allLayouts(layoutStore.doc), layoutStore.doc.quick);
   const [q, setQ] = useState("");
   const [found, setFound] = useState<SearchFound>(NOTHING);
   const { hits, documents: docHits } = found;
@@ -411,9 +414,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             <LayoutDashboard /> Edit layout…
           </Command.Item>
           {allLayouts(layoutStore.doc).map((l) => (
-            <Command.Item key={l.id} value={`layout switch use ${l.name} ${l.id === layoutStore.activeId ? "current active" : ""}`} onSelect={run(() => activate(l.id))}>
+            <Command.Item key={l.id} value={`layout switch use ${l.name} ${l.id === layoutStore.activeId ? "current active" : ""}`} onSelect={run(() => switchToLayout(l.id))}>
               <LayoutDashboard /> Layout: {l.name}
-              {l.id === layoutStore.activeId && <span className="cmd-hint">in use</span>}
+              {(l.id === layoutStore.activeId || layoutKeys.has(l.id)) && (
+                <span className="cmd-hint">
+                  {l.id === layoutStore.activeId && "in use "}
+                  {layoutKeys.has(l.id) && <Keys combo={comboLabel(layoutKeys.get(l.id)!, IS_APPLE)} />}
+                </span>
+              )}
             </Command.Item>
           ))}
           <Command.Item value="layouts settings manage duplicate rename export import screen size" onSelect={run(() => ui.navigate("settings", "layouts"))}>

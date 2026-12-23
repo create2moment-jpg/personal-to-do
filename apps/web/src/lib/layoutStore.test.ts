@@ -200,6 +200,20 @@ describe("the server", () => {
   });
 });
 
+describe("shortcuts and pages", () => {
+  it("are kept for standard layouts too, pushed, and a copy takes the page but not the keys", async () => {
+    S.setQuick("focus", { key: "Alt+Shift+KeyW" });
+    S.setQuick("focus", { page: "boards" });
+    S.setQuick("nothing", { page: "boards" }); // no such layout
+    await S.sync();
+    expect((server.layouts as { quick: unknown }).quick).toEqual({ focus: { key: "Alt+Shift+KeyW", page: "boards" } });
+    const copy = S.duplicateLayout("focus")!;
+    expect(S.getLayoutStore().doc.quick![copy]).toEqual({ page: "boards" });
+    S.__resetLayoutStore(); // a new page load reads them from this browser
+    expect(S.getLayoutStore().doc.quick!.focus).toEqual({ key: "Alt+Shift+KeyW", page: "boards" });
+  });
+});
+
 describe("files", () => {
   it("exports and imports a layout, rejecting other files", () => {
     const text = S.layoutFileText("focus")!;

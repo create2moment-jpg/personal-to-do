@@ -23,6 +23,9 @@ import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../..
 import type { CategoryId } from "../../lib/settingsRegistry";
 import { setSidebarPinned, isSidebarPinned } from "../../lib/sidebarState";
 import { SHORTCUT_GROUPS, shortcutRowId, slug } from "../../lib/shortcuts";
+import { layoutShortcutRows } from "../../lib/layoutEdit";
+import { useLayoutStore } from "../../lib/layoutStore";
+import { IS_APPLE } from "../../lib/platform";
 import { ACCENTS, type Accent, type Appearance, DEFAULTS, displayBasePx, FONT_SIZE_RANGE, FONTS, loadAppearance, setAppearance, START_VIEWS, useAppearance } from "../../lib/theme";
 import type { WorkspaceSettings } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
@@ -756,6 +759,8 @@ export function BackupPane() {
 
 export function KeyboardPane() {
   const ui = useUi();
+  useLayoutStore();
+  const layoutRows = layoutShortcutRows(IS_APPLE);
   return (
     <>
       {SHORTCUT_GROUPS.map((g) => (
@@ -772,7 +777,21 @@ export function KeyboardPane() {
           ))}
         </Group>
       ))}
-      <Group footer="These are fixed. They are the same list as the shortcuts dialog.">
+      {layoutRows.length > 0 && (
+        <Group title="Layouts" id="kbd-group-layouts" footer="Changed in Settings, Layouts.">
+          {layoutRows.map(([label, combo]) => (
+            <div key={label} className="sx-row compact-row">
+              <div className="sx-label">{label}</div>
+              <div className="sx-control">
+                <span className="sx-kbd-row">
+                  <Keys combo={combo} />
+                </span>
+              </div>
+            </div>
+          ))}
+        </Group>
+      )}
+      <Group footer="The others are fixed. They are the same list as the shortcuts dialog.">
         <Row id="shortcuts" label="Shortcuts dialog" help="Open the list as a dialog from anywhere.">
           <button type="button" className="sx-btn" onClick={ui.openShortcuts}>
             Show <Keys combo="?" />

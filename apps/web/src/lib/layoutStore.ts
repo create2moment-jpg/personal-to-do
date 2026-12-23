@@ -13,6 +13,7 @@ import {
   EMPTY_DOC,
   isStandardId,
   type Layout,
+  type LayoutQuick,
   type LayoutsDoc,
   layoutFromLegacy,
   legacyIsCustomised,
@@ -477,7 +478,8 @@ export function createLayoutStore(env: LayoutEnv) {
     const copy = fresh(src, uniqueName(name ?? nameWith(src.name, " (copy)"), namesIn(store.doc)));
     const doc = put(store.doc, copy);
     if (!roomFor(doc)) return null;
-    commit(doc);
+    const page = store.doc.quick?.[id]?.page;
+    commit(page ? { ...doc, quick: { ...doc.quick, [copy.id]: { page } } } : doc);
     return copy.id;
   }
 
@@ -522,6 +524,13 @@ export function createLayoutStore(env: LayoutEnv) {
   function setWorkspaceDefault(id: string) {
     pull();
     if (exists(store.doc, id)) commit({ ...store.doc, defaultId: id });
+  }
+
+  /** A layout's shortcut ("" removes it) or the page it opens ("" = none). Works for standard layouts too. */
+  function setQuick(id: string, change: LayoutQuick) {
+    pull();
+    if (!exists(store.doc, id)) return;
+    commit({ ...store.doc, quick: { ...store.doc.quick, [id]: { ...store.doc.quick?.[id], ...change } } });
   }
 
   function setSizeRule(size: SizeClass, id: string | null) {
@@ -936,7 +945,7 @@ export function createLayoutStore(env: LayoutEnv) {
       return () => listeners.delete(l);
     },
     useWorkspaceDefaultHere: () => setDevice({ deviceActive: null }),
-    activate, updateActive, duplicateLayout, renameLayout, deleteLayout, setWorkspaceDefault, setSizeRule, createFrom, layoutFileText, parseLayoutFile, importLayout,
+    activate, updateActive, duplicateLayout, renameLayout, deleteLayout, setWorkspaceDefault, setSizeRule, setQuick, createFrom, layoutFileText, parseLayoutFile, importLayout,
     sync, adoptServerLayouts, startFresh, unreadableText,
     startEdit, editDraft, undoDraft, redoDraft, resetDraft, cancelEdit, saveDraft, leftoverDraft, resumeLeftoverDraft, discardLeftoverDraft, offerLeftoverDraft,
     onStorage, onResize, onLeave, onReturn, start, stop,
@@ -959,6 +968,8 @@ export const {
   deleteLayout,
   setWorkspaceDefault,
   setSizeRule,
+  /** A layout's shortcut or the page it opens. */
+  setQuick,
   createFrom,
   layoutFileText,
   parseLayoutFile,

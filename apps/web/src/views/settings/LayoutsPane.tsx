@@ -1,14 +1,17 @@
-import { Check, Copy, Download, FilePlus2, MoreHorizontal, Pencil, Star, TextCursorInput, Trash2, Upload } from "lucide-react";
+import { Check, Copy, Download, FilePlus2, MoreHorizontal, Pencil, Star, TextCursorInput, Trash2, Upload, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { Group, Row, Select } from "../../components/settings/controls";
+import { Keys } from "../../components/primitives";
 import { CATALOG } from "../../lib/layoutCatalog";
-import { beginLayoutEdit } from "../../lib/layoutEdit";
+import { beginLayoutEdit, switchToLayout } from "../../lib/layoutEdit";
+import { comboLabel, comboOf, shortcutProblem, shortcutsOf } from "../../lib/layoutKeys";
+import { ALL_NAV } from "../../lib/nav";
+import { IS_APPLE } from "../../lib/platform";
 import { compact, drawn, isStandardId, type Layout, STANDARD_IDS } from "../../lib/layoutModel";
 import { STANDARD_BLURB } from "../../lib/layoutStandard";
 import {
-  activate,
   syncText,
   allLayouts,
   createFrom,
@@ -19,6 +22,7 @@ import {
   parseLayoutFile,
   renameLayout,
   SIZE_CLASSES,
+  setQuick,
   setSizeRule,
   setWorkspaceDefault,
   startFresh,
@@ -112,6 +116,71 @@ function MenuItem({ icon, danger, hint, onPick, children }: { icon: ReactNode; d
   );
 }
 
+/** The layout's shortcut (press the button, then the keys) and the page it opens. */
+function Quick({ layout }: { layout: Layout }) {
+  const st = useLayoutStore();
+  const [asking, setAsking] = useState(false);
+  const [problem, setProblem] = useState("");
+  const layouts = allLayouts(st.doc);
+  const combo = shortcutsOf(layouts, st.doc.quick).get(layout.id);
+  const stop = () => (setAsking(false), setProblem(""));
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!asking || e.key === "Tab") return;
+    e.preventDefault();
+    e.stopPropagation(); // not a shortcut to run while it is being chosen
+    if (e.key === "Escape") return stop();
+    if (e.key === "Backspace" || e.key === "Delete") {
+      setQuick(layout.id, { key: "" });
+      return stop();
+    }
+    const next = comboOf(e.nativeEvent);
+    if (!next) return;
+    const why = shortcutProblem(next, layout.id, layouts, st.doc.quick, IS_APPLE);
+    if (why) return setProblem(why);
+    setQuick(layout.id, { key: next });
+    stop();
+  };
+  const pages = ALL_NAV.filter((n) => !n.phase && n.id !== "settings");
+  return (
+    <div className="lay-quick">
+      <span className="lay-quick-line">
+        <span className="faint">Shortcut</span>
+        <button
+          type="button"
+          className={cx("lay-key", asking && "asking")}
+          aria-label={asking ? `Press the new shortcut for ${layout.name}. Escape leaves it, Backspace removes it.` : `Change the shortcut of ${layout.name}${combo ? ` (${comboLabel(combo, IS_APPLE)})` : ""}`}
+          onClick={() => setAsking(true)}
+          onBlur={stop}
+          onKeyDown={onKeyDown}
+        >
+          {asking ? "Press the keys…" : combo ? <Keys combo={comboLabel(combo, IS_APPLE)} /> : "None"}
+        </button>
+        {combo && !asking && (
+          <button type="button" className="lay-key-x" aria-label={`Remove the shortcut of ${layout.name}`} title="Remove the shortcut" onClick={() => setQuick(layout.id, { key: "" })}>
+            <X />
+          </button>
+        )}
+      </span>
+      <label className="lay-quick-line">
+        <span className="faint">Opens</span>
+        <select className="input" aria-label={`Page opened with ${layout.name}`} value={st.doc.quick?.[layout.id]?.page ?? ""} onChange={(e) => setQuick(layout.id, { page: e.target.value })}>
+          <option value="">the page you are on</option>
+          {pages.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {problem && (
+        <p className="lay-key-problem" role="alert">
+          {problem}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Card({ layout, active, isDefault, onDelete }: { layout: Layout; active: boolean; isDefault: boolean; onDelete: () => void }) {
   const own = !isStandardId(layout.id);
   const [renaming, setRenaming] = useState(false);
@@ -152,9 +221,10 @@ function Card({ layout, active, isDefault, onDelete }: { layout: Layout; active:
         )}
         <p className="lay-sub">{sub}</p>
       </div>
+      <Quick layout={layout} />
       <div className="lay-actions" role="group" aria-label={`${layout.name} actions`}>
         {!active && (
-          <button type="button" className="sx-btn" onClick={() => activate(layout.id)}>
+          <button type="button" className="sx-btn" onClick={() => switchToLayout(layout.id)}>
             Use
           </button>
         )}

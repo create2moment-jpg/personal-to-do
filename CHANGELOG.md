@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: shortcuts for layouts
+
+- Every layout can have a shortcut; the first nine have **Alt+Shift+1** to **9**. Change or remove it in Settings → Layouts; a
+  combination that the app, the browser, the desktop or another layout uses is said at once. They work while typing, and nothing
+  typed is lost. Ctrl+K and the shortcut help show them.
+- A layout can open a page when you choose it (for example Boards).
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

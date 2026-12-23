@@ -51,6 +51,7 @@ import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
 import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
+import { layoutForPress, switchToLayout } from "./lib/layoutEdit";
 import { SeasonDecor } from "./components/SeasonDecor";
 import { ChecklistsDialog } from "./components/Checklists";
 import { MoreMenu } from "./components/MoreMenu";
@@ -218,6 +219,13 @@ export function App() {
           if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
           else scratchPanel.toggle();
         }
+        return;
+      }
+      // a layout's own shortcut: also while typing (it needs two modifiers), not over a dialog or while editing a layout
+      const layout = layoutForPress(e);
+      if (layout) {
+        e.preventDefault();
+        if (!e.repeat && !isEditing() && !document.querySelector('[role="dialog"], .board-shell.presenting')) switchToLayout(layout);
         return;
       }
       // while presenting, the plain keys are the show's (G is its grid: "G then S" must not leave for another screen)

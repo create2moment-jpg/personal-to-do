@@ -209,6 +209,7 @@ with a reason).
 | B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | idea, priority 2 — found in the review of the locked pictures | Data |
 | B-147 | Boards: a text that arrived as the page closed, its answer lost, is written again at the next start when another device put exactly the old text back meanwhile (any other text there is kept, yours becomes a copy). The item's revision cannot tell: locking the board moves it too. A key per save, as inline fields have, would | 2026-12-23 | open | Boards |
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
+| B-150 | A shortcut to open custom views of the tool (custom layouts) | 2026-12-23 | done — `lib/layoutKeys.ts`; the list in Settings → Layouts, Ctrl+K and the help show them; a layout can open a page | Layouts |
 
 ## Next up (proposed order, updated 2026-12-22)
 
