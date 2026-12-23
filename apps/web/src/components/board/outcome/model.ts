@@ -1,5 +1,6 @@
 import type { TaskItemIn, ToNoteIn, ToTasksIn } from "../../../lib/api.gen";
 import { type BoardItem, type CardRef, inside, itemText } from "../../../lib/board";
+import { plainWords } from "../../../lib/boardFormat";
 import { formatMinutes, parseDuration } from "../../../lib/util";
 
 /** What "Turn into…" shows before anything is saved (B-059). */
@@ -38,7 +39,7 @@ const TASKABLE = ["sticky", "text", "shape"];
 const MAX_TITLE = 200;
 const line = (s: string) => Array.from(s.replace(/\s+/g, " ").trim()).slice(0, MAX_TITLE).join("");
 /** The first line with words: the title a task starts with. */
-export const firstLine = (text: string) => line(text.split("\n").find((l) => l.trim()) ?? "");
+export const firstLine = (text: string) => line(plainWords(text).split("\n").find((l) => l.trim()) ?? "");
 
 /** Rows top to bottom, then left to right; stickies of about the same height are one row. */
 export function inReadingOrder(items: BoardItem[]): BoardItem[] {

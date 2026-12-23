@@ -30,7 +30,7 @@ typecheck:
 	cd apps/web && npm run typecheck
 
 test:
-	$(BIN)/pytest
+	$(BIN)/python scripts/run_tests.py
 	cd apps/web && npm test
 
 check: lint typecheck test   ## everything CI runs

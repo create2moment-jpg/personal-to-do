@@ -6,6 +6,7 @@ import { type Guides, type Handle, resizeBox, snapMove } from "../../lib/boardGu
 import { withGroups } from "../../lib/boardGroups";
 import { geometryStep } from "../../lib/boardHistory";
 import { movePinch, type Pinch, startPinch, wheelZoom, zoomAround } from "../../lib/boardZoom";
+import { openLink } from "./FormattedText";
 import type { WithEditing } from "./useBoardEditing";
 
 /** Is the wheel over something on the canvas that scrolls its own content? */
@@ -37,6 +38,8 @@ export function useBoardGestures(board: WithEditing) {
   const pinch = useRef<Pinch | null>(null);
   /** What a tap does here (a dot, a new item): done when the finger is lifted, because a second finger may still make it a pinch. */
   const tap = useRef<(() => void) | null>(null);
+  /** The link that was pressed: it opens when the pointer is lifted without having moved anything. */
+  const pressed = useRef<string | null>(null);
   const fingers = () => {
     const r = stage.current!.getBoundingClientRect();
     const [a, b] = [...touches.current.values()].map((p) => ({ x: p.x - r.left, y: p.y - r.top }));
@@ -91,6 +94,7 @@ export function useBoardGestures(board: WithEditing) {
   };
   // ---- pointer handling
   const onPointerDown = (e: React.PointerEvent) => {
+    pressed.current = null;
     if (touchDown(e)) return;
     if (editing) return;
     liveView.finish(); // a zoom that is still gliding: what is under the pointer now is what counts
@@ -141,6 +145,7 @@ export function useBoardGestures(board: WithEditing) {
         setDrag({ mode: "link", from: targetAt(e, null) ?? id, start: w, now: w, over: null });
         return;
       }
+      if (e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) pressed.current = target.closest("a[data-link]")?.getAttribute("href") ?? null;
       let next = sel;
       if (e.shiftKey) {
         next = new Set(sel);
@@ -233,6 +238,7 @@ export function useBoardGestures(board: WithEditing) {
     setDrag(null);
     setGuides(null);
     if (!d) return;
+    if (d.mode === "move" && !d.moved && pressed.current) openLink(pressed.current);
     if (d.mode === "move" && d.copies) {
       // the drop adds the copies where they are now: one step, with a kanban column making room
       const all = itemsRef.current;

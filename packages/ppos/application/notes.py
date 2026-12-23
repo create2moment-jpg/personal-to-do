@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from typing import Any, Protocol
@@ -16,6 +16,7 @@ from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.boards import MAX_IMAGE, image_ext
 from ppos.domain.note_homes import NoteHome, Placement, placement
+from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
@@ -43,6 +44,12 @@ class NoteFiles(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
+
+
+# labels of versions whose text the app wrote; what is typed next never goes into one of them
+PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
+_WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
+_KEPT_AS_WRITTEN = {"created", PREPARED, REFRESHED, ADDED}
 
 
 class NoteService:
@@ -179,14 +186,21 @@ class NoteService:
             return [{"tag": t, "count": n} for t, n in uow.notes.tag_counts()]
 
     def create(
-        self, title: str = "", body: str = "", *, locked: bool = False, **fields: Any
+        self,
+        title: str = "",
+        body: str = "",
+        *,
+        locked: bool = False,
+        reason: str = "created",
+        **fields: Any,
     ) -> Note:
         """``locked``: the note is encrypted from the start (a copy of a locked note), so its text
-        never reaches the database, history, search index or link index unsealed."""
+        never reaches the database, history, search index or link index unsealed. ``reason``:
+        ``PREPARED`` for a text the app wrote and may write again."""
         if locked:
             self._lock_service().key()  # must be set up and open, before anything is written
         with self._uow() as uow:
-            note = self.create_in(uow, title, body, locked=locked, **fields)
+            note = self.create_in(uow, title, body, locked=locked, reason=reason, **fields)
             uow.commit()
             return note
 
@@ -199,6 +213,7 @@ class NoteService:
         note_id: str | None = None,
         private: bool = False,
         locked: bool = False,
+        reason: str = "created",
         **fields: Any,
     ) -> Note:
         """``create`` as one step of a larger transaction: the caller commits. ``private``: the
@@ -225,11 +240,11 @@ class NoteService:
         )
         if locked:
             uow.notes.add(replace(note, body=""))  # the row never holds the plain text
-            self._save_locked(uow, note, now, "created")
+            self._save_locked(uow, note, now, reason)
             note.locked = True
         else:
             uow.notes.add(note)
-            uow.notes.add_version(_snapshot(note, now, "created"))
+            uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
         details = {} if private else {"title": note.title}
         uow.audit.record("note", note.id, "create", details=details)
@@ -332,12 +347,14 @@ class NoteService:
                     uow.commit()
                 return note
             starts_new = force_snapshot or note.needs_snapshot(now, self._interval)
-            if content_changed and not starts_new and not note.locked:
-                # the text a note was created with is a version of its own: an edit within the
-                # editing window must not overwrite it
+            if content_changed and not starts_new:
+                # the text a note was created with, or that the app wrote, is a version of its own:
+                # an edit within the editing window must not overwrite it
                 held = uow.notes.get_version(note.id, note.version)
                 starts_new = (
-                    held is not None and held.reason == "created" and bool(held.body.strip())
+                    held is not None
+                    and held.reason in _KEPT_AS_WRITTEN
+                    and bool(self._version_body(note, held).body.strip())
                 )
             if content_changed and starts_new:
                 note.version += 1
@@ -383,6 +400,32 @@ class NoteService:
             )
             uow.commit()
             return note
+
+    def bring_up_to_date(self, note: Note, fresh: Fresh, nothing: Sequence[str] = ()) -> Note:
+        """A note the app wrote (``write(fresh)``) with what is new since. Text nobody touched is
+        written again; in any other text every line stays and only news is added. Without news
+        nothing is saved. The text before is always kept in History."""
+        for attempt in range(3):
+            note = self.get(note.id)
+            if note.sealed:
+                raise LockedError(f"the note “{note.title}” is locked: unlock it first")
+            held = [v for v in self.versions(note.id) if v.reason in _KEPT_AS_WRITTEN]
+            untouched = any(v.body == note.body for v in held if v.reason in _WHOLLY_THE_APPS)
+            if untouched:
+                body, reason = write(fresh), REFRESHED
+            else:
+                body = add_news(note.body, fresh, [v.body for v in held], nothing)
+                reason = ADDED
+            if body == note.body:
+                return note
+            try:
+                return self.update(
+                    note.id, {"body": body}, force_snapshot=True, base_rev=note.rev, reason=reason
+                )
+            except ConflictError:  # typed in between: look at the newer text
+                if attempt == 2:
+                    raise
+        return note
 
     def rewrite_in(self, uow: UnitOfWork, note: Note, body: str, reason: str) -> int:
         """A new text as one step of a larger transaction (the caller commits; ``note`` is open).

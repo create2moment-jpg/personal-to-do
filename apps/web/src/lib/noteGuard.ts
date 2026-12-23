@@ -1,5 +1,6 @@
 import { Editor } from "@tiptap/core";
 import { encodeRaw, END_LINE, RAW_PREFIX, START_LINE } from "../components/noteRawMarkdown";
+import { joinBlanks, keepTags } from "./noteFormats";
 import { noteExtensions } from "./noteMarkdown";
 
 /**
@@ -113,7 +114,7 @@ export function canon(src: string): string {
   const table = canonTable(s.split("\n"));
   if (table) return table.join("\n");
   s = canonQuote(canonList(s.split("\n"))).join("\n");
-  if (!/```|~~~|^(?: {4}|\t)/m.test(s)) s = s.replace(/(?<=\S)[ \t]{2,}(?=\S)/g, " "); // runs of blanks inside text read as one
+  if (!/```|~~~|^(?: {4}|\t)/m.test(s)) s = joinBlanks(s.replace(/(?<=\S)[ \t]{2,}(?=\S)/g, " ")); // runs of blanks inside text read as one
   s = s
     .replace(/(<br\s*\/?>)[ \t]+/g, "$1") // the space after a break tag is not kept
     .replace(/\*\*_(?=\S)([^_\n]+?)_\*\*|\*__(?=\S)([^_\n]+?)__\*|_\*\*(?=\S)([^*\n]+?)\*\*_|__\*(?=\S)([^*\n]+?)\*__/g, (_m, a, b, c, d) => `***${a ?? b ?? c ?? d}***`) // bold and italic together
@@ -166,18 +167,24 @@ export function guardMarkdown(text: string): string {
   if (!src.trim()) return text;
   const e = guardEditor();
   const exact = roundTrip(e, src) === src.replace(/\s+$/, "");
-  const lines = src.split("\n");
+  const source = src.split("\n");
+  const lines = [...source];
   const blocks = parts(e, src);
+  let kept = false;
   const swaps: { from: number; to: number; raw: string }[] = [];
   let prev = "";
   if (!exact)
     for (const [i, b] of blocks.entries()) {
-      const chunk = lines.slice(b.from, b.to).join("\n").replace(/\s+$/, "");
-      if (chunk.trim() && !holds(e, chunk, b.kind, prev)) {
+      const chunk = source.slice(b.from, b.to).join("\n").replace(/\s+$/, "");
+      const asTags = keepTags(chunk); // underline or a colour written in another order than ours: its tags stay tags, the block stays text
+      if (chunk.trim() && asTags !== chunk && !holds(e, chunk, b.kind, prev) && canon(roundTrip(e, asTags)) === canon(chunk)) {
+        lines.splice(b.from, b.to - b.from, ...keepTags(source.slice(b.from, b.to).join("\n")).split("\n"));
+        kept = true;
+      } else if (chunk.trim() && !holds(e, chunk, b.kind, prev)) {
         // a list right above it with no blank line between (`- a`, `+ b`) is kept with it: a blank line would come between them
         const above = blocks[i - 1];
         if (above?.to === b.from && LIST_BLOCK.test(above.kind) && LIST_BLOCK.test(b.kind) && lines[b.from - 1]!.trim() && swaps[swaps.length - 1]?.to !== above.to)
-          swaps.push({ from: above.from, to: above.to, raw: lines.slice(above.from, above.to).join("\n") });
+          swaps.push({ from: above.from, to: above.to, raw: source.slice(above.from, above.to).join("\n") });
         swaps.push({ from: b.from, to: b.to, raw: chunk });
       }
       prev = b.kind;
@@ -187,12 +194,12 @@ export function guardMarkdown(text: string): string {
   const needsEnd = !!end && (end.kind === "html_block" || swaps.some((s) => s.to === end.to));
   const start = blocks[0];
   const needsStart = !!start && (start.kind === "html_block" || swaps.some((s) => s.from === start.from));
-  if (!swaps.length && !needsEnd && !needsStart) return text;
+  if (!swaps.length && !needsEnd && !needsStart) return kept ? lines.join("\n") : text;
   // blocks with no blank line between them (`- a`, `+ b`, `* c`) stay one raw block, so the gap between them is kept too
   const merged: typeof swaps = [];
   for (const s of swaps) {
     const prev = merged[merged.length - 1];
-    if (prev && prev.to === s.from) Object.assign(prev, { to: s.to, raw: lines.slice(prev.from, s.to).join("\n").replace(/\s+$/, "") });
+    if (prev && prev.to === s.from) Object.assign(prev, { to: s.to, raw: source.slice(prev.from, s.to).join("\n").replace(/\s+$/, "") });
     else merged.push({ ...s });
   }
   const out = [...lines];

@@ -2,12 +2,21 @@ import { defineConfig, devices } from "@playwright/test";
 
 // End-to-end tests run against a synthetic demo workspace (scripts/e2e-server.sh).
 // Build the UI first: `npm run build`.
-const port = process.env.PPOS_E2E_PORT ?? "8799";
+//
+// Every worker has its own app, its own data and its own fake model, so spec files that run at the same time cannot see
+// each other's work. Inside one worker the files run one after the other against one app, as they always did.
+// PPOS_E2E_WORKERS=1 is the old way. The second worker's ports are 1000 higher.
+const workers = Number(process.env.PPOS_E2E_WORKERS ?? 2);
+const basePort = Number(process.env.PPOS_E2E_PORT ?? 8799);
+const baseLlmPort = Number(process.env.PPOS_E2E_LLM_PORT ?? 11999);
+const shift = (worker: number) => worker * 1000;
+// Playwright reads this file again in every worker and tells it there which one it is.
+const port = basePort + shift(Number(process.env.TEST_PARALLEL_INDEX ?? 0));
 
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: false,
-  workers: 1,
+  workers,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? "github" : "list",
   use: {
@@ -19,10 +28,12 @@ export default defineConfig({
     trace: "off",
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1600, height: 1000 } } }],
-  webServer: {
+  webServer: Array.from({ length: workers }, (_, worker) => ({
     command: "bash ../../scripts/e2e-server.sh",
-    url: `http://127.0.0.1:${port}/healthz`,
+    url: `http://127.0.0.1:${basePort + shift(worker)}/healthz`,
+    env: { PPOS_E2E_PORT: String(basePort + shift(worker)), PPOS_E2E_LLM_PORT: String(baseLlmPort + shift(worker)) },
     reuseExistingServer: false,
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 }, // lets the script remove its data folder
     timeout: 60_000,
-  },
+  })),
 });

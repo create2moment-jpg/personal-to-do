@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { nextWeeks } from "./weeks";
 
 test.setTimeout(90_000); // most tests walk weeks ahead, one click at a time
 
@@ -33,11 +34,7 @@ async function weekAhead(page: Page, weeks: number): Promise<string> {
   const monday = addDaysIso(mondayOf(await workspaceToday(page)), weeks * 7);
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
-  const next = page.getByRole("button", { name: "Next week", exact: true });
-  for (let i = 0; i < weeks; i++) {
-    await next.click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
   await expect(page.getByRole("region", { name: dayLabel(monday) })).toBeVisible();
   return monday;
 }
@@ -45,10 +42,7 @@ async function weekAhead(page: Page, weeks: number): Promise<string> {
 async function reloadAt(page: Page, weeks: number) {
   await page.reload();
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < weeks; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
 }
 async function makeTask(page: Page, title: string, extra: Record<string, unknown> = {}) {
   const r = await page.request.post("/api/tasks", { data: { title, ...extra } });

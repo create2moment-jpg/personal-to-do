@@ -6,6 +6,53 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: one command for everything
+
+- **`commands/refresh.sh`** (or `ppos refresh`) repairs the `ppos` shell command, gets the latest version, stops the running app, builds
+  and starts it again, on port 9876 or the one you chose. Another program on the port is left alone. `install-shell.sh --port N` keeps the port.
+
+### Fixed: a prepared 1:1 note could lose your own text
+
+- **Prepare a 1:1** again on the same day, and the evidence pack written again, only **add what is new**. Every line you typed, ticked
+  or moved stays where it is, also when a heading was formatted, renamed, deleted or is there twice. A line you took out does not come back.
+- When nothing is new, nothing is saved. The text before is always in History.
+- "Plan my week" no longer replaces weekly objectives you typed after the plan was made.
+
+### Fixed: one pad became two when the page was closed during a save
+
+- **Scratchpad:** when a page was closed while the first part of a text was being saved, the next page showed two pads: the first part,
+  and the whole text as "(other window)". No text was lost. Now the pad goes on as one, with all of the text.
+
+### Added: formatted text on boards (B-058)
+
+- Stickies, shapes and text items can have **bold, italic, underlined and struck out** words, bulleted and numbered lists, boxes to tick
+  and links; and as a whole a **font** (sans, serif, mono, handwriting), a **size** (S to XL), a **text colour** and a place (left,
+  centre, right; top, middle, bottom). Only fonts of the app or of your system are used, nothing is loaded.
+- **Aa** in the toolbar opens all of it. While you edit, a small bar has the buttons for the selected words, and the text looks as it will:
+  the marks show, dimmed, only around the words the caret is in. Keys: **Ctrl/Cmd+B, I, U, K** (link), **Shift+S**, **Shift+7, 8, 9** (numbers,
+  bullets, boxes); Enter goes on with a list, Tab and Shift+Tab move a point in and out; Alt+F10 goes to the buttons.
+- The text itself stays plain and readable (`**bold**`, `- a point`, `1. a step`, `- [ ] to do`), and opening a board changes nothing in it;
+  text on older boards that is written this way is now shown formatted. A tick changes one character and can be undone.
+- **Links** open on a click in a new tab, only `http`, `https` and `mailto`; dragging by a link moves the item. Double-click beside a
+  link, or Enter, edits the text.
+- Exports and note pictures show the same. A note made from a board keeps the format; tasks, labels and titles
+  get the plain words (a link keeps its address).
+- On a phone the zoom bar stands above the board tools and no longer covers them.
+- Fixed: text you typed into an item that was deleted elsewhere was sometimes not offered again after a locked board was unlocked with
+  the button on its page. It was still kept, but Restore and Discard did not show.
+
+### Added: full formatting in notes (B-102)
+
+- **One toolbar above the note** with everything: headings, font, text size, bold, italic, underline, strikethrough, text colour,
+  highlight, alignment (left, centre, right, justified), lists, quote, code and **Clear formatting**. On a phone it scrolls sideways.
+- **The toolbar on selected text** has underline and strikethrough too, and **Aa** for font, size, colour and alignment. The / menu
+  knows them as well: type `/centre`, `/red` or `/large`.
+- **Keys:** Ctrl/Cmd+U underline, Ctrl/Cmd+Shift+X strikethrough, Ctrl/Cmd+Shift+L left, Ctrl/Cmd+Shift+E centre, Ctrl/Cmd+`\` clears.
+- **Your notes stay Markdown files.** What Markdown has no sign for is written with a few fixed HTML tags that Obsidian shows as well;
+  a note without such formatting is written exactly as before, and any other HTML in a note stays as it was. In a table the whole
+  column is aligned, because that is what Markdown can hold.
+- Text pasted from Word or the web keeps only formatting from this list. Search, previews and the AI see the words, not the tags.
+
 ### Added: groups on boards (B-057)
 
 - **Fields keep what you type when a save fails.** Task text, objectives, reviews, sprint goal and notes, board and document titles and skill category are kept in this browser and sent again, also after a reload; a newer text from another window is not overwritten without asking.

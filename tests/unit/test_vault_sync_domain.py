@@ -74,7 +74,7 @@ def test_what_a_person_made_up_needs_a_separate_yes(own: str) -> None:
 @pytest.mark.parametrize(
     "weak",
     [
-        random_words(5).value,  # all from the list, but too few
+        pytest.param(random_words(5).value, id="five-random-words"),  # from the list, but too few
         "maple-maple-maple-maple-maple-orbit",
         "my dog likes cheese",  # enough for section 4
         "Password2024Password2024!!",

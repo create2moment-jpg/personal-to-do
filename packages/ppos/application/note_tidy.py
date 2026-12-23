@@ -14,6 +14,7 @@ from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_homes import AreaTree, NoteHome, Placement
 from ppos.domain.note_tidy import Place, Suggestion, Tidier, TidyNote, read_answer
 from ppos.domain.notes import Note
+from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.errors import NotFoundError, ValidationError
 
@@ -61,7 +62,7 @@ class NoteTidyService:
             TidyItem(
                 n.id,
                 n.title,
-                "" if n.locked else " ".join(n.body.split())[:SNIPPET],
+                "" if n.locked else " ".join(words_only(n.body).split())[:SNIPPET],
                 n.locked,
                 list(n.tags),
                 _for(tidier, n),
@@ -86,7 +87,7 @@ class NoteTidyService:
             {
                 "places": "\n".join(f"{i}. {p.label}" for i, p in enumerate(places, 1)) or "(none)",
                 "tags": ", ".join(t for t, _ in tidier.tags.most_common(60)) or "(none)",
-                "note": f"{note.title}\n\n{note.body[:3000]}",
+                "note": f"{note.title}\n\n{words_only(note.body)[:3000]}",
             }
         )
         place, tags = read_answer(answer, places)
@@ -137,7 +138,7 @@ def _read(uow: UnitOfWork) -> tuple[list[Note], Tidier]:
         TidyNote(
             n.id,
             n.title,
-            "" if n.locked else n.body,
+            "" if n.locked else words_only(n.body),
             tuple(n.tags),
             _where(n),
             frozenset(links[n.id]),

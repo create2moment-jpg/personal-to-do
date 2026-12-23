@@ -1,6 +1,6 @@
 /** Arrows on a board: where they run, how they look, ends that are on no item, and linked copies (no React).
  *  Everything beyond `end` is optional: an arrow without it is the straight grey line it always was. */
-import { type Box, type BoardItem, center, DEFAULT_SIZE, edgePoint, isBox, MAX_COORD, newId } from "./board";
+import { type Box, type BoardItem, center, DEFAULT_SIZE, edgePoint, isBox, MAX_COORD, newId, textLook } from "./board";
 
 export type Point = { x: number; y: number };
 export type End = "from" | "to";
@@ -211,7 +211,7 @@ export function linkedCopy(items: BoardItem[], id: string, side: Side): { items:
   }
   const style: BoardItem["style"] = {};
   if (words && a.style.shape) style.shape = a.style.shape;
-  if (words && a.style.size) style.size = a.style.size;
+  if (words) Object.assign(style, textLook(a));
   const z = Math.max(0, ...items.map((i) => i.z)) + 1;
   const copy: BoardItem = { id: newId(), kind: words ? a.kind : "sticky", x, y, w, h, z, text: "", color: words ? a.color : "yellow", style, ref_type: null, ref_id: null, from_id: null, to_id: null };
   return { items: [...items, copy, newArrow(id, copy.id, z + 1)], id: copy.id };

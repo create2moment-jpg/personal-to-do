@@ -12,6 +12,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.domain.text_format import tag_ranges, words_of_start, words_only
+
 # [[ ... ]] with optionally escaped brackets; the inner part may not span lines.
 _LINK = re.compile(r"(\\?\[\\?\[)([^\[\]\n]+?)(\\?\]\\?\])")
 _FENCE = re.compile(r"^(```|~~~).*?^\1", re.MULTILINE | re.DOTALL)
@@ -168,7 +170,8 @@ def mention_finder(title: str) -> Callable[[str], list[tuple[int, int]]]:
             found = [m.span() for m in pattern.finditer(body)]
         if not found:
             return []
-        blocked = code_ranges(body) + [(lk.start, lk.end) for lk in parse_links(body)]
+        blocked = code_ranges(body) + tag_ranges(body)
+        blocked += [(lk.start, lk.end) for lk in parse_links(body)]
         return [f for f in found if not _in(blocked, f[0])] if blocked else found
 
     return find
@@ -193,7 +196,11 @@ def link_first_mention(body: str, title: str) -> str | None:
 def snippet(body: str, start: int, end: int, width: int = 70) -> str:
     """A short, single-line excerpt around a match, for backlink lists."""
     a, b = max(0, start - width), min(len(body), end + width)
-    text = " ".join(body[a:b].split())
+    first, last = a, b
+    for x, y in tag_ranges(body):  # never half a tag
+        first = y if x < a < y else first
+        last = x if x < b < y else last
+    text = " ".join(words_of_start(body[first:last]).split())
     return ("…" if a > 0 else "") + text + ("…" if b < len(body) else "")
 
 
@@ -201,7 +208,7 @@ def headings_at(body: str) -> list[tuple[int, int, str]]:
     """Markdown headings (position, level, text) outside code blocks."""
     code = code_ranges(body)
     found = [
-        (m.start(), len(m.group(1)), _unescape(m.group(2)))
+        (m.start(), len(m.group(1)), _unescape(words_only(m.group(2)).strip()))
         for m in re.finditer(r"^(#{1,6})\s+(.+?)\s*#*\s*$", body, re.MULTILINE)
         if not _in(code, m.start())
     ]
@@ -238,7 +245,7 @@ def _underlined(body: str) -> list[tuple[int, int, str]]:
             start = at
         if lines and not lines[0].startswith(("    ", "\t")):
             text = " ".join(x.strip() for x in lines)
-            out.append((start, 1 if m.group(1)[0] == "=" else 2, _unescape(text)))
+            out.append((start, 1 if m.group(1)[0] == "=" else 2, _unescape(words_only(text))))
     return out
 
 

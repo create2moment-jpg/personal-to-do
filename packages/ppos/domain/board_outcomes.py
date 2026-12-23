@@ -28,14 +28,61 @@ def inert(text: str) -> str:
     return apart.replace("![", "!\\[")
 
 
+_LINK = re.compile(r"\[([^\[\]\n]+)\]\(((?:https?://|mailto:)[^\s()]+)\)", re.IGNORECASE)
+_URL = re.compile(r"(?:https?://|mailto:)[^\s<>\"]+", re.IGNORECASE)
+_LOOKS = [
+    re.compile(r"(?<!\*)\*\*\*(?=[^\s*])([^*\n]*[^\s*])\*\*\*(?!\*)"),
+    re.compile(r"(?<!\*)\*\*(?=\S)([^\n]*?\S)\*\*(?!\*)"),
+    re.compile(r"(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])"),
+    re.compile(r"~~(?=\S)([^\n]*?\S)~~"),
+    re.compile(r"<u>(?=\S)([^\n]*?\S)</u>", re.IGNORECASE),
+]
+
+
+def plain_words(text: str) -> str:
+    """The words of an item without the marks for bold, italic, underlined and struck out. Lists,
+    ticks and the addresses of links are content: they stay readable."""
+    text = _LINK.sub(lambda m: m[1] if m[1] == m[2] else f"{m[1]} ({m[2]})", text)
+    kept: list[str] = []
+
+    def keep(m: re.Match[str]) -> str:
+        # an address may hold any of these characters; marks at its end belong to the words
+        url = m[0].rstrip("*~")
+        kept.append(url)
+        return f"\0{len(kept) - 1}\0{m[0][len(url) :]}"
+
+    text = _URL.sub(keep, text.replace("\0", ""))
+    for look in _LOOKS:
+        text = look.sub(r"\1", text)
+    return re.sub(r"\0(\d+)\0", lambda m: kept[int(m[1])], text)
+
+
+#: The beginning of a point or an open box. A ticked box says something, so it is not dropped.
+START = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+(?:\[ \](?:[ \t]+|$)|(?!\[[xX]\]))|\d{1,3}[.)][ \t]+|\[ \](?:[ \t]+|$))"
+)
+_POINT = re.compile(r"^[ \t]*[-*][ \t]+((?:\[[ xX]\][ \t]+)?)(.*)$")
+
+
 def _bullet(text: str, depth: int) -> list[str]:
+    """The words of an item as a point; bullets and checkboxes in it stay what they are, one level
+    below its first line (or on its level when the item is nothing but a list)."""
+    lines = [ln for ln in text.split("\n") if ln.strip()] or ["(empty)"]
     pad = "  " * depth
-    lines = [plain_line(ln) for ln in text.split("\n") if ln.strip()] or ["(empty)"]
-    # "  " at the end of a line keeps the line break of the sticky
-    return [
-        ("- " if n == 0 else "  ").join((pad, ln)) + ("  " if n < len(lines) - 1 else "")
-        for n, ln in enumerate(lines)
-    ]
+    below = "" if _POINT.match(lines[0]) else "  "
+    out: list[str] = []
+    in_point = False  # the line before belongs to the item's own words, which may go on
+    for ln in lines:
+        if mark := _POINT.match(ln):
+            out.append(f"{pad}{below}- {mark[1]}{plain_line(mark[2]) or '(empty)'}")
+            in_point = False
+        elif in_point:
+            out[-1] += "  "  # keeps the line break of the sticky
+            out.append(f"{pad}  {plain_line(ln)}")
+        else:
+            out.append(f"{pad}{below if out else ''}- {plain_line(ln)}")
+            in_point = True
+    return out
 
 
 def _md_table(text: str) -> list[str]:

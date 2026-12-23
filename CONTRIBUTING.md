@@ -16,6 +16,13 @@ make check          # ruff, mypy --strict, pytest, tsc, vitest, repo safety guar
 make e2e            # Playwright against a throwaway demo workspace (build the UI first)
 ```
 
+The tests run side by side. `python scripts/run_tests.py` starts pytest in several processes (`-n 3`
+for three; anything else goes to pytest) and fails if a test was left out or ran twice; plain `pytest`
+still runs everything in one. Playwright starts two apps, one for each worker, the second on ports 1000
+higher; `PPOS_E2E_WORKERS=1` runs one after the other. In pytest, password keys are cheap and a new
+database is copied from a finished one, except where that is what a test proves: a new test file about
+the strength of keys belongs in `REAL_KEY_COST` in `tests/conftest.py`.
+
 Python is formatted with `ruff format`; web code is not auto-formatted (long lines are normal).
 
 ## Conventions

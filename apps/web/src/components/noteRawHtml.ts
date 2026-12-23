@@ -1,5 +1,6 @@
 import { Node } from "@tiptap/core";
 import DOMPurify from "dompurify";
+import { keptTag } from "../lib/noteFormats";
 import { convertRaw, rawBlockHtml, rawView, selectBlock } from "./noteRawMarkdown";
 
 /**
@@ -41,7 +42,7 @@ export function setupRawHtml(md: MarkdownIt): void {
   md.renderer.rules.html_inline = (tokens, idx) => {
     const raw = tokens[idx]!.content ?? "";
     if (TASK_BOX.test(raw)) return raw; // the checkbox of a `- [ ]` item: tiptap-markdown reads it back
-    return BR.test(raw) ? `<br data-hb="html:${attr(raw)}">` : `<span data-raw-html-inline="${attr(raw)}"></span>`;
+    return BR.test(raw) ? `<br data-hb="html:${attr(raw)}">` : `<span data-raw-html-inline="${attr(keptTag(raw))}"></span>`;
   };
 }
 

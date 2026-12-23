@@ -22,6 +22,11 @@ import { padLabel } from "./scratchClean";
 
 export type PadState = "open" | "archived" | "deleted";
 
+interface Sent {
+  body: string;
+  title: string;
+}
+
 export interface LocalPad {
   id: string;
   title: string;
@@ -43,9 +48,9 @@ export interface LocalPad {
   /** The server's restore count when this copy was last in step with it (-1 = not known). */
   epoch: number;
   /** The texts of the last requests whose answer never arrived: if the server holds exactly one, that save worked. */
-  sent?: { body: string; title: string }[];
-  /** The request now travelling (not stored). */
-  attempt?: { body: string; title: string };
+  sent?: Sent[];
+  /** The request now travelling (stored as one of `sent`). */
+  attempt?: Sent;
   /** A refusal that retrying cannot fix (too large ...), shown until the next edit. */
   error?: string;
   /** When this window last changed the pad (not stored): an older answer from the server must not judge it. */
@@ -163,6 +168,8 @@ const COPY_TAG = " (other window)";
 /** The same text and title. The title of a copy made for another window is only a label, so it does not count. */
 const sameText = (a: { body: string; title: string }, b: { body: string; title: string }) =>
   a.body === b.body && (a.title === b.title || a.title.endsWith(COPY_TAG) || b.title.endsWith(COPY_TAG));
+/** The last few texts sent without an answer, `t` as the newest. */
+const withSent = (sent: Sent[] | undefined, t: Sent): Sent[] => [...(sent ?? []).filter((x) => x.body !== t.body || x.title !== t.title), t].slice(-4);
 const isBlank = (p: LocalPad) => p.body === "" && p.title === "";
 const textDirty = (p: LocalPad) => p.body !== p.baseBody || p.title !== p.baseTitle;
 /** Text the server does not hold yet (a new pad counts when it has any). */
@@ -329,7 +336,10 @@ export class ScratchStore {
     if (this.dead) return;
     this.lazy.delete(p.id);
     // the saved copy is only stored a second time while there are unsaved changes (it can be 1 MB)
-    const rec = { ...p, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined, key: undefined, ver: undefined, prevVer: undefined };
+    // what is on its way counts as sent: if this page closes before the answer, the next one knows its own text on the server
+    const onWay = p.attempt && (p.attempt.body !== p.body || p.attempt.title !== p.title) ? p.attempt : undefined;
+    const sent = onWay ? withSent(p.sent, onWay) : p.sent;
+    const rec = { ...p, sent, baseBody: p.baseBody === p.body ? null : p.baseBody, fails: undefined, retryAt: undefined, attempt: undefined, chg: undefined, edited: undefined, key: undefined, ver: undefined, prevVer: undefined };
     const key = this.key(p.id);
     let ok = this.write(key, JSON.stringify(rec));
     if (!ok) {
@@ -917,9 +927,7 @@ export class ScratchStore {
   }
 
   private maybeSent(p: LocalPad, t: { body: string; title: string }) {
-    const all = (p.sent ?? []).filter((x) => x.body !== t.body || x.title !== t.title);
-    all.push(t);
-    p.sent = all.slice(-4);
+    p.sent = withSent(p.sent, t);
   }
 
   private sentMatch(p: LocalPad, s: ServerPad): { body: string; title: string } | undefined {

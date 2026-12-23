@@ -28,6 +28,7 @@ from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
 from ppos.domain.board_outcomes import (
+    START,
     comment_targets,
     free_corner,
     grid,
@@ -36,11 +37,13 @@ from ppos.domain.board_outcomes import (
     layout_mindmap,
     parse_outline,
     plain_line,
+    plain_words,
 )
 from ppos.domain.boards import MADE_NOTE, MAX_ITEMS, MAX_TEXT, Board, BoardItem, inside
 from ppos.domain.notes import Note
 from ppos.domain.projects import Project
 from ppos.domain.tasks import Task, TaskKind
+from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -330,15 +333,15 @@ class BoardOutcomeService:
             tasks: list[Task] = []
             changed: list[tuple[BoardItem, BoardItem]] = []
             for choice, item in zip(choices, chosen, strict=True):
-                words = item.text.strip()
-                title = " ".join((choice.title or words).split())[:200]
+                words = plain_words(item.text).strip()
+                title = " ".join((choice.title or START.sub("", words, count=1)).split())[:200]
                 task = self._tasks.create_in(
                     uow,
                     title,
                     task_id=made_id(item.id),
                     private=board.locked,
                     # the sticky's own words stay with the task when the title is not all of them
-                    description=words if words != title else "",
+                    description="" if START.sub("", words, count=1) == title else words,
                     scheduled_date=choice.day,
                     estimate_minutes=choice.minutes,
                     project_id=pid,
@@ -554,7 +557,7 @@ class BoardOutcomeService:
                     "this note is locked and the board is not. "
                     "Confirm that its text may be copied (allow_locked)"
                 )
-            outline = parse_outline(note.title, note.body, levels)
+            outline = parse_outline(note.title, words_only(note.body), levels)
             if not outline.root.children:
                 raise ValidationError("this note has no headings or lists to make a mind map from")
             if outline.count > MAX_NODES:

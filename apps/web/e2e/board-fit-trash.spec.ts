@@ -33,7 +33,7 @@ test("B-051: a long sticky shrinks to fit, a huge one shows a sign, Grow to fit 
   // double-click shows every word, scrollable
   await page.locator('[data-item="huge"]').dblclick();
   const editor = page.getByLabel("Edit text");
-  await expect(editor).toHaveValue(LONG.repeat(14));
+  await expect(editor).toHaveText(LONG.repeat(14));
   expect(await editor.evaluate((el) => getComputedStyle(el).overflowY)).toBe("auto");
   await page.keyboard.press("Escape");
 
@@ -365,7 +365,12 @@ test("lock: the kept text is offered again after unlocking in the same page, and
   await editDeleted(page, request, id, "SECRET kept words");
   await request.post("/api/lock/lock");
   await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible({ timeout: 15_000 });
-  const dialog = page.getByRole("dialog", { name: "Unlock" }); // the app asks by itself
+  const dialog = page.getByRole("dialog", { name: "Unlock" });
+  // the app asks by itself only when a save meets the closed lock; otherwise the panel has the button
+  await expect(async () => {
+    if (!(await dialog.isVisible())) await page.getByRole("region", { name: "Locked board" }).getByRole("button", { name: "Unlock" }).click({ timeout: 1000 });
+    await expect(dialog).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 15_000 });
   await dialog.getByLabel(/^Password/).fill(PASSWORD);
   await dialog.getByRole("button", { name: /Unlock/ }).click();
   await page.getByRole("button", { name: "Restore", exact: true }).click({ timeout: 15_000 });

@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
-import { Bold, Check, Code, Copy, FileOutput, Highlighter, Italic, Link2, ListTodo, type LucideIcon, Unlink } from "lucide-react";
+import { Check, Code, Copy, FileOutput, Link2, ListTodo, type LucideIcon, Unlink } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -9,12 +9,14 @@ import { invalidateTasks } from "../../lib/queries";
 import { MOD } from "../../lib/platform";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
+import { MORE_LABEL, tip } from "../../lib/textFormat";
 import type { BlockKeysStorage } from "./blockKeys";
 import { unitOfSelection } from "./blockModel";
 import { hiddenSpans } from "./blockNames";
-import { isHighlighted, toggleHighlight } from "./highlight";
+import { noteTool, roam, ValueList } from "./FormatBar";
 import type { TextAsk } from "./moveText";
 import { linkAddress, taskFrom } from "./selectionText";
+import { ALIGN_TOOLS, inTable, NOTE_TOOLS, VALUE_TOOLS, type ValueTool } from "./textFormats";
 
 const usable = (editor: Editor) => {
   const { selection, doc } = editor.state;
@@ -25,10 +27,13 @@ const usable = (editor: Editor) => {
 export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor; note: { id: string; title: string; locked?: boolean }; quiet: boolean; onToNote?: (ask: TextAsk) => void }) {
   const ui = useUi();
   const bar = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const [, redraw] = useState(0);
   const [open, setOpen] = useState(false);
   const [link, setLink] = useState<{ value: string; error: string | null } | null>(null);
+  const [more, setMore] = useState(false);
   const [place, setPlace] = useState<{ left: number; top: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const pressing = useRef(false); // while the mouse button is down the selection is still growing: wait until it is let go
@@ -39,7 +44,10 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
     const inside = !!bar.current?.contains(document.activeElement);
     const show = usable(editor) && (editor.isFocused || inside) && !pressing.current && !dismissed.current;
     setOpen(show);
-    if (!show) setLink(null);
+    if (!show) {
+      setLink(null);
+      setMore(false);
+    }
     redraw((n) => n + 1);
   }, [editor]);
 
@@ -114,6 +122,14 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
     const left = Math.max(8, Math.min(middle - w / 2, innerWidth - w - 8));
     setPlace((p) => (p && p.left === left && p.top === top ? p : { left, top }));
   });
+  // the panel opens to where there is more room
+  useLayoutEffect(() => {
+    if (!more || !panel.current || !place) return;
+    const h = bar.current!.offsetHeight;
+    const under = innerHeight - place.top - h;
+    setUp(under < panel.current.offsetHeight + 12 && place.top > under);
+    panel.current.style.maxHeight = `${Math.max(place.top, under) - 16}px`;
+  }, [more, place]);
   useEffect(() => {
     if (link) field.current?.focus();
   }, [link !== null]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -139,6 +155,15 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
       <Icon aria-hidden="true" />
     </button>
   );
+  const tool = (id: Parameters<typeof noteTool>[1]) => {
+    const t = noteTool(editor, id)!;
+    const { label, icon: Icon } = NOTE_TOOLS[id];
+    return (
+      <button key={id} type="button" className={cx("nb-tool", t.on && "on")} aria-label={label} aria-pressed={id === "clear" ? undefined : t.on} title={tip(NOTE_TOOLS[id])} onClick={t.run}>
+        <Icon aria-hidden="true" />
+      </button>
+    );
+  };
   const applyLink = () => {
     const href = linkAddress(link!.value);
     if (!href) return setLink({ ...link!, error: "That is not a web or mail address" });
@@ -182,16 +207,23 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
         e.stopPropagation();
         if (e.key === "Escape") {
           e.preventDefault();
+          if (more) {
+            setMore(false);
+            bar.current?.querySelector<HTMLElement>(".tf-aa")?.focus();
+            return;
+          }
           if (link) setLink(null);
           else dismissed.current = true;
           back();
           return update();
         }
-        if (link || (e.key !== "ArrowRight" && e.key !== "ArrowLeft")) return;
-        e.preventDefault();
-        const all = [...bar.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
-        const at = all.indexOf(document.activeElement as HTMLButtonElement);
-        all[(at + (e.key === "ArrowRight" ? 1 : -1) + all.length) % all.length]?.focus();
+        if (link) return;
+        const inPanel = !!panel.current?.contains(document.activeElement);
+        if (more && !inPanel && e.key === "ArrowDown") {
+          e.preventDefault();
+          return void panel.current?.querySelector<HTMLElement>("button")?.focus();
+        }
+        roam(e, inPanel ? panel.current : bar.current, inPanel ? "menu" : "bar");
       }}
     >
       {link ? (
@@ -230,20 +262,32 @@ export function SelectionBar({ editor, note, quiet, onToNote }: { editor: Editor
         <>
           {!inCode && (
             <>
-              {button("Bold", `${MOD} B`, Bold, editor.isActive("bold"), () => editor.chain().focus().toggleBold().run())}
-              {button("Italic", `${MOD} I`, Italic, editor.isActive("italic"), () => editor.chain().focus().toggleItalic().run())}
-              {button("Highlight", `${MOD} Shift H`, Highlighter, isHighlighted(editor.state), () => {
-                const tr = toggleHighlight(editor.state);
-                if (tr) editor.view.dispatch(tr);
-                back();
-              })}
+              {(["bold", "italic", "underline", "strike", "highlight"] as const).map(tool)}
               {button("Code", `${MOD} E`, Code, editor.isActive("code"), () => editor.chain().focus().toggleCode().run())}
               {button("Link", "", Link2, editor.isActive("link"), () => setLink({ value: (editor.getAttributes("link").href as string | undefined) ?? "", error: null }))}
+              <button type="button" className={cx("nb-tool tf-aa", more && "on")} aria-label={MORE_LABEL} title="Font, size, colour and alignment" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore(!more)}>
+                Aa
+              </button>
               <span className="nb-bar-sep" role="separator" aria-orientation="vertical" />
             </>
           )}
-          <button type="button" className="nb-tool wide" disabled={busy} title={note.locked ? "Not for a locked note: the task would hold its text unencrypted" : "Make a task from this text (the note stays as it is)"} onClick={() => void makeTask()}>
-            <ListTodo aria-hidden="true" /> Make a task
+          {more && !inCode && (
+            <div ref={panel} className="nb-menu tf-menu tf-panel" role="menu" aria-label={MORE_LABEL} data-up={up || undefined}>
+              {(Object.keys(VALUE_TOOLS) as ValueTool[]).map((t) => (
+                <div key={t}>
+                  <div className="nb-label" aria-hidden="true">{NOTE_TOOLS[t].label}</div>
+                  <ValueList editor={editor} tool={t} done={() => {}} />
+                </div>
+              ))}
+              <div className="tf-row">
+                {ALIGN_TOOLS.filter((a) => a !== "justify" || !inTable(editor.state)).map(tool)}
+                <span className="nb-bar-sep" role="separator" aria-orientation="vertical" />
+                {tool("clear")}
+              </div>
+            </div>
+          )}
+          <button type="button" className="nb-tool wide" aria-label="Make a task" disabled={busy} title={note.locked ? "Not for a locked note: the task would hold its text unencrypted" : "Make a task from this text (the note stays as it is)"} onClick={() => void makeTask()}>
+            <ListTodo aria-hidden="true" /> <span className="nb-words">Make a task</span>
           </button>
           {onToNote && (
             <>

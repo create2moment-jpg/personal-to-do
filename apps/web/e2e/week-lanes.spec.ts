@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { nextWeeks } from "./weeks";
 
 // The Lanes layout of the Week view: status rows x day columns, rows aligned across the days, filling the window.
 // Work happens in weeks far in the future (one test, one week) so the shared demo server's own data never changes what is counted.
@@ -13,10 +14,7 @@ async function weekAhead(page: Page, weeks: number): Promise<string> {
   const monday = addDaysIso(mondayOf(await workspaceToday(page)), weeks * 7);
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < weeks; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
   await expect(page.locator(`.wkl-dayhead[data-day="${monday}"]`)).toBeVisible();
   return monday;
 }
@@ -31,10 +29,7 @@ const card = (page: Page, id: string) => page.locator(`.wkl-grid [data-task-id="
 const reloadAt = async (page: Page, weeks: number) => {
   await page.reload();
   await page.waitForLoadState("networkidle");
-  for (let i = 0; i < weeks; i++) {
-    await page.getByRole("button", { name: "Next week", exact: true }).click();
-    await page.waitForTimeout(100);
-  }
+  await nextWeeks(page, weeks);
 };
 
 async function dragTo(page: Page, from: Locator, to: Locator) {
