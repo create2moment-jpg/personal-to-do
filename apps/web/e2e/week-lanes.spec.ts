@@ -159,7 +159,10 @@ test("a row divider resizes the rows and the heights are remembered", async ({ p
   await page.waitForLoadState("networkidle");
   await filled();
   const day = (await page.locator(".wkl-dayhead").first().getAttribute("data-day"))!;
-  const h0 = (await cell(page, day, "active").boundingBox())!.height;
+  const height = async () => (await cell(page, day, "active").boundingBox())!.height;
+  let h0 = await height();
+  // the tray may still grow by a line of chips: measured when it has been still for a moment
+  await expect.poll(async () => { const was = h0; await page.waitForTimeout(400); return Math.abs((h0 = await height()) - was); }).toBeLessThan(0.5);
   const sep = page.getByRole("separator", { name: "Resize the In progress and Planned rows" });
   await sep.focus();
   for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
