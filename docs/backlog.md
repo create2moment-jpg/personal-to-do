@@ -178,6 +178,27 @@ with a reason).
 | B-114 | Boards: links to items and other boards, a board as a card, "on boards: …" at tasks and notes | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-115 | Boards: live map of initiative → epic → story → task with status colours | 2026-12-22 | idea — wait for the owner's choice | Boards |
 | B-116 | Boards: tags with filter and dim; own templates from a selection; named versions; fold frames and an outline; pen strokes tidied into shapes; `/` insert on the canvas; arrows between task cards as dependencies | 2026-12-22 | idea — wait for the owner's choice | Boards |
+| B-117 | Small daily helps, boards: copy the selection or a frame as a picture; copy and paste the look of an item; change type (sticky, shape, text) keeping words and arrows; make room by dragging empty canvas; `B` for a black screen while presenting | 2026-12-23 | wishlist, priority 1 — five small parts; from the market research | Boards |
+| B-118 | Small daily helps, notes: copy button on code blocks; "exact words" and minus in search; a template into the open note from `/`; scratchpad "Add to an existing note"; a Decision callout | 2026-12-23 | wishlist, priority 1 — five small parts; from the market research | Notes |
+| B-119 | Meeting page: a real note from a meeting with date, people, template and the open points of last time | 2026-12-23 | wishlist, priority 1 — with B-120 and B-121; from the market research | Meetings, Notes |
+| B-120 | Tasks tied to their line in a note: ticking one ticks the other | 2026-12-23 | wishlist, priority 1; from the market research | Notes, Tasks |
+| B-121 | Open points: every unticked line of all notes in one list, by note, person or project | 2026-12-23 | wishlist, priority 1; from the market research | Notes, People |
+| B-122 | Presenting: speaker notes with clock and next slide in a second window; slide list (order, skip, jump); zoom into one item | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
+| B-123 | PowerPoint export with real text and boxes, a slide per frame. Try one slide first (bent arrows, fonts); asks before a locked board leaves its protection | 2026-12-23 | wishlist, priority 2 — a library may be needed (MIT); from the market research | Boards |
+| B-124 | Commands with blanks: `ssh {{user}}@{{host}}` asks for its values, then copies; found from Ctrl+K | 2026-12-23 | wishlist, priority 2; from the market research | Prompt Book, Notes |
+| B-125 | Search with `tag:`, `person:`, `in:` and tolerance for typing errors; always says when results are incomplete | 2026-12-23 | wishlist, priority 2; from the market research | Search |
+| B-126 | Rough notes to minutes with the local model: decisions, actions, owners, dates, each pointing to its line; confirmed one by one | 2026-12-23 | wishlist, priority 2 — after B-119 to B-121; from the market research | Notes, AI |
+| B-127 | A line under a heading of an existing note without opening it (quick capture, `log: …` with the time) | 2026-12-23 | wishlist, priority 2; from the market research | Capture, Notes |
+| B-128 | More shapes and a small offline icon search for items (database, person, cloud); the icon set is installed already | 2026-12-23 | wishlist, priority 2; from the market research | Boards |
+| B-129 | Words in pictures (notes and boards) searchable, read on this computer when asked; never for locked ones | 2026-12-23 | wishlist, priority 3; from the market research | Search |
+| B-130 | Note beside board: drag a line or heading across, the item links back | 2026-12-23 | wishlist, priority 3; from the market research | Notes, Boards |
+| B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
+| B-132 | Related notes by meaning beside the backlinks; without a model by shared words and tags | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
+| B-133 | A saved view shown live inside a note; prepares B-068 | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
+| B-134 | Run a saved prompt on the open note and check the result; templates that ask two or three questions | 2026-12-23 | wishlist, priority 3; from the market research | Notes, AI |
+| B-135 | "Check again on …": a date on a note that must stay true, shown in the weekly tidy | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
+| B-136 | PDF: a page on a board, highlights that land in a note or on a board with a link back to the page | 2026-12-23 | wishlist, priority 3; from the market research | Knowledge, Boards |
+| B-137 | A table on a board as a simple chart; the same item glides between two slides; link to one paragraph of a note | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
 
 ## Next up (proposed order, updated 2026-12-22)
 
@@ -203,6 +224,8 @@ Not planned: real-time collaboration (D-003), a plugin marketplace, a web clippe
 | D-001 | Live Microsoft Graph (Outlook) sync | Owner only needs a read-only overview; file import needs no network or IT approval. Revisit on request. |
 | D-003 | Real-time multi-user collaboration on boards (Miro) / sync and publish (Obsidian) | The app is single-user and local-first by design (ADR-0002); "mostly for office", stays on this laptop. |
 | D-002 | PostgreSQL as primary database | SQLite fits single-user local-first better (ADR-0001); Postgres stays possible behind the same ports. |
+| D-003 | Meeting recording and meeting bots; AI that files or draws without asking; outside AI tools reading the notes | Consent and office rules; the AI only proposes; notes stay on this computer. |
+| D-004 | A plugin system or scripts in notes; types and fields on everything; one page that is note and board at once; another diagram language | Hard to maintain for years, or rebuilds what is there; the useful part is in B-068, B-112 and B-130. |
 
 ## How requests are handled
 
