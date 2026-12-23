@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 
+// the specs share one server: never leave the lock open for the next one
+test.afterEach(async ({ request }) => void (await request.post("/api/lock/lock")));
+
 // A note locked over the API (no signal reaches the page by itself): its words leave the open list quickly.
 test("a note locked elsewhere loses its words from the open page within seconds", async ({ page }) => {
   const stamp = Date.now();

@@ -2,6 +2,9 @@ import { expect, test, type Page } from "@playwright/test";
 
 const PASSWORD = "office secret 42";
 
+// another spec on the same server may have left the lock open
+test.beforeEach(async ({ request }) => void (await request.post("/api/lock/lock")));
+
 /** The dialog either sets the password (first run) or unlocks. */
 async function answerLockDialog(page: Page) {
   const dialog = page.getByRole("dialog");
