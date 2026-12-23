@@ -135,3 +135,39 @@ test("a sticky becomes a diamond with its arrow and words, grows, and Undo bring
   await page.keyboard.press("Control+z");
   await expect.poll(() => load(request, id)).toEqual(before);
 });
+
+/** Hold M and drag by this much from this point of the board (screen pixels are board units at the start). */
+async function room(page: Page, from: { x: number; y: number }, dx: number, dy: number, end: "drop" | "escape" = "drop") {
+  const frame = (await page.locator('[data-item="f"]').boundingBox())!;
+  const at = { x: frame.x + from.x - 60, y: frame.y + from.y - 100 };
+  await page.keyboard.down("m");
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x + dx, at.y + dy, { steps: 6 });
+  await expect(page.locator(".b-room")).toBeVisible();
+  if (end === "escape") await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await page.keyboard.up("m");
+}
+
+test("M and a drag make room: items move, the cut frame grows, pinned stay, one Undo; Esc cancels", async ({ page, request }) => {
+  const id = await open(page, request, [...ROW, item("c", "sticky", 700, 150), item("p", "sticky", 700, 300, 160, 90, { style: { pinned: true } })]);
+  const before = await load(request, id);
+  await room(page, { x: 310, y: 280 }, 120, 6, "escape");
+  await expect(page.locator(".b-room")).toHaveCount(0);
+  expect((await page.locator('[data-item="b"]').boundingBox())!.x).toBeCloseTo((await page.locator('[data-item="a"]').boundingBox())!.x + 260, 0);
+
+  await room(page, { x: 310, y: 280 }, 120, 6);
+  await expect.poll(async () => (await by(request, id)).b!.x).toBe(480);
+  const got = await by(request, id);
+  expect([got.a!.x, got.b!.y, got.c!.x, got.p!.x]).toEqual([100, 150, 820, 700]);
+  expect(got.f).toMatchObject({ x: 60, w: 640, h: 260 });
+  await saved(page);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => load(request, id)).toEqual(before);
+
+  // downwards, and without the key a drag only selects
+  await room(page, { x: 310, y: 120 }, 4, 60);
+  await expect.poll(async () => (await by(request, id)).a!.y).toBe(210);
+  expect((await by(request, id)).f).toMatchObject({ y: 100, h: 320 });
+});

@@ -13,7 +13,7 @@ import { boardClip } from "./useBoardState";
 export function useBoardKeyboard(board: WithActions) {
   const {
     setTool, selRef, setSel, editing, setCellBoth, announce, kbdEdit, stage, space, itemsRef, clipboard, setClip, setResultsOpen, votingRef, resultsRef,
-    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, copyAsPicture, copyLook, pasteLook,
+    liveView, setFinder, setPresenting, screen, presentingRef, slideList, stopPresent, stepSlide, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage,
   } = board;
   // ---- keyboard
@@ -22,6 +22,13 @@ export function useBoardKeyboard(board: WithActions) {
       // what is selected and on the board right now, not as of the last paint (a key pressed right after a click)
       const sel = selRef.current;
       const items = itemsRef.current;
+      // make room: M is let go wherever the focus is by then
+      if (e.type === "keyup" && e.key.toLowerCase() === "m" && roomKey.current) setRoomKey(false);
+      if (e.type === "keydown" && e.key === "Escape" && drag?.mode === "room") {
+        e.preventDefault();
+        cancelDrag();
+        return;
+      }
       if (presentingRef.current !== null) {
         if (e.type !== "keydown") return;
         if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) stepSlide(1);
@@ -62,7 +69,10 @@ export function useBoardKeyboard(board: WithActions) {
       }
       if (e.type !== "keydown") return;
       const k = e.key.toLowerCase();
-      if (mod && k === "z") {
+      if (!mod && !e.altKey && !e.shiftKey && k === "m") {
+        e.preventDefault();
+        if (!roomKey.current) setRoomKey(true);
+      } else if (mod && k === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
@@ -198,7 +208,10 @@ export function useBoardKeyboard(board: WithActions) {
       if (lines.some((l) => l.length > MAX_TEXT)) toast.warning("Long lines shortened", { description: `A sticky holds ${MAX_TEXT.toLocaleString()} characters.` });
     };
     // copying something in another app replaces what was copied on the board
-    const onBlur = () => setClip([]);
+    const onBlur = () => {
+      setClip([]);
+      setRoomKey(false); // the key's release goes to the other window
+    };
     window.addEventListener("paste", onPaste);
     window.addEventListener("blur", onBlur);
     return () => {

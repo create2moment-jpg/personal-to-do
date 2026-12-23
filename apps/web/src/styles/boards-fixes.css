@@ -164,3 +164,9 @@
 .menu-pop.b-menu hr { border: 0; border-top: 1px solid var(--border); margin: 3px 0; width: 100%; }
 .menu-pop.b-menu kbd { font: inherit; font-size: 0.76rem; color: var(--text-3); }
 @media (pointer: coarse) { .menu-pop.b-menu kbd { display: none; } .menu-pop.b-menu button { min-height: 2.5rem; } }
+
+/* make room: the line, and the room pulled open so far */
+.board-stage.making-room, .board-stage.making-room .b-frame { cursor: crosshair; }
+.b-room { position: absolute; z-index: 20; pointer-events: none; box-sizing: content-box; background: color-mix(in srgb, var(--accent) 10%, transparent); border: 0 dashed var(--accent); }
+.b-room.x { border-inline-width: calc(1.5 * var(--px)); }
+.b-room.y { border-block-width: calc(1.5 * var(--px)); }

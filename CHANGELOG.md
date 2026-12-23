@@ -15,6 +15,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
 - **Change type** in the menu: sticky, rectangle, ellipse, diamond, text. It stays the same item (words with their format, arrows,
   group, comments, votes) and grows taller when the words need it. One Undo.
+- **Make room:** hold *M* and drag on empty canvas (also inside a frame). Everything right of the line, or below it, moves along;
+  a frame the line cuts grows; pinned items stay. A line shows where. One Undo; Esc cancels.
 
 ### Added: smart drawing on boards (step 1)
 

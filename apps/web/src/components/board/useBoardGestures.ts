@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, newId, place, simplifyStroke, strokeToItem, visibleBox } from "../../lib/board";
+import { type BoardItem, type Box, bounds, inside, isBox, isPinned, kanbanDrop, newId, place, simplifyStroke, snap, strokeToItem, visibleBox } from "../../lib/board";
 import { arrowShape, type End, isLoose, loosePoint, moveEnd, newArrow, type Point, type Side } from "../../lib/boardArrows";
 import { copyItems, withArrowsBetween } from "../../lib/boardCopy";
 import { type Guides, type Handle, resizeBox, snapMove } from "../../lib/boardGuides";
 import { withGroups } from "../../lib/boardGroups";
+import { makeRoom } from "../../lib/boardRoom";
 import { geometryStep } from "../../lib/boardHistory";
 import { movePinch, type Pinch, startPinch, wheelZoom, zoomAround } from "../../lib/boardZoom";
 import { openLink } from "./FormattedText";
@@ -21,7 +22,7 @@ const looseIn = (c: BoardItem, f: BoardItem) => [loosePoint(c, "from"), loosePoi
 /** Pointer, wheel and double-click on the canvas. */
 export function useBoardGestures(board: WithEditing) {
   const {
-    ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, penColor, setSaveState, stage, space,
+    ui, items, setItems, tool, setTool, sel, setSel, editing, setEditing, setCellBoth, drag, setDrag, gridSnap, penColor, setSaveState, stage, space, roomKey,
     history, screen, dragStart, itemsRef, votingRef, presentingRef, liveView, toWorld, zoomAt, sync, flush, commit, vote, topZ, add, addLinked, fitNew,
   } = board;
   /** What is in line with the item that is being moved or resized. */
@@ -45,11 +46,22 @@ export function useBoardGestures(board: WithEditing) {
     const [a, b] = [...touches.current.values()].map((p) => ({ x: p.x - r.left, y: p.y - r.top }));
     return [a!, b!] as const;
   };
+  /** Put the items a make-room drag was showing elsewhere back as they are stored; returns their new places. */
+  const unroom = (d: Extract<NonNullable<typeof drag>, { mode: "room" }>) => {
+    const was = new Map(d.base.map((i) => [i.id, i]));
+    const next = d.axis ? makeRoom(d.base, d.axis, d.start[d.axis], d.by) : d.base;
+    const moved = new Map(next.filter((i) => i !== was.get(i.id)).map((i) => [i.id, i]));
+    const restored = itemsRef.current.map((i) => (moved.has(i.id) ? was.get(i.id)! : i));
+    itemsRef.current = restored;
+    setItems(restored);
+    return moved;
+  };
   /** Forget the drag that is running and put back what it had moved. */
   const cancelDrag = () => {
     setGuides(null);
     if (drag?.mode === "move" && drag.copies) setItems((cur) => cur.filter((i) => !drag.copies!.has(i.id)));
     else if (drag?.mode === "move" && drag.moved) setItems((cur) => cur.map((i) => (drag.origin.has(i.id) ? { ...i, ...drag.origin.get(i.id)! } : i)));
+    else if (drag?.mode === "room") unroom(drag);
     else if (drag?.mode === "resize") setItems((cur) => cur.map((i) => (i.id === drag.id ? { ...i, ...drag.box } : i)));
     dragStart.current = null;
     setDrag(null);
@@ -135,6 +147,11 @@ export function useBoardGestures(board: WithEditing) {
       setDrag({ mode: "pen", points: [w] });
       return;
     }
+    // M held: a line goes on the board, also inside a frame
+    if (roomKey.current && e.button === 0 && !handle && (!itemEl || itemEl.classList.contains("b-frame"))) {
+      setDrag({ mode: "room", start: w, axis: null, by: 0, base: itemsRef.current });
+      return;
+    }
     if (handle) {
       const it = items.find((i) => i.id === handle.dataset.resize)!;
       setDrag({ mode: "resize", id: it.id, start: w, handle: (handle.dataset.side ?? "se") as Handle, keep: e.shiftKey !== (it.kind === "image"), box: { x: it.x, y: it.y, w: it.w, h: it.h }, others: othersNow(new Set([it.id])) });
@@ -190,6 +207,17 @@ export function useBoardGestures(board: WithEditing) {
     const w = toWorld(e.clientX, e.clientY);
     if (drag.mode === "pan") liveView.move({ ...liveView.current, x: drag.vp.x + e.clientX - drag.start.x, y: drag.vp.y + e.clientY - drag.start.y });
     else if (drag.mode === "marquee") setDrag({ ...drag, now: w });
+    else if (drag.mode === "room") {
+      const dx = w.x - drag.start.x;
+      const dy = w.y - drag.start.y;
+      // which way the drag first goes decides the line, and it stays so
+      const axis = drag.axis ?? (Math.max(Math.abs(dx), Math.abs(dy)) * liveView.current.zoom < 6 ? null : Math.abs(dx) >= Math.abs(dy) ? "x" : "y");
+      if (!axis) return;
+      const by = Math.max(0, snap(axis === "x" ? dx : dy, gridSnap && !e.ctrlKey && !e.metaKey));
+      if (by === drag.by && axis === drag.axis) return;
+      setDrag({ ...drag, axis, by });
+      setItems(makeRoom(drag.base, axis, drag.start[axis], by));
+    }
     else if (drag.mode === "link") setDrag({ ...drag, now: w, over: targetAt(e, typeof drag.from === "string" ? drag.from : null) });
     else if (drag.mode === "end") setDrag({ ...drag, now: w, over: targetAt(e, otherEnd(drag.id, drag.end)) });
     else if (drag.mode === "pen") {
@@ -239,6 +267,11 @@ export function useBoardGestures(board: WithEditing) {
     setDrag(null);
     setGuides(null);
     if (!d) return;
+    if (d.mode === "room") {
+      const moved = unroom(d);
+      if (moved.size) commit(itemsRef.current.map((i) => moved.get(i.id) ?? i)); // one step to undo
+      return;
+    }
     if (d.mode === "move" && !d.moved && pressed.current) openLink(pressed.current);
     if (d.mode === "move" && d.copies) {
       // the drop adds the copies where they are now: one step, with a kanban column making room
@@ -352,7 +385,7 @@ export function useBoardGestures(board: WithEditing) {
     } else setEditing(it.id);
   };
   return {
-    guides, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
+    guides, cancelDrag, onPointerDownCapture, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onDoubleClick,
   };
 }
 export type WithGestures = WithEditing & ReturnType<typeof useBoardGestures>;
