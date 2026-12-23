@@ -37,17 +37,29 @@ function lines(cell: Element, lost: Lost): Node[][] {
     if (tag === "UL" || tag === "OL") {
       lost.add("blocks");
       let n = Number(el.getAttribute("start") ?? 1);
-      for (const li of el.children) {
-        fresh();
-        const box = li.getAttribute("data-checked") ?? li.querySelector(':scope > input[type="checkbox"], :scope > label > input[type="checkbox"]')?.hasAttribute("checked")?.toString();
-        put(doc.createTextNode(box !== undefined && box !== null ? `- [${box === "true" ? "x" : " "}] ` : tag === "OL" ? `${n++}. ` : "- "));
-        const head = out.length;
-        for (const child of li.childNodes) {
-          if (child.nodeName === "LABEL" || child.nodeName === "INPUT") continue;
-          // the first paragraph of an item stays on the line of its mark
-          if (child.nodeName === "P" && out.length === head) child.childNodes.forEach(walk);
-          else walk(child);
+      for (const li of el.childNodes) {
+        if (li.nodeType !== 1) {
+          if (li.textContent!.trim()) walk(li);
+          continue;
         }
+        const item = li as Element;
+        fresh();
+        const box = item.getAttribute("data-checked") ?? item.querySelector(':scope > input[type="checkbox"], :scope > label > input[type="checkbox"]')?.hasAttribute("checked")?.toString();
+        put(doc.createTextNode(box !== undefined && box !== null ? `- [${box === "true" ? "x" : " "}] ` : tag === "OL" ? `${n++}. ` : "- "));
+        // the first paragraph of an item stays on the line of its mark; a label's words are words like any other
+        let first = true;
+        const inItem = (child: ChildNode) => {
+          if (child.nodeName === "INPUT") return;
+          if (first && child.nodeName === "DIV") return void child.childNodes.forEach(inItem);
+          if (first && (child.nodeName === "P" || child.nodeName === "LABEL")) {
+            child.childNodes.forEach(child.nodeName === "P" ? walk : inItem);
+            if (child.textContent!.trim()) first = false;
+            return;
+          }
+          walk(child);
+          if (child.textContent!.trim()) first = false;
+        };
+        item.childNodes.forEach(inItem);
       }
       return void fresh();
     }
@@ -146,6 +158,18 @@ function paragraph(doc: Document, source: Source): HTMLParagraphElement {
   return p;
 }
 
+const SUP: Record<string, string> = { ...Object.fromEntries([..."0123456789+-()"].map((c, i) => [c, "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁽⁾"[i]!])), n: "ⁿ" };
+const SUB: Record<string, string> = Object.fromEntries([..."0123456789+-()"].map((c, i) => [c, "₀₁₂₃₄₅₆₇₈₉₊₋₍₎"[i]!]));
+
+/** A note has no raised or lowered text: x² and H₂O keep their look as signs of their own where there is one. */
+function raise(table: Element) {
+  for (const el of table.querySelectorAll("sup, sub")) {
+    const to = el.nodeName === "SUP" ? SUP : SUB;
+    const text = el.textContent ?? "";
+    if (!el.querySelector("a") && text && [...text].every((c) => to[c])) el.replaceWith([...text].map((c) => to[c]).join(""));
+  }
+}
+
 /** Make every table of some HTML one that a note can hold: a rectangle, a header row, one piece of text in each cell. */
 export function cleanTables(html: string): Cleaned {
   const doc = new DOMParser().parseFromString(html, "text/html"); // inert: nothing in it runs or loads
@@ -161,6 +185,7 @@ export function cleanTables(html: string): Cleaned {
   };
   const isAlone = alone();
   for (const table of tables) {
+    raise(table);
     const cells = grid(table as HTMLTableElement, lost);
     const caption = table.querySelector(":scope > caption");
     const width = cells[0]?.length ?? 0;
@@ -214,7 +239,7 @@ export function lostMessage(lost: Lost): string {
 
 /** Tab-separated text as spreadsheets write it (a field with a tab or a line break is in quotes). */
 export function parseTsv(text: string): string[][] {
-  const s = text.replace(/\r\n?/g, "\n").replace(/\n$/, "");
+  const s = text.replace(/\r\n?/g, "\n").replace(/\n+$/, "");
   const rows: string[][] = [[]];
   let i = 0;
   while (i <= s.length) {
@@ -231,7 +256,7 @@ export function parseTsv(text: string): string[][] {
     else if (s[i] !== "\t") break;
     i++;
   }
-  return rows;
+  return rows.map((r) => (r.length === 1 && !r[0] ? [] : r)); // a blank line leaves its row as it is
 }
 
 export const toTsv = (rows: string[][]) => rows.map((r) => r.map((f) => (/[\t\n]|^"/.test(f) ? `"${f.replace(/"/g, '""')}"` : f)).join("\t")).join("\n");

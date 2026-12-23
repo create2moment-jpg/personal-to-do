@@ -28,14 +28,34 @@ const found = (e: Editor, text: string, more = {}) => {
   return findState(e.state).hits.length;
 };
 
+const starts = (text: string, query: Parameters<typeof occurrences>[1]) => occurrences(text, query).map((s) => s[0]);
+
 describe("find", () => {
+  it("é as one sign and as two find each other; no hit starts or ends inside a letter", () => {
+    const two = "cafe\u0301";
+    const e = open(`${two} caf\u00e9 cafe`);
+    expect(found(e, "caf\u00e9")).toBe(2);
+    expect(found(e, two)).toBe(2);
+    expect(found(e, "cafe")).toBe(1); // only the one without an accent
+    expect(found(e, "\u0301")).toBe(0);
+    search(e, q("caf\u00e9"));
+    expect(replaceAll(e, "bar")).toEqual({ replaced: 2, left: 0 });
+    expect(md(e)).toBe("bar bar cafe"); // no accent is left on the new word
+    // an accent in other formatting than its letter is still one letter
+    const split = open("**cafe**\u0301 au lait");
+    expect(found(split, "cafe")).toBe(0);
+    expect(found(split, "caf\u00e9 au")).toBe(1);
+    expect(occurrences("\ud83d\udc69\u200d\ud83d\udcbb x", q("\ud83d\udc69"))).toEqual([]);
+    expect(occurrences("x e\u0301e\u0301", q("\u00e9", { matchCase: true }))).toEqual([[2, 4], [4, 6]]);
+  });
+
   it("counts by case and whole words, without overlaps", () => {
-    expect(occurrences("Cat concat cat_ CAT", q("cat"))).toEqual([0, 7, 11, 16]);
-    expect(occurrences("Cat concat cat_ CAT", q("cat", { wholeWords: true }))).toEqual([0, 16]);
-    expect(occurrences("Cat concat cat_ CAT", q("cat", { matchCase: true }))).toEqual([7, 11]);
-    expect(occurrences("aaaa", q("aa"))).toEqual([0, 2]);
-    expect(occurrences("İstanbul x. (x)", q("x", { wholeWords: true }))).toEqual([9, 13]);
-    expect(occurrences("a.c abc", q("a.c"))).toEqual([0]);
+    expect(starts("Cat concat cat_ CAT", q("cat"))).toEqual([0, 7, 11, 16]);
+    expect(starts("Cat concat cat_ CAT", q("cat", { wholeWords: true }))).toEqual([0, 16]);
+    expect(starts("Cat concat cat_ CAT", q("cat", { matchCase: true }))).toEqual([7, 11]);
+    expect(starts("aaaa", q("aa"))).toEqual([0, 2]);
+    expect(starts("İstanbul x. (x)", q("x", { wholeWords: true }))).toEqual([9, 13]);
+    expect(starts("a.c abc", q("a.c"))).toEqual([0]);
   });
   it("finds over formatting, in code, tables and kept blocks; not in what is not shown", () => {
     const e = open('A **bo**ld [li](https://bold.example)nk <span style="color: crimson">re</span>d\n\n```\nbold = 1\n```\n\n| bold |\n| --- |\n| x |\n\n> [!tip] Tip\n> body\n\nsee [task](#/task/0b7e1c1e-0000-4000-8000-000000000001) task');

@@ -159,13 +159,17 @@ export function parseDate(text: string, monthFirst = false): number | null {
   return null;
 }
 
+const ownDecimal = () => new Intl.NumberFormat().formatToParts(1.5).find((p) => p.type === "decimal")?.value ?? ".";
+
 /** How a column's texts compare: as numbers or as dates when every filled cell is one, else as words ("item 2" before "item 10"). */
-export function compareFor(values: string[]): (a: string, b: string) => number {
+export function compareFor(values: string[], decimal = ownDecimal()): (a: string, b: string) => number {
   const filled = values.map((v) => v.trim()).filter(Boolean);
   const numbers = filled.map(bare);
   const num = (re: RegExp) => numbers.every((v) => v && /\d/.test(v) && re.test(v));
   if (filled.length && (num(EN) || num(DE))) {
-    const read = num(EN) ? (s: string) => Number(bare(s).replace(/,/g, "")) : (s: string) => Number(bare(s).replace(/\./g, "").replace(",", "."));
+    // "1.500" fits both ways of writing: then the person's own number format says which it is
+    const english = num(EN) && (decimal !== "," || !num(DE));
+    const read = english ? (s: string) => Number(bare(s).replace(/,/g, "")) : (s: string) => Number(bare(s).replace(/\./g, "").replace(",", "."));
     return (a, b) => read(a) - read(b);
   }
   const monthFirst = filled.some((v) => /^\d\d?[/-](1[3-9]|2\d|3[01])[/-]/.test(v));

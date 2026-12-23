@@ -2,13 +2,18 @@
 // Tables of a note (B-152): the actions, what is pasted and copied, and that everything survives being saved and read.
 import { Editor } from "@tiptap/core";
 import { undo } from "@tiptap/pm/history";
-import { afterEach, describe, expect, it } from "vitest";
+import { Fragment, Slice } from "@tiptap/pm/model";
+import { CellSelection } from "@tiptap/pm/tables";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { guardMarkdown } from "../../lib/noteGuard";
 import { noteExtensions, writeNote } from "../../lib/noteMarkdown";
 import { noteTools } from "./noteTools";
 import { change, tableActions } from "./tableActions";
 import * as T from "./tableModel";
 import { cleanTables, parseTsv, toTsv } from "./tablePaste";
+
+const toasts: string[] = [];
+vi.mock("sonner", () => ({ toast: (title: string, more?: { description?: string }) => void toasts.push(`${title}: ${more?.description ?? ""}`) }));
 
 const editors: Editor[] = [];
 afterEach(() => editors.splice(0).forEach((e) => e.destroy()));
@@ -196,6 +201,52 @@ describe("paste and copy", () => {
     clip(e, { "text/html": EXCEL });
     expect(md(e).split("\n").slice(4)).toEqual(["| A | B | 2026-01-15 |", "| 1 | x<br>y |  |"]);
   });
+  const cellsOf = (e: Editor, text: string) => {
+    at(e, text);
+    return e.state.selection.$from.before(-1);
+  };
+  it("one copied cell fills every selected cell, one Undo step", () => {
+    const e = open(SRC);
+    e.view.dispatch(e.state.tr.setSelection(CellSelection.create(e.state.doc, cellsOf(e, "apple"), cellsOf(e, "10"))));
+    const before = md(e);
+    expect(clip(e, { "text/html": "<table><tr><td>z</td></tr></table>", "text/plain": "z" })).toBe(true);
+    expect(md(e).split("\n").filter((l) => l.includes("z"))).toHaveLength(2);
+    expect((md(e).match(/\bz\b/g) ?? []).length).toBe(4);
+    undo(e.view.state, e.view.dispatch);
+    expect(md(e)).toBe(before);
+  });
+  it("blank lines in tab-separated text empty nothing", () => {
+    expect(parseTsv("a\tb\n\nc\td\n\n\n")).toEqual([["a", "b"], [], ["c", "d"]]);
+    const e = open(SRC);
+    at(e, "9");
+    clip(e, { "text/plain": "1\tnew\n\n3\tlast\n\n\n" });
+    expect(md(e).split("\n").slice(3)).toEqual(["| apple | 1 | new |", "| fig |  | 2026-01-15 |", "|  | 3 | last |"]);
+  });
+  it("every word arrives: items with labels and paragraphs, raised signs", () => {
+    const out = cleanTables('<table><tr><td><ul><li><label>TEXT</label> rest</li><li><p>first</p><p>second</p></li></ul></td><td>x<sup>2</sup> H<sub>2</sub>O <font>m<sup>3</sup></font></td></tr></table>');
+    expect(out.only).toEqual([["- TEXT rest<br>- first<br>second", "x² H₂O <font>m³</font>"]]);
+    const task = cleanTables('<table><tr><td><ul><li data-checked="true"><label><input type="checkbox" checked><span></span></label><div><p>done</p></div></li></ul></td><td>b</td></tr></table>');
+    expect(task.only![0]![0]).toMatch(/^- \[x\] <span><\/span>(<br>)?done$|^- \[x\] (<br>)?done$/);
+  });
+  it("says what became plain when the table comes with other text", () => {
+    const e = open("x");
+    e.commands.focus("end");
+    expect(clip(e, { "text/html": '<p>intro</p><table><tr><td colspan="2">m</td></tr><tr><td>a</td><td>b</td></tr></table>' })).toBe(false);
+    expect(toasts.at(-1)).toContain("merged cells were split");
+  });
+  it("a divider or a kept block pasted into a cell stays as its words", () => {
+    const e = open(SRC);
+    at(e, "fig");
+    for (const [name, attrs] of [["horizontalRule", null], ["rawHtmlBlock", { raw: "<div>kept</div>" }]] as const) {
+      const slice = new Slice(Fragment.from(e.schema.nodes[name]!.create(attrs)), 0, 0);
+      let next = slice;
+      e.view.someProp("transformPasted", (f) => void (next = f(next, e.view, false)));
+      e.view.dispatch(e.state.tr.replaceSelection(next));
+    }
+    expect(md(e)).toContain("---");
+    expect(md(e)).toContain("kept");
+    expect(e.state.doc.childCount).toBe(1);
+  });
   it("a single cell is only its content; lists pasted as Markdown become lines", () => {
     const e = open(SRC);
     at(e, "fig");
@@ -249,4 +300,12 @@ it("after every table action the note is written the same with and without the w
     same(`${i}: ${action.id}`);
   }
   expect(ids.size).toBeGreaterThan(14);
+});
+
+it("sorting reads 1.500 by the person's number format where it could be either", () => {
+  const order = (decimal: string, values: string[]) => [...values].sort(T.compareFor(values, decimal));
+  expect(order(",", ["1.500", "2,000", "900"].filter((v) => v !== "2,000"))).toEqual(["900", "1.500"]);
+  expect(order(".", ["1.500", "900"])).toEqual(["1.500", "900"]);
+  expect(order(",", ["1.5", "1.25"])).toEqual(["1.25", "1.5"]); // only the English form fits
+  expect(order(".", ["1,5", "1,25"])).toEqual(["1,25", "1,5"]);
 });

@@ -1007,7 +1007,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         <fieldset className="hold" disabled={held}>
           {editor && <FormatBar editor={editor} />}
         </fieldset>
-        {editor && <NoteFind editor={editor} />}
+        {editor && <NoteFind key={noteId} editor={editor} />}
       </div>
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">

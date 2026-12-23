@@ -25,6 +25,8 @@ const NONE = "\ufffc";
 
 /** The line as a string with one letter per position. */
 const lines = new WeakMap<PMNode, string>(); // a line that did not change is the same object
+/** What was found in a line, for the search that found it: after a typed letter only its own line is searched again. */
+const found = new WeakMap<PMNode, { key: string; spans: [number, number][] }>();
 function lineOf(block: PMNode): string {
   let s = lines.get(block);
   if (s === undefined) {
@@ -54,16 +56,46 @@ const wordAt = (s: string, i: number) => {
   return WORD.test(String.fromCodePoint(s.codePointAt(start)!));
 };
 
-/** Where the query stands in a string (never overlapping). */
-export function occurrences(text: string, q: Query): number[] {
-  const needle = q.matchCase ? q.text.replace(/\u00a0/g, " ") : lower(q.text.replace(/\u00a0/g, " "));
+/**
+ * The same letter can be stored as one sign (é) or as two (e and an accent). Text is compared in one form (NFC); `at`
+ * says where each place of that form is in the text as stored, and -1 inside a letter, where no hit may start or end.
+ */
+interface Folded {
+  text: string;
+  at: number[] | null;
+}
+const COMPOSED = /[\p{M}\u200d\u1100-\u11ff\ua960-\ua97f\ud7b0-\ud7ff\ud800-\udfff]/u;
+let letters: Intl.Segmenter | null = null;
+function fold(s: string): Folded {
+  if (!COMPOSED.test(s) && s.normalize("NFC") === s) return { text: s, at: null };
+  letters ??= new Intl.Segmenter();
+  let text = "";
+  const at: number[] = [];
+  for (const { segment, index } of letters.segment(s)) {
+    const one = segment.normalize("NFC");
+    at.push(index);
+    for (let i = 1; i < one.length; i++) at.push(-1);
+    text += one;
+  }
+  at.push(s.length);
+  return { text, at };
+}
+
+/** Where the query stands in a string (never overlapping), as [from, to] in the string as it is. */
+export function occurrences(text: string, q: Query): [number, number][] {
+  const folded = fold(text);
+  const asked = q.text.replace(/\u00a0/g, " ").normalize("NFC");
+  const needle = q.matchCase ? asked : lower(asked);
   if (!needle) return [];
-  const hay = q.matchCase ? text : lower(text);
-  const out: number[] = [];
+  const { at } = folded;
+  const hay = q.matchCase ? folded.text : lower(folded.text);
+  const out: [number, number][] = [];
   for (let i = hay.indexOf(needle); i >= 0; ) {
     const end = i + needle.length;
-    const whole = !q.wholeWords || (!(wordAt(hay, i) && wordAt(hay, i - 1)) && !(wordAt(hay, end - 1) && wordAt(hay, end)));
-    if (whole) out.push(i);
+    const from = at ? at[i]! : i;
+    const to = at ? at[end]! : end;
+    const whole = from >= 0 && to >= 0 && (!q.wholeWords || (!(wordAt(hay, i) && wordAt(hay, i - 1)) && !(wordAt(hay, end - 1) && wordAt(hay, end))));
+    if (whole) out.push([from, to]);
     i = hay.indexOf(needle, whole ? end : i + 1);
   }
   return out;
@@ -72,6 +104,7 @@ export function occurrences(text: string, q: Query): number[] {
 export function findHits(doc: PMNode, q: Query): Hit[] {
   const hits: Hit[] = [];
   if (!q.text) return hits;
+  const key = `${+q.matchCase}${+q.wholeWords}${q.text}`;
   doc.descendants((node, pos, parent, index) => {
     if (RAW.has(node.type.name)) {
       const source = String(node.attrs.raw).replace(/\u00a0/g, " ");
@@ -79,9 +112,14 @@ export function findHits(doc: PMNode, q: Query): Hit[] {
       return false;
     }
     if (!node.isTextblock) return true;
-    let line = lineOf(node);
-    if (index === 0 && parent?.type.name === "blockquote") line = line.replace(CALLOUT, (m) => NONE.repeat(m.length));
-    for (const i of occurrences(line, q)) hits.push({ from: pos + 1 + i, to: pos + 1 + i + q.text.length });
+    const title = index === 0 && parent?.type.name === "blockquote"; // the only line that may start with `[!tip]`
+    let kept = found.get(node);
+    if (kept?.key !== key + +title) {
+      let line = lineOf(node);
+      if (title) line = line.replace(CALLOUT, (m) => NONE.repeat(m.length));
+      found.set(node, (kept = { key: key + +title, spans: occurrences(line, q) }));
+    }
+    for (const [from, to] of kept.spans) hits.push({ from: pos + 1 + from, to: pos + 1 + to });
     return false;
   });
   return hits;

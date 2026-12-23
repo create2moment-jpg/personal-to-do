@@ -5,7 +5,7 @@
 import { type Editor, Extension } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { DOMParser as PMDOMParser, type Fragment, Fragment as F, type Node as PMNode, type Schema, Slice } from "@tiptap/pm/model";
-import { Plugin, Selection, TextSelection } from "@tiptap/pm/state";
+import { type EditorState, Plugin, Selection, TextSelection } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
 import type { EditorView } from "@tiptap/pm/view";
 import { toast } from "sonner";
@@ -55,15 +55,23 @@ function textRun(schema: Schema, text: string): Fragment {
   return F.from(parts);
 }
 
+/** One value, as often as the selection of cells is wide and high. */
+function overSelection(state: EditorState, sel: CellSelection, value: Fragment): Fragment[][] {
+  const [a, b] = [sel.$anchorCell, sel.$headCell].map(($cell) => T.tableAt(state, $cell.pos + 1)!);
+  return Array.from({ length: Math.abs(a!.row - b!.row) + 1 }, () => Array.from({ length: Math.abs(a!.col - b!.col) + 1 }, () => value));
+}
+
 /** Paste a block of cells from the cursor's cell on, or as a new table; one Undo step. */
 function paste(editor: Editor, block: Fragment[][], aligns: (string | null)[] = []) {
   const { state, view } = editor;
   const at = T.tableAt(state);
   const sel = state.selection;
   if (at) {
-    // from the first cell of a selection of cells
-    const from = sel instanceof CellSelection ? T.tableAt(state, Math.min(sel.$anchorCell.pos, sel.$headCell.pos) + 1) : at;
-    change(editor, at, (grid) => T.fill(state.schema, grid, from?.row ?? at.row, from?.col ?? at.col, block));
+    // from the top left cell of a selection of cells
+    const ends = sel instanceof CellSelection ? [sel.$anchorCell.pos, sel.$headCell.pos].map((pos) => T.tableAt(state, pos + 1)!) : [at];
+    const row = Math.min(...ends.map((e) => e.row));
+    const col = Math.min(...ends.map((e) => e.col));
+    change(editor, at, (grid) => T.fill(state.schema, grid, row, col, block));
     return;
   }
   const schema = state.schema;
@@ -90,13 +98,20 @@ function handlePaste(editor: Editor, view: EditorView, event: ClipboardEvent): b
   const html = data.getData("text/html");
   if (/<table[\s>]/i.test(html)) {
     const cleaned = cleanTables(html);
-    if (!cleaned.only) return false; // text with a table in it: the usual paste, with the tables cleaned
+    const lost = lostMessage(cleaned.lost);
+    const say = () => void (lost && toast("The table was pasted in its plain form", { description: lost, duration: 10_000 }));
+    if (!cleaned.only) {
+      say();
+      return false; // text with a table in it: the usual paste, with the tables cleaned
+    }
     const block = cleaned.only.map((row) => row.map((cell) => inlineOf(state.schema, cell)));
     event.preventDefault();
-    if (block.length === 1 && block[0]!.length === 1) view.dispatch(state.tr.replaceSelection(new Slice(block[0]![0]!, 0, 0)).scrollIntoView());
-    else paste(editor, block, cleaned.aligns);
-    const lost = lostMessage(cleaned.lost);
-    if (lost) toast("The table was pasted in its plain form", { description: lost, duration: 10_000 });
+    if (block.length === 1 && block[0]!.length === 1) {
+      // one value over several selected cells fills every one of them
+      if (state.selection instanceof CellSelection) paste(editor, overSelection(state, state.selection, block[0]![0]!));
+      else view.dispatch(state.tr.replaceSelection(new Slice(block[0]![0]!, 0, 0)).scrollIntoView());
+    } else paste(editor, block, cleaned.aligns);
+    say();
     return true;
   }
   const text = data.getData("text/plain");
@@ -120,11 +135,12 @@ function intoCell(slice: Slice, view: EditorView): Slice {
       if (n.type.name !== "paragraph") blocks = true;
       return false;
     }
+    if (n.isBlock && n.isLeaf) lines++; // a divider or a block kept as written
     if (n.isBlock) blocks = true;
     return true;
   });
   if (!lines || (!blocks && lines < 2)) return slice;
-  if (blocks) toast("Pasted into the cell as plain lines", { description: "A table cell cannot hold lists, headings or code blocks." });
+  if (blocks) toast("Pasted into the cell as plain lines", { description: "A table cell cannot hold lists, headings, code blocks or dividers." });
   const content: PMNode[] = [];
   const line = () => void (content.length && content.push(state.schema.nodes.hardBreak!.create()));
   const walk = (node: PMNode, mark: string) => {
@@ -135,6 +151,12 @@ function intoCell(slice: Slice, view: EditorView): Slice {
         if (node.type.spec.code) n.text!.split("\n").forEach((part, i) => (i && line(), part && content.push(state.schema.text(part))));
         else content.push(n);
       });
+      return;
+    }
+    if (node.isLeaf) {
+      // nothing to walk into: its words go in as they are written
+      const source = node.type.name === "horizontalRule" ? "---" : String(node.attrs.raw ?? "");
+      source.split("\n").forEach((part) => (line(), part && content.push(state.schema.text(part))));
       return;
     }
     let number = (node.attrs.start as number | undefined) ?? 1;

@@ -36,6 +36,7 @@ export function NoteFind({ editor }: { editor: Editor }) {
       const pane = home.current?.closest("[data-note-id]");
       const focused = document.activeElement;
       const owner = focused?.closest("[data-note-id]");
+      if (find && focused && home.current?.querySelector(".nf-bar")?.contains(focused)) return; // asked twice: the browser's own search
       const mine = owner ? owner === pane : (!focused || focused === document.body) && pane?.getAttribute("data-note-pane") !== "beside";
       if (!mine || document.querySelector('[aria-modal="true"]')) return;
       e.preventDefault();
