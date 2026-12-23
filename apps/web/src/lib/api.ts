@@ -1,10 +1,13 @@
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
 import type {
+  UpdateJob,
+  UpdateStatus,
   NoteLine,
   OpenPoints,
   PointRef,
   PointTask,
+  MeetingPage,
   TaskRef,
   Crumb,
   Rollup,
@@ -334,8 +337,9 @@ export const api = {
   emptyNoteTrash: (until: string, expect: number) => request<EmptyResult>("DELETE", `/api/notes/trash${qs({ until, expect })}`),
   purgeDeletedNote: (id: string, deletedAt?: string) => request<void>("DELETE", `/api/notes/trash/${id}${qs({ deleted_at: deletedAt })}`),
   /** Store a picture pasted or dropped into a note; the url goes into the note as ![](url). */
-  uploadNoteImage: async (file: Blob) => {
-    const res = await apiFetch("/api/notes/attachments", { method: "POST", body: file });
+  uploadNoteImage: async (file: Blob, noteId?: string) => {
+    // the note it goes into: a picture for a locked note is stored encrypted from the start
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId })}`, { method: "POST", body: file });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { name: string; url: string };
   },
@@ -374,7 +378,7 @@ export const api = {
   logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
     request<Meeting>("POST", "/api/meetings", data),
   meeting: (id: string) => request<Meeting>("GET", `/api/meetings/${id}`),
-  updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean }) =>
+  updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean; base?: { note: string } }) =>
     request<Meeting>("PATCH", `/api/meetings/${id}`, changes),
   deleteMeeting: (id: string) => request<void>("DELETE", `/api/meetings/${id}`),
   meetingSeries: () => request<MeetingSeries[]>("GET", "/api/meeting-series"),
@@ -384,7 +388,10 @@ export const api = {
     request<{ series_key: string; cadence: string; title: string; kept: number }>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes),
   restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
   endSeries: (key: string) => request<{ removed: number; kept: number }>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
-  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
+  openMeetingNote: (id: string, how: { deleted?: "restore" | "new"; use?: string } = {}) => request<{ note_id: string; deleted: boolean }>("POST", `/api/meetings/${id}/note`, how),
+  takeMeetingBox: (noteId: string) => request<void>("POST", `/api/notes/${noteId}/meeting/take-box`),
+  meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
+  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<unknown>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes, keepalive),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing }),
   lastImport: () => request<{ filename: string; imported_at: string; events: number; series: number } | null>("GET", "/api/calendar/last-import"),
@@ -455,7 +462,9 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
-  prepNote: (id: string) => request<{ id: string; title: string }>("POST", `/api/people-overview/${id}/prep-note`),
+  prepTarget: (id: string) => request<{ note_id: string | null }>("GET", `/api/people-overview/${id}/prep-note`),
+  prepNote: (id: string) => request<{ id: string; title: string; added: boolean; rev: number; undo: number | null }>("POST", `/api/people-overview/${id}/prep-note`),
+  undoPrep: (id: string, made: { note_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", `/api/people-overview/${id}/prep-note/undo`, made),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
   addHabit: (name: string, cadence = "daily") => request<HabitRow>("POST", "/api/habits", { name, cadence }),
   checkHabit: (id: string, done: boolean) => request<void>("POST", `/api/habits/${id}/check`, { done }),
@@ -648,6 +657,11 @@ export const api = {
   addNoteLine: (ask: NoteLineIn) => request<AddedLineOut>("POST", "/api/note-lines", ask),
   undoNoteLine: (ask: NoteLineUndoIn) => request<NoteLineUndoneOut>("POST", "/api/note-lines/undo", ask),
   health: () => request<Health>("GET", "/api/health"),
+  updateStatus: () => request<UpdateStatus>("GET", "/api/update/status"),
+  /** The only call that looks for new versions on the network. */
+  updateCheck: () => request<UpdateStatus>("POST", "/api/update/check", {}),
+  updateRun: (source?: string) => request<UpdateJob>("POST", "/api/update/run", { confirm: true, source }),
+  updateJob: () => request<UpdateJob>("GET", "/api/update/job"),
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   projectStats: () => request<Record<string, { open: number; done: number }>>("GET", "/api/projects/stats"),

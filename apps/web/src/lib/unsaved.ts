@@ -8,6 +8,16 @@ export function registerUnsaved(check: () => boolean): () => void {
   return () => void sources.delete(key);
 }
 
+const flushers = new Set<() => unknown>();
+/** How to send now what is waiting (before an update, see saveAll.ts). Returns the function that removes it. */
+export function registerFlush(flush: () => unknown): () => void {
+  flushers.add(flush);
+  return () => void flushers.delete(flush);
+}
+export async function flushRegistered(): Promise<void> {
+  await Promise.all([...flushers].map((f) => f()));
+}
+
 /** What a message says when the browser could not keep the text (its storage is full or switched off). */
 export const NOT_KEPT = "This browser cannot keep a copy (its storage is full or switched off): leave this page open until it is saved.";
 

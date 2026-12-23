@@ -6,6 +6,57 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a page for a meeting
+
+- **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
+  small box first, then Notes, Decisions and Open points, or the template you choose for the series. After that it opens the same
+  note. A deleted one asks: restore it, or make a new one.
+- **Open from last time** above the text shows what earlier meetings of the series, or earlier 1:1s with that person, left open.
+  Ticking there ticks the line where it stands.
+- A meeting with a note has a sign in Today and Week. **Prepare 1:1** adds to the note of the next 1:1 when it has one.
+- A meeting with a note is kept when its series ends or changes, or the calendar file drops it. A kept one says why. A series or
+  meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
+- **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
+- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them; locking the note does the same
+  for them. "Edit meeting" refuses to save the box over a text written meanwhile.
+- Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
+- Schema 0046: back up, then `ppos migrate up`.
+
+### Added: screenshots and pictures in notes
+
+- **Ctrl+V with a picture on the clipboard**, outside a text field (also in quick capture), shows it and asks where it goes: a new note,
+  today's journal, the note opened last, or the open board, with an optional line of text. Enter takes the choice used last; Escape drops
+  the picture (a typed line only with **Discard**). Nothing is sent before that. On an open board a paste goes straight onto the board, as before.
+- **Paste a screenshot** and **Picture from a file** in Ctrl+K and in a note's "/" menu.
+- **A selected picture in a note** has a corner handle for its width, left/centre/right, a caption, a large view with zoom (double click),
+  copy, save as file, replace and delete; all can be undone. A file's bare name does not show as a caption. The width is written as `![caption|400](…)`, which Obsidian reads too.
+  Enter on a selected picture starts a new line and keeps the picture.
+- While a picture is stored, a placeholder marks its place and typing goes on; a failed one stays with **Try again**.
+- A picture for a locked note is stored encrypted from the first moment.
+- Pictures of a note you left before they were stored are added together, in order. If the note was deleted meanwhile
+  you choose: a new note, or drop them. Words copied with their picture (Word, Excel) paste as words; the picture is offered.
+
+### Added: update from Settings
+
+- **Settings → About → Updates** (also **Check for updates** in Ctrl+K): the version running, a button that looks for a newer one
+  (only when pressed; nothing is checked in the background), what is new, and **Update now**.
+- Update now saves your open text (and does not start if something cannot be saved), backs up, downloads, and builds the new
+  version in a folder of its own while the one you use keeps running. Only then it restarts on the same port and data folder; the page
+  reloads itself. If a step fails, or the new one does not start and your data was not changed, you are back on the version you had;
+  where that is not certain to be harmless, nothing is moved and the page says what to do. Changed files, or a file of yours where the
+  new version brings one, stop it by name; nothing is stashed, reset or thrown away. So does a disk without room. After an update the
+  app runs in the background: stop it with `ppos stop`.
+- **Updating runs the code from the address your copy came from, with your rights: whoever can push there decides what runs.** Only
+  `main` of `origin` is followed, the folder's git hooks are not run, and a changed address is asked about once.
+- An update that was cut off is finished from the same place ("Finish the update"). It runs with the lock closed too.
+- `ppos refresh` and `ppos update` take new versions the same way: only `main` of `origin` (on another branch they say so and
+  change nothing), and they stop, naming the file, when git would replace a file of yours that it ignores.
+- Other open windows show "Personal OS was updated: reload". Until reloaded they cannot save; the button saves first. A share view
+  says only "Reload to go on".
+- Only in a browser on the computer that runs the app, on macOS and Linux, from a git copy on `main`. The first time, get this
+  version the old way (`ppos refresh`).
+
 ### Fixed: drawings on a locked board could be read from the database file
 
 - **Privacy:** the lock encrypted the words of a board, but not the points of drawn strokes, so handwriting on it stayed readable in the

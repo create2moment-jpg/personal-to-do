@@ -261,6 +261,11 @@ export class ScratchStore {
   }
 
   /** Text is neither saved on the server nor kept on this computer: closing the page would lose it. */
+  /** Nothing typed that the server does not have. */
+  get allSaved(): boolean {
+    return [...this.pads.values()].every((p) => p.state === "deleted" || !unsentText(p));
+  }
+
   get atRisk(): boolean {
     return !this.localOk;
   }

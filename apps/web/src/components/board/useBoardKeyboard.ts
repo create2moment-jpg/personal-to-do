@@ -5,6 +5,7 @@ import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, n
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
 import { forClipboard, withArrowsBetween, withoutNotes } from "../../lib/boardCopy";
 import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
+import { offerBoard } from "../../lib/pictureTarget";
 import { isTypingTarget } from "../../lib/util";
 import { TOOLS } from "./tools";
 import type { WithActions } from "./useBoardActions";
@@ -180,6 +181,9 @@ export function useBoardKeyboard(board: WithActions) {
       window.removeEventListener("keyup", onKey);
     };
   });
+
+  // a pasted picture asks where it goes (components/ShotHost); this board is one of the answers while it can be edited
+  useEffect(() => (presentingRef.current !== null || votingRef.current ? undefined : offerBoard((file, line) => placeImage(file, undefined, line))));
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {

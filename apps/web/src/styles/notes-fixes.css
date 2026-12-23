@@ -34,7 +34,6 @@
 .ProseMirror .raw-html-inline { padding: 0 0.1429rem; border-radius: 3px; background: color-mix(in srgb, var(--surface-hover) 60%, transparent); }
 .ProseMirror .ProseMirror-selectednode.raw-html, .ProseMirror .ProseMirror-selectednode.raw-html-inline { outline: 2px solid var(--accent); }
 .ProseMirror img { max-width: 100%; height: auto; border-radius: 4px; }
-.ProseMirror img.ProseMirror-selectednode { outline: 2px solid var(--accent); }
 
 /* Formatting-bar buttons only show "on" while the editor has focus. */
 .format-bar.blurred button.on { background: none; color: var(--text-2); }

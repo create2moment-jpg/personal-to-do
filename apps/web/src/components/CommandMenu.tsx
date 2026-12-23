@@ -1,6 +1,6 @@
 import { openTidy } from "../lib/noteTidy";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -18,6 +18,7 @@ import type { Task, TaskStatus } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
+import { pasteScreenshot, pictureFromFile } from "./ShotHost";
 import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
 import { vault } from "../lib/vault";
@@ -27,6 +28,7 @@ import { IS_APPLE } from "../lib/platform";
 import { openCommands } from "../lib/blankEvents";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
+import { askForCheck } from "../lib/updateRun";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -329,6 +331,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           <Command.Item value="new task capture" onSelect={run(() => ui.openCapture())}>
             <Plus /> New task or capture <span className="cmd-hint"><Kbd>C</Kbd></span>
           </Command.Item>
+          <Command.Item value="paste a screenshot picture image clipboard" onSelect={run(() => void pasteScreenshot())}>
+            <ClipboardPaste /> Paste a screenshot
+          </Command.Item>
+          <Command.Item value="picture from a file image upload" onSelect={run(() => void pictureFromFile())}>
+            <ImagePlus /> Picture from a file
+          </Command.Item>
           <Command.Item value="new meeting add schedule one-time" onSelect={run(() => ui.openScheduleMeeting())}>
             <CalendarPlus /> New meeting
           </Command.Item>
@@ -377,6 +385,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <FolderInput /> Move this note to…
             </Command.Item>
           )}
+          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => (askForCheck(), ui.navigate("settings", "about-update")))}>
+            <RefreshCw /> Check for updates
+          </Command.Item>
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
             <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
           </Command.Item>

@@ -128,7 +128,8 @@ export const ROWS: RowMeta[] = [
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),
   ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys ${combo}`)),
   r("about", "about-version", "Version", "The app and database versions.", "build schema release"),
-  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app, so upgrades never touch it.", "folder path directory where"),
+  r("about", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
+  r("about", "about-data", "Data location", "Your data folder. It lives apart from the app; an update backs it up first.", "folder path directory where"),
   r("about", "about-docs", "Documentation", "Guides for backups, importing, and how the app is built.", "help docs guide readme"),
 ];
 

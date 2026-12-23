@@ -56,6 +56,11 @@ def _end_of(body: str, under: int, whole: bool) -> int:
 
 def open_at_end(text: str) -> bool:
     """A code block or a comment that is never closed would swallow whatever comes after it."""
+    return bool(closer(text))
+
+
+def closer(text: str) -> str:
+    """The line that closes what is left open at the end of a text ("" when nothing is)."""
     fence = ""
     for line in text.splitlines():
         m = _FENCE.match(line)
@@ -65,12 +70,22 @@ def open_at_end(text: str) -> bool:
         elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
             fence = m.group(1)
     if fence:
-        return True
+        return fence
     code = code_ranges(text)
     marks = [
         m for m in re.finditer(r"<!--|-->", text) if not any(a <= m.start() < b for a, b in code)
     ]
-    return bool(marks) and marks[-1].group() == "<!--"
+    return "-->" if marks and marks[-1].group() == "<!--" else ""
+
+
+def closed_box(box: str) -> str:
+    """The text of a meeting's small box, with a code block or comment it leaves open closed: what
+    comes after it in a note must not become part of it. "" when there is nothing in it."""
+    said = box.strip("\n")
+    for _ in range(2):
+        if end := closer(said):
+            said = f"{said}\n{end}"
+    return said if said.strip() else ""
 
 
 def _list_kind(line: str) -> str:

@@ -110,6 +110,17 @@ build_web() {
   fi
 }
 
+# Build the web app into apps/web/dist.next, leaving the served build (dist) untouched: an update
+# swaps the two only after the server has stopped.
+build_web_next() {
+  ensure_node_modules
+  say "building the web app"
+  rm -rf "$PPOS_WEB/dist.next"
+  (cd "$PPOS_WEB" && npm run build -- --outDir dist.next)
+  [ -f "$PPOS_WEB/dist.next/index.html" ] || die "the web build made nothing"
+  ok "web app built"
+}
+
 # Apply pending database migrations. `ppos migrate up` writes a backup first.
 migrate_if_needed() {
   local status
@@ -124,6 +135,61 @@ migrate_if_needed() {
     "$PPOS_BIN" migrate up
     ok "database upgraded"
   fi
+}
+
+# Files of yours (untracked or ignored) where the new version ($1) would write: git would replace an
+# ignored one without a word.
+in_the_way() {
+  git diff --no-renames --name-only --diff-filter=A -z HEAD "$1" | while IFS= read -r -d '' path; do
+    part="" rest="$path"
+    while :; do
+      part="${part:+$part/}${rest%%/*}"
+      if [ -e "$part" ] || [ -L "$part" ]; then
+        if [ -d "$part" ] && [ ! -L "$part" ]; then
+          if [ "$part" = "$path" ] && [ -n "$(git ls-files --others -- "$part")" ]; then printf '  %s\n' "$part"; break; fi
+        elif [ "$part" = "$path" ] || ! git ls-files --error-unmatch -- "$part" >/dev/null 2>&1; then
+          printf '  %s\n' "$part"; break
+        fi
+      else
+        break
+      fi
+      case "$rest" in */*) rest="${rest#*/}" ;; *) break ;; esac
+    done
+  done
+}
+
+# An update from Settings that was cut off while it put the previous version back: finish it, or say what to do.
+finish_cut_off() {
+  [ -x "$PPOS_PY" ] || return 0
+  "$PPOS_PY" -m ppos.infrastructure.updater "$PPOS_ROOT" || true
+}
+
+# The newest published version, for "ppos update" and "ppos refresh": only origin's main, the folder's git hooks off,
+# and never over a file of yours. Fails, saying why, without changing anything.
+get_latest() {
+  finish_cut_off
+  local changed branch new blocked quiet="core.hooksPath=/dev/null"
+  changed="$(git status --porcelain --untracked-files=no)" || return 1
+  if [ -n "$changed" ]; then
+    printf '%s\n' "$changed" >&2
+    warn "these files were changed in this folder; commit or stash them first (git status). Nothing was changed"
+    return 1
+  fi
+  branch="$(git rev-parse --abbrev-ref HEAD)" || return 1
+  if [ "$branch" != main ]; then
+    warn "this folder is on '$branch', not on main, and only main is updated. Nothing was fetched or changed (git checkout main)"
+    return 1
+  fi
+  say "getting the latest version"
+  git -c "$quiet" fetch --quiet origin +refs/heads/main:refs/remotes/origin/main || { warn "the latest version could not be fetched"; return 1; }
+  new="$(git rev-parse --verify refs/remotes/origin/main)" || return 1
+  blocked="$(in_the_way "$new")" || return 1
+  if [ -n "$blocked" ]; then
+    printf '%s\n' "$blocked" >&2
+    warn "the new version brings files where you have your own (listed above); nothing was changed. Move or rename them, then run this again"
+    return 1
+  fi
+  git -c "$quiet" merge --ff-only --no-overwrite-ignore --quiet "$new"
 }
 
 server_running() {

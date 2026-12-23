@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response, status
@@ -69,7 +69,10 @@ def create_note(body: NoteCreate, c: ContainerDep) -> NoteOut:
         return NoteOut.model_validate(
             c.notes.create_copy(data.pop("title"), label, data.pop("body"), client_key=key, **data)
         )
-    return NoteOut.model_validate(c.notes.create(data.pop("title"), data.pop("body"), **data))
+    title, text = data.pop("title"), data.pop("body")
+    if key:
+        return NoteOut.model_validate(c.notes.create_once(key, title, text, **data))
+    return NoteOut.model_validate(c.notes.create(title, text, **data))
 
 
 @router.get("/api/notes/export.zip")
@@ -121,10 +124,15 @@ async def import_vault(
 
 
 @router.post("/api/notes/attachments")
-async def upload_attachment(request: Request, c: ContainerDep) -> dict[str, str]:
-    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes)."""
+async def upload_attachment(
+    request: Request, c: ContainerDep, note_id: str | None = None
+) -> dict[str, str]:
+    """Store a picture pasted or dropped into a note (PNG, JPEG, GIF, WebP; type from the bytes).
+
+    ``note_id``: the note it goes into. For a locked one it is stored encrypted only (423 while
+    the lock is closed)."""
     data = await request.body()
-    name = await run_in_threadpool(c.notes.save_attachment, data)
+    name = await run_in_threadpool(c.notes.save_attachment, data, note_id)
     return {"name": name, "url": f"/api/notes/files/{name}"}
 
 
@@ -249,6 +257,41 @@ class PointUndo(BaseModel):
     task_id: str = Field(max_length=64)
     rev: int
     version: int = Field(ge=1)
+
+
+class MeetingPageOut(BaseModel):
+    """What goes with a meeting's note (B-119): the meeting, and what earlier ones left open."""
+
+    meeting_id: str
+    title: str
+    start_at: datetime
+    all_day: bool
+    people: list[str]
+    last_time: OpenPointsOut
+    box_unlocked: bool
+
+
+@router.post("/api/notes/{note_id}/meeting/take-box", status_code=status.HTTP_204_NO_CONTENT)
+def take_meeting_box(note_id: str, c: ContainerDep) -> Response:
+    c.meeting_notes.take_box(note_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/api/notes/{note_id}/meeting", response_model=MeetingPageOut | None)
+def meeting_page(note_id: str, c: ContainerDep) -> MeetingPageOut | None:
+    page = c.meeting_notes.page(note_id)
+    if page is None:
+        return None
+    m = page.meeting
+    return MeetingPageOut(
+        meeting_id=m.id,
+        title=m.title,
+        start_at=m.start_at,
+        all_day=m.all_day,
+        people=page.people,
+        last_time=OpenPointsOut.model_validate(page.last_time),
+        box_unlocked=page.box_unlocked,
+    )
 
 
 @router.get("/api/notes/points", response_model=OpenPointsOut)

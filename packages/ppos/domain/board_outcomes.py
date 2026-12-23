@@ -216,7 +216,7 @@ def _words(md: str) -> str:
     """Markdown inline text as plain words."""
     s = _TIE.sub("", _CHECK.sub("", md))
     s = re.sub(r"!\[\[[^\]]*\]\]", "", s)  # an embedded picture or file
-    s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s)
+    s = re.sub(r"!\[(?:\\.|[^\]\\])*\]\([^)]*\)", "", s)
     s = re.sub(r"\\([\[\]|])", r"\1", s)
     s = re.sub(r"!?\[\[([^\]|]*)\|([^\]]*)\]\]", r"\2", s)
     s = re.sub(r"!?\[\[([^\]]*)\]\]", r"\1", s)
