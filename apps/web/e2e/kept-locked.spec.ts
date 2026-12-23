@@ -40,12 +40,8 @@ async function leaveLine(page: Page, title: string, word: string, arrived = fals
   await page.unroute("**/api/note-lines");
 }
 
-/** As in a tab that is not in front: messages do not run out by themselves. */
-const inBack = (page: Page) =>
-  page.evaluate(() => {
-    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+/** The pointer rests on a message: none of them runs out by itself. */
+const holdUp = (page: Page, message: string) => toasts(page, message).hover();
 const opens = async (page: Page, message: string, id: string) => {
   await toasts(page, message).getByRole("button", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/notes/${id}$`));
@@ -185,8 +181,7 @@ test("a window that still holds a line drops it when it is put away, and it is n
   await page.goto("/#/today");
   await refusedInBox(page, title, word);
   await page.unroute("**/api/note-lines");
-  await inBack(page);
-  await expect(toasts(page, "No answer came")).toBeVisible();
+  await holdUp(page, "No answer came");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
   await expect(toasts(other, "Note locked")).toContainText("kept as a locked copy");
@@ -208,7 +203,7 @@ test("a window that missed it learns it from the answer: nothing is written", as
   await page.unroute("**/api/note-lines");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
-  await inBack(page);
+  await holdUp(page, "No answer came");
   await page.getByLabel("Capture text").press("Enter");
   await expect(toasts(page, "kept as a locked copy")).toBeVisible();
   await expect(toasts(page, "No answer came")).toHaveCount(0);
@@ -230,8 +225,7 @@ test("a line that had arrived: the box's window says so and drops its doubt", as
     await route.abort(); // the answer does not
   });
   await send(page, `>${title}: ${word}`);
-  await expect(toasts(page, "No answer came")).toBeVisible();
-  await inBack(page);
+  await holdUp(page, "No answer came");
   await page.unroute("**/api/note-lines");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
