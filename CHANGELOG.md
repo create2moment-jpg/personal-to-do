@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the password box stays away while a locked board is only looked at
+
+- Moving or zooming a board at the moment its lock closes no longer opens the password box by itself.
+
 ### Fixed: the full export with a lock set up
 
 - **The JSON export of everything** failed as soon as a password for locked notes and boards was set. Locked things are in it

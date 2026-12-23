@@ -584,7 +584,7 @@ export function useBoardSaving(board: WithView) {
     setSaveState("saved");
     setLockedOut(true);
   }, [lockedNow]); // eslint-disable-line react-hooks/exhaustive-deps
-  const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.updateBoard(boardId, { viewport: v }).catch(() => undefined), 1200), [boardId]);
+  const saveViewport = useMemo(() => debounce((v: { x: number; y: number; zoom: number }) => void api.saveBoardView(boardId, v).catch(() => undefined), 1200), [boardId]);
   useEffect(() => {
     // slides do not move the saved view; and a board that has just locked (which ends a show and puts the view back) is not
     // written to, or the password box would open by itself
