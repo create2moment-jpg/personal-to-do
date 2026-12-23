@@ -332,6 +332,56 @@ def test_access_log_never_shows_a_pairing_code() -> None:
     assert "SECRETCODE" not in rec.getMessage() and "pair=***&x=1" in rec.getMessage()
 
 
+def test_no_log_shows_what_was_searched_for(tmp_path: Path) -> None:
+    """The real server, started without `ppos serve` too, which has its own log settings."""
+    import contextlib
+    import os
+    import socket
+    import subprocess
+    import sys
+    import time
+    import urllib.error
+    import urllib.request
+
+    root = Path(__file__).parents[2]
+    env = os.environ | {
+        "PYTHONPATH": f"{root / 'packages'}{os.pathsep}{root / 'apps' / 'api'}",
+        "PPOS_LOCAL_DATA_DIR": str(tmp_path / "data"),
+        "PPOS_API_TOKEN": "t" * 32,
+        "PPOS_LOG_LEVEL": "DEBUG",
+    }
+    for start in (
+        ["-m", "ppos.cli", "serve", "--no-open", "--port"],
+        ["-m", "uvicorn", "--factory", "ppos_api.main:create_app", "--port"],
+    ):
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        out = tmp_path / "log"
+        with out.open("wb") as log:
+            server = subprocess.Popen(
+                [sys.executable, *start, str(port)], cwd=tmp_path, env=env, stdout=log, stderr=log
+            )
+        try:
+            url = f"http://127.0.0.1:{port}"
+            for _ in range(300):
+                try:
+                    urllib.request.urlopen(f"{url}/healthz")
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            for path in ("/api/search?q=whisky%20cure", "/api/notes?q=whisky", "/?pair=whisky"):
+                who = {"Authorization": "Bearer " + "t" * 32}
+                with contextlib.suppress(urllib.error.HTTPError):  # a wrong pairing code
+                    urllib.request.urlopen(urllib.request.Request(url + path, headers=who)).read()
+        finally:
+            server.terminate()
+            server.wait(20)
+        said = out.read_text()
+        assert '"GET /api/search HTTP/1.1" 200' in said, said
+        assert "whisky" not in said
+
+
 def test_healthz_needs_no_token_and_reveals_nothing(tmp_path: Path, clock: FixedClock) -> None:
     app, _ = _app(tmp_path, clock)
     c = TestClient(app, base_url="http://127.0.0.1:8765", client=("172.17.0.1", 50000))

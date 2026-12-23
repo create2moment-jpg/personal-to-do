@@ -52,6 +52,10 @@ import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
 import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
+import { layoutForPress, switchToLayout } from "./lib/layoutEdit";
+import { comboOf, SHARE_COMBO } from "./lib/layoutKeys";
+import { openShare } from "./lib/shareView";
+import { parseBoardArg } from "./lib/boardAt";
 import { SeasonDecor } from "./components/SeasonDecor";
 import { ChecklistsDialog } from "./components/Checklists";
 import { MoreMenu } from "./components/MoreMenu";
@@ -221,6 +225,19 @@ export function App() {
         }
         return;
       }
+      // Share view: the open board on its own, else a new empty one
+      if (comboOf(e) === SHARE_COMBO) {
+        e.preventDefault();
+        if (!e.repeat && !isEditing() && !document.querySelector('[role="dialog"], .board-shell.presenting')) void openShare(view === "boards" && arg ? parseBoardArg(arg).boardId! : null);
+        return;
+      }
+      // a layout's own shortcut: also while typing (it needs two modifiers), not over a dialog or while editing a layout
+      const layout = layoutForPress(e);
+      if (layout) {
+        e.preventDefault();
+        if (!e.repeat && !isEditing() && !document.querySelector('[role="dialog"], .board-shell.presenting')) switchToLayout(layout);
+        return;
+      }
       // while presenting, the plain keys are the show's (G is its grid: "G then S" must not leave for another screen)
       if (document.querySelector(".board-shell.presenting")) return;
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
@@ -261,7 +278,7 @@ export function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [navigate, view, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule, sb, dock]);
+  }, [navigate, view, arg, moreOpen, capture.open, paletteOpen, shortcutsOpen, taskId, callDraft, schedule, sb, dock]);
 
   // Escape hides an open hover panel, in the capture phase and only when no dialog or menu is open (that Escape belongs to it).
   // It stops there, so nothing else (Settings going back, a dialog closing) also reacts to the same key press.

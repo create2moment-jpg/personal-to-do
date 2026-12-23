@@ -29,6 +29,7 @@ from ppos.infrastructure.backup import (
 from ppos.infrastructure.backup_crypto import is_encrypted
 from ppos.infrastructure.config import REPO_ROOT, Settings, enforce_data_boundary, ensure_data_dir
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.disk_space import DiskSpace, shown_size
 from ppos.shared.errors import PposError
 
 
@@ -37,12 +38,14 @@ def _interactive() -> bool:
     return sys.stdin is not None and sys.stdin.isatty()
 
 
+def _plain_settings(args: argparse.Namespace) -> Settings:
+    if getattr(args, "data_dir", None):
+        return Settings(local_data_dir=Path(args.data_dir))
+    return Settings()
+
+
 def _settings(args: argparse.Namespace) -> Settings:
-    settings = (
-        Settings(local_data_dir=Path(args.data_dir))
-        if getattr(args, "data_dir", None)
-        else Settings()
-    )
+    settings = _plain_settings(args)
     recovered = recover_at_start(
         settings, command=True
     )  # a crash mid-restore is finished or undone
@@ -145,6 +148,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     open_url = links[0] if links else f"http://{host if is_loopback(host) else '127.0.0.1'}:{port}/"
     for warning in settings.trust_warnings():
         print(f"WARNING: {warning}", file=sys.stderr)
+    if low := DiskSpace(settings).low():
+        print(f"WARNING: {low}", file=sys.stderr)
     if not is_loopback(host):
         shown = "\n".join(f"  {u}" for u in links) if links else "  (run `ppos pair` for a link)"
         print(
@@ -339,6 +344,14 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     announce_data_dir(settings)
     enforce_data_boundary(settings)
     print("data boundary:  OK (data dir is outside the repository)")
+    disk = DiskSpace(settings)
+    if full := disk.full():
+        print(f"disk space:     FULL. {full}")
+        print("database:       not checked: opening it needs some free space")
+        return 1
+    if (free := disk.free()) is not None:
+        low = disk.low()
+        print(f"disk space:     {f'LOW. {low}' if low else f'{shown_size(free)} free'}")
     lost = lost_database(settings)
     if lost:
         print(f"database:       PROBLEM. {lost}")
@@ -672,7 +685,13 @@ def main(argv: list[str] | None = None) -> int:
     except PposError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
+    except OSError as exc:
+        if _disk_full(args, exc):
+            return 1
+        raise
     except sqlite3.OperationalError as exc:
+        if _disk_full(args, exc):
+            return 1
         if "locked" not in str(exc):
             return _database_failed(exc)
         print(
@@ -683,6 +702,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     except sqlite3.DatabaseError as exc:  # no permission, damaged, not a file
         return _database_failed(exc)
+
+
+def _disk_full(args: argparse.Namespace, exc: Exception) -> bool:
+    """Say so when a full disk is the cause."""
+    told = DiskSpace(_plain_settings(args)).failed(exc)
+    if told is not None:
+        print(f"error: {told}\nThen run the command again.", file=sys.stderr)
+    return told is not None
 
 
 def _database_failed(exc: sqlite3.DatabaseError) -> int:

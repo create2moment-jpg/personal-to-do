@@ -16,6 +16,7 @@ export const GLOBAL: [string, string][] = [
   ["Reset zoom to 100%", `${MOD} Alt 0`],
   ["Week: focus mode (hide sidebar, gadgets, Topics)", "\\"],
   ["Sidebar: pin / unpin (Show on hover) or collapse to icons", "["],
+  ["Share view: only the open board (elsewhere: a new empty board)", "Alt Shift V"],
 ];
 
 export const TASKS: [string, string][] = [
