@@ -113,3 +113,25 @@ test("the look goes from one item to others of another kind, in one step", async
   await page.keyboard.press("Control+z");
   await expect.poll(() => load(request, id)).toEqual(before);
 });
+
+test("a sticky becomes a diamond with its arrow and words, grows, and Undo brings it back", async ({ page, request }) => {
+  const words = "**Decide** whether the plan still holds after the review with everyone";
+  const id = await open(page, request, [
+    item("a", "sticky", 100, 150, 160, 100, { text: words }),
+    item("b", "sticky", 460, 150),
+    item("l", "connector", 0, 0, 0, 0, { text: "", from_id: "a", to_id: "b", style: { end: "arrow" } }),
+  ]);
+  const before = await load(request, id);
+  await page.locator('[data-item="a"]').click({ button: "right" });
+  await expect(menu(page).getByRole("menuitem", { name: "Change to sticky note" })).toHaveCount(0);
+  await menu(page).getByRole("menuitem", { name: "Change to diamond" }).click();
+  await expect.poll(async () => (await by(request, id)).a!.kind).toBe("shape");
+  const got = await by(request, id);
+  expect(got.a).toMatchObject({ text: words, color: "blue", w: 160, style: { shape: "diamond" } });
+  expect(got.a!.h).toBeGreaterThan(100);
+  expect(got.l).toMatchObject({ from_id: "a", to_id: "b" });
+  await expect(page.locator('[data-item="a"] .b-more')).toHaveCount(0);
+  await saved(page);
+  await page.keyboard.press("Control+z");
+  await expect.poll(() => load(request, id)).toEqual(before);
+});

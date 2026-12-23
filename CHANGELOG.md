@@ -13,6 +13,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   refuses the clipboard, the file is offered instead.
 - **Copy and paste the look** (*Ctrl+Alt+C*, *Ctrl+Alt+V*, or the menu): fill, line, font, text size and alignment, also between
   kinds (what both have). Never words, the item's size, links, votes, pins or groups. One Undo.
+- **Change type** in the menu: sticky, rectangle, ellipse, diamond, text. It stays the same item (words with their format, arrows,
+  group, comments, votes) and grows taller when the words need it. One Undo.
 
 ### Added: smart drawing on boards (step 1)
 

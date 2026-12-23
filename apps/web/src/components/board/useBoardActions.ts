@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { withGroups } from "../../lib/boardGroups";
 import { pictureOf } from "../../lib/boardPicture";
 import { type Look, lookOf, withLook } from "../../lib/boardLook";
+import { canChangeType, changeType, type ItemType } from "../../lib/boardType";
 import { copyPicture } from "../boardExtras";
 import type { WithGestures } from "./useBoardGestures";
 
@@ -44,6 +45,11 @@ export function useBoardActions(board: WithGestures) {
     if (!look) return void toast.warning("Copy a look first", { description: "Ctrl+Alt+C on one item." });
     if (selRef.current.size) update(selRef.current, (i) => withLook(i, look));
   };
+  const changeTypeOfSelected = (to: ItemType) => {
+    const some = itemsRef.current.some((i) => selRef.current.has(i.id) && canChangeType(i));
+    if (some) update(selRef.current, (i) => changeType(i, to));
+  };
+
   /** Right-click (or the menu key): what was clicked is selected and the menu opens. On text boxes the browser's own stays. */
   const onContextMenu = (e: React.MouseEvent) => {
     const target = e.target as HTMLElement;
@@ -57,6 +63,6 @@ export function useBoardActions(board: WithGestures) {
     setMenu(byKey ? { x: r.left + 8, y: r.top + 8 } : { x: e.clientX, y: e.clientY });
   };
 
-  return { onContextMenu, menu, setMenu, leaving, setLeaving, copyAsPicture, copyLook, pasteLook };
+  return { onContextMenu, menu, setMenu, leaving, setLeaving, copyAsPicture, copyLook, pasteLook, changeTypeOfSelected };
 }
 export type WithActions = WithGestures & ReturnType<typeof useBoardActions>;
