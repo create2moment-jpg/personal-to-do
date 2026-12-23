@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone, tzinfo
 from typing import Any
 
+from ppos.application.bases import refuse_stale
 from ppos.application.notes import PREPARED, NoteService
 from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
@@ -162,9 +163,11 @@ class PeopleService:
         talking_points: str | None,
         name: str | None = None,
         base_points: str | None = None,
+        base_role: str | None = None,
     ) -> None:
         """``base_points`` is the optimistic-concurrency guard: the talking points the caller's
-        text was based on. When they changed meanwhile (another tab) the save is refused."""
+        text was based on (``base_role``: the same for the role). When they changed meanwhile
+        (another tab) the save is refused."""
         with self._uow() as uow:
             if uow.people.get(person_id) is None:
                 raise NotFoundError("person", person_id)
@@ -177,6 +180,9 @@ class PeopleService:
                     "these talking points were changed elsewhere (another tab or device):"
                     " reload before saving"
                 )
+            if role is not None and base_role is not None:
+                now = {"role": uow.people.profile(person_id)[0]}
+                refuse_stale({"role": base_role}, {"role": role}, now)
             if name is not None:
                 clean = " ".join(name.split())
                 if not clean or len(clean) > 120:

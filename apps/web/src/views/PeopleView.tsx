@@ -113,7 +113,7 @@ function PersonPage({ id }: { id: string }) {
     storageKey: `ppos.person-role.${id}`,
     label: "Role",
     server: p?.role,
-    send: (v, _base, keepalive) => api.updatePerson(id, { role: v }, keepalive),
+    send: (v, base, keepalive) => api.updatePerson(id, { role: v, base_role: base }, keepalive),
     fetchServer: async () => (await api.person(id)).role,
     onSaved: remember("role"),
   });

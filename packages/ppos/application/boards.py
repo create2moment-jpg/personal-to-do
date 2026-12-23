@@ -8,6 +8,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol
 
+from ppos.application.bases import refuse_stale
 from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
@@ -491,7 +492,9 @@ class BoardService:
                     )
             return BoardView(board, items, refs)
 
-    def update(self, board_id: str, changes: Mapping[str, Any]) -> Board:
+    def update(
+        self, board_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
+    ) -> Board:
         unknown = set(changes) - {"title", "emoji", "viewport"}
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
@@ -499,6 +502,7 @@ class BoardService:
             b = self._require(uow, board_id)
             if b.locked:
                 self._lock_service().key()
+            refuse_stale(base, changes, b)
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()

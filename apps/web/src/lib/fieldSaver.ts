@@ -175,6 +175,7 @@ export class FieldSaver {
       this.inflight = null;
     });
     await this.inflight;
+    if (unloading && this.base === base && this.value === sending) return; // it did not arrive: not again and again
     if ((this.value !== this.base || this.maybeSent.length) && !this.failing && !this.closed) await this.flush(unloading);
   }
 

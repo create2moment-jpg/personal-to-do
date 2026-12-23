@@ -146,6 +146,12 @@ async function breakServer(page: Page, what: "saves" | "server", times = Infinit
   return state;
 }
 
+/** As closing the tab does it, without a moment to look at the server; the browser stays usable. */
+async function close(page: Page) {
+  page.once("dialog", (d) => void d.accept()); // "leave site?"
+  await page.goto("about:blank");
+}
+
 const failure = (page: Page) => page.locator("[data-sonner-toast]").filter({ hasText: "not saved yet" }).first();
 
 // the other specs read the demo week: it is put back as it was
@@ -186,6 +192,15 @@ for (const f of FIELDS) {
     state.on = false;
     await page.reload(); // the app is up again, its field not opened
     await expect.poll(server, { timeout: 15_000 }).toBe(text);
+  });
+
+  test(`${f.name}: the page closed right after typing saves it`, async ({ page }) => {
+    const { box, server } = await f.open(page);
+    await box.waitFor();
+    const text = `last ${f.name} ${Date.now()}`;
+    await box.fill(text);
+    await close(page);
+    await expect.poll(server, { timeout: 5000 }).toBe(text); // no app is open: the request outlived its page
   });
 }
 
@@ -520,4 +535,67 @@ test("typing past a waiting quick add does not take it over", async ({ page }) =
   await expect(box).toHaveValue("Bread");
   expect(await stored()).toEqual(['["Bread"]']);
   await box.fill("");
+});
+
+test("closing the page never puts a text over a newer one: a name is asked about, a longer text keeps both", async ({ page }) => {
+  const x = await task(page);
+  const url = `/api/tasks/${x.t.id}`;
+  await page.locator(".sheet-title").waitFor();
+  await page.request.patch(url, { data: { title: "Theirs, newer" } }); // another window; this one does not know
+  await page.locator(".sheet-title").fill("Mine, last words");
+  await close(page);
+  await page.waitForTimeout(1000);
+  expect(await x.server("title")()).toBe("Theirs, newer");
+  await page.goto("/#/analytics");
+  const ask = page.locator("[data-sonner-toast]").filter({ hasText: "was changed elsewhere" });
+  await expect(ask).toContainText("Mine, last words");
+  await ask.getByRole("button", { name: "Use mine" }).click();
+  await expect.poll(x.server("title")).toBe("Mine, last words");
+
+  await page.goto("/#/backlog");
+  await page.getByText("Mine, last words").first().click();
+  await page.locator(".sheet").getByLabel("Description").waitFor();
+  await page.request.patch(url, { data: { description: "Their long text" } });
+  await page.locator(".sheet").getByLabel("Description").fill("My long text");
+  await close(page);
+  await page.waitForTimeout(1000);
+  expect(await x.server("description")()).toBe("Their long text");
+  await page.goto("/#/analytics");
+  await expect.poll(x.server("description"), { timeout: 10_000 }).toContain("My long text");
+  expect(await x.server("description")()).toContain("Their long text");
+});
+
+test("a text too big for the last request of a page is saved at the next start", async ({ page }) => {
+  const x = await task(page);
+  const text = "é".repeat(35_000); // under 64 K characters, over 64 KB
+  await page.locator(".sheet").getByLabel("Description").fill(text);
+  await close(page);
+  await page.goto("/#/analytics");
+  await expect.poll(async () => (await x.server("description")()) === text, { timeout: 15_000 }).toBe(true);
+});
+
+test("a quick add whose answer was lost is not made twice, also after a reload", async ({ page }) => {
+  const title = `Once ${Date.now()}`;
+  await page.goto("/#/backlog");
+  const box = page.getByLabel("Add to backlog — press Enter");
+  await box.waitFor();
+  let lost = 0;
+  await page.route("**/api/capture", async (route) => {
+    lost += 1;
+    if (lost > 2) return route.fallback();
+    await route.fetch(); // it arrives, and is saved
+    await route.abort("connectionreset");
+  });
+  await box.fill(title);
+  await box.press("Enter");
+  await expect(box).toHaveValue(title); // back in its box
+  await box.press("Enter");
+  await expect.poll(() => lost).toBe(2);
+  await expect(box).toHaveValue(title);
+  await page.reload();
+  await expect(box).toHaveValue(title);
+  await box.press("Enter");
+  await expect(box).toHaveValue("");
+  const made = (await get(page.request, `/api/tasks?q=${encodeURIComponent(title)}`)) as unknown[];
+  expect(made).toHaveLength(1);
 });

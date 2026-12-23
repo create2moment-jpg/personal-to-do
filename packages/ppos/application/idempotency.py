@@ -7,6 +7,8 @@ process and only lasts ``WINDOW_SECONDS``: it guards retries, not long-term iden
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 import time
 import unicodedata
@@ -56,6 +58,14 @@ def fit_title(base: str, suffix: str, limit: int = MAX_TITLE) -> str:
     if len(base) > room:
         base = cut_graphemes(base, max(room - 1, 1)).rstrip() + "…"
     return base + suffix
+
+
+def made_id(what: str, key: str | None) -> str | None:
+    """The id of what a request makes, from its key: the same request sent again finds it, however
+    much later (what is made from a board has its ids this way too)."""
+    if not key:
+        return None
+    return hashlib.sha256(json.dumps([what, key]).encode()).hexdigest()[:32]
 
 
 class RecentCreates:

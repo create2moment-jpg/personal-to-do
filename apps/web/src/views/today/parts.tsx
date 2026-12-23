@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
-import { dropDraft, putDraft, readDrafts, saveInTurn, useDraft } from "../../lib/saveInTurn";
+import { dropDraft, putDraft, readDrafts, saveInTurn, sendKey, useDraft } from "../../lib/saveInTurn";
 import {
   
   
@@ -158,14 +158,14 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
   const ui = useUi();
   const lane = `add:${placeholder}:${defaults?.scheduled_date ?? ""}:${defaults?.project_id ?? ""}:${box}`;
   const [value, setValue] = useDraft(lane);
-  const add = async (text: string): Promise<boolean> => {
+  const add = async (text: string, key: string): Promise<boolean> => {
     if (onAdd) {
       // a list with its own way of creating (e.g. linking to a goal): only "~50m" is understood
       const { title, minutes } = splitEstimate(text);
       await onAdd(title, minutes);
       return true;
     }
-    const task = await quickAdd(text, defaults ?? {});
+    const task = await quickAdd(text, defaults ?? {}, key);
     if (task && task !== "elsewhere") {
       const went = whereItWent(task, defaults ?? {});
       if (went) toast.success(went.label, { description: task.title, action: { label: "Open", onClick: () => ui.navigate(went.view) } });
@@ -184,12 +184,13 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.nativeEvent.isComposing || !value.trim()) return;
           const text = value;
+          const key = sendKey(lane, text);
           setValue("");
           let failed = false;
           let kept = false; // the text waits in this browser
           const save = async () => {
             if (kept && !readDrafts(lane).includes(text)) return true; // sent or cleared meanwhile, here or in another window
-            const ok = await add(text).catch((err: unknown) => {
+            const ok = await add(text, key).catch((err: unknown) => {
               failed = true;
               throw err;
             });
@@ -200,7 +201,7 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
           // back into its box (unless something else is in it), and kept there; a box that is gone is also offered again
           const putBack = () => {
             failed = true;
-            const shows = putDraft(lane, text);
+            const shows = putDraft(lane, text, key);
             kept = readDrafts(lane).includes(text);
             return shows;
           };

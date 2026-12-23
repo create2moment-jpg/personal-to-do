@@ -5,6 +5,7 @@ import { AlarmClock, AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, R
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { randomId } from "../lib/noteSaver";
 import { invalidateTasks, invalidateTime } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
@@ -89,6 +90,7 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
   }, [text]);
 
   const giveBack = useGiveBack(text, setText);
+  const lost = useRef<{ text: string; key: string } | null>(null);
   const boxNow = useRef(text);
   boxNow.current = text;
   const submit = (keepOpen: boolean) => {
@@ -100,12 +102,14 @@ function CaptureBody({ initial, onClose, onDraft, asking, onKeep }: { initial?: 
     setBefore(null);
     setAiWarning(null);
     const putBack = giveBack(typed);
+    const key = lost.current?.text === typed ? lost.current.key : randomId(); // a try whose answer was lost is not made twice
+    lost.current = null;
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), true),
+      putBack: () => putBack() && (setBefore(own), (lost.current = { text: typed, key }), true),
       save: async () => {
-        const r = await api.capture(typed, own ?? undefined); // your own words are kept with what is created
+        const r = await api.capture(typed, { ...(own ? { original: own } : {}), client_key: key }); // your own words are kept with what is created
         const label = r.series
           ? `Recurring meeting added · ${r.series.title} · ${r.series.cadence}`
           : r.meeting && r.kind === "meeting"
