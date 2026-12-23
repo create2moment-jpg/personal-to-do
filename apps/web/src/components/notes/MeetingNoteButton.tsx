@@ -48,7 +48,7 @@ export function MeetingNoteButton({ m }: { m: Meeting }) {
           <div className="log-call">
             <h3>Use the old meeting’s note?</h3>
             <p>
-              “{old.title}” of {new Date(old.start_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} has a note. Its calendar entry was moved or changed.
+              “{old.title}” of {new Date(old.start_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })} has a note. Its calendar entry was moved or changed. Only the note comes over: the small notes box and the rating stay with the old meeting.
             </p>
             <div className="lc-foot">
               <button type="button" className="btn ghost" onClick={() => setOffer(false)}>

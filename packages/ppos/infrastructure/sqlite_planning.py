@@ -602,8 +602,10 @@ class SqliteMeetingRepository:
         )
         free = (
             " AND m.id <> old.id AND m.source = 'ics' AND m.cancelled = 0"
+            # a note in the trash stays the meeting's own: nothing is offered in its place
             " AND m.source_cancelled = 0 AND NOT EXISTS (SELECT 1 FROM meeting_notes x"
-            "  JOIN notes y ON y.id = x.note_id WHERE x.meeting_id = m.id)"
+            "  WHERE x.meeting_id = m.id AND (x.note_id IN (SELECT id FROM notes)"
+            "   OR x.note_id IN (SELECT id FROM note_trash)))"
         )
         rows = self._c.execute(
             f"{old} SELECT m.id, old.id, old.title, old.start_at FROM old CROSS JOIN meetings m"

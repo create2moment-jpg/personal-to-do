@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 from ppos.application.notes import NoteService
 from ppos.application.open_points import OpenPoints, OpenPointsService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain.meeting_match import offered_pairs
 from ppos.domain.meetings import Attendance, Meeting
 from ppos.domain.note_content import closer, front_matter_end
 from ppos.domain.notes import NoteKind
@@ -62,6 +63,16 @@ def _closed(box: str) -> str:
     return said if said.strip() else ""
 
 
+def _stands_in(block: str, body: str) -> bool:
+    """The whole block is there already, as whole lines (not as a part of one)."""
+    want, there = block.splitlines(), body.splitlines()
+    return any(there[i : i + len(want)] == want for i in range(len(there) - len(want) + 1))
+
+
+def _key(m: Meeting) -> str:
+    return m.external_key or ""
+
+
 class MeetingNoteService:
     def __init__(
         self,
@@ -85,16 +96,33 @@ class MeetingNoteService:
     def offers(self) -> dict[str, OldNote]:
         """meeting id -> the old meeting of the same calendar entry whose note it may take: one
         cancelled or moved away in the calendar, or the single one before it was made repeating."""
-        with self._uow.read() as uow:
-            found = uow.meetings.old_notes()
-            starts = {new: uow.meetings.get(new) for new, *_ in found}
+        tz = self._tz()
         out: dict[str, OldNote] = {}
-        gap: dict[str, float] = {}
-        for new, old_id, title, start in found:  # the nearest in time, when there are several
-            m = starts[new]
-            off = abs((m.start_at - start).total_seconds()) if m else 0.0
-            if off < gap.get(new, float("inf")):
-                gap[new], out[new] = off, OldNote(old_id, title, start)
+        with self._uow.read() as uow:
+            free: dict[str, set[str]] = {}  # old meeting -> the meetings without a note
+            for new, old_id, _title, _start in uow.meetings.old_notes():
+                free.setdefault(old_id, set()).add(new)
+            events: dict[str, list[Meeting]] = {}
+            for old_id, open_ in free.items():
+                old = uow.meetings.get(old_id)
+                if old is None or not old.external_key:
+                    continue
+                uid, repeating, _ = old.external_key.partition("|")
+                if uid not in events:
+                    events[uid] = uow.meetings.same_event(uid)
+                live = [m for m in events[uid] if not (m.cancelled or m.source_cancelled)]
+                if repeating:
+                    cancelled = [m for m in events[uid] if m.cancelled or m.source_cancelled]
+                    found = offered_pairs(cancelled, [m for m in live if "|" in _key(m)], tz)
+                    targets = [new for was, new in found if was.id == old_id]
+                else:  # a single meeting, moved or made repeating: its week, else the first
+                    later = [m for m in live if "|" in _key(m)]
+                    week = old.start_at.astimezone(tz).isocalendar()[:2]
+                    near = [m for m in later if m.start_at.astimezone(tz).isocalendar()[:2] == week]
+                    targets = (near or later)[:1]
+                for new_ in targets:
+                    if new_.id in open_:
+                        out[new_.id] = OldNote(old.id, old.title, old.start_at)
         return out
 
     def use(self, meeting_id: str, from_meeting: str) -> Opened:
@@ -112,10 +140,13 @@ class MeetingNoteService:
             return Opened(found[0], False)
 
     def take_box(self, note_id: str) -> None:
-        """Move the text of the meeting's small box into its note (B-119: the box is not locked
-        with the note). Nothing is dropped: it is written into the note before it is emptied."""
+        """Move the text of the meeting's small box into its locked note (the box is not locked
+        with the note). In one transaction: the text goes into the note, earlier texts of the box
+        go into the note's encrypted history, and their words leave the meeting's history."""
         with self._uow() as uow:
             note = self._notes.readable(uow, note_id)
+            if not note.locked:
+                raise ValidationError("only a locked note takes in the meeting's box")
             meeting_id = uow.meetings.meeting_of_note(note_id)
             m = uow.meetings.get(meeting_id) if meeting_id else None
             if m is None:
@@ -123,13 +154,27 @@ class MeetingNoteService:
             said = _closed(m.note)
             if not said:
                 return
-            if said not in note.body:
-                at = front_matter_end(note.body)
-                body = f"{note.body[:at]}{said}\n\n{note.body[at:]}"
+            body = note.body
+            earlier: dict[str, str] = {}  # text -> the day it was saved
+            for at, text in uow.audit.meeting_texts(m.id):
+                if (was := _closed(text)) and was != said:
+                    earlier.setdefault(was, at.astimezone(self._tz()).date().isoformat())
+            if earlier:
+                end = closer(body)
+                kept = [body.rstrip("\n"), end, "Earlier texts of the meeting's notes box:"]
+                kept += [f"{day}:\n\n{text}" for text, day in earlier.items()]
+                self._notes.rewrite_in(
+                    uow, note, "\n\n".join(x for x in kept if x), "earlier meeting box"
+                )
+            if not _stands_in(said, body):
+                at_ = front_matter_end(body)
+                body = f"{body[:at_]}{said}\n\n{body[at_:]}"
+            if body != note.body:
                 self._notes.rewrite_in(uow, note, body, "meeting box moved in")
             m.note, m.updated_at = "", self._clock.now()
             uow.meetings.update(m)
-            uow.audit.record("meeting", m.id, "update", details={"note": "moved into its note"})
+            uow.audit.forget_meeting_texts(m.id)
+            uow.audit.record("meeting", m.id, "update", details={"moved_into_note": True})
             uow.wipe()
             uow.commit()
 
