@@ -30,7 +30,9 @@ import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { focusBeforeClick } from "../lib/clickCaret";
 import { afterComposition, moveDocPos, replaceFocusedText } from "../lib/takeover";
-import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, LEASE_MS, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
+import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
@@ -41,6 +43,7 @@ import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
 import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
+import { LineMarkList } from "../components/notes/LineMarkList";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
 import { useOpenByTitle } from "../components/notes/useOpenByTitle";
@@ -50,6 +53,7 @@ import "../styles/note-formats.css";
 import { motion } from "framer-motion";
 import {
   History,
+  Flag,
   ListTodo,
   Lock,
   LockOpen,
@@ -62,6 +66,7 @@ import {
   LayoutDashboard,
   FolderSync,
   GitFork,
+  PictureInPicture2,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -75,12 +80,13 @@ import { cx, relativeTime, wordDiff } from "../lib/util";
 
 const GRAPH = "~graph";
 const POINTS = "~points";
+const MARKS = "~marks";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
 const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
-  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId; // `#/notes/graph` is the graph
+  const noteId = routeId === "graph" ? GRAPH : routeId === "open-points" ? POINTS : routeId === "marks" ? MARKS : routeId; // `#/notes/graph` is the graph
   const notFound = !!routeId && NOT_NOTES.has(routeId);
   const ui = useUi();
   const qc = useQueryClient();
@@ -90,14 +96,14 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
   const [beside, setBeside] = useState<string | null>(() => loadBeside());
   const [swap, setSwap] = useState<{ from: string; to: string } | null>(null);
   const besideRaw = swap && noteId === swap.to ? swap.from : beside; // a swap is one visual step, so neither pane remounts
-  const besideId = effectiveBeside(noteId === POINTS ? GRAPH : noteId, besideRaw, GRAPH);
+  const besideId = effectiveBeside(noteId === POINTS || noteId === MARKS ? GRAPH : noteId, besideRaw, GRAPH);
   useEffect(() => {
     if (swap && noteId === swap.to) (setBeside(swap.from), setSwap(null));
     else if (swap && noteId !== swap.from) setSwap(null); // navigated elsewhere before the swap landed
     else if (beside && beside === noteId) setBeside(null); // the main pane took over that note (or it was promoted)
   }, [swap, beside, noteId]);
   useEffect(() => saveBeside(beside), [beside]);
-  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS;
+  const canBeside = !!noteId && noteId !== GRAPH && noteId !== POINTS && noteId !== MARKS;
   const openBeside = (id: string) => id !== noteId && setBeside(id);
   const onGone = useCallback(() => setBeside(null), []);
   useOpened(canBeside && !notFound ? noteId : undefined);
@@ -136,6 +142,9 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
           <button className={cx("btn sm", noteId === POINTS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", "open-points")} title="Unticked checklist lines of all notes">
             <ListTodo /> Open points
           </button>
+          <button className={cx("btn sm", noteId === MARKS ? "primary" : "ghost")} onClick={() => ui.navigate("notes", MARKS)} title="Lines marked important, question, decision or follow up">
+            <Flag /> Marks
+          </button>
           <TemplateMenu />
           <NoteTrashButton />
           <VaultMenu />
@@ -159,6 +168,15 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
               Open points
             </h1>
             <OpenPoints />
+          </div>
+        </div>
+      ) : noteId === MARKS ? (
+        <div className="editor-wrap">
+          <div className="doc">
+            <h1 className="page-title" style={{ fontSize: "1.4rem", marginBottom: 12 }}>
+              Marks
+            </h1>
+            <LineMarkList />
           </div>
         </div>
       ) : notFound ? (
@@ -231,7 +249,20 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
   useEffect(() => showNote(noteId), [noteId]);
   useEffect(() => void (note && rememberNote(noteId)), [!!note, noteId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const small = useSmallWindow();
   if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
+  // one editor at a time: while the small window writes this note, the pane does not
+  if (small?.target.kind === "note" && small.target.id === noteId)
+    return (
+      <div className="locked-panel" role="region" aria-label="Note in the small window">
+        <PictureInPicture2 size={28} />
+        <h2>{note && !note.locked ? note.title : "This note"}</h2>
+        <p className="faint">It is open in the small window. Write there, or bring it back.</p>
+        <button className="btn primary" onClick={closeSmallWindow}>
+          Bring it back here
+        </button>
+      </div>
+    );
   if (isError && !note)
     return (
       <div className="doc" role="alert">
@@ -269,19 +300,6 @@ let focusTitleFor: string | null = null;
 /** Notes made by "New" in this session (id → when): one still empty and untitled when left is removed again. */
 const freshNotes = new Map<string, number>();
 
-/** A save went through: the stored note is the truth for everything that shows it. */
-function afterSave(qc: ReturnType<typeof useQueryClient>, n: Note) {
-  void qc.cancelQueries({ queryKey: keys.note(n.id) }); // a refetch that started before this save would bring the older text back
-  qc.setQueryData(keys.note(n.id), n);
-  for (const k of ["notes", "note-titles", "note-connections", "note-graph", "open-points"]) void qc.invalidateQueries({ queryKey: [k] });
-  void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
-  if (n.links_updated) {
-    void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
-    toast.success(`Updated links in ${n.links_updated} note${n.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
-  }
-  if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
-}
-
 function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const ui = useUi();
   const paneRef = useRef(pane);
@@ -302,19 +320,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [front, setFront] = useState("");
   const lossy = useRef(false);
 
-  const saver = useMemo(
-    () =>
-      saverFor<Note>(
-        noteId,
-        () =>
-          new NoteSaver<Note>(noteId, {
-            stored: () => api.note(noteId),
-            send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading),
-            onSaved: (n) => afterSave(qc, n),
-          }),
-      ),
-    [noteId, qc],
-  );
+  const saver = useMemo(() => noteSaverFor(noteId, qc), [noteId, qc]);
   const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
   const saveMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
   if (note) saver.hold(note); // the outbox entry remembers it, to name this note's waiting text after it is purged
@@ -378,12 +384,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   useEffect(() => {
     // the recovery panel's "Open" on a note that is already open: look for text left for it again
     const on = (e: Event) => {
-      if ((e as CustomEvent<{ scope: string }>).detail?.scope === noteId) recoverRef.current();
+      if ((e as CustomEvent<{ scope: string }>).detail?.scope === noteId) recoverLateRef.current();
     };
     window.addEventListener(RECOVER_EVENT, on);
     return () => window.removeEventListener(RECOVER_EVENT, on);
   }, [noteId]);
   const keepFailing = useKeepFailing(noteId);
+  const recoverLateRef = useRef(() => {});
   const initial = useMemo(() => {
     const whole = saver.unconfirmedBody ?? note?.body ?? "";
     layoutRef.current = detectLayout(whole);
@@ -423,7 +430,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const { data: boardsData } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   // boards take part in [[ ]] as "board:<title>" — autocomplete, colours and clicks all just work
   const titles = useMemo(
-    () => [...(titlesData ?? []), ...(boardsData ?? []).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
+    () => [...(titlesData ?? []), ...(boardsData ?? []).filter((b) => !b.is_template).map((b) => ({ id: `board:${b.id}`, title: `board:${b.title}`, kind: "board", updated_at: b.updated_at }))],
     [titlesData, boardsData],
   );
   const openByTitle = useOpenByTitle();
@@ -592,6 +599,19 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     [editor],
   );
 
+  // Text put back while the note is already on screen has to be shown too, or the next key would save over it.
+  recoverLateRef.current = () => {
+    recoverRef.current();
+    const back = saver.unsaved.body;
+    if (back !== undefined && editor && note && back !== bodyOf(editor)) loadInto({ title: saver.unsaved.title ?? note.title, body: back });
+  };
+  // a tab that crashed a moment ago still counts as alive, and its text is left to it: look once more when that has run out
+  useEffect(() => {
+    if (!editor || !peekOutboxes(noteId).length) return;
+    const t = window.setTimeout(() => recoverLateRef.current(), LEASE_MS + 500);
+    return () => window.clearTimeout(t);
+  }, [noteId, editor]);
+
   // The note changed on the server (another tab or pane, a link rename): follow it when there is nothing unsaved here.
   useEffect(() => {
     if (!note || !editor || note.sealed) return;
@@ -619,16 +639,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       const started = freshNotes.get(noteId);
       void commitRef.current({ confirmDup: false });
       void saver.flush();
-      const rescue = (unsaved: Changes, why: "conflict" | "deleted") => {
-        const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
-        return createNoteCopy(noteId, { title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
-          void qc.invalidateQueries({ queryKey: ["notes"] });
-          toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
-        });
-      };
-      adopt(saver, rescue);
+      // moving to the small window: it holds the saver, and says itself what is in the way (no copy made behind its back)
+      if (!inSmallWindow(noteId)) adopt(saver, rescueNote(noteId, qc));
       const n = qc.getQueryData<Note>(keys.note(noteId));
-      if (started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
+      if (!inSmallWindow(noteId) && started && Date.now() - started > 1000 && n && n.title === "Untitled" && !n.body.trim() && !n.tags.length && !n.starred && !n.locked && saver.idle && titleDraft.current === null) {
         freshNotes.delete(noteId);
         // "if empty" is checked by the server too: another tab may have written into this note meanwhile
         void api
@@ -981,6 +995,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
+          <button className="btn icon sm ghost" disabled={held} aria-label="Open in a small window" title="Small window, beside other programs (Alt Shift W)" onClick={() => openSmallWindow({ kind: "note", id: noteId })}>
+            <PictureInPicture2 />
+          </button>
           <button
             className="btn icon sm ghost"
             disabled={held}
@@ -1404,7 +1421,7 @@ function BoardEmbeds({ body }: { body: string }) {
   const ui = useUi();
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
-  const found = names.map((n) => boards.find((b) => titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
+  const found = names.map((n) => boards.find((b) => !b.is_template && titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
   if (!found.length) return null;
   return (
     <section className="board-embeds" aria-label="Boards in this note">

@@ -7,6 +7,7 @@ import type {
   UpdateStatus,
   NoteLine,
   OpenPoints,
+  Marks,
   PointRef,
   PointTask,
   MeetingPage,
@@ -89,7 +90,7 @@ import type {
   Today,
 } from "./types";
 import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineUndoIn, NoteLineUndoneOut } from "./api.gen";
-import type { BoardItem, BoardMeta, CardRef, DeletedBoard } from "./board";
+import type { BoardItem, BoardMeta, CardRef, DeletedBoard, SketchItem } from "./board";
 import type { ChangesResult } from "./boardSync";
 import type { BoardVersionSpaceOut } from "./api.gen";
 import type { BoardVersion, Keep } from "./boardVersions";
@@ -300,6 +301,8 @@ export const api = {
   },
   taskNotes: (id: string) => request<NoteLine[]>("GET", `/api/tasks/${id}/notes`),
   openPoints: (person?: string) => request<OpenPoints>("GET", `/api/notes/points${person ? `?person=${encodeURIComponent(person)}` : ""}`),
+  noteMarks: () => request<Marks>("GET", "/api/notes/marks"),
+  markDone: (body: PointRef & { kind: "question" | "follow up"; done: boolean }) => request<{ rev: number }>("POST", "/api/notes/marks/done", body),
   tickPoint: (ref: PointRef) => request<{ rev: number }>("POST", "/api/notes/points/tick", ref),
   taskForPoint: (ref: PointRef) => request<PointTask>("POST", "/api/notes/points/task", ref),
   undoTaskForPoint: (made: { note_id: string; task_id: string; rev: number; version: number }) => request<{ rev: number }>("POST", "/api/notes/points/task/undo", made),
@@ -482,6 +485,12 @@ export const api = {
   applyChecklist: (id: string, day: string | null, title = "") => request<Task>("POST", `/api/checklists/${id}/apply`, { day, title }),
   boards: () => request<BoardMeta[]>("GET", "/api/boards"),
   boardTemplates: () => request<Record<string, string>>("GET", "/api/boards/templates"),
+  boardTemplateSketches: () => request<{ templates: Record<string, SketchItem[]> }>("GET", "/api/boards/templates/sketches"),
+  boardSketch: (id: string) => request<{ items: SketchItem[] }>("GET", `/api/boards/${id}/sketch`),
+  searchBoards: (q: string) => request<{ id: string; snippet: string }[]>("GET", `/api/boards/search?q=${encodeURIComponent(q)}`),
+  fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes),
+  boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
+  copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template }),
   createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: Based<{ title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }>, keepalive = false) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes, keepalive),

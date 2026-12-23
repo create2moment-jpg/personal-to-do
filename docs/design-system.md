@@ -129,6 +129,13 @@ With a local model a line *Say what to draw* stands above the text; what the mod
 box (`.bo-list`), one line on what does not happen, the lock question (`.bo-locked`), then Cancel and one button that
 says what it makes. A search inside such a dialog lists its results under the field (`.bo-found`).
 
+## Boards: the home
+
+A grid of cards, each a 16:10 picture of the board (`BoardSketch`, colours through CSS), its name and one quiet line. The star and the
+"…" menu lie on the picture and show on hover, on focus and always on touch screens; a set star stays visible. Templates are a row
+of small cards that scrolls sideways. A locked board's picture is a lock. Locking a board that has readable copies or templates
+asks first ("What was made from it stays readable:") with each name as a button that opens it; without any it locks at once.
+
 ## Boards: the bars
 
 **Shapes and icons.** One button: the Shape tool, and under it, while it is in use, the choice of the shape (and "Icon…").

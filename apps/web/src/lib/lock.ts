@@ -14,6 +14,7 @@ export interface LockStatus {
   pictures_encrypted?: number;
   /** When this was asked for (lib/lockOrder). */
   asked?: number;
+  locked_notes?: string[];
 }
 
 /** What to say after locking: pictures that something unlocked uses too stay as they are. */
@@ -77,6 +78,22 @@ export function forgetLockedContent(qc: QueryClient) {
     predicate: (q) => ["note", "versions", "board"].includes(String(q.queryKey[0])),
   });
   for (const k of ["notes", "boards", "note-connections", "lock"]) void qc.invalidateQueries({ queryKey: [k] });
+}
+
+// locked in another window of another browser, or over the API: no signal reaches this one by itself
+let lockedBefore: Set<string> | null = null;
+function noticeLocks(ids: string[]): void {
+  const before = lockedBefore;
+  lockedBefore = new Set(ids);
+  if (before) for (const id of ids) if (!before.has(id)) sendLockSignal({ type: "item-locked", kind: "note", id });
+}
+
+/** Asked often, also in a tab nobody looks at, and only for this: when an open lock closed is left to `useLockStatus`. */
+export function useLocksElsewhere() {
+  const q = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus, refetchInterval: 3_000, refetchIntervalInBackground: true });
+  useEffect(() => {
+    if (q.data?.locked_notes) noticeLocks(q.data.locked_notes);
+  }, [q.data]);
 }
 
 export function useLockStatus() {

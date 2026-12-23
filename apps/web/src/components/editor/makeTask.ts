@@ -8,6 +8,7 @@ import { invalidateTasks } from "../../lib/queries";
 import { TASK_LABEL, taskHref } from "../../lib/taskLinks";
 import { serializerOf, turnInto, type Unit } from "./blockModel";
 import { readable } from "./selectionText";
+import { withoutMarks } from "./lineMarks";
 import { cutTie, findTies } from "./taskTie";
 
 /** "Make a task" on a line of a note (B-120): the task is made, and on a checklist line it is tied to that line. */
@@ -37,7 +38,7 @@ export function lineAt(state: EditorState, pos: number): Line | null {
   const tr = state.tr;
   for (const t of [...ties].reverse()) cutTie(tr, t);
   const now = tr.doc.nodeAt(block)!;
-  const text = readable(now.textBetween(0, now.content.size, " ", " ")).replace(/\s+/g, " ").trim();
+  const text = withoutMarks(readable(now.textBetween(0, now.content.size, " ", " ")).replace(/\s+/g, " ").trim());
   return { block, node, kind, text, tie: ties[0]?.id ?? null };
 }
 

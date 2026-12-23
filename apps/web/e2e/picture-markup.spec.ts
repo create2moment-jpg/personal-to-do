@@ -126,7 +126,7 @@ test("B-131 note: the note shows the new picture and keeps the original unless i
   expect((await request.get(url)).status()).toBe(200);
 });
 
-const PASSWORD = "correct horse battery";
+const PASSWORD = "office secret 42"; // the same as lock.spec.ts: the specs share one server
 async function lockOpen(request: APIRequestContext) {
   const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
   expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);

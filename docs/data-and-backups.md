@@ -65,6 +65,10 @@ the archive on your USB stick or cloud drive still carries them. If it is somewh
 picture was read by hand) hold the words, also of pictures you lock later. Locking removes them from the data folder,
 not from older backups.
 
+**"Back up now" checks what it made.** The database is checked first, then the finished file is read back and every checksum
+compared (an encrypted one is opened with its passphrase). A file that fails is not kept. `ppos backup` does neither, so a
+damaged database can still be copied with it.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
@@ -141,6 +145,8 @@ next use of the app.
   present title stays readable. For what you locked with an earlier version, the history is done at the next start (a few rows, no backup)
   and the versions at the next unlock, as that needs your password. **Every backup made before that unlock still holds the old titles of
   those versions**, one named `pre-clean-up` too: it holds none of the old text, but it can hold these titles.
+- **Copies and templates** made from a board (**Make a copy**, **Save as template**, a copy of an earlier version) are boards of their
+  own: what was made from a board you lock stays readable. The lock question names them and opens them; lock or delete them there.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
 

@@ -743,14 +743,24 @@ class NoteService:
 
     def ensure_note_points(self) -> int:
         """Read the checklist lines of the notes written before they were kept (once, after
-        migration 0044; later writes keep them up to date). No note is changed."""
+        migration 0044; later writes keep them up to date), and the marked lines of notes that
+        have none listed (B-155). No note is changed."""
         with self._uow.read() as uow:
-            if not uow.notes.index_pending():
+            if not uow.notes.index_pending() and not uow.notes.marks_unread():
                 return 0
         with self._uow() as uow:
-            count = uow.notes.build_index() if uow.notes.index_pending() else 0
+            if uow.notes.index_pending():
+                count = uow.notes.build_index()
+            else:
+                unread = uow.notes.marks_unread()
+                uow.notes.reindex(unread)
+                count = len(unread)
             uow.commit()
             return count
+
+    def locked_ids(self) -> list[str]:
+        with self._uow.read() as uow:
+            return uow.notes.locked_ids()
 
     def ensure_link_index(self) -> int:
         """Build the [[link]] index once for notes written before it existed."""
