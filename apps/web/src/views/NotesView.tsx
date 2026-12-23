@@ -4,6 +4,7 @@ import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
+import { MeetingPanel } from "../components/notes/MeetingPanel";
 import { FormatBar } from "../components/editor/FormatBar";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
@@ -1131,6 +1132,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <pre>{front}</pre>
           </details>
         )}
+        <MeetingPanel key={noteId} noteId={noteId} />
         <NoteBody
           editor={editor}
           note={note}

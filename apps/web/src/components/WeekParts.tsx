@@ -1,6 +1,6 @@
 import { objectivesText } from "../lib/keptFields";
 import { useKeptField } from "../lib/useKeptField";
-import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
+import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, NotebookPen, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Meeting, WeeklyObjective, Week } from "../lib/types";
 import { clockTime, cx, formatMinutes } from "../lib/util";
@@ -8,6 +8,7 @@ import { DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, meetingsSummary, type StatusCounts, 
 import { SEGMENTS, type Segment, type WeekPrefs } from "../lib/weekPrefs";
 import { EmojiPicker } from "./EmojiPicker";
 import { StateGlyph } from "./WeekCard";
+import { MeetingNoteButton } from "./notes/MeetingNoteButton";
 
 /* ------------------------------------------------------------------ status strip */
 
@@ -288,6 +289,7 @@ export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meet
   const row = (m: Meeting, live = false) => (
     <div key={m.id} className={cx("wd-meeting", m.effective_status === "skipped" && "skipped", live && "live")} title={`${m.title} · ${formatMinutes(m.duration_minutes)}`}>
       {live && <span className="wd-now">Now</span>} {m.all_day ? "All day" : clockTime(m.start_at)} {m.title}
+      {m.note_id && <MeetingNoteButton m={m} />}
     </div>
   );
   const isLive = (m: Meeting) => !m.all_day && new Date(m.start_at).getTime() <= now && now < new Date(m.end_at).getTime() && m.effective_status !== "skipped";
@@ -304,6 +306,7 @@ export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meet
       <div className="wd-meet-line">
         <button type="button" className="wd-meet-toggle" aria-expanded={expanded} onClick={() => setToggled((t) => !t)}>
           <ChevronRight className={cx(expanded && "open")} /> {meetingsSummary(meetings.length, minutes, formatMinutes)}
+          {!expanded && meetings.some((m) => m.note_id && !isLive(m)) && <NotebookPen className="wk-note" aria-label="A meeting here has a note" />}
         </button>
         <span className="wd-meet-empty" onClick={onAdd} title="Add a meeting on this day" aria-hidden />
       </div>

@@ -6,6 +6,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a page for a meeting
+
+- **Write a note** on a meeting (Today, Meetings & time) makes one real note: "<meeting>, <date>", with what was in the meeting's
+  small box first, then Notes, Decisions and Open points, or the template you choose for the series. After that it opens the same
+  note. A deleted one asks: restore it, or make a new one.
+- **Open from last time** above the text shows what earlier meetings of the series, or earlier 1:1s with that person, left open.
+  Ticking there ticks the line where it stands.
+- A meeting with a note has a sign in Today and Week. **Prepare 1:1** adds to the note of the next 1:1 when it has one.
+- A meeting with a note is kept when its series ends or changes, or the calendar file drops it. A kept one says why. A series or
+  meeting moved in the calendar takes its note along when there is one clear successor, else **Use that note** is offered.
+- **Prepare 1:1** takes the next 1:1 still to come and makes its note when it has none. When it adds to a note it says so, with **Undo**.
+- The small notes box of a meeting is not locked with its note: the locked note says so and can move the text in. Earlier texts of
+  the box go into the note's encrypted history, and the meeting's own history no longer quotes them; locking the note does the same
+  for them. "Edit meeting" refuses to save the box over a text written meanwhile.
+- Going back to schema 0044 and up again keeps the notes but forgets which meeting each belongs to.
+- Schema 0046: back up, then `ppos migrate up`.
+
 ### Added: a line for a note without opening it
 
 - In quick capture (`C`) or Ctrl+K, `log: rang the bank` puts a line with the time under **Log** in today's journal, and
