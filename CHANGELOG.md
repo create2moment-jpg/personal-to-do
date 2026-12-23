@@ -6,6 +6,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: screenshots and pictures in notes
+
+- **Ctrl+V with a picture on the clipboard**, outside a text field (also in quick capture), shows it and asks where it goes: a new note,
+  today's journal, the note opened last, or the open board, with an optional line of text. Enter takes the choice used last; Escape drops
+  the picture. Nothing is sent before that. A paste on a board asks too, with **On this board** ready.
+- **Paste a screenshot** and **Picture from a file** in Ctrl+K and in a note's "/" menu.
+- **A selected picture in a note** has a corner handle for its width, left/centre/right, a caption, a large view with zoom (double click),
+  copy, save as file, replace and delete; all can be undone. The width is written as `![caption|400](…)`, which Obsidian reads too.
+  Enter on a selected picture starts a new line and keeps the picture.
+- While a picture is stored, a placeholder marks its place and typing goes on; a failed one stays with **Try again**.
+- A picture for a locked note is stored encrypted from the first moment.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.

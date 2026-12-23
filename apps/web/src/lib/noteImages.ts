@@ -1,6 +1,6 @@
 import type { Editor } from "@tiptap/core";
 import { toast } from "sonner";
-import { api } from "./api";
+import { addPictures } from "../components/editor/pictureUploads";
 
 export const PICTURE_TYPES = "image/png,image/jpeg,image/gif,image/webp";
 const KEPT = /^image\/(png|jpe?g|gif|webp)$/;
@@ -53,19 +53,7 @@ export function pickPictures(multiple = true): Promise<File[]> {
   });
 }
 
-/** Store each picture with the server (not inside the note: one screenshot can be bigger than a note may be) and put it in at the cursor. */
+/** Put pictures into the note at the cursor (or at `at`): a placeholder shows each one until the server has it. */
 export async function insertImages(editor: Editor, files: File[], at?: number) {
-  for (const f of files) {
-    try {
-      const { url } = await api.uploadNoteImage(f);
-      const alt = f.name && f.name !== "image.png" ? f.name.replace(/\.[^.]+$/, "") : "";
-      const content = { type: "image", attrs: { src: url, alt } };
-      if (at !== undefined) editor.chain().focus().insertContentAt(at, content).run();
-      else editor.chain().focus().insertContent(content).run();
-      at = undefined;
-    } catch (e) {
-      const status = (e as { status?: number } | null)?.status;
-      toast.error(status === undefined ? "Couldn’t add the picture: Personal OS can’t be reached right now. Try again when it is back." : `Couldn’t add the picture: ${(e as Error).message}`);
-    }
-  }
+  addPictures(editor, files, at);
 }

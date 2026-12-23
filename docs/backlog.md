@@ -209,6 +209,7 @@ with a reason).
 | B-145 | With not one byte free on the disk the app cannot open its database and only says "disk I/O error". Say in plain words that the disk is full and what helps, at the start and while running; nothing is lost today | 2026-12-23 | idea, priority 2 — found in the review of the locked pictures | Data |
 | B-147 | Boards: a text that arrived as the page closed, its answer lost, is written again at the next start when another device put exactly the old text back meanwhile (any other text there is kept, yours becomes a copy). The item's revision cannot tell: locking the board moves it too. A key per save, as inline fields have, would | 2026-12-23 | open | Boards |
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
+| B-151 | Store pictures: a screenshot goes into the app from anywhere and works in a note as in OneNote ("if I take a screenshot I should be able to save it like in OneNote for better note taking"). Ctrl+V outside a field, quick capture, Ctrl+K and "/" ask where it goes; width, align, caption, large view, copy, save, replace, delete; placeholders and "Try again" | 2026-12-23 | built, to be reviewed. Crop and markers stay in B-131; search of text in pictures is open | Notes, Boards |
 
 ## Next up (proposed order, updated 2026-12-22)
 
