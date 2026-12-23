@@ -1,0 +1,26 @@
+/* Pens on the board and over a slide (B-064). */
+.b-pen-panel { position: absolute; left: 60px; top: 50%; transform: translateY(-50%); z-index: 19; display: grid; grid-template-columns: repeat(5, 28px); justify-items: center; align-items: center; gap: 2px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.b-pen-panel .b-sep { grid-column: 1 / -1; width: 100%; height: 1px; margin: 3px 0; }
+.b-pen-panel .btn.on, .b-ink-bar .btn.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.b-pen-dot { display: inline-block; border-radius: 50%; background: currentColor; }
+.board-shell.presenting .b-pen-panel { display: none; }
+@media (max-width: 860px) { .b-pen-panel { left: 12px; top: auto; bottom: 9rem; transform: none; } }
+
+.b-draw path.line, .b-pen-draft { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.b-draw.going { opacity: 0.25; }
+/* a marker: words under it stay readable, and only its line can be clicked, not the whole box around it */
+.b-drawing.marker { mix-blend-mode: multiply; opacity: 0.5; pointer-events: none; }
+.b-drawing.marker path { pointer-events: stroke; }
+.b-pen-draft.marker { opacity: 0.45; }
+:root[data-theme="dark"] .b-drawing.marker { mix-blend-mode: normal; opacity: 0.45; }
+:root[data-theme="dark"] .b-draw path.line.ink, :root[data-theme="dark"] .b-pen-draft.ink { stroke: var(--text) !important; }
+:root[data-theme="dark"] .b-draw path.area.ink { fill: var(--text) !important; }
+
+.b-slide-ink { position: absolute; inset: 0; z-index: 36; overflow: hidden; pointer-events: none; }
+.b-slide-ink.on { pointer-events: auto; cursor: crosshair; touch-action: none; }
+.b-slide-ink-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.b-slide-ink-world .b-drawing.marker { pointer-events: none; }
+.b-slide-draft { position: absolute; overflow: visible; width: 1px; height: 1px; }
+.b-ink-bar { position: absolute; left: 16px; bottom: 16px; z-index: 40; display: flex; align-items: center; gap: 4px; padding: 4px 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; box-shadow: var(--shadow-sm); opacity: 0.6; max-width: calc(100% - 32px); flex-wrap: wrap; }
+.b-ink-bar:hover, .b-ink-bar:focus-within { opacity: 1; }
+.b-show.idle .b-ink-bar:not(:hover, :focus-within) { opacity: 0; }

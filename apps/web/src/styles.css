@@ -1419,7 +1419,6 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .b-image { background: var(--surface); box-shadow: var(--shadow-sm); }
 .b-img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; user-select: none; }
 .board-stage.tool-pen { cursor: crosshair; }
-.b-swatch.pen { margin: 3px auto; }
 .b-swatch.on { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 
 /* ---------------------------------------------------------------- people */

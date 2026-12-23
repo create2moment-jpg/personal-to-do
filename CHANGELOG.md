@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: pens, a marker and an eraser on boards
+
+- Under the pen tool: thin, medium and thick pens, a see-through marker (words under it stay readable) and an eraser that takes whole
+  strokes, one Undo for one pass. The last pen, its width and colours are remembered. Lines are smoothed; a real pen's pressure changes
+  the width a little.
+- Shift draws a straight line; holding still at the end of a nearly straight stroke straightens it.
+- **While presenting,** D draws over the slide. It is not part of the board: "Keep on board" puts it there, else it is gone after the show.
+- Drawings made before look as they did.
+
 ### Added: more shapes and an icon search on boards
 
 - Database, cloud, person, document, hexagon, parallelogram, triangle and callout: choose one under the Shape tool, or change a selected

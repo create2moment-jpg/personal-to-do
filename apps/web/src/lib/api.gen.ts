@@ -1004,6 +1004,7 @@ export interface Item {
   color?: string | null;
   width?: number;
   dash?: boolean;
+  opacity?: number;
   start_arrow?: boolean;
   end_arrow?: boolean;
   from?: string | null;

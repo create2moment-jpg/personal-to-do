@@ -5,6 +5,7 @@ import { alignOf, type BoardItem, cardsIn, commentAnchor, commentsOf, fill, isBo
 import { isColor } from "../../lib/textFormat";
 import { inShareView } from "../../lib/shareView";
 import { arrowLook, arrowHeads, arrowShape, moveEnd, newArrow } from "../../lib/boardArrows";
+import { isMarker } from "../../lib/boardInk";
 import { tick } from "../../lib/boardFormat";
 import { focusable, itemLabel, stopLabel } from "../../lib/boardKeys";
 import { textRoom } from "../../lib/boardShapes";
@@ -17,6 +18,7 @@ import { TableBody } from "../boardTable";
 import { BoardImage } from "./BoardImage";
 import { DrawGhost } from "./draw/DrawGhost";
 import { Editor } from "./Editor";
+import { DrawingArt, StrokeDraft } from "./pen/DrawingArt";
 import { MadeLink } from "./outcome/MadeLink";
 import { GroupOutlines } from "./GroupControls";
 import { QuickDots } from "./QuickDots";
@@ -55,7 +57,7 @@ function roomStyle(i: BoardItem): CSSProperties | undefined {
 /** What is on the board, drawn in board coordinates: frames, arrows, items, comment pins. */
 export function BoardItems({ board }: { board: LoadedBoard }) {
   const {
-    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, penColor, smart, proposal, openComment, setOpenComment, guides, liveView, screen, vp, commitText, endCell, tool, presenting, show, slideList, update,
+    items, refs, sel, selRef, setSel, editing, voting, cell, cellDraft, editDraft, drag, smart, proposal, openComment, setOpenComment, guides, liveView, screen, vp, commitText, endCell, tool, presenting, show, slideList, update,
   } = board;
   /** A box in a text is ticked: only while the board is being edited with the arrow tool. */
   const onTick = tool === "select" && !voting && presenting === null ? (id: string, at: number) => update([id], (i) => ({ text: tick(i.text, at) })) : undefined;
@@ -157,7 +159,7 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             </g>
           );
         })}
-        {drag?.mode === "pen" && <polyline className="b-pen-draft" points={drag.points.map((p) => `${p.x},${p.y}`).join(" ")} style={{ stroke: penColor }} />}
+        {drag?.mode === "pen" && <StrokeDraft />}
         {guides?.lines.map((l) => <line key={`l${l.x1}:${l.y1}:${l.x2}`} className="b-guide" {...l} />)}
         {guides?.gaps.map((l) => <GapHint key={`g${l.x1}:${l.y1}:${l.x2}`} {...l} tick={5 / vp.zoom} />)}
         {proposal && <SmartGhost proposal={proposal} arrows={replaced!} />}
@@ -186,14 +188,12 @@ export function BoardItems({ board }: { board: LoadedBoard }) {
             key={i.id}
             data-item={i.id}
             {...itemA11y(i)}
-            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, textRoom(i) && "shape-own", `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", r?.missing && "missing", coming(i.id) && "b-come")}
+            className={cx("b-item", `b-${i.kind}`, i.kind === "sticky" && "tf-paper", i.kind === "shape" && `shape-${i.style.shape ?? "rect"}`, textRoom(i) && "shape-own", `size-${sizeOf(i)}`, i.kind === "text" && i.style.textSize && "sized", sel.has(i.id) && "sel", i.kind === "drawing" && isMarker(i) && "marker", r?.missing && "missing", coming(i.id) && "b-come")}
             style={{ left: i.x, top: i.y, width: i.w, height: i.h, zIndex: 2, ["--fill" as string]: fill(i.color, i.kind === "shape" ? "white" : i.kind === "table" ? "gray" : "yellow"), ...textStyle(i), ...roomStyle(i) }}
           >
             {i.kind === "shape" && <ShapeArt item={i} editing={editing === i.id} />}
             {i.kind === "drawing" ? (
-              <svg className="b-draw" viewBox={`0 0 ${i.style.vw || i.w} ${i.style.vh || i.h}`} preserveAspectRatio="none" aria-hidden>
-                <polyline points={i.text.replace(/ /g, " ")} style={{ stroke: i.color ?? "#3b3b45", strokeWidth: i.style.stroke ?? 3 }} vectorEffect="non-scaling-stroke" />
-              </svg>
+              <DrawingArt item={i} />
             ) : i.kind === "image" ? (
               <BoardImage name={i.text} />
             ) : i.kind === "card" ? (

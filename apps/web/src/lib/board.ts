@@ -106,6 +106,7 @@ export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / 
 
 import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint, LINE_COLORS } from "./boardArrows";
 import { iconSvg } from "./boardIcons";
+import { strokeSvg } from "./boardInk";
 import { iconPlace, isIconItem, moreShapeOf, outlinePaths, type ShapeName, textRoom } from "./boardShapes";
 import { markIndent, markRoom, plainWords } from "./boardFormat";
 import { COLORS, FONTS } from "./textFormat";
@@ -248,6 +249,8 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
     else if (i.kind === "card") {
       const r = refs[`${i.ref_type}:${i.ref_id}`];
       parts.push(`<rect x="${i.x}" y="${i.y}" width="${i.w}" height="${i.h}" rx="8" fill="#ffffff" stroke="#c9c9d1"/><text x="${i.x + 12}" y="${i.y + 20}" font-size="11" fill="#8b8b93">${i.ref_type === "task" ? `Task · ${esc(r?.status ?? "")}` : "Note"}</text>${cardTitle(i, r?.title ?? "")}`);
+    } else if (i.kind === "drawing" && strokeSvg(i) !== null) {
+      parts.push(strokeSvg(i)!);
     } else if (i.kind === "drawing") {
       const sx = i.w / (i.style.vw || i.w || 1);
       const sy = i.h / (i.style.vh || i.h || 1);

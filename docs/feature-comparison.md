@@ -47,7 +47,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Export: picture, PDF, PowerPoint | 5 | yes | Not yet tried in a real PowerPoint |
 | Earlier versions of a board | 4 | partly | Undo and recently deleted; named and automatic versions: B-158 |
 | Icons and more shapes | 4 | yes | Offline icon search; database, cloud, person and more |
-| Thicker pen, highlighter, eraser | 4 | partly | One pen width, five colours: B-064 |
+| Thicker pen, highlighter, eraser | 4 | yes | Three widths, a marker, an eraser for whole strokes; drawing over a slide |
 | Templates | 3 | partly | A few; more, and own ones from a selection: B-062, B-116 |
 | Links between boards and items | 3 | partly | A note shows a board; the way back: B-114 |
 | Mind map, kanban, table | 4 | yes | |
