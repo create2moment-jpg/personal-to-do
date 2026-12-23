@@ -15,9 +15,8 @@ from collections.abc import Callable, Generator
 from dataclasses import asdict, dataclass
 from datetime import date, timedelta, tzinfo
 from typing import Any
-from urllib.parse import urlparse
 
-from ppos.ai.provider import LOOPBACK_HOSTS, AIOutputError, AIUnavailableError
+from ppos.ai.provider import AIOutputError, AIUnavailableError, is_local
 from ppos.ai.runtime import AIRuntime
 from ppos.application.ask_veil import Veil
 from ppos.application.assistant import MAX_SOURCE_CHARS, AssistantService, TemplateRunner
@@ -169,8 +168,7 @@ class AskService:
         if not self._settings.get().ask_ai or self._ai.name == "none":
             return False, ""
         address = self._ai.config.base_url
-        crooked = "\\" in address or "@" in address  # read differently by different programs
-        if crooked or (urlparse(address).hostname or "") not in LOOPBACK_HOSTS:
+        if not is_local(address):
             return True, (
                 "Ask and prepare only talks to a model on this computer, so that what you wrote "
                 f"stays here. The model address is {address}. To use it, set Settings → Local AI "

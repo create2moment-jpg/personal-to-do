@@ -109,7 +109,7 @@ def _lines(resp: Any, seconds: float) -> Iterator[str]:
     yield rest.decode("utf-8", "replace").strip()
 
 
-def _is_local(base_url: str) -> bool:
+def is_local(base_url: str) -> bool:
     """On this computer, and nothing in it that one reader takes for the host and another not."""
     parts = urlparse(base_url)
     odd = "@" in parts.netloc or "\\" in parts.netloc
@@ -118,7 +118,7 @@ def _is_local(base_url: str) -> bool:
 
 def _check_local(base_url: str, allow_remote: bool) -> None:
     host = urlparse(base_url).hostname or ""
-    if not _is_local(base_url) and not allow_remote:
+    if not is_local(base_url) and not allow_remote:
         raise AIUnavailableError(
             f"Refusing non-local AI endpoint {host!r}. Private data stays on this machine; "
             "set PPOS_LLM_ALLOW_REMOTE=true only for a trusted host you control."
@@ -157,7 +157,7 @@ class _HttpProvider:
         self.timeout = timeout
         self._api_key = api_key or None  # never logged, never persisted
         handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
-        if _is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
+        if is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
             handlers.append(urllib.request.ProxyHandler({}))
         self._open = urllib.request.build_opener(*handlers).open
 
