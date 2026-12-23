@@ -26,9 +26,8 @@ import os
 import re
 import secrets
 import shutil
-import tarfile
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -37,14 +36,15 @@ from typing import Any, TypeVar
 
 from ppos.infrastructure.backup import (
     COPY_FILES,
-    MANIFEST,
     PARTIAL,
     BackupError,
     DamagedDatabaseError,
     _create_backup,
     _sync_dir,
     _write_journal,
+    archive_is_good,
     explain_os_error,
+    forget_cached,
     staging,
 )
 from ppos.infrastructure.backup_crypto import (
@@ -525,7 +525,7 @@ class BackupCopier:
             except DamagedDatabaseError as exc:
                 raise BackupError(_DAMAGED_DATABASE) from exc
             _checkpoint("archive")
-            if not _archive_is_good(plain):
+            if not archive_is_good(plain):
                 raise BackupError("The backup to copy did not pass its own check; trying again.")
             self._at("writing")
             copy = self._write(plain, folder, keys, state)
@@ -565,7 +565,7 @@ class BackupCopier:
                 sealed = write_copy(plain, fout, keys)
                 fout.flush()
                 _fsync(fout.fileno())
-                _forget_cached(fout.fileno())
+                forget_cached(fout.fileno())
             self._at("checking")
             _checkpoint("written")
             with partial.open("rb") as fin:
@@ -709,36 +709,6 @@ def _fsync(fd: int) -> None:
     except OSError as exc:
         if exc.errno not in (errno.EINVAL, getattr(errno, "ENOTSUP", errno.EINVAL)):
             raise  # those two: this file system cannot; reading it back still has to succeed
-
-
-def _forget_cached(fd: int) -> None:
-    """Ask the system to read the file from the disk next time, not from memory (best effort)."""
-    if hasattr(os, "posix_fadvise"):
-        with suppress(OSError):
-            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-
-
-def _members(tar: tarfile.TarFile) -> Iterator[tuple[str, bytes]]:
-    for member in tar:
-        fh = tar.extractfile(member)
-        digest = hashlib.sha256()
-        if fh is not None:
-            for block in iter(lambda fh=fh: fh.read(1 << 20), b""):  # type: ignore[misc]
-                digest.update(block)
-        yield member.name, digest.digest()
-
-
-def _archive_is_good(archive: Path) -> bool:
-    """Every file named in the archive's list is in it and matches its check sum."""
-    try:
-        with tarfile.open(archive, "r:gz") as tar:
-            fh = tar.extractfile(MANIFEST)
-            want: dict[str, str] = json.loads(fh.read())["files"] if fh else {}
-        with tarfile.open(archive, "r:gz") as tar:
-            have = {name: digest.hex() for name, digest in _members(tar)}
-        return bool(want) and all(have.get(name) == digest for name, digest in want.items())
-    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError, TypeError):
-        return False
 
 
 def _explain(exc: OSError) -> str:

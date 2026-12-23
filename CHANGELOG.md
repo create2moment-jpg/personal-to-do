@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: "Back up now" checks the backup
+
+- The new file is read back from the disk and compared before it counts as a backup, an encrypted one by opening it with its
+  passphrase. A file that is not the same is thrown away, and you are told.
+- When the database itself is damaged, "Back up now" says so and makes no backup, as the daily one does. Older backups stay.
+  `ppos backup` in a terminal still copies what is there.
+
 ### Added: words in pictures are found by search
 
 Needs migration (`ppos migrate up`) and Tesseract on the computer (not installed by the app; nothing is downloaded).

@@ -225,3 +225,4 @@ also get an ADR in `docs/adr/`.
 | 217 | 2026-12-23 | Marked lines are kept in the open points index, with positions below zero | A new table and migration 0048 | No schema change; the index is rebuilt from the notes, and open points only reads positions from zero up | Easy: it is only an index |
 | 218 | 2026-12-23 | A mark counts only at the start of a line; a brace word later in the line is plain text | Marks anywhere in a line | Text that only mentions `{decision}` must not turn into a decision | Easy |
 | 219 | 2026-12-23 | Marks have the keys Alt+Shift+I, Q, D and U | One key that steps through the marks | One key sets and removes one mark, without counting presses | Easy |
+| 220 | 2026-12-23 | "Back up now" refuses a damaged database and reads its file back; `ppos backup` stays unchecked | Make the backup and mark it as damaged | The newest backup must be one that can be trusted; whoever wants a copy of the damaged file still has the command | Easy |
