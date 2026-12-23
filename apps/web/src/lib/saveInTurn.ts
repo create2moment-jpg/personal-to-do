@@ -150,52 +150,70 @@ export function dropDraft(key: string, text: string) {
   boxes.get(key)?.forEach((show) => show(readDrafts(key)[0] ?? "", text));
 }
 
+/**
+ * What one box holds. `draft` is the waiting text the box was really given (on mount, by a failed save, or next in line):
+ * only that one is edited or removed with the box, never a waiting text that merely reads the same as what was typed.
+ */
+export interface BoxState {
+  text: string;
+  draft: string | null;
+}
+
+/** The box as it is when it is given the first waiting text (or nothing). */
+export const given = (key: string, typed = ""): BoxState => {
+  const first = typed ? undefined : readDrafts(key)[0];
+  return { text: first ?? typed, draft: first ?? null };
+};
+
+/** The person changed the box to `v` (empty also: it was sent). */
+export function typedInBox(key: string, box: BoxState, v: string): BoxState {
+  const list = readDrafts(key);
+  const at = box.draft === null ? -1 : list.indexOf(box.draft);
+  if (at < 0) return v ? { text: v, draft: null } : given(key);
+  list.splice(at, 1, ...(v ? [v] : []));
+  writeDrafts(key, list);
+  return v ? { text: v, draft: v } : given(key);
+}
+
 /** The text of a quick-add box whose failed text survives leaving the page. */
 export function useDraft(key: string): [string, (v: string) => void] {
-  const [value, setValue] = useState(() => readDrafts(key)[0] ?? "");
-  const shown = useRef(value);
-  shown.current = value;
+  const [value, setValue] = useState(() => given(key).text);
+  const box = useRef<BoxState | null>(null);
+  box.current ??= given(key);
+  const show = (next: BoxState) => {
+    box.current = next;
+    setValue(next.text);
+  };
   const keyed = useRef(key);
   useEffect(() => {
     // the box now stands for another list (the next day, another project): a failed text stays with its own, only text
     // that was just typed moves along
-    const old = keyed.current;
+    const moved = keyed.current !== key;
     keyed.current = key;
-    const carried = old !== key && readDrafts(old).includes(shown.current) ? "" : shown.current;
-    setValue((shown.current = carried || (readDrafts(key)[0] ?? "")));
-    const box: Box = (next, of) => {
-      if (shown.current && shown.current !== of) return false;
-      shown.current = next;
-      setValue(next);
+    const now = box.current!;
+    show(moved ? given(key, now.draft === null ? now.text : "") : now.text ? now : given(key));
+    const put: Box = (next, of) => {
+      const { text } = box.current!;
+      if (text && text !== of) return false; // text typed since is never replaced
+      show({ text: next, draft: next || null });
       return true;
     };
     const set = boxes.get(key) ?? new Set<Box>();
-    boxes.set(key, set.add(box));
-    // another window sent or cleared the text shown here: it is not offered twice
+    boxes.set(key, set.add(put));
+    // another window sent or cleared the text this box was given: it is not offered twice
     const elsewhere = (e: StorageEvent) => {
       if (e.key !== DRAFT + key) return;
       const before = parse(e.oldValue);
-      const now = parse(e.newValue);
-      for (const text of before) if (!now.includes(text)) withdraw(key, text);
-      if (before.includes(shown.current) && !now.includes(shown.current)) setValue((shown.current = now[0] ?? ""));
+      const left = parse(e.newValue);
+      for (const text of before) if (!left.includes(text)) withdraw(key, text);
+      const { draft } = box.current!;
+      if (draft !== null && before.includes(draft) && !left.includes(draft)) show(given(key));
     };
     window.addEventListener("storage", elsewhere);
     return () => {
-      set.delete(box);
+      set.delete(put);
       window.removeEventListener("storage", elsewhere);
     };
-  }, [key]);
-  return [
-    value,
-    (v: string) => {
-      const list = readDrafts(key);
-      const at = list.indexOf(shown.current);
-      shown.current = v;
-      if (at < 0) return setValue((shown.current = v || (list[0] ?? "")));
-      // the kept text is being changed, sent (emptied) or removed
-      list.splice(at, 1, ...(v ? [v] : []));
-      writeDrafts(key, list);
-      setValue((shown.current = v || (list[0] ?? "")));
-    },
-  ];
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [value, (v: string) => show(typedInBox(key, box.current!, v))];
 }
