@@ -4,6 +4,7 @@ import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
 import { FormatBar } from "../components/editor/FormatBar";
+import { NoteFind } from "../components/editor/NoteFind";
 import { moveTextTo } from "../components/editor/moveTextTo";
 import { noteTools } from "../components/editor/noteTools";
 import { fitsCell } from "../components/editor/tableKeys";
@@ -1006,6 +1007,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         <fieldset className="hold" disabled={held}>
           {editor && <FormatBar editor={editor} />}
         </fieldset>
+        {editor && <NoteFind editor={editor} />}
       </div>
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">

@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Notes: find and replace
+
+- Ctrl+F in an open note opens a slim bar: the count ("3 of 12"), Enter and Shift+Enter for the next and previous hit, match case,
+  whole words. Ctrl+H adds replace (on a Mac: Cmd+Option+F). "Replace all" is one Undo step and says how many it replaced.
+- It opens folded parts to show a hit and finds words across bold or coloured parts. Blocks kept as written are searched but not
+  changed, and you are told how many were left. In the split view it works in the pane you are in.
+
 ### Notes: tables you can work with
 
 - At the table under the pointer or with the cursor: a grip for the column and for the row (insert, move, duplicate, delete, align,

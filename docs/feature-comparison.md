@@ -14,7 +14,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 |---|---|---|---|
 | Paste a screenshot, size it, caption | 5 | partly | Paste into an open note works. From any page, with size and caption: being built (B-151) |
 | Tables: add, move and sort columns and rows | 5 | yes | Also paste from and copy to a spreadsheet; no merged cells |
-| Find (and replace) inside a page | 5 | no | Only the browser's own find: B-153 |
+| Find (and replace) inside a page | 5 | yes | Ctrl+F and Ctrl+H in the open note; exact text, no patterns |
 | Files kept with a note (PDF, Excel, Word) | 4 | no | Only pictures; PDFs live in Knowledge: B-154 |
 | Meeting notes from a calendar entry | 5 | being built | B-119, with what is open from last time |
 | To-do tags, and one page that lists them | 5 | yes | Open points; a line can become a task and stays tied to it |

@@ -1,5 +1,6 @@
 import type { Extensions } from "@tiptap/core";
 import { BlockKeys } from "./blockKeys";
+import { NoteFindMarks } from "./find";
 import { Folding } from "./folding";
 import { Highlights } from "./highlight";
 import { TableKeys } from "./tableKeys";
@@ -8,4 +9,4 @@ import { TextFormatKeys } from "./textFormats";
 
 // `configure({})` makes an own copy: a shared one also shares its storage, and with two notes side by side the keys then act on the other note.
 /** What the live editor has on top of `noteExtensions()` (which decides how a note is read and written): tools only, none of them changes the Markdown rules. */
-export const noteTools = (note?: { id: string; locked?: boolean } | null): Extensions => [Folding.configure({ noteId: note?.id ?? null, locked: !!note?.locked }), BlockKeys.configure({}), TextFormatKeys.configure({}), Highlights, TaskTie.configure({}), TableKeys.configure({})];
+export const noteTools = (note?: { id: string; locked?: boolean } | null): Extensions => [Folding.configure({ noteId: note?.id ?? null, locked: !!note?.locked }), BlockKeys.configure({}), TextFormatKeys.configure({}), Highlights, TaskTie.configure({}), TableKeys.configure({}), NoteFindMarks.configure({})];

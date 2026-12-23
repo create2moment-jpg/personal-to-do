@@ -144,6 +144,12 @@ at the table in use: one grip on the top border for the column, one on the left 
 table. Their menus are the block menu's (`.nb-menu`), with the same names as in Ctrl+K. A cell holds text: nothing that Markdown
 could not write is offered or accepted in it, and what is pasted is made plain and the person is told.
 
+## Notes: find and replace
+
+A slim bar under the note's toolbar, at the right, over the text: it takes no room and the note does not jump. The replace line is
+folded away until asked for. All hits are marked softly (yellow), the current one strongly with an outline, so it does not rest on
+colour alone. Escape closes it and leaves the cursor at the hit.
+
 ## Checklist for new UI
 
 - [ ] Works in light and dark, all six accents, both densities.
