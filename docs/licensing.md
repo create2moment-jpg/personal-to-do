@@ -41,12 +41,16 @@ comfortable with it, the ELK layout is the only Mermaid feature that needs it; t
 
 `pyrage` encrypts the password vault. Its wheel contains compiled Rust libraries; according to the
 component list inside the wheel all of them are available under permissive licences (MIT, Apache-2.0, BSD,
-BSL, Unicode). Their texts are not reproduced in the notices yet. The word list for generated passphrases
+BSL, Unicode). Their texts are in the notices: `scripts/third_party_notices.py --rust` fetches them from crates.io (checked
+against the SHA-256 in the component list) into `scripts/rust_licences.json`; run it again after an update of `pyrage`. Eight of
+the 175 come without a licence file of their own (`age`, `age-core`, `fluent-langneg`, `intl_pluralrules`, `io_tee`,
+`pyo3-file`, two `winapi-*-gnu`): they are listed with their licence, and the Apache-2.0 text is in the notices. The word list for generated passphrases
 needs the attribution that is in the notices and in `packages/ppos/domain/wordlist.py`.
 
 **Open check (B-096):** two libraries bundled in the 1.4.0 wheel are in the range of a security advisory: `pyo3` 0.24.2
 (RUSTSEC-2026-0176) and `curve25519-dalek` 4.1.1 (RUSTSEC-2024-0344). Neither concerns the passphrase functions, the only ones the
-app uses (held by a test in `tests/integration/test_secrets_vault_review.py`). Update when a wheel without them is published.
+app uses (held by a test in `tests/integration/test_secrets_vault_review.py`). Update when a wheel without them is published;
+looked again on 2026-12-23: 1.4.0 is still the newest.
 
 ## `python-pptx` and what it needs (PowerPoint export)
 
