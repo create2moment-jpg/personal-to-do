@@ -45,6 +45,9 @@
 .backup-section code { word-break: break-all; }
 .backup-section .copy-form { display: grid; gap: 0.7rem; max-width: 34rem; padding: 0.4rem 0 0.6rem; }
 .backup-section .copy-form .s-help { font-size: 0.8929rem; color: var(--text-2); }
+.backup-section .onedrive-pick { display: grid; gap: 0.45rem; border: 0; padding: 0; margin: 0 0 0.4rem; min-width: 0; max-width: 40rem; overflow-wrap: anywhere; }
+.backup-section .onedrive-pick label { display: flex; gap: 0.5rem; align-items: baseline; }
+.backup-section .synced-steps { margin: 0.2rem 0 0.4rem; padding-left: 1.4rem; display: grid; gap: 0.3rem; overflow-wrap: anywhere; }
 .backup-section .setting-row > .backup-actions { flex: 0 0 auto; margin: 0; }
 .backup-section .copy-folder { flex: 1 1 14rem; min-width: 0; }
 .backup-section .copy-select { width: auto; max-width: 14rem; flex: 0 0 auto; }

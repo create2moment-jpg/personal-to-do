@@ -31,6 +31,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The original stays stored, and the dialog says so. **Remove the original for good** deletes it (asked once), only when nothing but
   this note's or board's own history uses it.
 
+### Improved: a limit for copies in a second place is safer
+
+- **Two computers that write into one folder** no longer count or delete each other's copies: the file name now holds a mark of the
+  computer. In a synced folder, copies made before stay until you delete them yourself.
+- **In a synced folder at least three copies stay**, and an old one goes only with a later copy, after the newest was read again.
+- Restoring a file that is empty, cut off or not fully downloaded says so.
+
+### Added: copies in a OneDrive folder, and a warning about data in synced folders
+
+- **Copies in a second place** can go into a OneDrive folder that a program on this computer keeps in step (Office 365 too). It finds
+  likely folders, you pick. The copies are always encrypted; Personal OS does not sign in and says that it cannot see whether a copy
+  arrived. Not tried with a real OneDrive yet. Steps for Linux: docs/data-and-backups.md.
+- **Settings and `ppos doctor` warn** when the data folder lies in a folder of OneDrive, Dropbox, Google Drive, iCloud or Nextcloud,
+  which can damage the database, and list the steps out of it. Nothing is moved by itself. The same for the folder of the daily
+  backups (`PPOS_BACKUP_DIR`), because those are not encrypted.
+
 ### Changed: saving is quick with years of data
 
 - Saving a note, task or board no longer reads the whole search index to find its old entry. With 25,000 notes and tasks a save takes

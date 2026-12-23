@@ -288,7 +288,7 @@ def test_a_folder_that_never_answers_does_not_hold_up_the_request(
 ) -> None:
     release = threading.Event()
     monkeypatch.setattr(backup_copy, "FOLDER_TIMEOUT", 0.05)
-    monkeypatch.setattr(copier, "_check_folder", lambda _: release.wait(20))
+    monkeypatch.setattr(copier, "_check_folder", lambda *_: release.wait(20))
     with pytest.raises(ValidationError, match="does not answer"):
         copier.set_up(str(usb), WORDS)
     release.set()
@@ -769,6 +769,56 @@ def test_killed_at_any_step_only_whole_copies_have_a_final_name(
     assert copier.status()["problem"] is None
     for copy in _copies(usb):
         decrypt_file(copy, tmp_path / "o", WORDS)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process numbers")
+@pytest.mark.parametrize("end", ["sys.exit(0)", "os.kill(os.getpid(), signal.SIGKILL)"])
+def test_a_restart_during_a_copy_that_hangs_leaves_nothing_readable(
+    container: Container, settings: Settings, clock: FixedClock, copier: BackupCopier, usb: Path,
+    end: str,
+) -> None:  # fmt: skip
+    copier.set_up(str(usb), WORDS)
+    child = textwrap.dedent(
+        f"""
+        import os, signal, sys, threading
+        from ppos.infrastructure import backup_copy
+        from ppos.infrastructure.config import Settings
+        hangs = threading.Event()
+        def stop(step):
+            if step == "created":
+                hangs.set()
+                threading.Event().wait()
+        backup_copy._checkpoint = stop
+        backup_copy.BackupCopier(Settings()).start()
+        assert hangs.wait(30)
+        {end}
+        """
+    )
+    env = {
+        **os.environ,
+        "PPOS_LOCAL_DATA_DIR": str(settings.local_data_dir),
+        "PYTHONPATH": str(REPO_ROOT / "packages"),
+    }
+    done = subprocess.run([sys.executable, "-c", child], env=env, capture_output=True, timeout=60)
+    assert done.returncode in (0, -signal.SIGKILL), done.stderr.decode()
+
+    def readable() -> list[Path]:
+        return [
+            p
+            for d in settings.local_data_dir.parent.glob(f".{settings.local_data_dir.name}.tmp-*")
+            for p in d.rglob("*")
+            if p.is_file()
+        ]
+
+    left = readable()
+    assert left  # the unencrypted archive of that run
+    with _client(settings, clock) as client:  # the next start
+        assert not [p for p in left if p.exists()]
+        client.get("/api/backup/copy")  # an open page: the copy starts by itself
+        _wait(lambda: bool(_copies(usb)))
+        _wait(lambda: not client.get("/api/backup/copy").json()["running"])
+    assert not readable()
+    assert len(_copies(usb)) == 1 and not list(usb.glob("*.partial"))
 
 
 # ------------------------------------------------------------------ in the app

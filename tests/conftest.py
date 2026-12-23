@@ -4,6 +4,7 @@ import json
 import os
 import socketserver
 import sqlite3
+import tempfile
 import threading
 from collections.abc import Iterator
 from datetime import datetime, timezone
@@ -42,6 +43,20 @@ REAL_KEY_COST = {
     "test_secrets_vault_review.py",
 }
 CHEAP_MEMORY_KIB = 1024  # instead of 128 and 256 MiB
+
+
+@pytest.fixture(scope="session", autouse=True)
+def id_of_this_computer() -> Iterator[None]:
+    """Made in a folder of the tests, not in the home of whoever runs them."""
+    with tempfile.TemporaryDirectory(prefix="ppos-tests-state-") as folder:
+        before = {k: os.environ.get(k) for k in ("XDG_STATE_HOME", "LOCALAPPDATA")}
+        os.environ.update(dict.fromkeys(before, folder))
+        yield
+        for key, value in before.items():
+            if value is None:
+                del os.environ[key]
+            else:
+                os.environ[key] = value
 
 
 @pytest.fixture(autouse=True)

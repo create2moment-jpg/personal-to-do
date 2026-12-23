@@ -144,7 +144,7 @@ class Settings(BaseSettings):
 
     @property
     def backups_dir(self) -> Path:
-        """PPOS_BACKUP_DIR (a USB drive, a synced folder) if set, else the data folder."""
+        """PPOS_BACKUP_DIR (a USB drive; not encrypted there) if set, else the data folder."""
         return self.backup_dir if self.backup_dir else self.local_data_dir / "backups"
 
 

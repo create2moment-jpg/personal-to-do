@@ -511,7 +511,7 @@ a synced folder (off until you pick a folder and a passphrase).
 For an encrypted backup (`--encrypt`) the passphrase is asked on the terminal; in a script or
 a service without a terminal pass `--passphrase-file <file>` (to `backup` and to `restore`) or
 set `PPOS_BACKUP_PASSPHRASE`. Backups on the same disk do not protect against a disk failure: set
-`PPOS_BACKUP_DIR` (for example a USB drive or a synced folder) to keep them elsewhere, and
+`PPOS_BACKUP_DIR` (for example a USB drive; not a synced folder, they are not encrypted) to keep them elsewhere, and
 use `ppos backup --encrypt` for anything that leaves this computer.
 
 Details: [docs/data-and-backups.md](docs/data-and-backups.md).
