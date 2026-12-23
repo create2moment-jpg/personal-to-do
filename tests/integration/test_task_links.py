@@ -135,3 +135,25 @@ def test_the_tie_stays_with_the_text(container: Container) -> None:
         ContentMove(a.id, a.rev, _line(t.id), "before\n", title="Follow up", key="k1")
     )
     assert [x.note_id for x in container.task_links.notes_of(t.id)] == [moved.target.id]
+
+
+def test_a_foreign_tick_counts_without_a_living_task(container: Container) -> None:
+    t = container.tasks.create("Send figures to Ana")
+    note = container.notes.create("Call", _line(t.id) + "\n")
+    ticked = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(container.vault.export_zip())) as old,
+        zipfile.ZipFile(ticked, "w") as new,
+    ):
+        for name in old.namelist():
+            new.writestr(name, old.read(name).replace(b"- [ ]", b"- [x]"))
+
+    def skipped() -> list[str]:
+        return container.vault.import_files("vault.zip", ticked.getvalue(), dry_run=True).skipped
+
+    assert skipped() == ["Call"]  # the task lives: its box is its own business
+    container.tasks.delete(t.id)
+    assert skipped() == []
+    container.tasks.purge(t.id)
+    assert skipped() == []
+    assert container.notes.get(note.id).body == _line(t.id) + "\n"

@@ -122,7 +122,8 @@ export async function makeTask(editor: Editor, { note, at, keep, task, open }: M
   let after: PMNode | null = null;
   if (tie && !editor.isDestroyed && editor.isEditable && block !== null) {
     const now = lineAt(editor.state, block + 1);
-    const ready = now && !now.tie ? asCheckLine(editor, now) : null;
+    // split, joined or rewritten meanwhile: the task was made for other words than are there now
+    const ready = now && !now.tie && now.text === line!.text ? asCheckLine(editor, now) : null;
     if (ready) {
       editor.view.dispatch(closeHistory(addTie(ready.tr, ready.block, made.id))); // an Undo step of its own
       after = editor.state.doc;

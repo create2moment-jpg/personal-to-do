@@ -398,8 +398,9 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
 /** The lines of notes this task is tied to (B-120), each with the way back. */
 function FromNotes({ taskId, onClose }: { taskId: string; onClose: () => void }) {
   const ui = useUi();
-  const { data } = useQuery({ queryKey: ["task-notes", taskId], queryFn: () => api.taskNotes(taskId) });
-  if (!data?.length) return null;
+  // words of a note: never from memory, the note may have been locked since
+  const { data, isFetchedAfterMount } = useQuery({ queryKey: ["task-notes", taskId], queryFn: () => api.taskNotes(taskId), staleTime: 0, refetchInterval: 10_000 });
+  if (!isFetchedAfterMount || !data?.length) return null;
   return (
     <div className="from-notes">
       {data.map((n) => (

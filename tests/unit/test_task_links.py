@@ -32,7 +32,7 @@ def test_only_the_box_letter_of_a_tied_checklist_line_changes() -> None:
     )
     assert set_boxes(text, lambda _: None) == text
     assert set_boxes("- [X] two [task](#/task/b2)", lambda _: True).startswith("- [X]")
-    assert without_box_letters("- [x] one [task](#/task/a1)") == A
+    assert without_box_letters("- [x] one [task](#/task/a1)", lambda _: True) == A
 
 
 def test_a_deleted_task_counts_only_for_a_note_not_saved_since() -> None:
@@ -47,3 +47,21 @@ def test_the_words_of_the_line() -> None:
         "**Send** her figures",
     )
     assert line_of(A, {"other"}) is None
+
+
+def test_a_link_after_a_line_break_belongs_to_the_item_box() -> None:
+    link = "[task](#/task/a)"
+    for text in (
+        f"- [ ] one\\\n  more {link}\n",
+        f"- [ ] one  \n  more {link}\n",
+        f"- [ ] one\nmore {link}\n",
+        f"> - [ ] one\\\n>   more {link}\n",
+    ):
+        assert set_boxes(text, lambda _: True) == text.replace("[ ]", "[x]"), text
+    for text in (
+        f"- [ ] one\n\n  second paragraph {link}\n",
+        f"- [ ] one\n  - sub {link}\n",
+        f"- [ ] one\n# head {link}\n",
+        f"text\nmore {link}\n",
+    ):
+        assert set_boxes(text, lambda _: True) == text, text

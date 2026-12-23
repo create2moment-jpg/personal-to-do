@@ -115,3 +115,50 @@ test("the block menu makes, ticks and opens with the keyboard", async ({ page })
   await page.keyboard.press("Alt+Enter");
   await expect(page.getByRole("dialog", { name: "Task details" })).toBeVisible();
 });
+
+test("a tick that fails does not say Completed", async ({ page }) => {
+  const { id } = await make(page, "- [ ] Send figures to Dan\n");
+  await fromSlash(page, "Send figures to Dan");
+  await expect.poll(() => tie(page, id)).toBeTruthy();
+  await expect(chip(page)).toHaveAttribute("data-state", "backlog");
+  await page.route("**/api/tasks/*/move", (r) => r.fulfill({ status: 500, json: { detail: "no room left" } }));
+  await box(page).click();
+  await expect(toast(page, "no room left")).toBeVisible();
+  await expect(toast(page, "Completed")).toHaveCount(0);
+});
+
+test.describe("locked", () => {
+  const password = "office secret 42"; // the same as lock.spec.ts
+  test.afterEach(async ({ request }) => void (await request.post("/api/lock/lock")));
+
+  test("a locked note’s line leaves the task, and its links are only text", async ({ page }) => {
+    const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+    await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password } });
+    const { id } = await make(page, "- [ ] Send figures to Eve\n");
+    await fromSlash(page, "Send figures to Eve");
+    await expect.poll(() => tie(page, id)).toBeTruthy();
+    const tid = (await tie(page, id))!;
+
+    // the task was looked at before the lock: what it showed then does not come back
+    await chip(page).click();
+    const sheet = page.getByRole("dialog", { name: "Task details" });
+    await expect(sheet.locator(".from-notes")).toContainText("Send figures to Eve");
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(toast(page, "Note locked")).toBeVisible();
+    await expect(editor(page).locator(".tl-chip, li[data-tl-id]")).toHaveCount(0);
+    await expect(editor(page).locator('a[href="#/task/' + tid + '"]')).toBeVisible();
+
+    const asked: string[] = [];
+    page.on("request", (r) => r.url().includes("/api/tasks/refs") && asked.push(r.url()));
+    await page.reload();
+    await expect(editor(page)).toContainText("Send figures to Eve");
+    await expect(editor(page).locator(".tl-chip, li[data-tl-id]")).toHaveCount(0);
+    await page.goto("/#/backlog");
+    await page.getByText("Send figures to Eve").first().click();
+    await expect(sheet).toBeVisible();
+    await page.waitForTimeout(1000); // time for the answer
+    await expect(sheet.locator(".from-notes")).toHaveCount(0);
+    expect(asked).toEqual([]);
+  });
+});

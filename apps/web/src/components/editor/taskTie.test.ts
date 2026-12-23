@@ -2,13 +2,15 @@
 // A line tied to a task (B-120): the text stays the plain link, the box is drawn as the task is, and the letter in the
 // text changes only along with a change the person makes.
 import { Editor } from "@tiptap/core";
+import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { guardMarkdown } from "../../lib/noteGuard";
 import { noteExtensions } from "../../lib/noteMarkdown";
+import { api } from "../../lib/api";
 import { boxWanted } from "../../lib/taskLinks";
 import type { TaskRef } from "../../lib/types";
 import { move, unitAt } from "./blockModel";
-import { addTie, asCheckLine, lineAt } from "./makeTask";
+import { addTie, asCheckLine, lineAt, makeTask } from "./makeTask";
 import { noteTools } from "./noteTools";
 import { taskFrom } from "./selectionText";
 import { findTies, redrawTies, taskTieStorage } from "./taskTie";
@@ -146,10 +148,41 @@ describe("making one", () => {
   it("only the first line of a paragraph with line breaks carries it", () => {
     expect(tie("- [ ] one\\\nmore", "one", false)).toBe("- [ ] one [task](#/task/a1)\\\n  more");
   });
+  it("leaves the note alone when the line was split before the task was there", async () => {
+    const e = open("- [ ] Send figures to Ana");
+    let answer!: (t: unknown) => void;
+    vi.spyOn(api, "createTask").mockReturnValue(new Promise((r) => (answer = r)) as never);
+    const said = vi.spyOn(toast, "success");
+    const made = makeTask(e, { note: { title: "Call" }, at: at(e, "figures"), open: () => {} });
+    e.commands.setTextSelection(at(e, "figures"));
+    e.commands.splitListItem("taskItem");
+    answer({ id: "a1", title: "Send figures to Ana" });
+    await made;
+    expect(md(e)).not.toContain("#/task/");
+    expect(said.mock.calls[0]![1]!.description).toBe("The line changed meanwhile, so the note was not changed.");
+    vi.restoreAllMocks();
+  });
   it("not on a heading, in a table, code or a quote", () => {
     for (const text of ["# word", "| word |\n| --- |\n| x |", "```\nword\n```", "> word"]) {
       const e = open(text);
       expect(lineAt(e.state, at(e, "word"))).toBeNull();
     }
+  });
+});
+
+describe("a locked note", () => {
+  it("has only text: no chip, no box of a task, no letter written", () => {
+    const e = open("- [ ] one [task](#/task/a1)\n\nEnd");
+    know(e, ref("a1", "done"));
+    const shown = () => [e.view.dom.querySelectorAll(".tl-chip, li[data-tl-id]").length, e.view.dom.querySelector<HTMLInputElement>("input[type=checkbox]")!.checked];
+    expect(shown()).toEqual([2, true]);
+    const st = taskTieStorage(e)!;
+    st.off = true;
+    st.refs.clear();
+    st.asked.clear();
+    redrawTies(e);
+    expect(shown()).toEqual([0, false]);
+    e.commands.insertContentAt(at(e, "End", true), "!");
+    expect(md(e)).toContain("- [ ] one [task](#/task/a1)");
   });
 });

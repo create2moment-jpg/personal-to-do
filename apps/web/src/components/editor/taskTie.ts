@@ -56,6 +56,8 @@ export function findTies(doc: PMNode): Tie[] {
 }
 
 export interface TaskTieStorage {
+  /** The note is locked: its links are only text, nothing is asked about them or drawn from them. */
+  off: boolean;
   refs: Map<string, TaskRef>;
   /** The ids the server has answered for (one that is not in `refs` is gone). */
   asked: Set<string>;
@@ -77,7 +79,7 @@ const key = new PluginKey<{ ties: Tie[]; set: DecorationSet }>("taskTie");
 const wanted = (st: TaskTieStorage, id: string) => (st.released.has(id) ? null : boxWanted(st.refs.get(id), st.saved));
 
 function draw(doc: PMNode, st: TaskTieStorage) {
-  const ties = findTies(doc);
+  const ties = st.off ? [] : findTies(doc);
   const decos: Decoration[] = [];
   for (const t of ties) {
     const ref = st.refs.get(t.id);
@@ -130,7 +132,7 @@ export const TaskTie = Extension.create<Record<string, never>, TaskTieStorage>({
   name: "taskTie",
   priority: 1000, // its keys come before those of lists
   addStorage() {
-    return { refs: new Map(), asked: new Set(), saved: undefined, released: new Set(), open: null, toggle: null, make: null };
+    return { off: false, refs: new Map(), asked: new Set(), saved: undefined, released: new Set(), open: null, toggle: null, make: null };
   },
   addKeyboardShortcuts() {
     const storage = this.storage;
@@ -171,7 +173,7 @@ export const TaskTie = Extension.create<Record<string, never>, TaskTieStorage>({
           const typed = transactions.some((t) => t.docChanged) && !transactions.some((t) => t.getMeta("preventUpdate") || isHistoryTransaction(t) || t.getMeta("addToHistory") === false);
           if (typed) syncLetters(state, st, tr);
           const { selection } = tr;
-          if (selection instanceof TextSelection && selection.empty && transactions.some((t) => t.selectionSet)) {
+          if (!st.off && selection instanceof TextSelection && selection.empty && transactions.some((t) => t.selectionSet)) {
             // the cursor does not stop inside the chip
             const inside = findTies(tr.doc).find((t) => selection.from > t.from && selection.from < t.to);
             if (inside) tr.setSelection(TextSelection.create(tr.doc, inside.to));

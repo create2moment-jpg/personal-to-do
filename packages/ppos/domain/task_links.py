@@ -34,17 +34,32 @@ def task_ids(text: str) -> list[str]:
     return list(dict.fromkeys(m[1] for m in _links(text)))
 
 
+# a line that begins a block of its own: it does not go on with the paragraph above it
+_STARTS = re.compile(r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]|#{1,6}[ \t]|```|~~~|\||$)")
+
+
+def _box_of(text: str, at: int) -> re.Match[str] | None:
+    """The box of the checklist item whose first paragraph holds ``at``: on that line, or above it
+    when the line goes on after a line break (the editor draws the tie the same way)."""
+    start = text.rfind("\n", 0, at) + 1
+    while not (box := _BOX.match(text, start)):
+        if start == 0 or _STARTS.match(text, start):
+            return None
+        above = text.rfind("\n", 0, start - 1) + 1
+        if not text[above : start - 1].strip(" \t>\r"):
+            return None  # a blank line: another paragraph
+        start = above
+    return box
+
+
 def _boxes(text: str) -> list[tuple[int, str]]:
     """(where the box letter is, task id) of every tied checklist line."""
     out: list[tuple[int, str]] = []
     done: set[int] = set()
     for m in _links(text):
-        start = text.rfind("\n", 0, m.start()) + 1
-        if start in done:
-            continue  # the first link of a line is the one the box stands for
-        box = _BOX.match(text, start)
-        if box:
-            done.add(start)
+        box = _box_of(text, m.start())
+        if box and box.start() not in done:  # the first link of an item is the one it stands for
+            done.add(box.start())
             out.append((box.start(2), m[1]))
     return out
 
@@ -62,9 +77,10 @@ def set_boxes(text: str, done: Callable[[str], bool | None]) -> str:
     return text if chars is None else "".join(chars)
 
 
-def without_box_letters(text: str) -> str:
-    """For comparing two texts: the letters of tied lines say nothing (the task does)."""
-    return set_boxes(text, lambda _id: False)
+def without_box_letters(text: str, living: Callable[[str], bool]) -> str:
+    """For comparing two texts: the letter of a line tied to a ``living`` task says nothing (the
+    task does). With no such task (unknown here, or deleted) it is the owner's own text."""
+    return set_boxes(text, lambda task_id: False if living(task_id) else None)
 
 
 def box_done(done: bool, deleted_at: datetime | None, note_saved: datetime) -> bool | None:
