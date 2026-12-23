@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Improved: small things on the screen
+
+- **Roadmap**: a name gets the whole width; the Add button lies over its end only while you point at the row.
+- **Day timeline**: what happens at the same time lies side by side instead of on top of each other.
+- **Layout editor**: X hides and + brings back; the eye now only shows whether something is visible. The note "too narrow to move or
+  resize" no longer appears when there is room.
+
 ### Fixed: cards made from stickies that lie close together
 
 - **Turn into…** no longer lets a card grow over the sticky beside or below it; where there is no room it keeps the sticky's size.

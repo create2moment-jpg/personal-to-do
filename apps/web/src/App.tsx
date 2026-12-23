@@ -92,13 +92,16 @@ function LayoutEditBarHost() {
     if (!main) return;
     const read = () => {
       const g = document.querySelector<HTMLElement>(".lw-grid");
-      setNarrow(g?.dataset.cols !== "12");
+      setNarrow(!!g && g.dataset.cols !== "12");
       setFewer(!!g && g.dataset.cols !== g.dataset.realCols);
     };
     read();
     const ro = new ResizeObserver(read);
     ro.observe(main);
-    return () => ro.disconnect();
+    // the grid comes later than the bar, and changes its columns without the page changing its size
+    const mo = new MutationObserver(read);
+    mo.observe(main, { subtree: true, childList: true, attributes: true, attributeFilter: ["data-cols", "data-real-cols"] });
+    return () => (ro.disconnect(), mo.disconnect());
   }, []);
   return <LayoutEditBar narrow={narrow} fewer={fewer} />;
 }

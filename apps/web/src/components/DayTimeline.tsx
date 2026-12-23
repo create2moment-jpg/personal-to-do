@@ -3,6 +3,7 @@ import { CalendarRange, Check, Clock, Wand2, X } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { lanes } from "../lib/lanes";
 import { invalidateTasks } from "../lib/queries";
 import type { Task, TimeboxProposal, TimeSpan } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -49,6 +50,16 @@ export function DayTimeline({ day }: { day: string }) {
     left: `${((toMin(s.start) - range.start) / span) * 100}%`,
     width: `${Math.max(0.6, ((toMin(s.end) - toMin(s.start)) / span) * 100)}%`,
   });
+  // what happens at the same time lies side by side, never on top of each other
+  const blocks = [...tl.meetings, ...tl.boxes, ...(proposal?.placements ?? [])];
+  const placed = lanes(blocks.map((b) => ({ from: toMin(b.start), to: toMin(b.end) })));
+  const most = Math.max(1, ...placed.map((l) => l.of));
+  const block = (b: { start: string; end: string }) => {
+    const { lane, of } = placed[blocks.indexOf(b as (typeof blocks)[number])]!;
+    if (of === 1) return pos(b);
+    const at = (n: number) => `calc(4px + (100% - 8px) * ${n / of} + 1px)`;
+    return { ...pos(b), top: at(lane), bottom: at(of - 1 - lane) };
+  };
   const hours: number[] = [];
   for (let h = range.start; h <= range.end; h += 60) hours.push(h);
   const now = new Date();
@@ -123,6 +134,7 @@ export function DayTimeline({ day }: { day: string }) {
           <div
             ref={strip}
             className={cx("tl-strip", dropAt !== null && "drop-active")}
+            style={most > 2 ? { height: 10 + most * 24 } : undefined}
             onDragOver={(e) => {
               if (!e.dataTransfer.types.includes("application/x-ppos-task")) return;
               e.preventDefault();
@@ -146,7 +158,7 @@ export function DayTimeline({ day }: { day: string }) {
               <button key={f.start} className="tl-free" style={pos(f)} title={`Free ${f.start}–${f.end} (${formatMinutes(f.minutes)}) — place a task here`} aria-label={`Free ${f.start} to ${f.end}`} onClick={() => setSlotMenu(slotMenu?.start === f.start ? null : f)} />
             ))}
             {tl.meetings.map((m) => (
-              <div key={m.id} className={cx("tl-block meeting", !m.attending && "skipped")} style={pos(m)} title={`${m.start}–${m.end} ${m.title}${m.attending ? "" : " (not attending)"}`}>
+              <div key={m.id} className={cx("tl-block meeting", !m.attending && "skipped")} style={block(m)} title={`${m.start}–${m.end} ${m.title}${m.attending ? "" : " (not attending)"}`}>
                 <span>{m.title}</span>
               </div>
             ))}
@@ -154,7 +166,7 @@ export function DayTimeline({ day }: { day: string }) {
               <div
                 key={b.task.id}
                 className={cx("tl-block task", b.task.status === "done" && "done")}
-                style={pos(b)}
+                style={block(b)}
                 draggable
                 onDragStart={(e) => e.dataTransfer.setData("application/x-ppos-task", b.task.id)}
                 title={`${b.start}–${b.end} ${b.task.title}`}
@@ -168,7 +180,7 @@ export function DayTimeline({ day }: { day: string }) {
               </div>
             ))}
             {proposal?.placements.map((p) => (
-              <div key={p.task.id} className="tl-block proposed" style={pos(p)} title={`Proposed ${p.start}–${p.end} ${p.task.title}`}>
+              <div key={p.task.id} className="tl-block proposed" style={block(p)} title={`Proposed ${p.start}–${p.end} ${p.task.title}`}>
                 <span>{p.task.title}</span>
               </div>
             ))}

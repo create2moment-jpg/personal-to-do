@@ -107,6 +107,16 @@ test("with nothing customised Balanced is active", async ({ page }) => {
   await expect(page.locator(".lay-card")).toHaveCount(3);
 });
 
+test("the note about a narrow window shows only when the widgets really cannot be moved", async ({ page }) => {
+  for (const [w, narrow] of [[1920, false], [1100, false], [800, true]] as const) {
+    await today(page, w);
+    await edit(page);
+    await expect.poll(() => page.locator(".lw-grid").getAttribute("data-cols").then((c) => c !== "12"), `${w} px`).toBe(narrow);
+    await expect(bar(page).getByText("too narrow to move or resize")).toHaveCount(narrow ? 1 : 0);
+    await bar(page).getByRole("button", { name: "Cancel" }).click();
+  }
+});
+
 test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until Save", async ({ page }) => {
   await today(page);
   const start = await boxes(page);

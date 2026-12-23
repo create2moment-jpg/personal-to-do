@@ -519,3 +519,18 @@ test.describe("leaving while rows wait", () => {
     await expect.poll(async () => (await Promise.all(["one", "two", "three"].map((n) => byTitle(page, `Q-${id} ${n}`)))).filter(Boolean).length, { timeout: 15_000 }).toBe(3);
   });
 });
+
+test("a long name gets the space up to the columns; the Add button lies over it only while the row is in use", async ({ page }) => {
+  const ini = await make(page, `A long name ${"that goes on ".repeat(12)}${uid()}`, "initiative");
+  await openRoadmap(page);
+  await page.mouse.move(0, 0);
+  const cell = row(page, ini.id).locator(".rm-title");
+  const add = cell.locator(".rm-add");
+  await expect(add).toHaveCSS("opacity", "0");
+  const [c, n] = [(await cell.boundingBox())!, (await cell.locator(".rm-name").boundingBox())!];
+  expect(c.x + c.width - (n.x + n.width)).toBeLessThan(20);
+  await row(page, ini.id).hover();
+  await expect(add).toHaveCSS("opacity", "1");
+  await add.click();
+  await expect(page.locator(".rm-composer")).toBeVisible();
+});

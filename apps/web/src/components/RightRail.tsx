@@ -2,7 +2,7 @@ import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSubtask } from "../lib/types";
 import { motion } from "framer-motion";
-import { ArrowDown, ArrowUp, ArrowRight, Eye, GripVertical, EyeOff, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowRight, GripVertical, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, Plus, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -207,7 +207,7 @@ function RailEditor({ onClose }: { onClose?: () => void }) {
                   <G.icon aria-hidden />
                   <span className="rail-edit-name">{G.label}</span>
                   <button type="button" className="btn sm ghost" aria-label={`Add ${G.label} back to the panel`} onClick={() => toggle(g)}>
-                    <Eye /> Add
+                    <Plus /> Add
                   </button>
                 </li>
               );
@@ -237,7 +237,7 @@ function RailEditRow({ g, first, last, onMove, onHide }: { g: GadgetId; first: b
         </button>
       </span>
       <button type="button" className="nav-edit-btn" aria-label={`Hide ${G.label}`} title="Hide" onClick={onHide}>
-        <EyeOff />
+        <X />
       </button>
     </li>
   );
