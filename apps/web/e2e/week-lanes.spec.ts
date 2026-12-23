@@ -153,6 +153,8 @@ test("the tray collapses, resizes by keyboard and remembers both", async ({ page
 });
 
 test("a row divider resizes the rows and the heights are remembered", async ({ page }) => {
+  // high enough that no row is held at its least height: that one would take its share from the others as the room changes
+  await page.setViewportSize({ width: 1440, height: 1400 });
   await page.goto("/#/week");
   await page.waitForLoadState("networkidle");
   const day = (await page.locator(".wkl-dayhead").first().getAttribute("data-day"))!;
