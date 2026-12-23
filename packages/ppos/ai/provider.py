@@ -63,13 +63,35 @@ class DisabledProvider:
         return False
 
 
+def _is_local(base_url: str) -> bool:
+    """On this computer, and nothing in it that one reader takes for the host and another not."""
+    parts = urlparse(base_url)
+    odd = "@" in parts.netloc or "\\" in parts.netloc
+    return not odd and (parts.hostname or "") in LOOPBACK_HOSTS
+
+
 def _check_local(base_url: str, allow_remote: bool) -> None:
     host = urlparse(base_url).hostname or ""
-    if host not in LOOPBACK_HOSTS and not allow_remote:
+    if not _is_local(base_url) and not allow_remote:
         raise AIUnavailableError(
             f"Refusing non-local AI endpoint {host!r}. Private data stays on this machine; "
             "set PPOS_LLM_ALLOW_REMOTE=true only for a trusted host you control."
         )
+
+
+def _hint(code: int) -> str:
+    if code in (401, 403):
+        return " — check the API key"
+    if 300 <= code < 400:
+        return " — it sends to another address, which is not followed; set that one if it is right"
+    return ""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Another address was not agreed to, and the API key would go along."""
+
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None  # the answer is then an HTTPError with its 3xx
 
 
 class _HttpProvider:
@@ -88,6 +110,10 @@ class _HttpProvider:
         self.model = model
         self.timeout = timeout
         self._api_key = api_key or None  # never logged, never persisted
+        handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+        if _is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
+            handlers.append(urllib.request.ProxyHandler({}))
+        self._open = urllib.request.build_opener(*handlers).open
 
     def _headers(self) -> dict[str, str]:
         h = {"Content-Type": "application/json"}
@@ -103,10 +129,10 @@ class _HttpProvider:
             method="POST" if payload is not None else "GET",
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+            with self._open(req, timeout=timeout) as resp:
                 return json.loads(resp.read())
         except urllib.error.HTTPError as exc:
-            hint = " — check the API key" if exc.code in (401, 403) else ""
+            hint = _hint(exc.code)
             raise AIUnavailableError(
                 f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
             ) from exc
@@ -305,7 +331,7 @@ class OpenAICompatibleProvider(_HttpProvider):
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310
+            with self._open(req, timeout=self.timeout) as resp:
                 for raw in resp:
                     line = raw.decode("utf-8", "replace").strip()
                     if not line.startswith("data:"):
@@ -322,7 +348,7 @@ class OpenAICompatibleProvider(_HttpProvider):
                     if piece:
                         yield str(piece)
         except urllib.error.HTTPError as exc:
-            hint = " — check the API key" if exc.code in (401, 403) else ""
+            hint = _hint(exc.code)
             raise AIUnavailableError(
                 f"model server returned HTTP {exc.code}{hint}: {exc.read()[:200]!r}"
             ) from exc
