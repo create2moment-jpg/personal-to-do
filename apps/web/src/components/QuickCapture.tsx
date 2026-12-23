@@ -182,7 +182,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         setText("");
         if (why === "kept") toast.info(KEPT_TEXT);
       }
-    });
+    }, () => hideNow.current());
     return () => {
       mounted.current = false;
       close();

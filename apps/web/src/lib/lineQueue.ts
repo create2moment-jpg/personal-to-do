@@ -105,6 +105,25 @@ export function lineGone({ key }: Line, why: Gone) {
 const lockedNotes = new Set<string>();
 export const lockedSince = (noteId: string | null | undefined) => !!noteId && lockedNotes.has(noteId);
 
+const hideMessages = () => {
+  for (const m of [...shown.values()]) if (m.line.secret || lockedSince(m.line.note_id)) m.hide?.();
+};
+/**
+ * The two signals come in any order: a lock that closed may be heard before the note that was locked, and a line can come
+ * back after both. So the server is asked whether the lock is closed now; when it closes later, that is heard.
+ */
+function hideWhenClosed() {
+  if (!box && !shown.size) return;
+  void api.lockStatus().then(
+    (s) => {
+      if (s.unlocked) return;
+      hideMessages();
+      boxHides?.();
+    },
+    () => undefined, // no server: as before
+  );
+}
+
 let listening = false;
 function listen() {
   if (listening) return;
@@ -114,7 +133,8 @@ function listen() {
     if (s.type === "item-locked" && s.kind === "note") {
       lockedNotes.add(s.id);
       for (const m of shown.values()) if (m.line.note_id === s.id) m.line.secret = true;
-    } else if (s.type === "lock-closed") for (const m of [...shown.values()]) if (m.line.secret || lockedSince(m.line.note_id)) m.hide?.();
+      hideWhenClosed();
+    } else if (s.type === "lock-closed") hideMessages();
   });
   onUnlocked(() => [...shown.values()].forEach((m) => m.unlocked?.()));
 }
@@ -163,11 +183,14 @@ export function letGo({ key }: Line) {
 type Box = (line: Line) => boolean;
 let box: Box | null = null;
 let boxDrops: ((key: string, why: Gone) => void) | null = null;
-export function openBox(takes: Box, drops: (key: string, why: Gone) => void): () => void {
+let boxHides: (() => void) | null = null;
+/** `hides`: words for a locked note leave the box. */
+export function openBox(takes: Box, drops: (key: string, why: Gone) => void, hides: () => void): () => void {
   listen();
   box = takes;
   boxDrops = drops;
-  return () => void (box === takes && ((box = null), (boxDrops = null)));
+  boxHides = hides;
+  return () => void (box === takes && (box = boxDrops = boxHides = null));
 }
 /** The line a box that is about to open is for. */
 let handed: Line | null = null;
@@ -247,6 +270,7 @@ function kept(line: Line): true {
 function refuse(job: LineJob, e: unknown, lost: boolean) {
   const { line } = job;
   holdRefused(line);
+  if (line.secret || lockedSince(line.note_id)) setTimeout(hideWhenClosed); // locked while it was on its way
   if (box?.(line)) {
     toast.error(lost ? "No answer came: it may have been added. Press Enter to send it again, it is not written twice from here." : errorText(e));
     return;
