@@ -21,6 +21,7 @@ NOT_A_USE = {
     "embeddings": "the index, made from the records themselves",
     "note_points": "the checklist lines, made from the notes themselves",
     "upgrade_steps": "bookkeeping",
+    "picture_text": "words read from pictures",
     "note_versions": "older texts of a note; its text now is looked at",
     "prompt_versions": "older texts of a prompt",
     "document_chunks": "text of imported files",

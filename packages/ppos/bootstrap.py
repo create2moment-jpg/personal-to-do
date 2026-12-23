@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import shutil
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
@@ -36,6 +37,7 @@ from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.open_points import OpenPointsService
 from ppos.application.people import PeopleService
+from ppos.application.picture_text import PictureTextService
 from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit, SearchWords
@@ -72,7 +74,7 @@ from ppos.infrastructure.jobs import ThreadJobRunner
 from ppos.infrastructure.leftovers import mark_clean
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import is_empty_database, prepare_database
-from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
+from ppos.infrastructure.ocr import ocr_image, ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
 from ppos.infrastructure.vault_attempts import AttemptFile
@@ -128,6 +130,7 @@ class Container:
     habits: HabitService
     locks: LockService
     pictures: LockedPictures
+    picture_text: PictureTextService
     scratch: ScratchService
     snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
@@ -399,6 +402,14 @@ def build_container(
         diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
         pictures=pictures,
+        picture_text=PictureTextService(
+            uow,
+            workspace,
+            pictures,
+            lambda data: ocr_image(data, settings.ocr_lang),
+            lambda: settings.ocr_enabled and shutil.which("tesseract") is not None,
+            clock,
+        ),
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,

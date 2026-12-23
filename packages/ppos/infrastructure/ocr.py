@@ -90,3 +90,18 @@ def _run(args: list[str], timeout: int) -> str:
         detail = (out.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
         raise ValidationError(f"{Path(args[0]).name} failed: {detail[0][:200]}")
     return out.stdout
+
+
+def ocr_image(data: bytes, lang: str = "eng") -> str:
+    """The words of one picture, read by Tesseract at low priority; nothing is downloaded."""
+    tesseract = shutil.which("tesseract")
+    if tesseract is None:
+        raise ValidationError("reading pictures needs Tesseract on this computer")
+    if not _LANG.match(lang):
+        raise ValidationError(f"invalid OCR language {lang!r} (e.g. eng or eng+deu)")
+    nice = shutil.which("nice")
+    with tempfile.TemporaryDirectory(prefix="ppos-ocr-") as tmp:
+        src = Path(tmp) / "picture"
+        src.write_bytes(data)
+        args = [tesseract, str(src), "stdout", "-l", lang, "--psm", "3"]
+        return _run([nice, "-n", "10", *args] if nice else args, PAGE_TIMEOUT_S)

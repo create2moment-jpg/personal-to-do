@@ -60,6 +60,8 @@ def detect_timezone(body: TimezoneDetect, c: ContainerDep) -> WorkspaceSettingsO
 def update_settings(body: WorkspaceSettingsUpdate, c: ContainerDep) -> WorkspaceSettingsOut:
     changes = body.model_dump(exclude_none=True, exclude={"expected_layouts_rev"})
     c.settings_service.update(changes, expected_layouts_rev=body.expected_layouts_rev)
+    if changes.get("picture_text") is False:
+        c.picture_text.forget_all()  # switched off: what was read is not kept
     return _settings_out(c)
 
 

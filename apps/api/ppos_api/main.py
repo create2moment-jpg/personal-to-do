@@ -36,7 +36,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import security
+from ppos_api import picture_reader, security
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
@@ -59,6 +59,7 @@ from ppos_api.routes import (
     note_tidy,
     notes,
     people,
+    picture_text,
     planning,
     reviews,
     scratch,
@@ -127,6 +128,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.state.maintenance = workspace.maintenance
     if secrets_vault.switched_off(settings) is None:
         workspace.container.vault_sync.start()  # does nothing until the owner set it up
+    picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,
@@ -297,6 +299,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(boards.router)
     app.include_router(diagram.router)
     app.include_router(people.router)
+    app.include_router(picture_text.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(lock.router)
