@@ -211,3 +211,30 @@ def test_a_recurring_one_to_one_can_be_linked_to_a_person(container: Container) 
     )
     ms, _ = c.meetings.between(date(2026, 12, 1), date(2027, 2, 1))
     assert len(ms) == 9 and all(len(m.people_ids) == 1 for m in ms)
+
+
+@pytest.mark.parametrize(
+    "written",
+    [{"note": "prepared"}, {"rating": 4}, {"status": "skipped"}, {"attended_minutes": 10}],
+)
+def test_a_new_day_for_the_series_keeps_what_was_written(
+    container: Container, written: dict
+) -> None:
+    c = container
+    today = c.clock.today()
+    s = c.meetings.schedule(
+        "Sync", today + timedelta(1), "10:00", 30, recurrence=Recurrence("weekly")
+    )
+    coming = [m for m in c.meetings.between(today, today + timedelta(30))[0]]
+    mine, plain = coming[0], coming[1]
+    c.meetings.update(mine.id, written)
+    new_day = (today.weekday() + 3) % 7
+    out = c.meetings.edit_series(
+        s.series_key, {"recurrence": Recurrence("weekly", weekdays=(new_day,))}
+    )
+    ids = [m.id for m in c.meetings.between(today, today + timedelta(30))[0]]
+    assert mine.id in ids and plain.id not in ids
+    assert out.kept == 1
+    # changed again, it still stays, and is counted
+    again = c.meetings.edit_series(s.series_key, {"minutes": 45})
+    assert again.kept == 1

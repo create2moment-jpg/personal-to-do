@@ -16,6 +16,11 @@ migrations (`ppos migrate up`); a backup is taken first.
   Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
   you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
 
+### Fixed: changing the days of a series threw away what you had written on coming meetings
+
+- A coming meeting with text in its notes box, a rating or a status now stays on its old day when the series moves, and the
+  message says how many stayed. Meetings already removed this way are not brought back.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
