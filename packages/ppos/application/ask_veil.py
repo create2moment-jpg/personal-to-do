@@ -13,7 +13,7 @@ import re
 import unicodedata
 from urllib.parse import unquote
 
-from ppos.application.ports import NoteQuery, UnitOfWork
+from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 
 GONE = "(locked)"
 _WIKI = re.compile(r"\[\[([^\[\]\n]{1,300})\]\]")
@@ -90,14 +90,14 @@ def _norm(title: str) -> str:
 
 class Veil:
     def __init__(self, uow: UnitOfWork) -> None:
-        notes = uow.notes.find(NoteQuery(limit=100_000))
+        notes = uow.notes.lock_titles()
         boards = [b for gone in (False, True) for b, _ in uow.boards.all(trashed=gone)]
         in_trash = uow.notes.trashed(100_000, 0)
-        self.ids = {n.id for n in notes if n.locked} | {b.id for b in boards if b.locked}
+        self.ids = {i for i, _, locked in notes if locked} | {b.id for b in boards if b.locked}
         self.ids |= {i for i, _, _, locked in in_trash if locked}
-        titles = [n.title for n in notes if n.locked] + [b.title for b in boards if b.locked]
+        titles = [t for _, t, locked in notes if locked] + [b.title for b in boards if b.locked]
         titles += [t for _, t, _, locked in in_trash if locked]
-        self._open = {_norm(n.title) for n in notes if not n.locked}
+        self._open = {_norm(t) for _, t, locked in notes if not locked}
         self._open |= {_norm(b.title) for b in boards if not b.locked}
         self._locked = {_norm(t) for t in titles}
         self._names = sorted(
@@ -175,6 +175,24 @@ class Veil:
                         break
         return spans
 
+    def mask(self, text: str) -> tuple[str, dict[str, str]]:
+        """For a text that comes back into the person's own work (a drawing): each locked name
+        becomes a word of its own, and ``restore`` puts it back into what the model wrote."""
+        held: dict[str, str] = {}
+        if not self._find:
+            return text, held
+        out, done = [], 0
+        for a, b in sorted(self._spans(text, True, False)):
+            if a >= done:
+                word = next((k for k, v in held.items() if v == text[a:b]), "")
+                if not word:
+                    word = f"Hidden{len(held) + 1}"
+                    held[word] = text[a:b]
+                out += [text[done:a], word]
+            done = max(done, b)
+        out.append(text[done:])
+        return "".join(out), held
+
     def _blank(self, text: str, cut: bool) -> str:
         spans = self._spans(text, True, cut)
         if "](" in text or "|" in text:  # and as written: an address can hold a title
@@ -186,3 +204,16 @@ class Veil:
             done = max(done, b)
         out.append(text[done:])
         return "".join(out)
+
+
+def restore(text: str, held: dict[str, str]) -> str:
+    """What ``Veil.mask`` took out, put back."""
+    for word in sorted(held, key=len, reverse=True):
+        name = held[word].replace("\\", "\\\\")  # written as it is, not read as a pattern
+        text = re.sub(re.escape(word), name, text, flags=re.IGNORECASE)
+    return text
+
+
+def veil_now(uow: UnitOfWorkFactory) -> Veil:
+    with uow.read() as held:
+        return Veil(held)

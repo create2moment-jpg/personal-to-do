@@ -20,7 +20,7 @@ from typing import Any
 
 from ppos.ai.output import clean_improved
 from ppos.ai.runtime import AIRuntime
-from ppos.application.ask_veil import Veil
+from ppos.application.ask_veil import Veil, veil_now
 from ppos.application.daily import DayService
 from ppos.application.debounce import Debouncer
 from ppos.application.documents import JobRunner
@@ -608,7 +608,8 @@ class AssistantService:
                 todo.append((key, h, body))
         while todo:
             batch, todo = todo[:EMBED_BATCH], todo[EMBED_BATCH:]
-            vectors = self._ai.embed([b for _, _, b in batch])
+            veil = veil_now(self._uow)  # locked names do not go along
+            vectors = self._ai.embed([veil.scrub(b) for _, _, b in batch])
             left = [(key, h, vec) for (key, h, _), vec in zip(batch, vectors, strict=True)]
             stored = 0
             for last in (False, True):  # a board saved meanwhile is read once more
@@ -1270,17 +1271,19 @@ class AssistantService:
         }
         if not candidates:
             raise ValidationError("nothing open for this day — plan some tasks first")
+        veil = veil_now(self._uow)
         lines = []
         for t in candidates.values():
             due = f", due {t.due_date.isoformat()}" if t.due_date else ""
             est = f", {t.estimate_minutes} min" if t.estimate_minutes else ", no estimate"
             late = " (overdue)" if t in view.overdue else ""
+            title = veil.scrub(t.title)
             lines.append(
-                f"{t.id} | {t.title} | P{int(t.priority)}{est}{due}{late} | {t.status.value}"
+                f"{t.id} | {title} | P{int(t.priority)}{est}{due}{late} | {t.status.value}"
             )
         meetings = (
             "\n".join(
-                f"- {m.start_at.astimezone(tz).strftime('%H:%M')} {m.title}"
+                f"- {m.start_at.astimezone(tz).strftime('%H:%M')} {veil.scrub(m.title)}"
                 f" ({m.duration_minutes} min)"
                 for m in view.meetings
             )
@@ -1291,7 +1294,7 @@ class AssistantService:
             {
                 "day": day.isoformat(),
                 "capacity": str(view.capacity.capacity_minutes),
-                "objective": view.plan.objective or "(none set)",
+                "objective": veil.scrub(view.plan.objective or "(none set)"),
                 "tasks": "\n".join(lines),
                 "meetings": meetings,
             },

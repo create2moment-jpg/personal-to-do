@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Meeting
@@ -132,13 +133,17 @@ class MinutesService:
             if found is None:
                 raise NotFoundError("meeting of the note", note_id)
             note, meeting, people = found
-        head = {"title": meeting.title, "people": ", ".join(people) or "(none)"}
+        veil = veil_now(self._uow)  # locked names do not go along
+        head = {
+            "title": veil.scrub(meeting.title),
+            "people": veil.scrub(", ".join(people) or "(none)"),
+        }
         lines: list[Line] = []
         rows: list[str] = []
         size = sum(len(x) for x in head.values())  # the limit counts all that is sent
         every = read_lines(note.body)
         for line in every:
-            row = f"[{len(rows) + 1}] {_said(line)}"
+            row = f"[{len(rows) + 1}] {veil.scrub(_said(line))}"
             size += len(row) + 1
             if size > READ:
                 break

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+from ppos.application.ask_veil import restore, veil_now
 from ppos.application.brainstorm import RunTemplate
 from ppos.application.ports import UnitOfWorkFactory
 from ppos.domain.diagram_draft import draft_text, proposals
@@ -67,7 +68,15 @@ class DiagramAssistService:
             if error.strip()
             else ""
         )
-        answer, model, ref, _ = self._run(template, {**values, "retry": retry})
+        # locked names become words that stand for them, and come back in the drawing
+        veil = veil_now(self._uow)
+        held: dict[str, str] = {}
+        if "current" in values:
+            values["current"], held = veil.mask(values["current"])
+        answer, model, ref, _ = self._run(
+            template, {**values, "retry": veil.scrub(retry) if retry else retry}
+        )
+        answer = restore(answer, held)
         self._open(board_id)  # locked or deleted while the model worked: the answer is thrown away
         with self._uow() as uow:
             uow.audit.record(

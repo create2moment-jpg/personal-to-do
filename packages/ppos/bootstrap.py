@@ -14,6 +14,7 @@ from ppos.ai.provider import build_provider
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.ask import AskService
 from ppos.application.ask_steps import AskStepService
+from ppos.application.ask_veil import veil_now
 from ppos.application.assistant import AssistantService
 from ppos.application.board_outcomes import BoardOutcomeService
 from ppos.application.boards import BoardService
@@ -312,7 +313,11 @@ def build_container(
             template.render(),
         )
 
-    meaning = MeaningMatcher(ai.embed, lambda: ai.embedding_model)
+    def embed_open(texts: list[str]) -> list[list[float]]:
+        veil = veil_now(uow)  # locked names do not go along
+        return ai.embed([veil.scrub(t) for t in texts])
+
+    meaning = MeaningMatcher(embed_open, lambda: ai.embedding_model)
     job_runner: JobRunner = jobs or ThreadJobRunner()
 
     documents = DocumentService(

@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.board_outcomes import MOVABLE, card_words, select_items
 from ppos.application.boards import BoardService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -222,8 +223,10 @@ class BrainstormService:
     def _ask(
         self, board_id: str, template: str, shown: _Shown, extra: dict[str, str]
     ) -> tuple[str, str]:
+        veil = veil_now(self._uow)  # locked names do not go along
+        lines = "\n".join(f"[{s.number}] {veil.scrub(s.text)}" for s in shown.sources)
         text, model, ref, _ = self._run(
-            template, {"topic": shown.topic, "items": shown.lines, **extra}
+            template, {"topic": veil.scrub(shown.topic), "items": lines, **extra}
         )
         with self._uow() as uow:
             # the model may have worked for minutes: what was locked or deleted meanwhile must not

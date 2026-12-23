@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: locked titles stay away from the model everywhere several things are sent
+
+- Plan my day, review drafts, brainstorming, drawing from words, minutes summaries, the note tidy-up and search by meaning now blank
+  the titles of locked notes and boards in what the model is given. A drawing gets its own labels back.
+
 ### Fixed: a model server cannot keep the app reading
 
 - What is read from the model server now has an end (an answer: 32,768 characters; lists and search vectors have their own limits),
