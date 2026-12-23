@@ -346,6 +346,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Bold, italic or struck text that began or ended at a sign such as `&`, `<`, `_`, `[` or `!` right beside a letter could be stored with
   extra or wrong characters (`a&lt;b`, stray `**`). Every character is kept now: the sign itself is no longer bold there, because
   Markdown cannot say so. A `[[link]]` or `![[embed]]` that is made bold inside a word stays one.
+- A `[[link]]` followed directly by `(` stays a link too: it is written `[[Plan]]\(alt)`, no longer `\[[Plan]\](alt)`.
 - `__init__` that was pasted or inserted as plain text stays plain text (it came back as an italic *init*).
 - A non-breaking space alone, first or last in a table cell is kept.
 
