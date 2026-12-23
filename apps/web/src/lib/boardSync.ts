@@ -172,7 +172,8 @@ export function withGuard(patch: Record<string, unknown>, item: BoardItem, guard
 /** Where a copy of the user's version goes when their text collides with someone else's: right of the original. */
 export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: number): BoardItem {
   const { updated_at: _rev, ...rest } = mine;
-  const { votes: _votes, ...style } = rest.style; // a copy does not count the dots twice
+  // a copy does not count the dots twice, and is no part of a drawing (whose text it must not carry off)
+  const { votes: _votes, draw: _draw, drawName: _name, drawSrc: _text, ...style } = rest.style;
   return { ...rest, style, id, x: theirs.x + theirs.w + 16, y: theirs.y, z };
 }
 

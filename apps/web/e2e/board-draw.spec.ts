@@ -177,3 +177,34 @@ test("with Smart drawing off there is no Draw", async ({ page, request }) => {
   await page.getByRole("checkbox", { name: "Smart drawing" }).check();
   await expect(page.getByRole("button", { name: "Draw", exact: true })).toBeVisible();
 });
+
+test("another window changes the drawing while it is being edited: the text takes it in and says so", async ({ page, context, request }) => {
+  const id = await make(request, "Two windows");
+  await open(page, id);
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await writing(page).fill("A -> B");
+  await panel(page).getByRole("button", { name: "Place" }).click();
+  await expect.poll(async () => (await load(request, id)).length).toBe(3);
+  const edit = async (p: Page) => {
+    await p.keyboard.press("Escape");
+    await shape(p, "A").click();
+    await p.getByRole("button", { name: "Edit drawing" }).click();
+  };
+  await edit(page);
+  await writing(page).fill("A -> B\nA -> Mine");
+
+  const other = await context.newPage();
+  await open(other, id);
+  await edit(other);
+  await writing(other).fill("A -> B\nB -> Theirs");
+  await panel(other).getByRole("button", { name: "Update" }).click();
+  await expect.poll(async () => boxes(request, id)).toEqual(["A", "B", "Theirs"]);
+  await other.close();
+
+  await expect(panel(page).getByText("The drawing changed meanwhile")).toBeVisible({ timeout: 15_000 });
+  await expect(writing(page)).toHaveValue(/B -> Theirs/);
+  await expect(writing(page)).toHaveValue(/A -> Mine/);
+  await expect(preview(page).locator(".b-draw-ghost-gone")).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Update" }).click();
+  await expect.poll(async () => boxes(request, id)).toEqual(["A", "B", "Mine", "Theirs"]);
+});

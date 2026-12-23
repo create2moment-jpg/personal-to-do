@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { fitBox, union, visibleBox } from "../../../lib/board";
 import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, newDrawing, type Plan } from "../../../lib/diagramBoard";
 import { arrange } from "../../../lib/diagramLayout";
+import { mergeDrawings } from "../../../lib/diagramMerge";
 import { type Direction, MAX_SOURCE, parseDiagram, withDirection } from "../../../lib/diagramText";
 import { setOutcome, useOutcomeState } from "../outcome/store";
 import type { LoadedBoard } from "../types";
@@ -88,6 +89,13 @@ function Panel({ board }: { board: LoadedBoard }) {
   const diagram = useMemo(() => parseDiagram(source), [source]);
   const gone = !!edit && !drawingParts(items, edit.ref).boxes.length;
 
+  // the drawing changed under the open text (another window, or by hand): take that into the text and say so
+  const now = edit && !gone ? drawingSource(items, edit.ref) : null;
+  useEffect(() => {
+    const s = drawState(boardId).edit;
+    if (s && now !== null && now !== s.was) setDraw(boardId, { edit: { ...s, text: mergeDrawings(s.was, now, s.text), was: now, moved: true } });
+  }, [now, boardId]);
+
   /** The part of the canvas that the panel does not cover. */
   const room = () => (screen.w > 640 ? { w: screen.w - PANEL, h: screen.h } : { w: screen.w, h: screen.h * 0.42 });
   /** Where a new drawing goes; it stays there while the text grows, as long as it fits. */
@@ -138,9 +146,9 @@ function Panel({ board }: { board: LoadedBoard }) {
   };
   const changes = plan ? plan.added.length + plan.removed.length + plan.changed.length : 0;
   const stale = source !== text;
-  const ready = !!plan && !stale && (edit ? text !== edit.was || changes > 0 : true);
+  const ready = !!plan && !stale && (now === null || now === edit?.was) && (edit ? text !== edit.was || changes > 0 : true);
   const place = () => {
-    if (!ready) return;
+    if (!ready || (edit && drawingSource(itemsRef.current, edit.ref) !== edit.was)) return;
     const made = planFor()!; // from the board as it is this moment
     commit(made.items);
     setSel(new Set(made.ids));
@@ -204,6 +212,11 @@ function Panel({ board }: { board: LoadedBoard }) {
             Place it as a new one
           </button>
         </div>
+      )}
+      {edit?.moved && (
+        <p className="bd-moved" role="status">
+          The drawing changed meanwhile, here or in another window. The text now includes that.
+        </p>
       )}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>

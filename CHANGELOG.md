@@ -26,7 +26,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   At most 60 boxes.
 - **Edit drawing** (toolbar of a selected drawing): change the text. Boxes are matched by name; what you moved stays, words you wrote in a
   box stay, new boxes stand beside their neighbour, removed ones are marked red before you press *Update*.
-- On a locked board the drawing's text is encrypted with the board's other text.
+- On a locked board the drawing's text is encrypted with the board's other text. It goes with a copy only when the whole drawing is
+  copied on the same board; a copy of single boxes carries their own words only. A copy is a drawing of its own.
+- The text offered for editing follows the board: a box deleted by hand does not come back. A renamed step keeps its box. When the
+  drawing changes while its text is open (another window), the text takes that in and says so.
 
 ### Added: one command for everything
 
