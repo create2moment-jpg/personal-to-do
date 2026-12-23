@@ -102,6 +102,7 @@ INTERNAL: dict[str, str] = {
     "note_links": "the [[links]] stand in the text of the notes",
     "note_points": "the checklist lines of the notes, rebuilt from them",
     "search_index": "full-text index, rebuilt from the rest",
+    "search_index_rows": "where each thing is in the full-text index",
     "search_index_config": "full-text index",
     "search_index_content": "full-text index",
     "search_index_data": "full-text index",
