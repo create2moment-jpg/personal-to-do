@@ -3,7 +3,7 @@ import { Copy, KeyRound, Loader2, Lock, LockOpen, ShieldAlert } from "lucide-rea
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
-import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, requestUnlock, useLockStatus } from "../lib/lock";
+import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, picturesEncrypted, requestUnlock, useLockStatus } from "../lib/lock";
 import { recoverLockedEntries } from "../lib/lockedCopy";
 import { Dialog } from "./primitives";
 
@@ -20,6 +20,7 @@ export function UnlockDialog() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recovery, setRecovery] = useState<string | null>(null);
+  const encryptedBefore = useRef(0);
 
   useEffect(
     () =>
@@ -31,6 +32,7 @@ export function UnlockDialog() {
             if (isOpen.current) return; // asked already: leave what is being typed alone, one answer serves every request
             isOpen.current = true;
             setConfigured(s.configured);
+            encryptedBefore.current = s.pictures_encrypted ?? 0;
             setReason(why);
             setSecret("");
             setRepeat("");
@@ -70,6 +72,9 @@ export function UnlockDialog() {
       } else {
         await api.unlock(useRecovery ? { recovery_key: secret } : { password: secret });
         unlocked();
+        void picturesEncrypted(encryptedBefore.current).then((n) => {
+          if (n) toast(n === 1 ? "1 picture of your locked notes and boards is now encrypted too" : `${n} pictures of your locked notes and boards are now encrypted too`, { description: "A backup was made first." });
+        });
         close(true);
       }
     } catch (e) {
@@ -118,7 +123,7 @@ export function UnlockDialog() {
                 ? reason && !/locked —/.test(reason)
                   ? reason
                   : "Enter your password to open locked notes and boards."
-                : "One password protects every note and board you lock. Locked content is encrypted on this computer and is left out of search, the AI and exports."}
+                : "One password protects every note and board you lock. Locked content is encrypted on this computer and is left out of search, the AI and exports. Backups made before you lock something still hold its text and pictures."}
             </p>
             <input
               className="input"
@@ -210,7 +215,7 @@ export function LockSettings({ focus }: { focus?: boolean }) {
       </h3>
       <p>
         Lock private notes and boards with a password (in a note or board: <strong>Lock</strong>). Their content is encrypted on this computer and left out of search, the AI and exports. Titles stay
-        visible. Images on a locked board are not encrypted.
+        visible. Pictures are encrypted too, unless something unlocked uses them. Backups made before you locked something still hold its text and pictures; they are kept until you delete them in Backup &amp; Data.
       </p>
       {!s ? null : !s.configured ? (
         <div className="setting-row">

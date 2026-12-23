@@ -239,6 +239,7 @@ test("settings: restore asks for a strong confirmation and names the safety back
   await section.getByRole("button", { name: /^Restore ppos-/ }).first().click();
   const dialog = page.getByRole("dialog", { name: "Restore this backup?" });
   await expect(dialog).toContainText("This replaces all current data");
+  await expect(dialog).toContainText("the lock password from the time of this backup");
   await expect(dialog).toContainText("safety backup");
   const go = dialog.getByRole("button", { name: "Replace all my data" });
   await expect(go).toBeDisabled();

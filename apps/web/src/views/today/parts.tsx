@@ -1,6 +1,6 @@
 import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
-import { dropDraft, putDraft, saveInTurn, useDraft } from "../../lib/saveInTurn";
+import { dropDraft, putDraft, readDrafts, saveInTurn, useDraft } from "../../lib/saveInTurn";
 import {
   
   
@@ -186,7 +186,9 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
           const text = value;
           setValue("");
           let failed = false;
+          let kept = false; // the text waits in this browser
           const save = async () => {
+            if (kept && !readDrafts(lane).includes(text)) return true; // sent or cleared meanwhile, here or in another window
             const ok = await add(text).catch((err: unknown) => {
               failed = true;
               throw err;
@@ -198,7 +200,9 @@ export function AddRow({ defaults, onAdd, placeholder = "Add task", autoFocus, b
           // back into its box (unless something else is in it), and kept there; a box that is gone is also offered again
           const putBack = () => {
             failed = true;
-            return putDraft(lane, text);
+            const shows = putDraft(lane, text);
+            kept = readDrafts(lane).includes(text);
+            return shows;
           };
           void saveInTurn({ lane, text, save, putBack });
         }}

@@ -40,8 +40,8 @@ test("book: write a prompt, copy with variables filled in", async ({ page }) => 
   await expect(page.locator(".page-vars")).toContainText("{{endpoint}}");
   await expect(page.locator(".sheet-meta")).toContainText("Saved", { timeout: 5000 });
   await page.getByRole("button", { name: "Copy for Copilot" }).click();
-  await page.locator(".dialog input").nth(0).fill("/api/today");
-  await page.locator(".dialog input").nth(1).fill("TestClient");
+  await page.locator(".dialog textarea").nth(0).fill("/api/today");
+  await page.locator(".dialog textarea").nth(1).fill("TestClient");
   await page.getByRole("button", { name: "Copy", exact: true }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Copied" })).toBeVisible();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("Write an integration test for /api/today using TestClient");

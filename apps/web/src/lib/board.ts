@@ -31,6 +31,8 @@ export interface BoardMeta {
   updated_at: string;
   item_count: number;
   locked?: boolean;
+  /** Just locked: pictures that stay readable, because something unlocked uses them. */
+  pictures_open?: number;
 }
 
 /** A board in the trash: it stays until it is deleted for good. */
@@ -105,6 +107,7 @@ export const snap = (v: number, on: boolean, step = 10) => (on ? Math.round(v / 
 import { arrowLook, arrowHeads, arrowShape, isLoose, loosePoint } from "./boardArrows";
 import { markIndent, markRoom, plainWords } from "./boardFormat";
 import { COLORS, FONTS } from "./textFormat";
+import { bySetOrder, isSkipped } from "./slideOrder";
 import { alignNow, boldWeight, EXPORT_FONT, fontOf, inFont, textLook, valignNow, type Fit, LINE_HEIGHT, type RichLine, ellipsize, fitInBox, fitItemText, textDir, textSpec, textWidth, withFont, wrapText } from "./boardText";
 export { wrapText, withFont, fontFamily, clearFitCache, subscribeFont, fontEpoch, EXPORT_FONT, alignOf, alignNow, defaultAlign, defaultValign, valignNow, fontOf, sizeOf, textLook, boldWeight, growToFit, fitItemText, fitInBox, LINE_HEIGHT, FIT_MIN, textDir, ellipsize, textSpec } from "./boardText";
 
@@ -121,6 +124,8 @@ export interface SvgOptions {
   box?: Box;
   /** Image file name → data URL, so images are embedded (needed for PNG/PDF). */
   images?: Record<string, string>;
+  /** The colour behind it all; white when not given. */
+  background?: string;
 }
 
 /** A table as a grid of cells with clipped text (header row tinted and bold). */
@@ -254,7 +259,7 @@ function buildSvg(items: BoardItem[], refs: Record<string, CardRef>, title: stri
   const top = opts.box ? 0 : 20;
   const heads = arrowHeads(items.filter((i) => i.kind === "connector")).map(({ key, color, scale }) => `<marker id="arrow-${key}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="${8 * scale}" markerHeight="${8 * scale}" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color ?? "#55555c"}"/></marker>`).join("");
   const vb = `${bb.x - pad} ${bb.y - pad - top} ${bb.w + pad * 2} ${bb.h + pad * 2 + top}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker>${heads}</defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="#ffffff"/>${parts.join("")}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="${bb.w + pad * 2}" height="${bb.h + pad * 2 + top}" font-family="${esc(EXPORT_FONT)}"><title>${esc(title)}</title><defs>${clips.join("")}<marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#55555c"/></marker>${heads}</defs><rect x="${bb.x - pad}" y="${bb.y - pad - top}" width="100%" height="100%" fill="${opts.background ?? "#ffffff"}"/>${parts.join("")}</svg>`;
 }
 
 /** Points of a pen stroke (world coordinates) → a drawing item's box and compact path. */
@@ -651,12 +656,13 @@ export function findItems(items: BoardItem[], refs: Record<string, CardRef>, que
   return items.filter((i) => i.kind !== "comment" && (itemText(i, refs).toLowerCase().includes(q) || (hasFormat(i) && plainWords(i.text).toLowerCase().includes(q)))).sort((a, b) => a.y - b.y || a.x - b.x);
 }
 
-/** Frames in reading order (rows top to bottom, then left to right); a board without frames is one slide. */
-export function slides(items: BoardItem[]): (Box & { title: string; id: string | null })[] {
+/** The frames as slides: in the order set by hand (lib/slideOrder), else in reading order (rows top to bottom, then left to
+ *  right). A board without frames is one slide. */
+export function slides(items: BoardItem[]): (Box & { title: string; id: string | null; skip: boolean })[] {
   const frames = items.filter((i) => i.kind === "frame").sort((a, b) => a.y - b.y || a.x - b.x);
   if (!frames.length) {
     const bb = bounds(items);
-    return bb ? [{ ...bb, title: "", id: null }] : [];
+    return bb ? [{ ...bb, title: "", id: null, skip: false }] : [];
   }
   const rows: BoardItem[][] = [];
   for (const f of frames) {
@@ -665,7 +671,7 @@ export function slides(items: BoardItem[]): (Box & { title: string; id: string |
     if (row && f.y < row[0]!.y + row[0]!.h / 2) row.push(f);
     else rows.push([f]);
   }
-  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x)).map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, title: f.text, id: f.id }));
+  return bySetOrder(rows.flatMap((r) => r.sort((a, b) => a.x - b.x))).map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h, title: f.text, id: f.id, skip: isSkipped(f) }));
 }
 
 /** What a slide shows: the frame plus its title above it (a frameless board has no title strip). */

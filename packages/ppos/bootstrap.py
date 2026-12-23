@@ -20,6 +20,7 @@ from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
+from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
 from ppos.application.facts import FactService
 from ppos.application.goals import GoalService
@@ -35,6 +36,7 @@ from ppos.application.note_tidy import NoteTidyService
 from ppos.application.notes import LinkService, NoteService
 from ppos.application.open_points import OpenPointsService
 from ppos.application.people import PeopleService
+from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit
 from ppos.application.reviews import ReviewService
@@ -42,6 +44,7 @@ from ppos.application.scratch import ScratchService
 from ppos.application.secrets_vault import SecretsVaultService
 from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
+from ppos.application.snippets import SnippetService
 from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
@@ -65,8 +68,9 @@ from ppos.infrastructure.extract import (
 )
 from ppos.infrastructure.ics import parse_ics
 from ppos.infrastructure.jobs import ThreadJobRunner
+from ppos.infrastructure.leftovers import mark_clean
 from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
-from ppos.infrastructure.migrations import prepare_database
+from ppos.infrastructure.migrations import is_empty_database, prepare_database
 from ppos.infrastructure.ocr import ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
@@ -114,6 +118,7 @@ class Container:
     boards: BoardService
     board_outcomes: BoardOutcomeService
     brainstorm: BrainstormService
+    diagram_assist: DiagramAssistService
     vault: VaultService
     task_links: TaskLinkService
     open_points: OpenPointsService
@@ -121,7 +126,9 @@ class Container:
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
+    pictures: LockedPictures
     scratch: ScratchService
+    snippets: SnippetService
     secrets_vault: SecretsVaultService  # passwords; ``vault`` above is the Markdown export
     vault_sync: VaultSyncService  # its copy in a private Git repository
     vault_recovery: VaultRecovery  # the way back in after a forgotten passphrase
@@ -157,7 +164,10 @@ def init_database(settings: Settings) -> list[int]:
         raise LostDatabaseError(lost)
     conn = connect(settings.db_path)
     try:
+        new = is_empty_database(conn)
         applied = prepare_database(conn, settings.migrations_dir, settings.auto_migrate)
+        if new:
+            mark_clean(conn)  # never written without secure_delete
     finally:
         conn.close()
     if applied:
@@ -175,12 +185,17 @@ def build_container(
     clock = clock or ZonedClock(workspace.tz)
     tasks = TaskService(uow, clock)
     locks = LockService(uow, clock, AesGcmLockCrypto())
+    note_files = DocumentStore(settings.local_data_dir, "note-files")
+    board_files = DocumentStore(settings.local_data_dir, "boards")
+    pictures = LockedPictures(uow, locks, {"note-files": note_files, "boards": board_files})
+    uow.on_pictures = pictures.follow
     notes = NoteService(
         uow,
         clock,
         timedelta(seconds=settings.note_snapshot_interval_seconds),
         locks,
-        DocumentStore(settings.local_data_dir, "note-files"),
+        note_files,
+        pictures,
     )
     notes.ensure_link_index()  # once, for notes written before [[links]] were indexed
     notes.ensure_note_points()  # once, after the migration that added them
@@ -284,9 +299,7 @@ def build_container(
     scratch = ScratchService(uow, clock)
     scratch.archive_stale()  # pads untouched for 30 days move to the archive
 
-    boards = BoardService(
-        uow, clock, tasks, DocumentStore(settings.local_data_dir, "boards"), locks
-    )
+    boards = BoardService(uow, clock, tasks, board_files, locks, pictures)
 
     goals = GoalService(uow, clock, tasks)
     days = DayService(
@@ -368,7 +381,9 @@ def build_container(
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
+        diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
+        pictures=pictures,
         secrets_vault=secrets_vault,
         vault_sync=VaultSyncService(
             secrets_vault,
@@ -379,6 +394,7 @@ def build_container(
         ),
         vault_recovery=VaultRecovery(secrets_vault, SealedBox()),
         scratch=scratch,
+        snippets=SnippetService(uow),
         vault=VaultService(notes, uow, clock),
         task_links=TaskLinkService(uow),
         open_points=OpenPointsService(uow, notes, tasks),

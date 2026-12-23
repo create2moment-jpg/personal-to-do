@@ -8,6 +8,7 @@ restore verifies before touching anything.
 
 from __future__ import annotations
 
+import base64
 import errno
 import filecmp
 import hashlib
@@ -22,6 +23,7 @@ import sqlite3
 import tarfile
 import tempfile
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass
@@ -38,6 +40,7 @@ from ppos.infrastructure.backup_crypto import (
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect
+from ppos.infrastructure.leftovers import clean, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
@@ -252,8 +255,8 @@ def _create_backup_file(
     """
     try:
         if passphrase is None:
-            return _create_backup(settings, label, dest_dir, damaged=damaged)
-        plain = _create_backup(settings, label, dest_dir, keep_partial=True, damaged=damaged)
+            return _create_whole_backup(settings, label, dest_dir, False, damaged)
+        plain = _create_whole_backup(settings, label, dest_dir, True, damaged)
         final = plain.path.with_name(plain.path.name[: -len(PARTIAL)] + ".enc")
         partial = final.with_name(final.name + PARTIAL)
         try:
@@ -342,14 +345,38 @@ def _data_files(root: Path) -> list[Path]:
     return found
 
 
+def space_for_backup(settings: Settings) -> int:
+    """At most this much free space for one more backup: its copy of the database, cleaning that
+    copy, and the archive."""
+    db = settings.db_path.stat().st_size if settings.db_path.exists() else 0
+    others = sum(p.stat().st_size for p in _data_files(settings.local_data_dir))
+    return 4 * db + others
+
+
+def _clean_snapshot(dst: sqlite3.Connection) -> None:
+    """A database from before ``secure_delete`` that is not cleaned yet: a new backup must not carry
+    what is left of locked text. A backup that cannot be cleaned is still better than none."""
+    try:
+        if needs_cleaning(dst):
+            clean(dst)
+    except sqlite3.Error as exc:  # an empty or damaged database is for the caller to judge
+        logging.getLogger("ppos.backup").warning(
+            "leftovers of locked text could not be removed from the backup: %s", exc
+        )
+
+
 def _snapshot(db: Path, snap: Path, damaged: Damaged) -> tuple[int, bool]:
     """Copy the live database to ``snap``; returns its schema version and whether only the bare
     file could be taken. The check runs on the copy, so nothing waits for it to use the data."""
     if not db.exists():  # opening it would make an empty one
         raise DamagedDatabaseError(_DAMAGED_DATABASE)
     try:
-        with closing(connect(db)) as src, closing(sqlite3.connect(snap)) as dst:
+        with (
+            closing(connect(db)) as src,
+            closing(sqlite3.connect(snap, isolation_level=None)) as dst,
+        ):
             src.backup(dst)
+            _clean_snapshot(dst)
             version = current_version(dst)
             if damaged == "refuse" and (
                 version < 1 or dst.execute("PRAGMA integrity_check(1)").fetchone()[0] != "ok"
@@ -411,6 +438,32 @@ def lost_database(settings: Settings) -> str | None:
     )
 
 
+PICTURE_FOLDERS = ("note-files", "boards")
+
+
+class _MovedError(BackupError):
+    """A picture was moved (encrypted, or put back in the open) while the backup was made."""
+
+
+def _create_whole_backup(
+    settings: Settings,
+    label: str,
+    dest_dir: Path | None,
+    keep_partial: bool,
+    damaged: Damaged,
+) -> BackupInfo:
+    for _ in range(4):
+        try:
+            return _create_backup(settings, label, dest_dir, keep_partial, damaged)
+        except _MovedError:
+            time.sleep(0.2)
+    return _create_backup(settings, label, dest_dir, keep_partial, damaged)
+
+
+def _is_picture(root: Path, path: Path) -> bool:
+    return path.relative_to(root).parts[0] in PICTURE_FOLDERS
+
+
 def _create_backup(
     settings: Settings,
     label: str = "manual",
@@ -437,7 +490,8 @@ def _create_backup(
             files[DB_REL] = _sha256(snap)
 
         others: list[tuple[str, Path]] = []
-        for path in _data_files(root):
+        listed = _data_files(root)
+        for path in listed:
             rel = path.relative_to(root)
             if rel.as_posix() in LIVE_SECRETS:
                 continue
@@ -451,6 +505,8 @@ def _create_backup(
                 others.append((rel.as_posix(), path))
                 files[rel.as_posix()] = _sha256(path)
             except OSError as exc:  # reading OUR file failed: not a write problem, say which file
+                if isinstance(exc, FileNotFoundError) and _is_picture(root, path):
+                    raise _MovedError("a picture was moved meanwhile: try again") from exc
                 raise BackupError(
                     f"Personal OS could not read “{rel.as_posix()}” in your data folder "
                     f"({exc.strerror or exc}), so it cannot be backed up. Check that file's "
@@ -478,7 +534,16 @@ def _create_backup(
                 if DB_REL in files:
                     tar.add(tmp / "ppos.sqlite3", arcname=DB_REL)
                 for rel_name, path in others:
-                    tar.add(path, arcname=rel_name)
+                    try:
+                        tar.add(path, arcname=rel_name)
+                    except FileNotFoundError as exc:
+                        if rel_name.split("/")[0] in PICTURE_FOLDERS:
+                            raise _MovedError("a picture was moved meanwhile: try again") from exc
+                        raise
+            # one that was on its way while the folders were listed may be in neither list
+            new = [p for p in set(_data_files(root)) - set(listed) if _is_picture(root, p)]
+            if any(p.suffix != ".part" for p in new):
+                raise _MovedError("pictures were added or moved meanwhile: try again")
             _sync(partial)
             if keep_partial:
                 return BackupInfo(partial, len(files), schema_version, manifest["created_at"])
@@ -1623,6 +1688,13 @@ def export_tables(conn: sqlite3.Connection) -> list[str]:
     ]  # fmt: skip
 
 
+def _base64(value: object) -> dict[str, str]:
+    """Bytes, which JSON does not have: the lock's keys, themselves encrypted with the password."""
+    if not isinstance(value, bytes):
+        raise TypeError(f"cannot export {type(value).__name__}")
+    return {"base64": base64.b64encode(value).decode("ascii")}
+
+
 def export_json(settings: Settings, dest: Path | None = None) -> Path:
     """Portable, human-readable export of all your data (format 2).
 
@@ -1650,6 +1722,7 @@ def export_json(settings: Settings, dest: Path | None = None) -> Path:
     finally:
         conn.close()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    text = json.dumps(payload, indent=2, ensure_ascii=False, default=_base64)
+    dest.write_text(text, encoding="utf-8")
     dest.chmod(0o600)
     return dest

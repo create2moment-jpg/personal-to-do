@@ -31,10 +31,25 @@ def connect(path: Path | str) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 10000")
+    # removed text is overwritten, not only marked as free (FAST leaves some; ON costs no more here)
+    conn.execute("PRAGMA secure_delete = ON")
     if str(path) != ":memory:":
         conn.execute("PRAGMA journal_mode = WAL")
         conn.execute("PRAGMA synchronous = NORMAL")
     return conn
+
+
+def fold_in_the_log(conn: sqlite3.Connection) -> bool:
+    """Write the write-ahead log into the database file and cut it to nothing: until then the file
+    still has the old text, and the log may. False when a reader is in the way; it never waits."""
+    before = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+    conn.execute("PRAGMA busy_timeout = 0")
+    try:
+        return not conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+    except sqlite3.OperationalError:  # locked just now
+        return False
+    finally:
+        conn.execute(f"PRAGMA busy_timeout = {before}")
 
 
 def _same_file(path: Path | str) -> Path:

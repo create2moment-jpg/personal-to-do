@@ -10,6 +10,7 @@ import { askHeading, revealHeading } from "../components/editor/reveal";
 import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor } from "../components/NoteTags";
+import { NoteTemplatePicker } from "../components/NoteTemplatePicker";
 import { filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -27,6 +28,7 @@ import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing }
 import { explainUnsupported, imageFiles, insertImages, unsupportedImages } from "../lib/noteImages";
 import { KIND_META } from "../components/notes/kinds";
 import { NoteHomeButton } from "../components/notes/MoveDialog";
+import { NoteMindMap } from "../components/board/outcome/MindMap";
 import { TemplateMenu, VaultMenu } from "../components/notes/NoteMenus";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { NotesBrowser, useOpened } from "../components/notes/NotesBrowser";
@@ -40,6 +42,7 @@ import {
   ListTodo,
   Lock,
   LockOpen,
+  Network,
   NotebookPen,
   Plus,
   Star,
@@ -47,13 +50,13 @@ import {
   X,
   LayoutDashboard,
   FolderSync,
-  Network,
+  GitFork,
 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { api } from "../lib/api";
-import { ensureUnlocked, onUnlocked, requestUnlock } from "../lib/lock";
+import { ensureUnlocked, lockedPicturesNote, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys } from "../lib/queries";
 import type { Note, NoteKind, NoteVersion } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -276,6 +279,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const titleDraft = useRef<string | null>(null); // typed in the title field, not committed yet
   const titleInput = useRef<HTMLTextAreaElement>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [mindMap, setMindMap] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const frontRef = useRef(""); // the note's own `---` YAML block: kept verbatim, not shown as text
   const tailRef = useRef(""); // the closing newline(s) of the note, written back as they were
@@ -643,7 +647,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     return () => dom.removeEventListener("keydown", onKey, true);
   });
 
-  const slashItems = slash ? filterSlash(slash.query) : [];
+  // a template is blocks: in a table cell it would be squashed into one line
+  const slashItems = slash ? filterSlash(slash.query).filter((c) => c.id !== "template" || !editor?.isActive("table")) : [];
   const runSlash = (cmd: SlashCommand) => {
     if (!editor || !slash) return;
     editor.chain().focus().deleteRange({ from: slash.from, to: slash.to }).run();
@@ -930,13 +935,26 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
+          <button
+            className="btn icon sm ghost"
+            disabled={held}
+            aria-label="Make a mind map"
+            title="Make a mind map on a board from this note's headings and lists"
+            onClick={async () => {
+              await commitRef.current();
+              if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              setMindMap(true);
+            }}
+          >
+            <GitFork />
+          </button>
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
           <button
             className="btn sm ghost"
             disabled={held}
-            title={note.locked ? "Store this note unencrypted again" : "Encrypt this note with your lock password; it is left out of search, the AI and exports"}
+            title={note.locked ? "Store this note unencrypted again" : "Encrypt this note and its pictures with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
@@ -958,7 +976,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n.rev, n.body);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? "Encrypted. It opens with your password, and locks again when idle." : undefined });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
               } catch (e) {
                 toast.error((e as Error).message);
               } finally {
@@ -1038,7 +1056,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc with-handles" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" data-secret={note.locked ? "" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"
@@ -1135,6 +1153,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             ))}
           </div>
         )}
+        <NoteTemplatePicker editor={editor} note={note} title={title ?? note.title} />
         <NoteEmbeds
           editor={editor}
           selfId={note.id}
@@ -1155,6 +1174,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           onJumpHeading={(i) => editor && revealHeading(editor, i)}
         />
       </motion.article>
+      <NoteMindMap note={mindMap && note ? { id: noteId, title: note.title } : null} onClose={() => setMindMap(false)} />
       <HistorySheet
         open={historyOpen}
         note={note}

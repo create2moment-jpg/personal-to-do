@@ -29,6 +29,15 @@ describe("turn into", () => {
     expect(tasksRequest(d, true)).toEqual({ body: { items: [{ id: "a", base: "rev-a", title: "Book two rooms", day: "2026-03-02", minutes: 90 }], project_id: null, allow_locked: true } });
     expect(tasksRequest({ ...d, kind: "project" }, false)).toMatchObject({ body: { new_project: "Plans" } });
   });
+  it("files the tasks under an epic or story that exists, or a new one", () => {
+    const d = draft("a");
+    expect(tasksRequest({ ...d, under: "found", parent: { id: "e1", kind: "epic", path: "P › E" } }, false)).toMatchObject({ body: { parent_id: "e1" } });
+    expect(tasksRequest({ ...d, under: "new", newKind: "story", newTitle: " Packing " }, false)).toMatchObject({ body: { new_parent: { kind: "story", title: "Packing" } } });
+    expect(tasksRequest({ ...d, under: "found" }, false)).toHaveProperty("problem");
+    expect(tasksRequest({ ...d, under: "new" }, false)).toHaveProperty("problem");
+    const said = tasksRequest({ ...d, parent: { id: "e1", kind: "epic", path: "E" } }, false);
+    expect("body" in said && said.body.parent_id).toBeFalsy(); // chosen, then set back to "No"
+  });
   it("says what is wrong instead of dropping it", () => {
     const d = draft("a");
     expect(tasksRequest({ ...d, rows: [{ ...d.rows[0]!, time: "soon" }] }, false)).toHaveProperty("problem");

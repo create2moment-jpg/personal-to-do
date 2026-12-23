@@ -12,12 +12,14 @@ from typing import Any, Protocol
 
 from ppos.application.idempotency import RecentCreates, fit_title
 from ppos.application.locking import LockService
+from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
-from ppos.domain.boards import MAX_IMAGE, image_ext
+from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.note_homes import NoteHome, Placement, placement
 from ppos.domain.note_refresh import Fresh, add_news, write
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
+from ppos.domain.pictures import FOLDERS, Picture, pictures_in
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
     headings,
@@ -36,7 +38,6 @@ BOARD_PREFIX = "board:"  # [[board:Title]] embeds a whiteboard in a note
 NOTE_EDITABLE_FIELDS = frozenset({"title", "body", "kind", "project_id", "note_date", "tags"})
 NOTE_CREATE_FIELDS = NOTE_EDITABLE_FIELDS | {"home", "area_id"}  # later: NoteHomeService.move
 _FILE_NAME = re.compile(r"^[0-9a-f]{64}\.(png|jpg|gif|webp)$")
-_MIME = {"png": "image/png", "jpg": "image/jpeg", "gif": "image/gif", "webp": "image/webp"}
 
 
 class NoteFiles(Protocol):
@@ -60,12 +61,14 @@ class NoteService:
         snapshot_interval: timedelta,
         locks: LockService | None = None,
         files: NoteFiles | None = None,
+        pictures: LockedPictures | None = None,
     ) -> None:
         self._uow = uow_factory
         self._clock = clock
         self._interval = snapshot_interval
         self._locks = locks
         self._files = files
+        self._pictures = pictures
         self._recent = RecentCreates()
         self._copy_lock = threading.Lock()  # numbering a copy's title and storing it is one step
         self._inline_ready = False
@@ -101,6 +104,7 @@ class NoteService:
 
     def _save_locked(self, uow: UnitOfWork, note: Note, at: Any, reason: str = "") -> None:
         locks = self._lock_service()
+        uow.pictures.closed |= pictures_in(note.body)
         uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body), True)
         sealed = locks.seal(f"note:{note.id}@{note.version}", note.body)
         uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at, reason))
@@ -113,7 +117,9 @@ class NoteService:
             note = _require_note(uow, note_id)
             if note.locked:
                 return self._open(uow, note)
+            uow.pictures.closed |= pictures_in(note.body)
             for v in uow.notes.versions(note_id):
+                uow.pictures.closed |= pictures_in(v.body)
                 uow.notes.set_version_body(
                     note_id, v.version, locks.seal(f"note:{note_id}@{v.version}", v.body)
                 )
@@ -121,6 +127,7 @@ class NoteService:
             uow.notes.replace_links(note_id, [])
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
+            uow.wipe()
             uow.commit()
             note.locked, note.sealed = True, False
             return note
@@ -531,6 +538,7 @@ class NoteService:
                 raise NotFoundError("deleted note", note_id)
             require_same_stamp(note_id, found[0][2], deleted_at)
             uow.notes.purge_trash(note_id)
+            uow.wipe()
             uow.commit()
 
     def empty_trash(self, until: str, expect: int) -> dict[str, int]:
@@ -541,6 +549,7 @@ class NoteService:
             uow.notes.purge_ids(plan.delete)
             if plan.delete:
                 uow.audit.record("note", "trash", "empty", details={"removed": len(plan.delete)})
+                uow.wipe()
             uow.commit()
             return {"removed": len(plan.delete), "skipped": len(plan.skipped)}
 
@@ -556,14 +565,12 @@ class NoteService:
         self._files.save(sha, ext, data)
         return f"{sha}{ext}"
 
-    def attachment(self, name: str) -> tuple[bytes, str]:
-        if self._files is None or not _FILE_NAME.match(name):
+    def attachment(self, name: str) -> tuple[bytes, str, bool]:
+        """The picture, its type, and whether it is a locked one."""
+        if self._pictures is None or not _FILE_NAME.match(name):
             raise NotFoundError("image", name)
-        try:
-            data = self._files.read(f"{self._files.folder}/{name[:2]}/{name}")
-        except (FileNotFoundError, PermissionError) as exc:
-            raise NotFoundError("image", name) from exc
-        return data, _MIME[name.rsplit(".", 1)[1]]
+        data, locked = self._pictures.read(Picture(FOLDERS["notes"], name))
+        return data, MIME[name.rsplit(".", 1)[1]], locked
 
     def journal_for(self, day: date, create: bool = False) -> Note | None:
         with self._uow.read() as uow:

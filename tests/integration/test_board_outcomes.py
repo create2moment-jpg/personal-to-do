@@ -459,6 +459,40 @@ def test_mind_map_refusals(container: Container, bid: str) -> None:
     assert _items(c, bid) == before
 
 
+def test_a_mind_map_is_shown_before_it_is_made(container: Container, bid: str) -> None:
+    c = container
+    body = (
+        "# Plan\n- [ ] Send figures [task](#/task/a1)\n- ![[p.png]]\n- ![x](/x.png)\n"
+        "## Later\n- " + "word " * 60
+    )
+    note = c.notes.create("Trip", body)
+    before = _items(c, bid)
+    plan = c.board_outcomes.mindmap_plan(note.id)
+    assert [(p.text, p.depth) for p in plan.points[:4]] == [
+        ("Trip", 0),
+        ("Plan", 1),
+        ("Send figures", 2),
+        ("Later", 2),
+    ]
+    assert plan.count == 5 and plan.points[4].shortened and not plan.locked
+    only = c.board_outcomes.mindmap_plan(note.id, headings_only=True)
+    assert [p.text for p in only.points] == ["Trip", "Plan", "Later"]
+    assert _items(c, bid) == before and c.notes.get(note.id).body == note.body
+    big = c.notes.create("Big", "# A\n" + "\n".join(f"- {n}" for n in range(200))).id
+    plan = c.board_outcomes.mindmap_plan(big)
+    assert plan.count == 202 and len(plan.points) == plan.limit == 150
+    with pytest.raises(ValidationError, match="headings only"):
+        c.board_outcomes.to_mindmap(bid, KEY, big)
+    o = c.board_outcomes.to_mindmap(bid, "key-map-2", big, headings_only=True)
+    assert len(o.item_ids) == 3  # two points and the arrow between them
+    c.locks.setup("correct horse")
+    c.notes.lock(note.id)
+    assert c.board_outcomes.mindmap_plan(note.id).locked
+    c.locks.lock()
+    with pytest.raises(LockedError):
+        c.board_outcomes.mindmap_plan(note.id)
+
+
 # ---------------------------------------------------------------------------- approved proposals
 def test_themes_move_the_stickies_into_frames_and_back(container: Container, bid: str) -> None:
     c = container
@@ -635,8 +669,11 @@ def test_nothing_is_cut_without_saying_so(container: Container, bid: str) -> Non
     assert note.title.endswith("…") and note.body.startswith(name) and "said on the" in note.body
     long = c.notes.create("Long", "- ok\n- " + "w" * 10_001)
     before = _items(c, bid)
-    with pytest.raises(ValidationError, match="longer than a sticky"):
-        c.board_outcomes.to_mindmap(bid, "key-map-1", long.id)
+    o = c.board_outcomes.to_mindmap(bid, "key-map-1", long.id)
+    short = next(i for i in _items(c, bid).values() if i.id in o.item_ids and "www" in i.text)
+    assert len(short.text) <= 200 and short.text.endswith("…")
+    assert short.style == {"made_note": long.id, "from_note": True}
+    assert c.board_outcomes.undo(o.undo or "").undone == 5
     assert _items(c, bid) == before
 
 

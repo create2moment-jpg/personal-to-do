@@ -8,6 +8,7 @@ from datetime import datetime
 
 from ppos.domain.boards import TEXT_KINDS, Board, BoardItem, BoardText
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 
 _ITEM_COLS = (
     "id, board_id, kind, x, y, w, h, z, text, color, style, ref_type, ref_id, from_id, to_id,"
@@ -16,8 +17,9 @@ _ITEM_COLS = (
 
 
 class SqliteBoardRepository:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, shown: set[Picture] | None = None) -> None:
         self._c = conn
+        self._shown = set() if shown is None else shown  # pictures stored with a readable name
 
     @staticmethod
     def _board(r: sqlite3.Row) -> Board:
@@ -160,8 +162,9 @@ class SqliteBoardRepository:
         )
         return [r[0] for r in rows]
 
-    def clear_image_mark(self, name: str) -> None:
-        self._c.execute("DELETE FROM board_image_marks WHERE name = ?", (name,))
+    def clear_image_mark(self, name: str) -> bool:
+        found = self._c.execute("DELETE FROM board_image_marks WHERE name = ?", (name,)).rowcount
+        return found > 0
 
     def reindex(self, board_id: str) -> None:
         """Keep the board's words findable in global search (one entry per board).
@@ -228,6 +231,8 @@ class SqliteBoardRepository:
         )
 
     def upsert_item(self, i: BoardItem) -> None:
+        if i.kind == "image" and SEALED_PICTURE not in i.style:
+            self._shown.add(on_board(i.text))
         self._c.execute(
             f"INSERT INTO board_items ({_ITEM_COLS}) VALUES ({','.join('?' * 17)})"
             " ON CONFLICT (board_id, id) DO UPDATE SET kind=excluded.kind, x=excluded.x,"

@@ -9,7 +9,8 @@ const ROUTE = { straight: ["Straight", MoveUpRight], elbow: ["Elbow", CornerDown
 export function ArrowControls({ arrows, onStyle }: { arrows: BoardItem[]; onStyle: (patch: BoardItem["style"]) => void }) {
   const first = arrows[0]!;
   const look = arrowLook(first);
-  const route = ROUTES.find((r) => r === first.style.route) ?? "straight";
+  /** A fitted arrow has no route picked by hand; picking one ends the fitting. */
+  const route = first.style.fit ? null : (ROUTES.find((r) => r === first.style.route) ?? "straight");
   const toggle = (label: string, on: boolean, patch: BoardItem["style"], icon: React.ReactNode) => (
     <button key={label} className={cx("btn icon sm ghost", on && "on")} aria-label={label} title={label} aria-pressed={on} onClick={() => onStyle(patch)}>
       {icon}
@@ -24,7 +25,7 @@ export function ArrowControls({ arrows, onStyle }: { arrows: BoardItem[]; onStyl
     <>
       {ROUTES.map((r) => {
         const [label, Icon] = ROUTE[r];
-        return toggle(`${label} arrow`, route === r, { route: r === "straight" ? undefined : r }, <Icon />);
+        return toggle(`${label} arrow`, route === r, { route: r === "straight" ? undefined : r, fit: undefined }, <Icon />);
       })}
       <span className="b-sep" />
       {toggle("Arrowhead at the start", look.start, { start: look.start ? undefined : "arrow" }, <ArrowLeft />)}

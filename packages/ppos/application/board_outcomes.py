@@ -29,6 +29,8 @@ from ppos.application.tasks import TaskService
 from ppos.application.undo import UndoBin
 from ppos.domain.board_outcomes import (
     START,
+    Outline,
+    Point,
     comment_targets,
     free_corner,
     grid,
@@ -39,7 +41,7 @@ from ppos.domain.board_outcomes import (
     plain_line,
     plain_words,
 )
-from ppos.domain.boards import MADE_NOTE, MAX_ITEMS, MAX_TEXT, Board, BoardItem, inside
+from ppos.domain.boards import MADE_NOTE, MAX_ITEMS, Board, BoardItem, inside
 from ppos.domain.notes import Note
 from ppos.domain.projects import Project
 from ppos.domain.tasks import Task, TaskKind
@@ -50,7 +52,9 @@ from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 TASKABLE = ("sticky", "text", "shape")
 MOVABLE = ("sticky", "text", "shape", "card")
-MAX_NODES = 300
+MAX_NODES = 150  # more branches than this is no overview any more: the headings are offered instead
+SHORT_TEXT = 200  # a longer point is shortened on its sticky, which then links to the note
+FROM_NOTE = "from_note"  # in a sticky's style: its link goes to the note it comes from
 # what a sticky's style says that a card shows too
 CARD_KEEPS = ("votes", "pinned", MADE_NOTE)
 
@@ -118,6 +122,44 @@ class UndoResult:
     board_id: str
     undone: int = 0  # how many things were taken back
     kept: list[Kept] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class BranchPoint:
+    text: str
+    depth: int
+    shortened: bool
+
+
+@dataclass(frozen=True)
+class MindMapPlan:
+    """What a mind map of a note would hold: the same reading that makes it."""
+
+    title: str
+    locked: bool
+    points: list[BranchPoint]  # the note's title first, then in the note's order; at most ``limit``
+    count: int
+    left_out: int
+    too_deep: int
+    limit: int
+
+
+def _outline_of(
+    note: Note, levels: int, headings_only: bool
+) -> tuple[Outline, set[int]]:
+    """The note as a tree, long points shortened; the second value says which (by ``id``)."""
+    outline = parse_outline(note.title, words_only(note.body), levels, headings_only)
+    short: set[int] = set()
+    for point in outline.root.walk():
+        if len(point.text) > SHORT_TEXT:
+            point.text = _short(point.text, SHORT_TEXT)
+            short.add(id(point))
+    return outline, short
+
+
+def _nothing_there(headings_only: bool) -> ValidationError:
+    what = "headings" if headings_only else "headings or lists"
+    return ValidationError(f"this note has no {what} to make a mind map from")
 
 
 @dataclass
@@ -534,6 +576,32 @@ class BoardOutcomeService:
         return _Op("", "", out, note=note, changed=changed)
 
     # ------------------------------------------------------------------ a note -> a mind map
+    def mindmap_plan(
+        self, note_id: str, *, levels: int = 6, headings_only: bool = False
+    ) -> MindMapPlan:
+        """The branches, to look at before anything is made. Changes nothing."""
+        with self._uow() as uow:
+            note = self._notes.readable(uow, note_id)
+        outline, short = _outline_of(note, levels, headings_only)
+        points: list[BranchPoint] = []
+
+        def walk(point: Point, depth: int) -> None:
+            if len(points) < MAX_NODES:
+                points.append(BranchPoint(point.text, depth, id(point) in short))
+            for child in point.children:
+                walk(child, depth + 1)
+
+        walk(outline.root, 0)
+        return MindMapPlan(
+            note.title,
+            bool(note.locked),
+            points,
+            outline.count,
+            outline.left_out,
+            outline.too_deep,
+            MAX_NODES,
+        )
+
     def to_mindmap(
         self,
         board_id: str,
@@ -543,10 +611,13 @@ class BoardOutcomeService:
         x: float | None = None,
         y: float | None = None,
         levels: int = 6,
+        headings_only: bool = False,
         allow_locked: bool = False,
     ) -> Outcome:
         """A note's headings and lists as joined stickies, right of what is on the board."""
         request = {"what": "to_mindmap", "note": note_id, "at": [x, y], "levels": levels}
+        if headings_only:
+            request["headings_only"] = True
 
         def make(
             uow: UnitOfWork, board: Board, items: list[BoardItem], made_id: Callable[[str], str]
@@ -557,18 +628,13 @@ class BoardOutcomeService:
                     "this note is locked and the board is not. "
                     "Confirm that its text may be copied (allow_locked)"
                 )
-            outline = parse_outline(note.title, words_only(note.body), levels)
+            outline, short = _outline_of(note, levels, headings_only)
             if not outline.root.children:
-                raise ValidationError("this note has no headings or lists to make a mind map from")
+                raise _nothing_there(headings_only)
             if outline.count > MAX_NODES:
                 raise ValidationError(
                     f"this outline has {outline.count} points and a mind map holds {MAX_NODES}: "
-                    "use fewer levels"
-                )
-            if any(len(p.text) > MAX_TEXT for p in outline.root.walk()):
-                raise ValidationError(
-                    f"one point of this note is longer than a sticky can hold ({MAX_TEXT:,} "
-                    "characters): split it first"
+                    "take the headings only, or fewer levels"
                 )
             left, top = free_corner(items)
             nodes = layout_mindmap(outline.root, left if x is None else x, top if y is None else y)
@@ -581,6 +647,10 @@ class BoardOutcomeService:
                         made_id(f"node {n}"), board_id, "sticky", now, now,
                         node.x, node.y, node.w, node.h, z, node.point.text,
                         "purple" if n == 0 else "blue" if node.depth == 1 else "yellow",
+                        # the middle and every shortened point say where the words are
+                        {MADE_NOTE: note_id, FROM_NOTE: True}
+                        if n == 0 or id(node.point) in short
+                        else {},
                     )
                 )  # fmt: skip
             for n, node in enumerate(nodes):

@@ -44,6 +44,15 @@ test("a Word document is imported with its headings and pages", async ({ page })
   await expect(hit).toContainText("p. 2", { timeout: 10_000 }); // search is debounced; slow under load
 });
 
+test("a search made while a document is still being read finds it once it is ready", async ({ page }) => {
+  await open(page, "knowledge");
+  const word = `quokka${Date.now()}`;
+  await page.getByLabel("Search documents").fill(word);
+  await expect(page.getByText("No passages match")).toBeVisible();
+  await page.locator('input[type="file"]').setInputFiles({ name: `${word}.md`, mimeType: "text/markdown", buffer: Buffer.from(`# Animals\n\nThe ${word} smiles.\n`) });
+  await expect(page.locator(".note-item", { hasText: "smiles" })).toBeVisible({ timeout: 10_000 });
+});
+
 test("duplicates are detected and unsupported files rejected", async ({ page }) => {
   await open(page, "knowledge");
   const input = page.locator('input[type="file"]');

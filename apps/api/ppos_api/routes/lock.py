@@ -13,9 +13,14 @@ from ppos_api.deps import ContainerDep
 router = APIRouter(prefix="/api/lock", tags=["lock"])
 
 
+def _pictures(c: ContainerDep) -> dict[str, Any]:
+    """Pictures of what was locked before are encrypted once, in the background after an unlock."""
+    return {"pictures_running": c.pictures.running, "pictures_encrypted": c.pictures.encrypted_once}
+
+
 @router.get("")
 def lock_status(c: ContainerDep) -> dict[str, Any]:
-    return c.locks.status()
+    return {**c.locks.status(), **_pictures(c)}
 
 
 class SetupIn(BaseModel):
@@ -37,6 +42,14 @@ class UnlockIn(BaseModel):
 @router.post("/unlock")
 async def unlock(body: UnlockIn, c: ContainerDep) -> dict[str, Any]:
     await run_in_threadpool(c.locks.unlock, body.password, body.recovery_key)
+    return {**c.locks.status(), **_pictures(c)}
+
+
+@router.post("/use")
+def use(c: ContainerDep) -> dict[str, Any]:
+    """A person is using what is open (presenting a locked board): the idle time starts again.
+    A closed lock stays closed."""
+    c.locks.used()
     return c.locks.status()
 
 

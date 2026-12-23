@@ -1,8 +1,10 @@
+import type { BoardItem } from "../../lib/board";
+import type { Axis } from "../../lib/boardRoom";
 import { ArrowUpRight, Frame, Hand, MousePointer2, PenLine, Square, StickyNote, Table as TableIcon, Type } from "lucide-react";
-import type { Box } from "../../lib/board";
+import type { Box, CardRef } from "../../lib/board";
 import type { End, Point, Side } from "../../lib/boardArrows";
 import type { Handle } from "../../lib/boardGuides";
-import { exportPdf, exportPng, exportSvg } from "../boardExtras";
+import { exportPdf, exportPng, exportPptx, exportSvg } from "../boardExtras";
 
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
 export const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
@@ -21,6 +23,12 @@ export const EXPORTS = [
   ["PNG image", exportPng],
   ["SVG (vector)", exportSvg],
   ["PDF: one page per frame", exportPdf],
+  ["PowerPoint (.pptx)", exportPptx],
+] as const;
+/** Speaker notes leave the board only when this is chosen, and never from a locked board. */
+export const NOTES_EXPORTS = [
+  ["PDF with speaker notes", (items: BoardItem[], refs: Record<string, CardRef>, title: string) => exportPdf(items, refs, title, true)],
+  ["PowerPoint with speaker notes", (items: BoardItem[], refs: Record<string, CardRef>, title: string) => exportPptx(items, refs, title, true)],
 ] as const;
 
 
@@ -33,4 +41,6 @@ export type Drag =
   | { mode: "link"; from: string | Point; start: Point; now: Point; over: string | null; side?: Side }
   /** One end of an arrow is being moved. */
   | { mode: "end"; id: string; end: End; start: Point; now: Point; over: string | null }
+  /** Make room: a line at `start`, upright ("x") or level ("y") once the drag shows which; `by` is how far it was pulled. */
+  | { mode: "room"; start: Point; axis: Axis | null; by: number; base: BoardItem[] }
   | { mode: "pen"; points: { x: number; y: number }[] };

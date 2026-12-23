@@ -10,6 +10,8 @@ example ``note:<id>``), so ciphertext cannot be moved to another record.
 from __future__ import annotations
 
 import base64
+import hashlib
+import hmac
 import os
 import secrets
 from typing import Any
@@ -22,6 +24,9 @@ from ppos.infrastructure import kdf
 from ppos.shared.errors import LockedError
 
 _RK_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O, 1/I
+
+
+_FILE_MAGIC = b"PPOSENC1"
 
 
 class AesGcmLockCrypto:
@@ -60,6 +65,23 @@ class AesGcmLockCrypto:
         raw = base64.b64decode(token[len(SEALED_PREFIX) :])
         try:
             return AESGCM(key).decrypt(raw[:12], raw[12:], label.encode()).decode()
+        except (InvalidTag, ValueError) as exc:
+            raise LockedError("this locked content could not be decrypted (damaged?)") from exc
+
+    def hidden_name(self, key: bytes, text: str) -> str:
+        own = hmac.new(key, b"ppos-hidden-names", hashlib.sha256).digest()  # a key of its own
+        return hmac.new(own, text.encode(), hashlib.sha256).hexdigest()
+
+    def seal_bytes(self, key: bytes, label: str, data: bytes) -> bytes:
+        nonce = os.urandom(12)
+        return _FILE_MAGIC + nonce + AESGCM(key).encrypt(nonce, data, label.encode())
+
+    def open_bytes(self, key: bytes, label: str, blob: bytes) -> bytes:
+        n = len(_FILE_MAGIC)
+        try:
+            if blob[:n] != _FILE_MAGIC:
+                raise ValueError("not one of our files")
+            return AESGCM(key).decrypt(blob[n : n + 12], blob[n + 12 :], label.encode())
         except (InvalidTag, ValueError) as exc:
             raise LockedError("this locked content could not be decrypted (damaged?)") from exc
 

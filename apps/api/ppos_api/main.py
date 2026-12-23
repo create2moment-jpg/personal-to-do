@@ -44,11 +44,13 @@ from ppos_api.routes import (
     assistant,
     backup,
     board_outcomes,
+    board_pptx,
     boards,
     book,
     brainstorm,
     career,
     checklists,
+    diagram,
     documents,
     goals,
     habits,
@@ -62,6 +64,7 @@ from ppos_api.routes import (
     scratch,
     secrets_vault,
     skills,
+    snippets,
     sprints,
     tasks,
     timebox,
@@ -166,7 +169,12 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.exception_handler(PposError)
     async def _ppos_error(_: Request, exc: PposError) -> JSONResponse:
         code = next((c for t, c in _STATUS.items() if isinstance(exc, t)), 400)
-        return JSONResponse({"detail": str(exc), "error": type(exc).__name__}, status_code=code)
+        return JSONResponse(
+            {"detail": str(exc), "error": type(exc).__name__},
+            status_code=code,
+            # what is asked for again after unlocking is not answered from the browser's memory
+            headers={"Cache-Control": "no-store"} if code == 423 else None,
+        )
 
     def _half_emoji() -> JSONResponse:
         # a lone half of an emoji (a surrogate) cannot be stored as text: a clear refusal, not a 500
@@ -263,8 +271,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(timebox.router)
     app.include_router(workflows.router)
     app.include_router(board_outcomes.router)
+    app.include_router(board_pptx.router)
     app.include_router(brainstorm.router)
     app.include_router(boards.router)
+    app.include_router(diagram.router)
     app.include_router(people.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
@@ -276,6 +286,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(sprints.router)
     app.include_router(book.router)
     app.include_router(scratch.router)
+    app.include_router(snippets.router)
     app.include_router(secrets_vault.router)
     app.include_router(documents.router)
     app.include_router(career.router)

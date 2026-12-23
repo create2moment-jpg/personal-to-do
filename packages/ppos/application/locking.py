@@ -56,6 +56,7 @@ class LockService:
         self._crypto = crypto
         self._now = monotonic
         self._kdf = kdf or crypto.default_kdf()
+        self.on_unlocked: Callable[[], object] = lambda: None  # must be quick, never raises
         self._state = threading.Lock()
         # Checking a password and replacing the wrapped keys: one request at a time, so parallel
         # guesses cannot get past the wait, and an upgrade cannot undo a password change.
@@ -111,6 +112,12 @@ class LockService:
         with self._state:
             return self._alive()
 
+    def used(self) -> None:
+        """Count a person's use as activity; a lock that has closed stays closed."""
+        with self._state:
+            if self._alive():
+                self._last_used = self._now()
+
     def key(self) -> bytes:
         """The data key, for a request that reads or changes locked content."""
         with self._state:
@@ -121,6 +128,15 @@ class LockService:
             self._last_used = self._now()  # activity keeps it unlocked
             assert self._key is not None
             return self._key
+
+    def key_if_open(self) -> bytes | None:
+        """The data key, or None. For work in the background: it does not count as activity."""
+        with self._state:
+            return self._key if self._alive() else None
+
+    @property
+    def crypto(self) -> LockCrypto:
+        return self._crypto
 
     def seal(self, label: str, text: str) -> str:
         return self._crypto.seal(self.key(), label, text)
@@ -255,6 +271,7 @@ class LockService:
             self._strengthen(keys, key, secret, bool(recovery_key))
         with self._state:
             self._key, self._last_used = key, self._now()
+        self.on_unlocked()
 
     def lock(self) -> None:
         with self._state:
@@ -275,6 +292,7 @@ class LockService:
             self._replace(keys, new, "change_password")
         with self._state:
             self._key, self._last_used = key, self._now()
+        self.on_unlocked()
 
     def set_idle_minutes(self, minutes: int) -> None:
         keys = self._keys()

@@ -3,12 +3,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer } from "./vaultServer";
+import { create, lockNow, SLOW, startVaultServer, unlock, type VaultServer, VAULT_PORT } from "./vaultServer";
 
 // The vault's copy in a private Git repository, between two computers (two servers) and a real repository in a folder. Everything typed is made up.
 test.describe.configure({ mode: "serial", timeout: 300_000 });
 
-const PORT = Number(process.env.PPOS_E2E_VAULT_PORT ?? 8794) + 2;
+const PORT = VAULT_PORT + 2;
 let one: VaultServer;
 let two: VaultServer;
 let place = "";
@@ -32,6 +32,18 @@ test.afterAll(async () => {
 const settings = (page: Page) => page.getByRole("button", { name: "Vault settings" }).click();
 const upToDate = (page: Page) => expect(page.getByText("Up to date", { exact: true })).toBeVisible(SLOW);
 const syncNow = (page: Page) => page.getByRole("button", { name: "Sync now" }).click();
+/** "Sync now", and wait until that very sync is through: "Up to date" may still be on the screen from the one before. */
+async function syncedNow(page: Page) {
+  const from = Date.now();
+  const through = page.waitForResponse(async (r) => {
+    if (!r.url().includes("/api/secrets-vault/") || !r.ok()) return false;
+    const last = ((await r.json().catch(() => null)) as { sync?: { last_ok?: string | null } } | null)?.sync?.last_ok;
+    return !!last && Date.parse(last) >= from;
+  }, SLOW);
+  await syncNow(page);
+  await through;
+  await upToDate(page);
+}
 async function rename(page: Page, from: string, to: string) {
   await page.getByRole("option", { name: from }).click();
   await page.getByRole("button", { name: "Edit" }).click();
@@ -50,7 +62,7 @@ test("set up: the guide, what is wrong with the login in plain words, the warnin
   await expect(page.getByRole("heading", { name: "Garden club" })).toBeVisible(SLOW);
 
   await settings(page);
-  await page.getByRole("button", { name: "Set up…" }).click();
+  await page.getByRole("region", { name: "Sync with Git" }).getByRole("button", { name: "Set up…" }).click();
   await page.getByText("How to make an empty private repository").click();
   await expect(page.getByText(/no README, no licence/)).toBeVisible();
   const address = page.getByLabel(/^Address of the repository/);
@@ -188,15 +200,14 @@ test("a place that is gone is said outside the settings too; pause and disconnec
   await page.getByRole("button", { name: "Look", exact: true }).click();
   await page.getByRole("button", { name: "Disconnect…" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
+  await expect(page.getByRole("region", { name: "Sync with Git" }).getByRole("button", { name: "Set up…" })).toBeVisible(SLOW);
   await expect(page.getByRole("option", { name: /^Garden club/ })).toBeVisible();
   execFileSync("mv", [`${repo}-away`, repo]);
 });
 
 test("a passphrase of my own needs a yes of its own while the sync is on", async () => {
   const { page } = two;
-  await syncNow(page); // first what the other computer sent, or two passphrases meet again
-  await upToDate(page);
+  await syncedNow(page); // first what the other computer sent, or two passphrases meet again
   await page.getByRole("button", { name: "Change…" }).click();
   await page.getByLabel("The passphrase of now").fill(words);
   await page.getByRole("button", { name: "Use my own passphrase" }).click();
