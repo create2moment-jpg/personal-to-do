@@ -232,3 +232,57 @@ def test_a_refused_save_leaves_its_key_unused(client: TestClient) -> None:
     assert client.patch(f"/api/projects/{a}", json=body).status_code == 422  # taken
     client.delete(f"/api/projects/{b}")
     assert client.patch(f"/api/projects/{a}", json=body).status_code == 200
+
+
+def test_a_title_with_a_line_break_is_compared_as_it_was_stored(client: TestClient) -> None:
+    where = fields(client)
+    for name in ("title", "project", "board", "skill", "document"):
+        method, address, *_, read = where[name]
+        url, field = address.split(" ")
+        for typed in ("one\ntwo", " one\r\n  two\n"):
+            assert client.request(method, url, json={field: typed}).status_code < 300, name
+            assert read() == "one two", name
+            r = client.request(method, url, json={field: "next", "base": {field: typed}})
+            assert r.status_code < 300, (name, r.text)
+
+
+def save(client: TestClient, url: str, body: dict[str, Any], key: str, *earlier: str) -> str:
+    r = client.patch(url, json=body | {"save_key": key, "earlier_keys": list(earlier)})
+    return "saved" if r.status_code < 300 else str(r.json()["error"])
+
+
+def test_a_save_that_comes_late_does_not_undo_a_later_one(client: TestClient) -> None:
+    url = f"/api/tasks/{client.post('/api/tasks', json={'title': 'T'}).json()['id']}"
+
+    def to(title: str) -> dict[str, Any]:
+        return {"title": title, "base": {"title": "T"}}
+
+    assert save(client, url, to("A"), "key-00001") == "saved"  # the answer got lost
+    third = save(client, url, to("A"), "key-00003", "key-00001", "key-00002")
+    assert third == "saved"
+    # the second one comes now: A was typed after it
+    assert save(client, url, to("B"), "key-00002", "key-00001") == "AlreadySavedError"
+    assert client.get(url).json()["title"] == "A"
+    # and more of the same typing goes on from what the last one left
+    more = save(client, url, to("C"), "key-00004", "key-00001", "key-00002", "key-00003")
+    assert more == "saved"
+    assert client.get(url).json()["title"] == "C"
+
+
+def test_a_key_counts_for_one_text_in_one_field_of_one_item(client: TestClient) -> None:
+    a, b = (client.post("/api/tasks", json={"title": "T"}).json()["id"] for _ in range(2))
+    body = {"title": "A", "base": {"title": "T"}}
+    assert save(client, f"/api/tasks/{a}", body, "key-00001", "key-00000") == "saved"
+    others = (
+        (f"/api/tasks/{b}", body),  # another task
+        (f"/api/tasks/{a}", {"notes": "A", "base": {"notes": ""}}),  # another field
+        (f"/api/tasks/{a}", {"title": "B", "base": {"title": "A"}}),  # another text
+    )
+    for url, other in others:
+        assert save(client, url, other, "key-00001") == "ChangedElsewhereError"
+    # one that came too late as well: only for what it belonged to
+    for url, other in others[:2]:
+        assert save(client, url, other, "key-00000") == "ChangedElsewhereError"
+    # as an earlier one of another item it says nothing
+    assert save(client, f"/api/tasks/{b}", body, "key-00005", "key-00001") == "saved"
+    assert client.get(f"/api/tasks/{a}").json()["title"] == "A"

@@ -23,7 +23,9 @@ import { guardMarkdown } from "../lib/noteGuard";
 import { detectLayout, editorText, joinFrontMatter, type Layout, noteExtensions, splitFrontMatter, withLayout } from "../lib/noteMarkdown";
 import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
+import { focusBeforeClick } from "../lib/clickCaret";
 import { adopt, type Changes, claimOutboxes, describeSaveError, followServer, hookUnload, NoteSaver, peekOutboxes, saverFor, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
+import { askOlder } from "../lib/askOlder";
 import { planRecovery } from "../lib/noteRecover";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
@@ -308,7 +310,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   );
   const state: SaveState = useSyncExternalStore(saver.subscribe, () => saver.state);
   const saveMessage = useSyncExternalStore(saver.subscribe, () => saver.message);
-  if (note) saver.label = note.title; // the outbox entry remembers it, to name this note's waiting text after it is purged
+  if (note) saver.hold(note); // the outbox entry remembers it, to name this note's waiting text after it is purged
   useEffect(() => hookUnload(), []);
   useEffect(() => onUnlocked(() => void saver.retryNow()), [saver]); // save what was typed while it locked
   useEffect(() => {
@@ -324,11 +326,18 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     const idle = !saver.hasPending && !saver.saving && saver.state === "saved";
     for (const r of claimOutboxes(noteId, { ownIsLeftover: idle })) {
       const plan = planRecovery(r.entry, note, saver.hasPending || saver.saving);
-      if (plan.kind === "drop") r.done();
+      const settled = () => {
+        if (!plan.ask) return r.done();
+        askOlder(r, noteId, note, plan.ask, {
+          read: () => api.note(noteId),
+          save: (c, rev) => api.updateNote(noteId, { ...(c as Partial<Note>), base_rev: rev }).then((n) => afterSave(qc, n)),
+        }, (c) => c.title !== undefined && titleDraft.current === null && setTitle(c.title));
+      };
+      if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
-        if (!note.locked) r.done();
-        else saver.whenSaved(r.done); // however many tries it takes
+        if (!note.locked) settled();
+        else saver.whenSaved(settled); // however many tries it takes
         saver.setRev(note.rev, note.body);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
@@ -348,7 +357,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           },
         }).then((stored) => {
           if (!stored) return r.release();
-          r.done();
+          settled();
           void qc.invalidateQueries({ queryKey: ["notes"] });
           toast.warning(`“${note.title}” changed after you left; the text you typed was kept as a new note`, { duration: 10_000 });
         });
@@ -425,6 +434,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       editable: true,
       editorProps: {
         attributes: { "aria-label": "Note text", "aria-multiline": "true", role: "textbox" },
+        handleDOMEvents: { mousedown: focusBeforeClick }, // keys typed right after the click go where it was
         // a screenshot on the clipboard or a picture file dropped in: stored on the server, linked as ![](…)
         handlePaste: (_view, event) => {
           const files = imageFiles(event.clipboardData);
@@ -691,7 +701,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     el.style.height = `${el.scrollHeight}px`;
   }, [title, note?.id]);
   useEffect(() => {
-    if (note && title === null) setTitle(note.title === "Untitled" ? "" : note.title);
+    if (!note || title !== null) return;
+    const t = saver.outboxEntry().pending.title ?? note.title; // one typed before the page closed is on its way
+    setTitle(t === "Untitled" ? "" : t);
   }, [note, title]);
   useEffect(() => {
     if (note && focusTitleFor === noteId && titleInput.current) {

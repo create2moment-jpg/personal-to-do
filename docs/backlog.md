@@ -210,21 +210,30 @@ with a reason).
 | B-147 | Boards: a text that arrived as the page closed, its answer lost, is written again at the next start when another device put exactly the old text back meanwhile (any other text there is kept, yours becomes a copy). The item's revision cannot tell: locking the board moves it too. A key per save, as inline fields have, would | 2026-12-23 | open | Boards |
 | B-148 | Quick capture (the dialog): closed while its line is on the way, the line is not offered at the next start (the browser asks before closing; the rows in lists do put it back) | 2026-12-23 | open | Capture |
 | B-151 | Store pictures: a screenshot goes into the app from anywhere and works in a note as in OneNote ("if I take a screenshot I should be able to save it like in OneNote for better note taking"). Ctrl+V outside a field, quick capture, Ctrl+K and "/" ask where it goes; width, align, caption, large view, copy, save, replace, delete; placeholders and "Try again" | 2026-12-23 | built, to be reviewed. Crop and markers stay in B-131; search of text in pictures is open | Notes, Boards |
+| B-152 | Notes, tables: add, delete and move columns and rows (buttons at the table and keys), header row, alignment per column, sort, width that fits the text; paste from Excel and copy to Excel; a wide table scrolls | 2026-12-23 | in progress, priority 1 — from the [comparison](feature-comparison.md); value 5 | Notes |
+| B-153 | Notes: find and replace inside the open note (Ctrl+F, Ctrl+H), with count, next, previous, also in folded parts; each replacement can be undone | 2026-12-23 | in progress, priority 1 — from the comparison; value 5 | Notes |
+| B-154 | Files kept with a note (PDF, Excel, Word, zip): dropped in, shown as a chip, opened or saved again, in backups and exports, encrypted with a locked note; nothing is run or opened by itself | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
+| B-155 | Marks on a line beside the checkbox: important, question, decision, follow up; all of them in one list like Open points, also by person and meeting | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Notes |
+| B-156 | A small window for the scratchpad or one note that stays on top of other programs while working there | 2026-12-23 | planned, priority 2 — from the comparison; value 4; to be tried first, browsers differ | Scratchpad, Notes |
+| B-157 | `/` → "Drawing" in a note: makes a board, shows it there and opens it in place | 2026-12-23 | planned, priority 3 — from the comparison; value 3 | Notes, Boards |
+| B-158 | Boards: earlier versions, kept automatically and by name, to look at and bring back (encrypted for locked boards); part of B-116 | 2026-12-23 | planned, priority 2 — from the comparison; value 4 | Boards |
+| B-159 | Own keyboard shortcuts for every action, conflicts said at once | 2026-12-23 | idea, priority 3 — from the comparison; value 3; after B-150 | Settings |
+| B-160 | Sums while typing in notes and the scratchpad (`12*8=`) | 2026-12-23 | idea, priority 4 — from the comparison; value 2 | Notes |
+| B-161 | Import from OneNote (its Word export, pictures included) into notes | 2026-12-23 | idea — only if the owner wants old notebooks here; value 2 | Import |
 
-## Next up (proposed order, updated 2026-12-22)
+## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
-Reasons, measurements and design: [plan](plans/2027-foundations.md).
-
-| Wave | Goal | Items |
+| Order | Item | Why |
 |---|---|---|
-| 1 (in progress) | Never lose anything | B-071, B-080, B-085, B-051, B-052 |
-| 2 | Clean, modern architecture, so everything after it is easier | B-070, B-083, B-081, B-082, B-089, B-094, B-095 |
-| 3 | Vault, first version (approved), and safer backups | B-076, B-077, B-079, B-084 |
-| 4 | Notes stay organised for years | B-073, B-074, B-066, B-097, B-098, B-075 |
-| Own track (in progress) | My layout: edit mode, standard and own layouts | B-086, B-087, B-088 |
-| 5 | Canvas and editor feel as quick as the best apps | B-053, B-054, B-055, B-056, B-057, B-058, B-065, B-067 |
-| 6 | Ideas become work | B-059, B-061, B-060 |
-| Later | Nice to have, or only if missed | B-062, B-063, B-064, B-068, B-069, B-078, B-090, B-091, B-092 |
+| Now | B-111 update in Settings, B-149 share view, B-150 keys for layouts, B-151 screenshots, B-129 text in pictures, B-119 meeting page, B-127 line into a note, B-104 formatting, B-145 disk full | being built |
+| 1 | B-152 tables, B-153 find and replace | daily work in notes, both are basics |
+| 2 | B-128 icons, B-064 pen tools, B-131 markup on screenshots | presenting and explaining |
+| 3 | B-158 board versions, B-154 files with a note | nothing gets lost, everything in one place |
+| 4 | B-155 marks on lines, B-126 minutes from rough notes | meetings |
+| 5 | B-156 small window on top, B-062 boards home and templates | quicker to reach |
+| 6 | B-138 export everything, B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner, later |
+| Between | B-093 to B-096, B-105 to B-110, B-147, B-148 | small corrections and upkeep, taken along |
+| Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 

@@ -75,6 +75,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
             create_backup(settings, label="pre-lock-pictures", damaged="refuse")
 
     pictures.backup = backup_for_pictures
+    pictures.titles = container.notes.seal_old_titles
     container.locks.on_unlocked = pictures.start
 
     def wiped() -> None:  # something was locked or deleted for good

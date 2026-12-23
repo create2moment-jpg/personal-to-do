@@ -18,6 +18,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 - While a picture is stored, a placeholder marks its place and typing goes on; a failed one stays with **Try again**.
 - A picture for a locked note is stored encrypted from the first moment.
 
+### Fixed: a title typed earlier no longer replaces a newer one, and old titles of locked things are hidden
+
+- A title, type, tags or rating of a note or Prompt Book page that this browser still held was written at the next opening, also over a
+  newer one. The app now asks which one stays; what was typed is kept until you answer.
+- A save that arrives late, after a later one of the same field, changes nothing. A save key counts for one text in one field of one item.
+- A task title, project or board name with a line break is no longer taken for "changed elsewhere".
+- **Privacy:** the first title of a note is often its first line, and the history kept it readable after you renamed and locked the note.
+  Locking a note or board now removes every title but the present one from its history; a note's versions keep theirs, encrypted. For what
+  you locked earlier this is done once, by itself: the history after the next start (with a backup first), the versions at the next unlock.
+
+### Fixed: changing the days of a series threw away what you had written on coming meetings
+
+- A coming meeting with text in its notes box, a rating or a status now stays on its old day when the series moves, and the
+  message says how many stayed. Meetings already removed this way are not brought back.
+
 ### Fixed: after unlocking a board, the page could show the text from before your last change
 
 - The change was saved, but the screen showed the older text. A read of the board that a save overtakes is now read again.
@@ -34,6 +49,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A line opens at its place in the note. A locked note's first words leave the list of notes in every window at once.
 - A very long paragraph of task links is saved quickly.
 - Schema 0044: back up, then `ppos migrate up`; the lines of your existing notes are read at the next start, and no note is changed.
+
+### Fixed: a smart drawing suggestion that sometimes did not come
+
+- After a move that was let go very quickly, mostly on a busy or slow computer, nothing was suggested. It now comes every time.
+
+### Fixed: the first letters typed after a click could land at the start of the note
+
+- Click into a note that did not have the cursor, at the place where the cursor last was (often the end, after the note was changed
+  in another window), and type at once: the first letters went to the **start** of the note. They now go where you clicked. Nothing
+  was removed: if you miss the first letters of a word, look at the top of the note or in its History.
 
 ### Fixed: the password box stays away while a locked board is only looked at
 

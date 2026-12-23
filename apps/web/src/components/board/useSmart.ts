@@ -44,9 +44,11 @@ export function useSmart(board: WithActions) {
   const drawing = useDrawState(board.boardId).open; // a drawing is being written: nothing else is suggested
   const busy = drawing || !!drag || !!editing || !!cell || tool !== "select" || presenting !== null || voting || !!openComment || finder !== null || !!steps; // the numbers of the steps are no place for a chip
 
+  // Read while rendering, so that it belongs to the items of the same render. The effect of a drag's last move can run
+  // after the release has already recorded its step; reading it there used the step up, and nothing was suggested.
+  const step = history.current.undo[history.current.undo.length - 1];
   useEffect(() => {
     const m = mind.current;
-    const step = history.current.undo[history.current.undo.length - 1];
     const fresh = !!step && !m.seen.has(step);
     if (step) m.seen.add(step);
     if (!smart) {
@@ -81,7 +83,7 @@ export function useSmart(board: WithActions) {
       if (found) announce(`${found.text}? ${free.current() ? "Tab applies, " : ""}Escape dismisses.`);
     }, WAIT);
     return () => window.clearTimeout(t);
-  }, [smart, items, drag, busy]);
+  }, [smart, items, drag, busy, step]);
 
   // another selection: what was asked for is over
   const picked = [...sel].sort().join(" ");
