@@ -5,8 +5,12 @@ Each area names what it ``covers`` (method and route) and yields every answer wi
 
 from __future__ import annotations
 
+import json
+import shutil
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from fastapi.testclient import TestClient
@@ -59,6 +63,68 @@ def _people_habits(c: TestClient) -> Answers:
     )
 
 
+def _backup(c: TestClient) -> Answers:
+    ws = c.app.state.workspace  # type: ignore[attr-defined]
+    data = ws.settings.local_data_dir
+    base = "/api/backup"
+    made = c.post(base, json={})
+    yield ("POST", base), made
+    name = made.json()["created"]
+    yield ("PUT", f"{base}/auto"), c.put(f"{base}/auto", json={"enabled": True, "keep": 5})
+
+    # what only a bad day leaves behind: put there by hand, so that its shape is checked too
+    ws.auto_backup.problem = {
+        "message": "Automatic backup failed: x",
+        "at": datetime.now(timezone.utc).isoformat(),
+    }
+    notice = {"outcome": "undone", "message": "x", "kept": None}
+    (data / "cache").mkdir(exist_ok=True)
+    (data / "cache" / "restore-notice.json").write_text(json.dumps(notice))
+    kept = data.with_name(f"{data.name}.pre-restore-20261101-000000")
+    shutil.copytree(data, kept)
+    yield ("GET", base), c.get(base)
+    ws.auto_backup.problem = None
+    yield ("DELETE", f"{base}/notice"), c.delete(f"{base}/notice")
+
+    check = c.get(f"{base}/previous/{kept.name}/check")
+    yield ("GET", f"{base}/previous/{{name}}/check"), check
+    yield (
+        ("POST", f"{base}/previous/{{name}}/put-back"),
+        c.post(f"{base}/previous/{kept.name}/put-back", json={"confirm": True}),
+    )
+    shutil.copytree(data, kept, ignore=shutil.ignore_patterns(".pre-restore-*"))
+    yield ("DELETE", f"{base}/previous/{{name}}"), c.delete(f"{base}/previous/{kept.name}")
+
+    restored = c.post(f"{base}/restore", json={"name": name, "confirm": True})
+    yield ("POST", f"{base}/restore"), restored
+    archive = (data / "backups" / name).read_bytes()
+    yield (
+        ("POST", f"{base}/restore-upload"),
+        c.post(f"{base}/restore-upload", content=archive, headers={"X-Confirm-Restore": "yes"}),
+    )
+    safety = {"confirm": True, "names": []}
+    yield ("POST", f"{base}/safety/clean"), c.post(f"{base}/safety/clean", json=safety)
+    yield ("DELETE", f"{base}/file/{{name}}"), c.delete(f"{base}/file/{name}")
+
+    second = data.parent / "second"
+    second.mkdir()
+    phrase = "a long phrase for the copies"
+    copy = f"{base}/copy"
+    yield ("GET", copy), c.get(copy)
+    setup = {"folder": str(second), "passphrase": phrase}
+    yield ("POST", copy), c.post(copy, json=setup)
+    change = {"enabled": True, "folder": str(second), "keep": 30, "remind_days": 7}
+    yield ("PUT", copy), c.put(copy, json=change)
+    yield ("POST", f"{copy}/run"), c.post(f"{copy}/run")
+    for _ in range(600):
+        now = c.get(copy)
+        if now.json()["last"] and not now.json()["running"]:
+            break
+        time.sleep(0.05)
+    yield ("GET", copy), now
+    yield ("POST", f"{copy}/check"), c.post(f"{copy}/check", json={"passphrase": phrase})
+
+
 AREAS: dict[str, Area] = {
     "people_habits": Area(
         [
@@ -74,5 +140,26 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/people-overview/{person_id}/prep-note/undo"),
         ],
         _people_habits,
+    ),
+    "backup": Area(
+        [
+            ("GET", "/api/backup"),
+            ("POST", "/api/backup"),
+            ("PUT", "/api/backup/auto"),
+            ("DELETE", "/api/backup/notice"),
+            ("GET", "/api/backup/previous/{name}/check"),
+            ("POST", "/api/backup/previous/{name}/put-back"),
+            ("DELETE", "/api/backup/previous/{name}"),
+            ("POST", "/api/backup/restore"),
+            ("POST", "/api/backup/restore-upload"),
+            ("POST", "/api/backup/safety/clean"),
+            ("DELETE", "/api/backup/file/{name}"),
+            ("GET", "/api/backup/copy"),
+            ("POST", "/api/backup/copy"),
+            ("PUT", "/api/backup/copy"),
+            ("POST", "/api/backup/copy/run"),
+            ("POST", "/api/backup/copy/check"),
+        ],
+        _backup,
     ),
 }

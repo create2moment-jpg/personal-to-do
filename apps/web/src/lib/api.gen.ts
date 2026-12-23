@@ -155,8 +155,105 @@ export interface AutoIn {
   confirm_prune?: boolean;
 }
 
+export interface BackupAutoOut {
+  enabled: boolean;
+  keep: number;
+}
+
+export interface BackupFileOut {
+  name: string;
+  created_at: string;
+  size: number;
+  encrypted: boolean;
+  automatic: boolean;
+  safety: boolean;
+  kind: "manual" | "automatic" | "before-restore" | "before-put-back";
+}
+
 export interface BackupIn {
   passphrase?: string | null;
+}
+
+export interface BackupMadeOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
+  created: string;
+}
+
+export interface BackupNoticeOut {
+  outcome: string;
+  message: string;
+  kept: string | null;
+  at?: string | null;
+}
+
+export interface BackupProblemOut {
+  message: string;
+  at: string;
+}
+
+export interface BackupRestoredOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
+  restored_from: string | null;
+  safety_backup: string;
+  previous_data: string | null;
+  note?: string | null;
+  skipped?: string[] | null;
+  restore_epoch: number;
+}
+
+export interface BackupStatusOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
 }
 
 export interface BeginRecoveryIn {
@@ -504,10 +601,42 @@ export interface CopyIn {
   template?: boolean;
 }
 
+export interface CopyLastOut {
+  at: string;
+  name: string;
+  size: number;
+}
+
+export interface CopyOpensOut {
+  opens: boolean;
+}
+
 export interface CopySetUpIn {
   folder: string;
   passphrase: string;
   create?: boolean;
+}
+
+export interface CopyStatusOut {
+  configured: boolean;
+  enabled: boolean;
+  damaged: boolean;
+  folder: string;
+  keep: number | null;
+  remind_days: number;
+  running: boolean;
+  last: CopyLastOut | null;
+  copies: number;
+  used: number;
+  free: number | null;
+  same_disk: boolean;
+  problem: string | null;
+  warning: string | null;
+  service: string | null;
+  service_sure: boolean;
+  keep_min: number;
+  keep_note: string | null;
+  reminder: string | null;
 }
 
 export interface CreateIn {
@@ -1912,6 +2041,16 @@ export interface PreparedOut {
   added: boolean;
   rev: number;
   undo: number | null;
+}
+
+export interface PreviousCheckOut {
+  checked_backup: string | null;
+}
+
+export interface PreviousCopyOut {
+  name: string;
+  path: string;
+  size: number;
 }
 
 export interface ProgressOut {

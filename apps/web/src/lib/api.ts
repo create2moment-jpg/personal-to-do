@@ -1,4 +1,4 @@
-import type { ChecklistsApplyIn, CheckIn, ChecklistIn, ChecklistOut, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, RevOut, SpeechStatusOut } from "./api.gen";
+import type { AutoIn, BackupIn, BackupMadeOut, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyOpensOut, CopySetUpIn, HabitIn, HabitOut, HabitRowOut, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadingOut, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, PutBackIn, RestoreIn, RevOut, SpeechStatusOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -475,21 +475,21 @@ export const api = {
   deletePerson: (id: string) => request<{ undo: string }>("DELETE", `/api/people/${id}`),
   undoDeletePerson: (token: string) => request<{ id: string; name: string }>("POST", `/api/people/undo-delete/${token}`),
   backups: () => request<BackupStatus>("GET", "/api/backup"),
-  backUpNow: (passphrase?: string) => request<BackupStatus & { created: string }>("POST", "/api/backup", { passphrase: passphrase || null }),
-  setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune }),
+  backUpNow: (passphrase?: string) => request<BackupMadeOut>("POST", "/api/backup", { passphrase: passphrase || null } satisfies BackupIn),
+  setAutoBackup: (enabled: boolean, keep: number, confirm_prune = false) => request<BackupStatus>("PUT", "/api/backup/auto", { enabled, keep, confirm_prune } satisfies AutoIn),
   deletePreviousCopy: (name: string) => request<BackupStatus>("DELETE", `/api/backup/previous/${encodeURIComponent(name)}`),
-  cleanSafetyBackups: (names: string[]) => request<BackupStatus>("POST", "/api/backup/safety/clean", { confirm: true, names }),
+  cleanSafetyBackups: (names: string[]) => request<BackupStatus>("POST", "/api/backup/safety/clean", { confirm: true, names } satisfies CleanSafetyIn),
   deleteBackup: (name: string) => request<BackupStatus>("DELETE", `/api/backup/file/${encodeURIComponent(name)}`),
-  checkPreviousCopy: (name: string) => request<{ checked_backup: string | null }>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
-  putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true }),
+  checkPreviousCopy: (name: string) => request<PreviousCheckOut>("GET", `/api/backup/previous/${encodeURIComponent(name)}/check`),
+  putBackPreviousCopy: (name: string) => request<RestoreResult>("POST", `/api/backup/previous/${encodeURIComponent(name)}/put-back`, { confirm: true } satisfies PutBackIn),
   backupCopy: () => request<CopyStatus>("GET", "/api/backup/copy"),
-  setUpBackupCopy: (folder: string, passphrase: string, create = false) => request<CopyStatus>("POST", "/api/backup/copy", { folder, passphrase, create }),
+  setUpBackupCopy: (folder: string, passphrase: string, create = false) => request<CopyStatus>("POST", "/api/backup/copy", { folder, passphrase, create } satisfies CopySetUpIn),
   syncedFolders: () => request<SyncedFolders>("GET", "/api/backup/synced-folders"),
-  changeBackupCopy: (c: { enabled: boolean; folder: string; keep: number | null; remind_days: number; confirm_delete?: boolean; create?: boolean }) => request<CopyStatus>("PUT", "/api/backup/copy", c),
+  changeBackupCopy: (c: { enabled: boolean; folder: string; keep: number | null; remind_days: number; confirm_delete?: boolean; create?: boolean }) => request<CopyStatus>("PUT", "/api/backup/copy", c satisfies CopyChangeIn),
   runBackupCopy: () => request<CopyStatus>("POST", "/api/backup/copy/run"),
-  checkCopyPassphrase: (passphrase: string) => request<{ opens: boolean }>("POST", "/api/backup/copy/check", { passphrase }),
+  checkCopyPassphrase: (passphrase: string) => request<CopyOpensOut>("POST", "/api/backup/copy/check", { passphrase } satisfies CopyCheckIn),
   dismissRestoreNotice: () => request<BackupStatus>("DELETE", "/api/backup/notice"),
-  restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true }),
+  restoreBackup: (name: string, passphrase?: string) => request<RestoreResult>("POST", "/api/backup/restore", { name, passphrase: passphrase || null, confirm: true } satisfies RestoreIn),
   restoreUpload: async (file: File, passphrase?: string) => {
     const res = await apiFetch("/api/backup/restore-upload", { method: "POST", body: file, headers: { "X-Confirm-Restore": "yes", ...(passphrase ? { "X-Backup-Passphrase-Encoded": encodeURIComponent(passphrase) } : {}) } });
     if (!res.ok) throw await apiError(res);

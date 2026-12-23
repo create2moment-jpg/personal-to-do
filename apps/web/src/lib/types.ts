@@ -192,83 +192,12 @@ export type Named = Api.NamedOut;
  */
 export type IcsImportResult = Api.IcsImportOut;
 
-export interface BackupFileInfo {
-  name: string;
-  created_at: string;
-  size: number;
-  encrypted: boolean;
-  automatic: boolean;
-  /** Made before a restore or put-back: the way back. */
-  safety?: boolean;
-  /** What the row is: made by hand, daily, or before a restore / put back. */
-  kind?: "manual" | "automatic" | "before-restore" | "before-put-back";
-}
-
-export interface BackupStatus {
-  folder: string;
-  last: BackupFileInfo | null;
-  count: number;
-  backups: BackupFileInfo[];
-  auto: { enabled: boolean; keep: number };
-  auto_count: number;
-  safety_count?: number;
-  safety_bytes?: number;
-  /** Safety backups together are big (they are never deleted by themselves). */
-  safety_big?: boolean;
-  /** Old safety backups the person may choose to delete (never done automatically). */
-  safety_old?: BackupFileInfo[];
-  safety_keep_days?: number;
-  safety_keep_newest?: number;
-  /** The newest safety backup (the data a restore replaced). */
-  last_safety?: BackupFileInfo | null;
-  /** Entries in the data folder that are not this app's: left out of backups. */
-  foreign_entries?: string[];
-  /** The last automatic backup failed (full disk, permissions): said in plain words. */
-  auto_error?: { message: string; at: string } | null;
-  restore_command: string;
-  /** Plaintext copies of replaced data kept because the safety backup could not be verified. */
-  previous_copies?: { name: string; path: string; size: number }[];
-  /** A restore a crash interrupted was finished or undone at start-up; says which. */
-  restore_notice?: { outcome: string; message: string; kept: string | null } | null;
-}
-
+export type BackupFileInfo = Api.BackupFileOut;
+export type BackupStatus = Api.BackupStatusOut;
 /** Automatic encrypted copies in a second place (off until set up). */
-export interface CopyStatus {
-  configured: boolean;
-  enabled: boolean;
-  /** Its settings cannot be read: it has to be set up again. */
-  damaged: boolean;
-  folder: string;
-  /** How many copies to keep; null keeps every one. */
-  keep: number | null;
-  remind_days: number;
-  running: boolean;
-  /** The last copy that was read back and compared. */
-  last: { at: string; name: string; size: number } | null;
-  copies: number;
-  used: number;
-  free: number | null;
-  same_disk: boolean;
-  problem: string | null;
-  warning: string | null;
-  /** The sync program whose folder it seems to be ("OneDrive"), or null. */
-  service: string | null;
-  /** Not only by its name. */
-  service_sure: boolean;
-  /** The smallest limit in this folder, and why a smaller one that is set counts as more. */
-  keep_min: number;
-  keep_note: string | null;
-  reminder: string | null;
-}
-
-export interface RestoreResult {
-  restored_from: string | null;
-  safety_backup: string;
-  previous_data: string | null;
-  note?: string;
-  skipped?: string[];
-  restore_epoch?: number;
-}
+export type CopyStatus = Api.CopyStatusOut;
+/** After a restore or a put-back. */
+export type RestoreResult = Api.BackupRestoredOut;
 
 // ------------------------------------------------------------------ Prompt Book
 export type NodeKind = Api.NodeKind;
