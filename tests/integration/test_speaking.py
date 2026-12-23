@@ -156,3 +156,13 @@ def test_a_note_locked_while_it_worked(
     monkeypatch.setattr(speech, "transcribe", heard)
     with pytest.raises(LockedError, match="dropped"):
         speaking.speech.text(WAV, note.id)
+
+
+def test_a_locked_board_only_while_the_lock_is_open(speaking: Container) -> None:
+    speaking.locks.setup("a long password")
+    board = speaking.boards.create("Secret")
+    speaking.boards.lock(board.id)
+    assert speaking.speech.text(WAV, board_id=board.id) == "Hallo"
+    speaking.locks.lock()
+    with pytest.raises(LockedError):
+        speaking.speech.text(WAV, board_id=board.id)
