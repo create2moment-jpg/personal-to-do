@@ -519,9 +519,16 @@ def test_a_save_never_waits_for_a_sync(
     assert blob_of(repo) == one.file.read_bytes()
 
 
+@pytest.mark.parametrize("restart", [False, True])
 @pytest.mark.parametrize("moment", ["both places have the same", "sent", "first copy sent"])
 def test_a_new_passphrase_in_the_middle_of_a_run_is_sent_by_the_next(
-    one: Computer, repo: Path, monkeypatch: pytest.MonkeyPatch, moment: str
+    one: Computer,
+    repo: Path,
+    tmp_path: Path,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
+    moment: str,
+    restart: bool,
 ) -> None:
     """It asked for "the other passphrase" for ever: the run noted the file it had seen as the
     newest, over the one that was saved meanwhile."""
@@ -543,6 +550,9 @@ def test_a_new_passphrase_in_the_middle_of_a_run_is_sent_by_the_next(
     monkeypatch.setattr(one.remote, "agreed", slow)
     one.sync.run()
     assert done
+    if restart:  # what this run of the app remembers is gone
+        one = Computer(tmp_path / "one", clock)
+        one.vault.unlock(OTHER)
     after = one.sync.run()
     assert (after.state, after.reason) == ("synced", None)
     assert blob_of(repo) == one.file.read_bytes()

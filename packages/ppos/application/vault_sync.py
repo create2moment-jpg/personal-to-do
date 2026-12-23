@@ -340,6 +340,7 @@ class VaultSyncService:
             if file is None:
                 raise VaultSyncError("no_file")
             if theirs.blob is None or theirs.tip is None:
+                self._notes.change(line=file.digest)
                 return self._allowed(file.blob, file.digest)
             if theirs.blob != file.blob:
                 base = self._remote.base()
@@ -359,8 +360,9 @@ class VaultSyncService:
                     raise VaultSyncError("no_file")
                 if theirs.blob != file.blob:
                     return self._allowed(file.blob, file.digest)
-            self._remote.agreed(theirs.tip)
+            # Noted first: Git takes its time, and a save meanwhile goes on from this file.
             self._notes.change(synced=file.digest, line=file.digest)
+            self._remote.agreed(theirs.tip)
             return None
 
     def _goes_on(self, digest: str, *known: str | None) -> bool:
