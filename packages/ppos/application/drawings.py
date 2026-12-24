@@ -51,7 +51,7 @@ class DrawingService:
                 made = None  # thrown away since: this is a new one
             board = Board(made or new_id(), _free_title(uow, note), now, now, locked=note.locked)
             uow.boards.add(board)
-            name_taken(uow, f"board:{board.title}", board.id)
+            name_taken(uow, f"board:{board.title}", board.id, board.locked)
             uow.boards.reindex(board.id)
             uow.links.add(Link(new_id(), EntityType.NOTE, note.id, EntityType.BOARD, board.id, now))
             uow.audit.record("board", board.id, "create", details={"template": "drawing"})

@@ -522,7 +522,7 @@ class BoardService:
     def add_in(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
         """A new board with these items."""
         uow.boards.add(board)
-        name_taken(uow, f"board:{board.title}", board.id)
+        name_taken(uow, f"board:{board.title}", board.id, board.locked)
         for item in items:
             self._store(uow, board, item)
         uow.boards.reindex(board.id)
@@ -549,7 +549,7 @@ class BoardService:
             if locked:
                 uow.boards.drop_links_name(board.id)
                 kept = KeptLinks(uow)
-                kept.keep(board.id, {})  # an earlier name, readable
+                kept.locked(board.id)  # its earlier names are readable there
                 kept.save()
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
@@ -738,7 +738,7 @@ class BoardService:
                     )
                 )
             uow.boards.reindex(board.id)
-            name_taken(uow, f"board:{board.title}", board.id)
+            name_taken(uow, f"board:{board.title}", board.id, board.locked)
             uow.audit.record("board", board.id, "create", details={"template": template})
             uow.commit()
         self.on_change(board.id)
@@ -886,7 +886,7 @@ class BoardService:
             b.updated_at = self._clock.now()
             uow.boards.update(b)
             uow.boards.reindex(b.id)
-            name_taken(uow, f"board:{b.title}", board_id)
+            name_taken(uow, f"board:{b.title}", board_id, b.locked)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
             if b.locked:
                 self._forget_old_titles(uow, b)

@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from ppos.application.idempotency import RecentCreates, Request, fit_title
-from ppos.application.kept_links import KeptLinks, name_taken, purged
+from ppos.application.kept_links import DRAWN, KeptLinks, name_taken, purged
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
@@ -169,8 +169,8 @@ class NoteService:
                 )
             uow.notes.set_body(note_id, locks.seal(f"note:{note_id}", note.body), True)
             uow.notes.replace_links(note_id, [])
-            kept = KeptLinks(uow)
-            kept.keep(note_id, {})  # its earlier titles are sealed or blanked, here too
+            kept = KeptLinks(uow)  # what it linked to, and was called, is not said there
+            kept.locked(note_id, _drawings_of(uow, note_id))
             kept.save()
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
@@ -195,7 +195,8 @@ class NoteService:
             note.locked = False
             _index_links(uow, note)
             kept = KeptLinks(uow)  # it may have been rewritten while no index saw it
-            kept.saved([note.id], {title_key(lk.target) for lk in parse_links(note.body)}, True)
+            keys = {title_key(lk.target) for lk in parse_links(note.body)}
+            kept.unlocked(note.id, keys, _drawings_of(uow, note.id))
             kept.save()
             uow.audit.record("note", note_id, "unlock", details={"title": note.title})
             uow.commit()
@@ -315,7 +316,7 @@ class NoteService:
             uow.notes.add(note)
             uow.notes.add_version(_snapshot(note, now, reason))
             _index_links(uow, note)
-        name_taken(uow, note.title, note.id)
+        name_taken(uow, note.title, note.id, note.locked)
         details = {} if private else {"title": note.title}
         if request:
             details |= request.details
@@ -491,7 +492,7 @@ class NoteService:
                 if propagate_links:
                     note.links_updated = self._propagate_rename(uow, note, old_title, now)
                 else:
-                    name_taken(uow, note.title, note.id)
+                    name_taken(uow, note.title, note.id, note.locked)
             uow.audit.record(
                 "note",
                 note.id,
@@ -663,7 +664,7 @@ class NoteService:
             note = _require_note(uow, note_id)
             if not note.locked:
                 _index_links(uow, note)
-            name_taken(uow, note.title, note.id)
+            name_taken(uow, note.title, note.id, note.locked)
             uow.audit.record("note", note_id, "restore", details={"title": note.title})
             uow.commit()
             return self._visible(uow, note)
@@ -754,7 +755,7 @@ class NoteService:
         new_key = title_key(note.title)
         others = {title_key(t) for i, t, _, _ in uow.notes.titles() if i != note.id}
         kept = KeptLinks(uow)
-        kept.taken(note.title, note.id)
+        kept.taken(note.title, note.id, note.locked)
         # the title it had, and names links still have from a rename they could not follow (only
         # in the sources that meant this note then). None: every source
         earlier = kept.of(note.id)
@@ -814,7 +815,7 @@ class NoteService:
         if title_key(old) == title_key(new):
             return
         kept = KeptLinks(uow)
-        kept.taken(f"board:{new}", board.id)
+        kept.taken(f"board:{new}", board.id, board.locked)
         earlier = {n.removeprefix("board:"): ids for n, ids in kept.of(board.id).items()}
         names: dict[str, set[str] | None] = dict(earlier)
         names[old] = None
@@ -847,10 +848,13 @@ class NoteService:
         now = self._clock.now()
         left = 0
 
-        def meant(name: str, source_id: str) -> bool:
+        def allowed(name: str, source_id: str) -> bool:
             only = names[name]
-            if only is not None:
-                return source_id in only
+            return only is None or source_id in only or (DRAWN in only and source_id in drawn)
+
+        def meant(name: str, source_id: str) -> bool:
+            if names[name] is not None:
+                return allowed(name, source_id)
             # a drawing's own note means its board; else not one that meant an earlier holder
             return not why or source_id in drawn or source_id not in kept.doubtful(f"board:{name}")
 
@@ -864,13 +868,13 @@ class NoteService:
                 if not readable:  # the note it was drawn in could not be read
                     for name in names:
                         if meant(name, source_id):
-                            held[name].add(source_id)
+                            held[name].add(DRAWN)  # its note is locked: not named
                     continue
                 unread.discard(source_id)
                 note = self._open(uow, note)
             body, found = note.body, []
-            for name, only in names.items():
-                if only is not None and source_id not in only:
+            for name in names:
+                if not allowed(name, source_id):
                     continue
                 body, count = rename_board_links(body, name, new)
                 found += [name] * bool(count)
@@ -880,7 +884,7 @@ class NoteService:
                 left += 1
                 for name in found:
                     if meant(name, source_id):
-                        held[name].add(source_id)
+                        held[name].add(DRAWN if note.locked else source_id)
                         if not note.locked:
                             unlocked_keep.add(name)
                 continue
@@ -1164,6 +1168,14 @@ def _require_entity(uow: UnitOfWork, etype: EntityType, eid: str) -> None:
             found = None
     if found is None:
         raise NotFoundError(etype.value, eid)
+
+
+def _drawings_of(uow: UnitOfWork, note_id: str) -> set[str]:
+    return {
+        k.target_id
+        for k in uow.links.for_entity(EntityType.NOTE, note_id)
+        if k.target_type is EntityType.BOARD
+    }
 
 
 def _index_links(uow: UnitOfWork, note: Note, kept: KeptLinks | None = None) -> None:
