@@ -40,6 +40,7 @@ import type { BookNode, Improvement, NodeKind, Page } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, isTypingTarget, relativeTime, wordDiff } from "../lib/util";
 import { tryUndo } from "../lib/tryUndo";
+import { Waited } from "../components/Waited";
 
 const STYLES: { id: string; label: string; hint: string }[] = [
   { id: "clearer", label: "Clearer", hint: "Goal first, then context, then the ask" },
@@ -1266,6 +1267,7 @@ function ImproveDialog({ open, pageId, body, onClose, onAccepted, beforeAccept }
         <div style={{ display: "flex", gap: 8 }}>
           <button className="btn primary" disabled={busy || !status?.enabled} onClick={() => void run()}>
             <Wand2 /> {busy ? (live ? "Writing…" : "Thinking…") : result ? "Try again" : "Improve"}
+            {busy && !live && <Waited />}
           </button>
           {busy && (
             <button className="btn ghost" onClick={() => abort.current?.abort()}>

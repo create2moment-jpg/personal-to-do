@@ -21,17 +21,26 @@ _INSIDE = r"[*_`\s]*¤\s*(\d{1,6})[*_`\s]*"
 _CHANGED = re.compile(
     "|".join(
         [rf"{re.escape(a)}{_INSIDE}{re.escape(b)}" for a, b in ("[]", "()", "⟦⟧", "【】", "{}")]
-        + [r"⟦[*_`\s]*(\d{1,6})[*_`\s]*⟧", r"¤\s?(\d{1,6})"]
+        # half of a pair that nobody types: it goes with the placeholder, not left standing
+        + [r"⟦[*_`\s]*(\d{1,6})[*_`\s]*⟧"]
+        + [
+            r"⟦[*_` \t]*¤?[ \t]*(\d{1,6})",
+            r"【[*_` \t]*¤[ \t]*(\d{1,6})",
+            r"¤\s?(\d{1,6})[*_` \t]*[⟧】]",
+        ]
+        + [r"¤\s?(\d{1,6})"]
     )
 )
 
 
-_ESCAPED = re.compile(r"\\u(00a4|27e6|27e7|3010|3011)", re.IGNORECASE)  # as JSON may write them
+# as JSON may write them. After an odd number of backslashes the text says the six signs themselves
+_ESCAPED = re.compile(r"(?<!\\)((?:\\\\)*)\\u(00a4|27e6|27e7|3010|3011)", re.IGNORECASE)
 
 
 def forms(text: str) -> set[str]:
     """What in ``text`` could be taken for a changed placeholder: the person's own stays."""
-    return {m[0] for m in _CHANGED.finditer(text)}
+    escapes = {"\\" + m[0].lstrip("\\") for m in _ESCAPED.finditer(text)}
+    return {m[0] for m in _CHANGED.finditer(text)} | escapes
 
 
 def numbers(text: str) -> set[int]:
@@ -48,7 +57,9 @@ def put_right(answer: str, used: set[int], own: set[str]) -> str:
         n = int(next(g for g in m.groups() if g))
         return placeholder(n) if n in used and m[0] not in own else m[0]
 
-    answer = _ESCAPED.sub(lambda m: chr(int(m[1], 16)), answer)
+    answer = _ESCAPED.sub(
+        lambda m: m[0] if "\\" + m[0].lstrip("\\") in own else m[1] + chr(int(m[2], 16)), answer
+    )
     return _CHANGED.sub(right, answer)
 
 

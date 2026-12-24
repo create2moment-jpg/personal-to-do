@@ -12,6 +12,7 @@ import { askBeforeLosing, registerUnsaved } from "../../lib/unsaved";
 import { Dialog } from "../primitives";
 import "../../styles/minutes.css";
 import { leftOutLocked } from "../../lib/leftOut";
+import { Waited } from "../Waited";
 
 const markdownOf = (e: Editor) => (e.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
 
@@ -201,6 +202,7 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
         {minutes.model && (
           <button type="button" className="btn ghost" disabled={!!busy} onClick={() => void propose()}>
             {busy === "summary" ? "Reading the note…" : "Propose a summary"}
+            {busy === "summary" && <Waited />}
           </button>
         )}
         {busy === "summary" && (

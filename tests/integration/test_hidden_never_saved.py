@@ -422,3 +422,35 @@ def test_the_weekly_workflow_says_what_it_left_out(client: TestClient, model: Mo
     c = client.app.state.container  # type: ignore[attr-defined]
     got = c.workflows._week_review({"day": today})
     assert any("left out" in n and "locked" in n for n in got.notes), got.notes
+
+
+@pytest.mark.parametrize(
+    ("said", "want"),
+    [
+        ("A -> ⟦¤1", "A -> {name}"),
+        ("A -> ¤1⟧", "A -> {name}"),
+        ("⟦1 -> B", "{name} -> B"),
+        ("A -> 【¤1", "A -> {name}"),
+    ],
+)
+def test_half_a_stand_in_leaves_no_bracket_behind(
+    client: TestClient, model: Model, said: str, want: str
+) -> None:
+    Run(client, model, True)
+    current = f"A -> {NAME}\n{NAME} -> B"
+    board = _board(client, current)
+    model.says = [said]
+    r = client.post(f"/api/boards/{board}/diagram/draft", json={"wish": "w", "current": current})
+    assert r.status_code == 200 and r.json()["text"] == want.format(name=NAME), r.text
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["nothing_locked", "locked"])
+def test_own_text_that_looks_like_an_escape_stays_readable(
+    client: TestClient, model: Model, locked: bool
+) -> None:
+    run = Run(client, model, locked)
+    own = r"Zed writes \u27e6 and \u00a41 in code"
+    board = _board(client, own, f"Zed two {run.say}")
+    model.says = [lambda p: json.dumps({"ideas": [{"text": f"also {own}"}]})]
+    got = run.post(f"/api/boards/{board}/brainstorm/ideas")
+    assert got and [i["text"] for i in got["ideas"]] == [f"also {own}"], got

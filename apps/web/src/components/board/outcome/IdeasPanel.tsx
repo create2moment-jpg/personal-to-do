@@ -13,6 +13,7 @@ import { type Ask, type Idea, outcomeState, type Point, setOutcome, type Summary
 import { useOutcomes } from "./useOutcomes";
 import "../../../styles/board-outcome.css";
 import { leftOutLocked } from "../../../lib/leftOut";
+import { Waited } from "../../Waited";
 
 const ASKS: [Ask, string, typeof Group, string][] = [
   ["themes", "Group and name", Group, "Sorts the stickies into themes with a name"],
@@ -26,6 +27,8 @@ const NOTHING: Record<Ask, string> = {
 };
 let made = 0;
 const key = () => `s${++made}`;
+/** The request under way for each board: it outlives the panel, so it is not the panel's. */
+const asking = new Map<string, AbortController>();
 
 /** Opens and closes the helper; in the bar above the board. */
 export function IdeasButton({ board }: { board: LoadedBoard }) {
@@ -81,12 +84,15 @@ function Panel({ board }: { board: LoadedBoard }) {
 
   const ask = async (what: Ask) => {
     const run = outcomeState(boardId).run + 1;
+    asking.get(boardId)?.abort();
+    const ctl = new AbortController();
+    asking.set(boardId, ctl);
     set({ busy: what, run, error: null, about: null, nothing: null });
     const current = () => outcomeState(boardId).run === run;
     try {
       await saved();
       if (!current()) return;
-      const r = await propose[what](boardId, scope);
+      const r = await propose[what](boardId, scope, ctl.signal);
       if (!current()) return;
       // a new answer replaces the old suggestions, but never one the person wrote in
       set((o) => ({
@@ -103,7 +109,10 @@ function Panel({ board }: { board: LoadedBoard }) {
       if (current()) set({ busy: null, error: { ask: what, text: errorText(e) } });
     }
   };
-  const stop = () => set((o) => ({ busy: null, run: o.run + 1 }));
+  const stop = () => {
+    asking.get(boardId)?.abort(); // the request is dropped, so the model stops too
+    set((o) => ({ busy: null, run: o.run + 1 }));
+  };
 
   const take = async (work: () => Promise<unknown>) => {
     setTaking(true);
@@ -244,7 +253,10 @@ function Panel({ board }: { board: LoadedBoard }) {
       <div role="status" aria-live="polite" className="bo-status">
         {s.busy && (
           <>
-            <span>Your model is thinking. You can go on with the board.</span>
+            <span>
+              Your model is thinking. You can go on with the board.
+              <Waited />
+            </span>
             <button type="button" className="btn sm ghost" onClick={stop}>
               Stop
             </button>
