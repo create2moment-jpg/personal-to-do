@@ -57,7 +57,6 @@ class FileStore(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
-    def delete(self, rel: str) -> object: ...
 
 
 ITEM_FIELDS = (
@@ -387,12 +386,16 @@ class BoardService:
                 log.warning("a locked board stays partly readable until later", exc_info=True)
 
     def _seal_open_words(self, key: bytes, board_id: str) -> None:
-        crypto = self._lock_service().crypto
-
-        def seal(label: str, text: str) -> str:
-            return text if text.startswith(SEALED_PREFIX) else crypto.seal(key, label, text)
+        locks = self._lock_service()
+        crypto = locks.crypto
 
         with self._uow() as uow:
+
+            def seal(label: str, text: str) -> str:
+                if text.startswith(SEALED_PREFIX):
+                    return text
+                return locks.seal(label, text, uow, key)
+
             board = uow.boards.get(board_id) or uow.boards.get(board_id, trashed=True)
             if board is None or not board.locked:
                 return  # meanwhile
@@ -441,7 +444,7 @@ class BoardService:
             return i
         picture = on_board(i.text)
         uow.pictures.closed.add(picture)
-        sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text)
+        sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text, uow)
         style = {**i.style, SEALED_PICTURE: sealed}
         return replace(i, text=self._pictures.hidden_name(picture), style=style)
 
@@ -494,7 +497,7 @@ class BoardService:
         if board.locked and item.kind == "image":
             item = self._hide_name(uow, board, item)
         if board.locked:
-            item = self._sealed(board, item, self._lock_service().seal)
+            item = self._sealed(board, item, partial(self._lock_service().seal, uow=uow))
         uow.boards.upsert_item(item)
 
     # -- steps of a larger transaction (the caller commits, then calls ``on_change``)

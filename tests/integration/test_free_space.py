@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -299,8 +300,8 @@ def _killed(data_dir: str) -> None:
     store = c.pictures._stores["note-files"]
     real = store.delete
 
-    def once(rel: str) -> None:
-        real(rel)
+    def once(rel: str, *how: Any) -> None:
+        real(rel, *how)
         os.kill(os.getpid(), signal.SIGKILL)
 
     store.delete = once  # type: ignore[method-assign]
@@ -601,9 +602,9 @@ def test_only_what_really_went_is_counted(container: Container) -> None:
     store = c.pictures._stores["note-files"]
     real = store.delete
 
-    def vanished(rel: str) -> bool:
+    def vanished(rel: str, *how: Any) -> bool:
         store.path(rel).unlink()  # something else removed it first
-        return real(rel)
+        return real(rel, *how)
 
     store.delete = vanished  # type: ignore[method-assign]
     assert c.free_space.remove([one])[:2] == (0, 0)
@@ -615,10 +616,10 @@ def test_a_file_that_cannot_be_deleted_does_not_stop_the_others(container: Conta
     store = c.pictures._stores["note-files"]
     real = store.delete
 
-    def stuck(rel: str) -> bool:
+    def stuck(rel: str, *how: Any) -> bool:
         if name_of("b") in rel:
             raise PermissionError(13, "Permission denied")
-        return real(rel)
+        return real(rel, *how)
 
     store.delete = stuck  # type: ignore[method-assign]
     removed, freed, kept = c.free_space.remove(items)
@@ -688,10 +689,10 @@ def test_a_save_need_not_wait_for_the_whole_removal(container: Container) -> Non
     store = c.pictures._stores["note-files"]
     real, started, left = store.delete, threading.Event(), []
 
-    def slow(rel: str) -> bool:
+    def slow(rel: str, *how: Any) -> bool:
         started.set()
         time.sleep(0.003)
-        return real(rel)
+        return real(rel, *how)
 
     def save() -> None:
         started.wait(10)
@@ -729,11 +730,11 @@ def _killed_at(data_dir: str, step: int) -> None:
     store = c.pictures._stores["note-files"]
     real, done = store.delete, [0]
 
-    def counted(rel: str) -> bool:
+    def counted(rel: str, *how: Any) -> bool:
         done[0] += 1
         if done[0] == step:
             os.kill(os.getpid(), signal.SIGKILL)
-        went = real(rel)
+        went = real(rel, *how)
         if done[0] == -step:
             os.kill(os.getpid(), signal.SIGKILL)
         return went
@@ -777,10 +778,10 @@ def test_a_restore_waits_for_a_removal_and_brings_everything_back(
     inside, go = threading.Event(), threading.Event()
     real = store.delete
 
-    def held(rel: str) -> bool:
+    def held(rel: str, *how: Any) -> bool:
         inside.set()
         go.wait(10)
-        return real(rel)
+        return real(rel, *how)
 
     store.delete = held
     one = {"folder": "note-files", "name": name_of("x"), "sealed": False}

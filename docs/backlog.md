@@ -239,7 +239,7 @@ with a reason).
 | B-180 | Prepare me: one button before a 1:1, team meeting or development dialogue that gathers what matters, with sources | 2026-12-24 | idea, proposed to the owner | People, Reviews |
 | B-175 | A restore no longer loses unsaved text of a locked note or board without a word: said at once, read after the password, kept as a new locked note or board | 2026-12-24 | done |
 | B-173 | Finding code in a note gets slow on a made-up text in which every row of backticks has another length (0.5 s at 50 KB, some seconds at 200 KB): read the rows once, as the minutes do, here and in `noteFormats.ts` | 2026-12-24 | idea, priority 5 | Notes |
-| B-174 | `ppos restore` beside the running app: the app keeps what it holds in memory of the old data (an open lock key, settings, Undo) until it is started again; the command says so. Forget it by itself when the number of restores changes, as the restore in the app does | 2026-12-24 | idea, priority 3 | Backup |
+| B-174 | `ppos restore` beside the running app: the app keeps what it holds in memory of the old data (an open lock key, settings, Undo) until it is started again; the command says so. Forget it by itself when the number of restores changes, as the restore in the app does | 2026-12-24 | done | Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

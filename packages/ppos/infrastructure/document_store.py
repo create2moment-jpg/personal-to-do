@@ -6,8 +6,10 @@ import os
 import re
 import stat
 from collections.abc import Iterator
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from pathlib import Path
+
+from ppos.infrastructure.restore_count import RESTORE_EPOCH_FILE
 
 try:
     import fcntl
@@ -22,6 +24,92 @@ def _own(fd: int) -> None:
     """Say that this unfinished file is being written, until it is closed."""
     if fcntl is not None:
         fcntl.flock(fd, fcntl.LOCK_EX)
+
+
+# Removing relative to an open folder. Windows has no such thing.
+_DIR_FD = {os.open, os.unlink, os.stat} <= os.supports_dir_fd
+_MARKS = (RESTORE_EPOCH_FILE, "config/install_id")  # which data a folder holds
+
+
+def _mark(name: str, root: Path, fd: int | None) -> str:
+    try:
+        if fd is None:
+            return (root / name).read_text(encoding="utf-8").strip()
+        with os.fdopen(os.open(name, os.O_RDONLY, dir_fd=fd), encoding="utf-8") as f:
+            return f.read().strip()
+    except (FileNotFoundError, ValueError):
+        return ""
+
+
+class Held:
+    """The picture or file folder that was there when this was opened. What is checked through it
+    and what is removed through it are the same files, also when the data folder is swapped from
+    outside meanwhile (``dir_fd``); where there is no ``dir_fd``, ``same`` is asked right before."""
+
+    def __init__(self, store: DocumentStore, stamp: tuple[str, ...]) -> None:
+        self._store = store
+        self._stamp = stamp
+        self._root: int | None = None
+        self._folders: dict[str, int] = {}
+        self._gone = False
+        if _DIR_FD:
+            try:
+                self._root = os.open(store.root, os.O_RDONLY)
+                self._folders["."] = os.open(store.folder, os.O_RDONLY, dir_fd=self._root)
+            except FileNotFoundError:
+                self._gone = True
+
+    def same(self) -> bool:
+        """Is it still the data the caller looked at?"""
+        if self._gone:
+            return False
+        return tuple(_mark(n, self._store.root, self._root) for n in _MARKS) == self._stamp
+
+    def _at(self, rel: str) -> tuple[int, str]:
+        """(open folder of the file, its name in it)"""
+        self._store.path(rel)  # it must not leave the store
+        folder, _, name = rel.removeprefix(f"{self._store.folder}/").rpartition("/")
+        folder = folder or "."
+        if folder not in self._folders:
+            self._folders[folder] = os.open(folder, os.O_RDONLY, dir_fd=self._folders["."])
+        return self._folders[folder], name
+
+    def read(self, rel: str) -> bytes:
+        if self._gone:
+            raise FileNotFoundError(rel)
+        if self._root is None:
+            return self._store.read(rel)
+        fd, name = self._at(rel)
+        with os.fdopen(os.open(name, os.O_RDONLY, dir_fd=fd), "rb") as f:
+            return f.read()
+
+    def delete(self, rel: str) -> bool:
+        """Remove it, only while the data is still the same; whether something went."""
+        return self._store.delete(rel, self)
+
+    def unlink(self, rel: str) -> bool:
+        if self._gone:
+            return False
+        try:
+            if self._root is None:
+                path = self._store.path(rel)
+                if not self.same():
+                    return False
+                path.unlink()
+            else:
+                fd, name = self._at(rel)  # opened first, compared after: then it is this data's
+                if not self.same():
+                    return False
+                os.unlink(name, dir_fd=fd)
+        except FileNotFoundError:
+            return False
+        return True
+
+    def close(self) -> None:
+        for fd in (*self._folders.values(), self._root):
+            if fd is not None:
+                os.close(fd)
+        self._folders, self._root = {}, None
 
 
 def sweep_parts(data_dir: Path) -> int:
@@ -147,10 +235,19 @@ class DocumentStore:
             return None
         return (st.st_size, st.st_mtime) if stat.S_ISREG(st.st_mode) else None
 
-    def delete(self, rel: str) -> bool:
-        """Whether there was something to remove."""
+    def delete(self, rel: str, held: Held) -> bool:
+        """One removal. There is no way to remove a file without a ``held`` folder."""
+        return held.unlink(rel)
+
+    def stamp(self) -> tuple[str, ...]:
+        """Which data is here now. Taken before looking at what may be removed."""
+        return tuple(_mark(n, self.root, None) for n in _MARKS)
+
+    @contextmanager
+    def held(self, stamp: tuple[str, ...]) -> Iterator[Held]:
+        """To remove files after a look made at ``stamp``. Nothing is removed any other way."""
+        held = Held(self, stamp)
         try:
-            self.path(rel).unlink()
-        except FileNotFoundError:
-            return False
-        return True
+            yield held
+        finally:
+            held.close()

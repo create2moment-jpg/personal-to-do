@@ -13,6 +13,14 @@ migrations (`ppos migrate up`); a backup is taken first.
   before a folder is moved or used, and it is never removed.
 - When a log is damaged so that changes cannot be read, the app and `ppos restore` say so and keep a copy of the log.
 
+### Fixed: the data restored from outside while the app runs
+
+- The app notices it and forgets what it kept about the old data, as after a restore in the app: it locks again, Undo and
+  search words are dropped. If that fails it says "Stop Personal OS and start it again" and serves nothing until it works.
+- A note or picture is never encrypted with the password of the data that was replaced, and no picture or file of the
+  restored data is removed on the word of the old one.
+- "Restoring — try again in a moment" no longer stays for ever after a restore that was killed.
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.
