@@ -38,7 +38,7 @@ export type NewCopy = Parameters<typeof api.createNote>[0];
 export async function createNoteCopy(sourceId: string, data: NewCopy, opts: { ask?: boolean } = {}): Promise<Note> {
   const locked = await noteIsLocked(sourceId);
   const create = async (d: NewCopy) => {
-    const copy = await api.createNote(d);
+    const copy = await api.createNote({ ...d, copy_of: sourceId }); // a copy of a dialogue's page is one too
     keptElsewhere(sourceId, d.body, copy.id); // a marked-up picture that only the copy holds is said so
     return copy;
   };

@@ -324,6 +324,7 @@ class _Entry:
     final_title: str = ""
     body_key: str = ""
     home: Placement = INBOX
+    from_id: str | None = None  # the file's ppos_id, also when a new note is made of it
 
 
 def layout_of(body: str) -> tuple[bool, bool]:
@@ -756,6 +757,7 @@ class VaultService:
                     note_date=note_date,
                     bom=bom,
                     crlf=crlf_style,
+                    from_id=nid,
                 )
             )
         return entries
@@ -1034,7 +1036,7 @@ class VaultService:
         elif e.kind == NoteKind.JOURNAL:
             fields["kind"] = NoteKind.GENERAL  # one journal per day: keep it as a note
         body = with_layout(e.body, e.bom, e.crlf)
-        created = self._notes.create(title=e.final_title, body=body, **fields)
+        created = self._notes.create(title=e.final_title, body=body, copy_of=e.from_id, **fields)
         if e.starred:
             self._notes.star(created.id, True)
         by_id[created.id] = created

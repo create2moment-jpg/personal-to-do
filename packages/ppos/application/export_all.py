@@ -43,7 +43,6 @@ EXPORTED = frozenset(
         "career_expectations",
         "checklists",
         "daily_plans",
-        "dialogue_pages",
         "dialogues",
         "documents",
         "evidence_links",
@@ -99,6 +98,7 @@ NOT_IN: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("settings and the setup of the lock", ("workspace_settings", "ai_settings", "lock_keys")),
 )
 INTERNAL: dict[str, str] = {
+    "dialogue_pages": "which notes came from a dialogue's page, kept so they stay private",
     "board_image_marks": "bookkeeping of which board pictures may be removed",
     "recorded_since": "bookkeeping of since when something is recorded",
     "embeddings": "search-by-meaning vectors, rebuilt from the rest",

@@ -109,7 +109,7 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
     run("note", async () => {
       // the title is the note's own: the first heading would say it twice
       const body = sendable(markdownOf(editor)).replace(/^# Minutes: [^\n]*\n+/, "") + "\n";
-      const made = await api.createNote({ title: minutes.title, body, home: note?.home, project_id: note?.project_id, area_id: note?.area_id });
+      const made = await api.createNote({ title: minutes.title, body, home: note?.home, project_id: note?.project_id, area_id: note?.area_id, copy_of: note?.id });
       onChanged(false);
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     });

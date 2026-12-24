@@ -155,6 +155,14 @@ As built:
   keep their own texts. A field that holds two versions after a change in two places says "Two versions, please tidy"
   and is left out of the page until it is one again; "Make the page" names what was left out. The marker line itself is
   never written.
+  What to ask, what to agree on and a line of your own are boxes of lines: changes from two windows are merged line by
+  line, with no second version. The other fields keep both versions.
+- **A note made from a page is a page too**, so it stays out of the collections and away from the model like its source:
+  a part moved or copied into a new note; "Save as new note", "Keep mine as a copy" and a recovered or unsaved copy;
+  minutes saved as a new note; a note made from the page used as a template; a note brought in from an exported file
+  that names a page (beside it, or after it was deleted for good). A note restored from the trash or to an earlier
+  version is the same note. The app has no duplicate or split of a note. Text copied by hand, also with "Move to note"
+  into a note that was there, is the owner's to place. An export brought into another installation is not recognised.
 - **The period** of a new occasion follows the last one of its kind. When that one lies in the future, the kind's usual
   length is taken instead.
 - What was agreed stays readable on the next page if the earlier page is locked later: it was written there as ordinary
@@ -189,7 +197,7 @@ As built:
   | Kept text | Covered |
   |---|---|
   | Fields of a dialogue, the half-typed own line | yes (the list; locked or deleted) |
-  | Own lines of a preparation sheet for a meeting | yes (the list; the meeting's note locked) |
+  | Own lines of a preparation sheet for a meeting | yes (the list; the meeting's note locked: not sent, offered to copy) |
   | Own lines of a sheet opened from a person | nothing needed: they belong to no note |
   | A board's title | yes (the list, and not kept while the board is locked) |
   | Text of a note | nothing needed: the note editor drops its copy on lock, or puts it into a locked copy |

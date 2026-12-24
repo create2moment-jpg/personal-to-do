@@ -66,6 +66,13 @@ def _is_a(ext: str, data: bytes) -> bool:
         return False
 
 
+def came_from(uow: UnitOfWork, source_id: str | None, note_id: str) -> None:
+    """A new note that holds text of the page of a review or dialogue is such a page too: it stays
+    out of what collects notes and away from the model, like its source (B-180)."""
+    if source_id and source_id in uow.dialogues.pages():
+        uow.dialogues.add_page(note_id)
+
+
 class NoteService:
     def __init__(
         self,
@@ -266,9 +273,10 @@ class NoteService:
         reason: str = "created",
         request: Request | None = None,
         also: Callable[[UnitOfWork, Note], None] | None = None,
+        copy_of: str | None = None,
         **fields: Any,
     ) -> Note:
-        """``also``: written in the same transaction.
+        """``also``: written in the same transaction. ``copy_of``: the note this text comes from.
 
         ``locked``: the note is encrypted from the start (a copy of a locked note), so its text
         never reaches the database, history, search index or link index unsealed. ``reason``:
@@ -281,6 +289,7 @@ class NoteService:
             )
             if also:
                 also(uow, note)
+            came_from(uow, copy_of, note.id)
             uow.commit()
             return note
 
@@ -1127,6 +1136,7 @@ class NoteService:
             title=name,
             body=body,
             tags=[t for t in tpl.tags if t != "template"],
+            copy_of=tpl.id,
         )
 
 

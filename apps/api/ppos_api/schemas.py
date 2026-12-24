@@ -403,6 +403,8 @@ class NoteCreate(BaseModel):
     copy_label: str | None = Field(default=None, min_length=1, max_length=40)
     client_key: str | None = Field(default=None, min_length=8, max_length=80)  # retry-safe copy
     locked: bool = False  # encrypted from the start (needs the lock open; 423 otherwise)
+    # the note this text comes from (a copy, a draft made of it): what holds for it holds for this
+    copy_of: str | None = Field(default=None, max_length=64)
 
 
 NoteVersionReason = Literal[

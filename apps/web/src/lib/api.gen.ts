@@ -2232,6 +2232,7 @@ export interface NoteCreate {
   copy_label?: string | null;
   client_key?: string | null;
   locked?: boolean;
+  copy_of?: string | null;
 }
 
 export interface NoteFileOut {
