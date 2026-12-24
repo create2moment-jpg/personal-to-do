@@ -396,7 +396,7 @@ def test_lock_now_always_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
         monkeypatch.setattr(c, "data_replaced", lambda: 1 / 0)
     elif state == "a swap runs":
         other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-        journal = {"phase": "staged", "pid": other.pid, "tag": backup._process_tag(other.pid)}
+        journal = {"phase": "staged", "pid": other.pid, "tag": backup.process_tag(other.pid)}
         name = f".{settings.local_data_dir.name}.restore-journal.json"
         (tmp_path / name).write_text(json.dumps(journal))
     else:
