@@ -412,3 +412,26 @@ test("Discard copy leaves the other window's box as an ordinary unsent text", as
   await page.getByLabel("Capture text").press("Enter");
   await expect.poll(async () => (await note(request, made.id)).body).toContain(word);
 });
+
+for (const fails of [false, true])
+  test(`several kept lines: every locked copy is named, ${fails ? "also when the note could then not be locked" : "with its own Open"}`, async ({ page, request }) => {
+    await lockOpen(request);
+    const title = `Several ${fails} ${Date.now()}`;
+    const made = await make(request, title);
+    await page.goto(`/#/notes/${made.id}`);
+    await lockButton(page).waitFor();
+    // left behind by a page that is gone since
+    await page.evaluate(
+      ([id, t]) => {
+        for (const key of [crypto.randomUUID(), crypto.randomUUID()])
+          localStorage.setItem(`ppos:capture:${key}`, JSON.stringify({ text: `>${t}: Line ${key}`, key, own: null, note: true, note_id: id, page: "cgone" }));
+      },
+      [made.id, title] as const,
+    );
+    if (fails) await page.route(`**/api/notes/${made.id}/lock`, (route) => route.fulfill({ status: 500, json: { detail: "The disk is full" } }));
+    await lockButton(page).click();
+    await expect.poll(async () => (await copies(request, title)).length).toBe(2);
+    await expect(toasts(page, "kept as a locked copy")).toHaveCount(2);
+    if (fails) await expect(toasts(page, "The disk is full")).toBeVisible();
+    expect((await note(request, made.id)).locked).toBe(!fails);
+  });
