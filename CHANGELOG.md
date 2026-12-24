@@ -14,6 +14,7 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed: Stop now stops the model
 
+- Text typed into a locked note or locked board that was not yet saved when data was restored is no longer lost without a word: the page says it still holds it, and after the password of the data as it is now it can be read, copied, or kept as a new locked note or board.
 - **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two
   seconds, also while it is only thinking and for answers that arrive in one piece. Before, a model could go on for up to an hour.
 - While the model is at work the seconds are shown (Ask, Draw from words, Ideas, minutes, Improve).

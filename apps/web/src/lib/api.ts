@@ -202,7 +202,8 @@ export interface SaveKeys {
 export const KEEPALIVE_BYTES = 60_000;
 
 export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET", signal?: AbortSignal): Promise<T> {
-  if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
+  // unlocking changes no data: after a restore it is how held text of a locked note is read (components/RestoredHeld)
+  if (method !== "GET" && isRestored() && !path.startsWith("/api/backup") && path !== "/api/lock/unlock") throw new Error(RESTORED_MESSAGE);
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,

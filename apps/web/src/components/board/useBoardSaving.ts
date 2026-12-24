@@ -8,7 +8,7 @@ import { holds, mendArrow } from "../../lib/boardArrows";
 import { describeSaveError } from "../../lib/noteSaver";
 import { isRestored, RESTORED_MESSAGE } from "../../lib/restoreGuard";
 import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
-import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
+import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits, watchBoard } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
@@ -164,8 +164,24 @@ export function useBoardSaving(board: WithView) {
     flushDraftsRef.current();
     if (unsavedHere()) pendingBox.current = syncRef.current.outbox(itemsRef.current);
   };
+  useEffect(
+    () =>
+      watchBoard(boardId, () => {
+        const box = lockedRef.current ? (pendingBox.current ?? (unsavedHere() ? syncRef.current.outbox(itemsRef.current) : null)) : null;
+        if (!box?.up.length) return null;
+        const drop = () => {
+          pendingBox.current = null;
+          syncRef.current.up = new Set();
+          syncRef.current.del = new Set();
+        };
+        return { title: metaRef.current?.title ?? "Locked board", items: box.up.map((u) => u.item as BoardItem), drop };
+      }),
+    [boardId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   const load = useCallback(
     async (opts: { keepView?: boolean; restoring?: boolean } = {}): Promise<boolean> => {
+      // restored data: locked text held here is read and kept from the message at the top, never replayed onto the board
+      if (isRestored() && (isHeld(boardId) || (lockedRef.current && pendingBox.current))) return void setLockedOut(true), false;
       discards.get(boardId)?.end(); // the board is on screen: an Undo for what was discarded before would come too late
       // this locked board was left with unsaved edits, which waited in memory: they belong to this screen again
       const left = takeHeldEdits(boardId);

@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 import { isOutdated, seeBuild, subscribeOutdated } from "../lib/appVersion";
 import { UpdatedBar } from "./UpdatedBar";
 import { markRestored } from "../lib/restoreGuard";
+import { onLockSignal } from "../lib/lockSignal";
+import { RestoredHeld } from "./RestoredHeld";
 import { apiFetch } from "../lib/bind";
 import { type DiskFull, setDiskFull, useDiskFull } from "../lib/diskFull";
 import "../styles/work-growth.css";
@@ -129,12 +131,14 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
     void check();
     const t = setInterval(() => void check(), 5000);
     const on = () => void check();
+    const offLock = onLockSignal((s) => void (s.type === "lock-closed" && on())); // a restore closes the lock: look at once
     window.addEventListener("online", on);
     window.addEventListener("offline", on);
     document.addEventListener("visibilitychange", on);
     return () => {
       stop = true;
       clearInterval(t);
+      offLock();
       window.removeEventListener("online", on);
       window.removeEventListener("offline", on);
       document.removeEventListener("visibilitychange", on);
@@ -217,6 +221,7 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
         <button className="btn sm" onClick={() => window.location.reload()}>
           Reload
         </button>
+        <RestoredHeld />
       </div>
     );
   const text =

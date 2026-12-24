@@ -26,6 +26,30 @@ export function heldText(box: Outbox): string {
 }
 
 const held = new Map<string, HeldEdits>();
+/** What a board screen that is open has set aside or not saved of a locked board. */
+export interface LiveBoard {
+  title: string;
+  items: BoardItem[];
+  drop: () => void;
+}
+const screens = new Map<string, () => LiveBoard | null>();
+export function watchBoard(boardId: string, read: () => LiveBoard | null): () => void {
+  screens.set(boardId, read);
+  return () => void (screens.get(boardId) === read && screens.delete(boardId));
+}
+/** Unsaved text of locked boards, whether their screen is open or not. */
+export function liveBoards(): (LiveBoard & { id: string })[] {
+  const out = [...screens].flatMap(([id, read]) => {
+    const b = read();
+    return b ? [{ id, ...b }] : [];
+  });
+  for (const [id, h] of held) {
+    const box = h.box();
+    if (out.some((b) => b.id === id) || !full(box)) continue;
+    out.push({ id, title: h.meta?.title ?? "Locked board", items: box.up.map((u) => u.item as BoardItem), drop: () => void takeHeldEdits(id) });
+  }
+  return out;
+}
 const watchers = new Set<(boardId: string) => void>();
 let guarded = false;
 

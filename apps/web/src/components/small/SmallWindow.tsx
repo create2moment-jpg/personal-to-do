@@ -11,6 +11,7 @@ import { api, ApiError } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { closeFileMenu, filesIn, listenForFiles } from "../../lib/noteFiles";
 import { forgetLockedContent, onUnlocked } from "../../lib/lock";
+import { useTextHeldBack } from "../../lib/restoreHeld";
 import { onLockSignal } from "../../lib/lockSignal";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { isHeld, onHold } from "../../lib/noteHold";
@@ -335,9 +336,10 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
   // a locked note that was dropped from the cache (the lock closed) is not shown from memory
   const note = query.data ?? (last.current && !last.current.locked ? last.current : undefined);
   if (note) setSecretNote(noteId, !!note.locked); // before anything is typed: a locked note's text is never stored in the browser
+  const heldBack = useTextHeldBack(noteId, !!note?.locked);
   const locked = !!note?.locked;
   const lock = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, enabled: locked, refetchOnMount: "always" });
-  const closed = !!note && (!!note.sealed || (locked && lock.isFetchedAfterMount && lock.data?.unlocked === false));
+  const closed = !!note && (heldBack || !!note.sealed || (locked && lock.isFetchedAfterMount && lock.data?.unlocked === false));
   useEffect(() => {
     if (locked && !note?.sealed && lock.isFetchedAfterMount && lock.data?.unlocked === false) forgetLockedContent(qc);
   }, [locked, note?.sealed, lock.isFetchedAfterMount, lock.data?.unlocked, qc]);

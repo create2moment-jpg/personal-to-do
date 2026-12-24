@@ -3,8 +3,15 @@
  *  reloads. */
 let restored = false;
 
+const heard = new Set<() => void>();
 export const markRestored = () => {
+  if (restored) return;
   restored = true;
+  for (const f of heard) f();
+};
+export const onRestored = (fn: () => void): (() => void) => {
+  heard.add(fn);
+  return () => void heard.delete(fn);
 };
 export const isRestored = () => restored;
 export const RESTORED_MESSAGE = "Data was restored — reload this page before saving anything";

@@ -230,6 +230,7 @@ with a reason).
 | B-166 | The server log shows an error (`No response returned`) when a page goes away before its answer: say nothing, or one short line (cause to be confirmed) | 2026-12-23 | done 2026-12-23 | Server |
 | B-167 | After a board rename, Undo in a note can bring an older link back (a line with it deleted, the board renamed, Ctrl+Z); it then names no board | 2026-12-23 | idea, priority 4 — the editor would have to replay later renames over what Undo returns, without touching a name another board has by now | Boards |
 | B-168 | A link left behind when a board got a name no link can hold, was then locked and renamed again, stays old: a locked board does not remember earlier names | 2026-12-23 | idea, priority 5 — rare; the link can be corrected by hand | Boards |
+| B-x | A restore no longer loses unsaved text of a locked note or board without a word: said at once, read after the password, kept as a new locked note or board | 2026-12-24 | done |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

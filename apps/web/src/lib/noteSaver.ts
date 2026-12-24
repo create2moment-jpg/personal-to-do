@@ -543,6 +543,8 @@ function rememberLocked(id: string, locked: boolean) {
   }
 }
 export function setSecretNote(id: string, locked: boolean) {
+  // text typed while it was locked stays secret until it is saved, whatever a later read says (the data may be restored)
+  if (!locked && secretNotes.has(id) && registry.get(id)?.unconfirmedBody !== undefined) return;
   rememberLocked(id, locked);
   if (locked) {
     // first learnt of the lock while holding unsaved text: the readable copy of it goes (the saver still has it)
