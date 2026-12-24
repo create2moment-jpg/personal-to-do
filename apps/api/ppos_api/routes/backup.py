@@ -33,7 +33,7 @@ from ppos.infrastructure.backup import (
     foreign_entries,
     list_backups,
     old_safety_backups,
-    only_in,
+    only_there,
     previous_copies,
     prune_backups,
     prune_safety_backups,
@@ -68,12 +68,12 @@ def _previous(ws: Workspace) -> list[dict[str, Any]]:
         return [
             {
                 "name": p.name,
-                "path": str(p),
+                "path": f"{p} (a link to {p.resolve()})" if p.is_symlink() else str(p),
                 "size": size,
-                # files of the owner that no backup carries: said before the folder is deleted
+                # files that only this folder has: said before it is deleted
                 "own_files": [
                     n.encode("utf-8", "replace").decode("utf-8")
-                    for n in only_in(p, ws.settings.local_data_dir)[:5]
+                    for n in only_there(p, ws.settings.local_data_dir)[:5]
                 ],
             }
             for p, size in previous_copies(ws.settings)

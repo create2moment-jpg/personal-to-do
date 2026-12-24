@@ -9,7 +9,9 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import textwrap
+import time
 from pathlib import Path
 
 import pytest
@@ -19,6 +21,7 @@ from ppos.infrastructure import backup
 from ppos.infrastructure.backup import (
     create_backup,
     previous_copies,
+    put_back_previous_copy,
     recover_at_start,
     restore_backup,
     restore_into_running_app,
@@ -294,8 +297,13 @@ def test_a_restore_killed_at_any_step_loses_none_of_them(
             assert any(os.path.lexists(p / rel) for p in places), (n, rel)
         if done.returncode == 0:
             break
-        for folder in tmp_path.iterdir():  # as it was, for the next step
-            shutil.rmtree(folder)
+        close_connections(settings.db_path)
+        for _ in range(50):  # as it was, for the next step
+            for folder in tmp_path.iterdir():
+                shutil.rmtree(folder, ignore_errors=True)  # a thread of the app may still end in it
+            if not any(tmp_path.iterdir()):
+                break
+            time.sleep(0.1)
         shutil.copytree(tmp_path.parent / f"{tmp_path.name}-start", tmp_path, symlinks=True,
                         dirs_exist_ok=True)  # fmt: skip
         os.mkfifo(root / "documents" / "pipe")
@@ -303,3 +311,87 @@ def test_a_restore_killed_at_any_step_loses_none_of_them(
         pytest.fail("the restore never finished")
     assert n > 8
     all_there(root)
+
+
+def test_the_record_of_imports_goes_with_the_old_data(workspace: tuple[Settings, Path]) -> None:
+    """``import/ledger.json`` says what was imported already. It belongs to the data it was made
+    with: after going back to before an import, the same import must bring everything again."""
+    settings, archive = workspace
+    ledger = settings.local_data_dir / "import" / "ledger.json"
+    ledger.parent.mkdir()
+    ledger.write_text('{"agent": {"tasks": {"1": "x"}}}')
+    (ledger.parent / "my list.csv").write_text("the owner's")
+    restore_into_running_app(settings, archive)
+    assert not ledger.exists()
+    assert (ledger.parent / "my list.csv").read_text() == "the owner's"
+    assert not previous_copies(settings)
+
+
+def test_put_back_keeps_a_browser_out_that_was_removed(
+    workspace: tuple[Settings, Path], mode: str
+) -> None:
+    settings, archive = workspace
+    config = settings.local_data_dir / "config"
+    (config / "devices.json").write_text('[{"id": "old browser"}]')
+    (config / "api_token").write_text("old token")
+    restore_backup(settings, archive, force=True)
+    (config / "devices.json").write_text("[]")  # the owner removes the browser
+    (config / "api_token").write_text("new token")
+    (kept, _), *_ = previous_copies(settings)
+    assert "old browser" in (kept / "config" / "devices.json").read_text()
+    put_back_previous_copy(settings, kept.name)
+    assert (config / "devices.json").read_text() == "[]"
+    assert (config / "api_token").read_text() == "new token"
+
+
+def _listed(settings: Settings) -> list[dict[str, object]]:
+    with _app(settings) as c:
+        return list(c.get("/api/backup").json()["previous_copies"])
+
+
+def test_settings_names_later_why_a_folder_was_kept(
+    workspace: tuple[Settings, Path], mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also a file of the app that changed between the safety backup and the swap, next to a
+    name of the owner's that is taken."""
+    settings, archive = workspace
+    root = settings.local_data_dir
+    (root / "boards" / "a board file").write_text("x")
+    archive = create_backup(settings, label="with-boards").path
+    with tarfile.open(archive) as tar:  # it brings a folder "boards", so that name is taken
+        assert any(n.startswith("boards/") for n in tar.getnames())
+    elsewhere = root.parent / "my boards"
+    shutil.move(root / "boards", elsewhere)
+    (root / "boards").symlink_to(elsewhere)
+    (root / "documents" / "kept.txt").write_text("a document")
+
+    def late(step: str) -> None:
+        if step == "staged":
+            (root / "documents" / "kept.txt").write_text("changed")
+
+    monkeypatch.setattr(backup, "_checkpoint", late)
+    result = restore_into_running_app(settings, archive)
+    assert "documents/kept.txt" in result["note"] and "boards" in result["note"]
+    assert result["note"].count("stays at") == 1
+    (listed,) = _listed(settings)
+    assert set(listed["own_files"]) == {"boards", "documents/kept.txt"}
+
+
+def test_a_copy_that_is_a_link_is_listed_and_not_deleted_through(
+    workspace: tuple[Settings, Path],
+) -> None:
+    """The data folder became a link while the app ran (at a start the link is resolved)."""
+    settings, archive = workspace
+    root = settings.local_data_dir
+    real = root.parent / "on my other disk"
+    root.rename(real)
+    root.symlink_to(real)
+    result = restore_into_running_app(settings, archive)
+    aside = Path(result["previous_data"])
+    assert aside.is_symlink() and not root.is_symlink()
+    assert [p for p, _ in previous_copies(settings)] == [aside]
+    with pytest.raises(backup.BackupError, match=str(real)):
+        backup.delete_previous_copy(settings, aside.name)
+    assert (real / backup.DB_REL).is_file() and aside.is_symlink()
+    put_back_previous_copy(settings, aside.name)
+    assert root.is_symlink() and root.resolve() == real

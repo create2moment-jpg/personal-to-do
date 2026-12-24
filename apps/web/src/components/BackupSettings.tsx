@@ -395,7 +395,7 @@ export function BackupSettings() {
           <div key={p.name} className="s-help" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <span>
               Data from before a restore (a plaintext copy, not encrypted) is still at <code>{p.path}</code> ({size(p.size)}). It may hold your real data — use <b>Put back</b> to make it your current data again.
-              {p.own_files.length > 0 && <> It also holds files of yours that are in no backup: <code>{p.own_files.join(", ")}</code>.</>}
+              {p.own_files.length > 0 && <> It also holds files that no backup has: <code>{p.own_files.join(", ")}</code>.</>}
             </span>
             <button className="btn sm" aria-label={`Put back ${p.name}`} onClick={() => setPutBack(p.name)}>
               Put back
@@ -480,7 +480,7 @@ export function BackupSettings() {
         </p>
         {(st.previous_copies?.find((p) => p.name === deleteCopy?.name)?.own_files.length ?? 0) > 0 && (
           <p data-testid="delete-own-files" style={{ margin: "0 0 8px" }}>
-            <b>It holds files of yours that are in no backup</b>, for example <code>{st.previous_copies!.find((p) => p.name === deleteCopy!.name)!.own_files.join(", ")}</code>. Move what you want to keep out of the folder first.
+            <b>It holds files that no backup has</b>, for example <code>{st.previous_copies!.find((p) => p.name === deleteCopy!.name)!.own_files.join(", ")}</code>. Move what you want to keep out of the folder first.
           </p>
         )}
         {deleteCopy?.checked === undefined && <p className="s-help">Checking whether a backup of this data exists…</p>}

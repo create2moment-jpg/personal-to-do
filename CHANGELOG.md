@@ -14,6 +14,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Where that is not possible (the name is taken in the restored data, another disk), the moved-aside folder stays. You are
   told, and Settings names the files, also before you delete that folder. A folder with a mounted disk inside is never
   deleted.
+- **Put back** no longer lets a browser in again that you had removed since the restore, and the API token stays the present one.
 - Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
 
 ### Fixed: what a crash left in your own scratch folder is removed (B-165)
