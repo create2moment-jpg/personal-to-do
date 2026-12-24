@@ -365,3 +365,14 @@ def test_the_child_writes_no_core_dump(tmp_path: Path) -> None:
     child.stdin.close()
     child.wait(30)
     assert "core 0" in said, said
+
+
+def test_busy_is_said_before_the_sound_is_read(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    container: Container = client.app.state.container  # type: ignore[attr-defined]
+    monkeypatch.setattr(container.speech, "busy", lambda: True)
+    too_long = speech.silence(speech.MAX_SECONDS + 2)  # refused as too long, once it is read
+    for stream in ("false", "true"):
+        answer = client.post(f"/api/speech/text?stream={stream}", content=too_long)
+        assert answer.json()["error"] == "BusyError", answer.text
