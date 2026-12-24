@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
+import { today } from "./weeks";
 
 // Export everything as one zip, and printing a week, a review and a note (B-138).
 test.use({ serviceWorkers: "block" });
@@ -12,7 +13,6 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 /** The zip as Python reads it: every entry is checked, then names and texts. */
 const READ = `
 import json, sys, zipfile
-import { today } from "./weeks";
 z = zipfile.ZipFile(sys.argv[1])
 assert z.testzip() is None
 print(json.dumps({n: z.read(n).decode("utf-8", "replace") for n in z.namelist()}))
