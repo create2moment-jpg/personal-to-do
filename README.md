@@ -22,7 +22,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 
 ## Principles
 
-- **Your data stays yours.** Everything private lives in `LOCAL_DATA_DIR`
+- **Your data stays yours.** Everything private lives in `PPOS_LOCAL_DATA_DIR`
   (default `~/PersonalProductivityData`), outside this repository. The app
   refuses to run otherwise, and a pre-commit/CI guard blocks database files,
   documents and secrets from ever being committed.
@@ -407,7 +407,7 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
 ## Security
 
 - The app listens on `127.0.0.1` only. Every API call (and `/docs`) needs either the
-  per-install token (scripts; created on first start in `LOCAL_DATA_DIR/config/api_token`,
+  per-install token (scripts; created on first start in `PPOS_LOCAL_DATA_DIR/config/api_token`,
   mode 0600) or the cookie of a **paired browser**.
 - **Browsers are paired, by default.** Other people who use the same computer (another OS
   account) can reach the port but get nothing, because a browser only gets in through a
@@ -468,7 +468,7 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
 
 ## Upgrading (bundle users)
 
-Your data lives in `LOCAL_DATA_DIR`, outside the app folder, so replacing the app never touches it.
+Your data lives in `PPOS_LOCAL_DATA_DIR`, outside the app folder, so replacing the app never touches it.
 
 1. `ppos backup` (or `ppos backup --encrypt`) with the **old** version still installed.
 2. Unzip the new `personal-os-<version>.zip` next to the old folder.
@@ -499,7 +499,7 @@ they do not slow down the app's start.
 ## Backups
 
 ```bash
-ppos backup                     # verified archive in LOCAL_DATA_DIR/backups
+ppos backup                     # verified archive in PPOS_LOCAL_DATA_DIR/backups
 ppos restore <archive> --force  # current data is moved aside, never deleted
 ppos export                     # everything as portable JSON
 ```

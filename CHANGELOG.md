@@ -6,6 +6,30 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a restore cut short by a kill or a full disk
+
+- When writing fails after the folders were already swapped, the restore is finished and says that the restored data is in
+  place. Before, it said that nothing had changed.
+- After a crash during `ppos restore`, the set-aside folder is no longer marked as covered by an older safety backup.
+- Where the data folder is a mount point, recovery and Put back remove the emptied folder only when it is really empty.
+
+### Fixed: the old setting name `LOCAL_DATA_DIR` is not passed over in silence
+
+- When only `LOCAL_DATA_DIR` is set (environment or `.env`), every `ppos` command and the installer stop and name
+  `PPOS_LOCAL_DATA_DIR`. Before, another data folder than the one meant was used.
+
+### Changed: `ppos restore` shows what it replaces, asks, and can be undone
+
+- It prints the data folder and the backup with their numbers of notes, boards and tasks and the last change of each, and asks
+  you to type `yes`. `--force` prints the same and does not ask.
+- It refuses while the app is running with that data folder. The mark left by a crashed app does not block it.
+- New: `ppos restore --undo` swaps back to the data from before by renaming folders; nothing is deleted.
+
+### Fixed: a restore in the app could end the program while work ran in the background
+
+- A restore or Put back now waits for reading a document, extracting facts and updating the search index to finish with the
+  database. When they do not finish in half a minute, it says so and changes nothing.
+
 ### Fixed: “Put back” could lose the newest changes
 
 - The newest changes of a database can be only in its log (`-wal`). Put back removed that log, so they were lost when the log

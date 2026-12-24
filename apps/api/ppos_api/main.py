@@ -24,7 +24,7 @@ from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import REPO_ROOT, Settings
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import connect, using
 from ppos.infrastructure.document_store import sweep_parts
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.ocr import sweep_leftovers
@@ -446,7 +446,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
-            with closing(connect(settings.db_path)) as conn:
+            with using(settings.db_path), closing(connect(settings.db_path)) as conn:
                 version = current_version(conn)
         except sqlite3.OperationalError as exc:
             if ws.disk.failed(exc) is None:

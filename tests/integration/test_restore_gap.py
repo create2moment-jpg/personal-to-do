@@ -333,8 +333,11 @@ def test_the_number_goes_back_when_the_swap_is_undone(
             raise OSError("no") if how == "fails" else Crash
 
     monkeypatch.setattr(backup_mod, "_checkpoint", checkpoint)
-    with pytest.raises(BackupError if how == "fails" else Crash):
+    if how == "fails" and step == "live":  # swapped already: finished, not reported as failed
         restore_backup(settings, archive, force=True)
+    else:
+        with pytest.raises(BackupError if how == "fails" else Crash):
+            restore_backup(settings, archive, force=True)
     monkeypatch.setattr(backup_mod, "_checkpoint", lambda _s: None)
     recover_interrupted_restore(settings)
     done = "newer" not in _titles(settings.db_path)
@@ -346,7 +349,7 @@ def test_the_number_goes_back_when_the_swap_is_undone(
     assert r.status_code == (412 if done else 201)
 
 
-def test_the_command_line_says_that_the_app_is_running(tmp_path: Path) -> None:
+def test_the_command_line_refuses_while_the_app_is_running(tmp_path: Path) -> None:
     settings = Settings(local_data_dir=tmp_path / "data", auth=False)
     create_app(settings)
     archive = create_backup(settings, label="base").path
@@ -357,5 +360,6 @@ def test_the_command_line_says_that_the_app_is_running(tmp_path: Path) -> None:
         info = {"pid": os.getpid(), "host": "127.0.0.1", "port": port.getsockname()[1]}
         path = settings.local_data_dir / "config" / "server.json"
         path.write_text(json.dumps(info), encoding="utf-8")
-        said = _cli_restore(settings, archive).stdout
-    assert "Personal OS is running" in said and "loaded again" in said and "restored into" in said
+        with pytest.raises(subprocess.CalledProcessError) as refused:
+            _cli_restore(settings, archive)
+    assert "Personal OS is running" in refused.value.stderr

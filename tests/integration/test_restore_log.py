@@ -143,6 +143,19 @@ def test_put_back_says_when_a_damaged_log_loses_changes(
     assert "in the backup" in _titles(settings.db_path)  # what the database file itself holds
 
 
+@pytest.mark.parametrize("cut", [1, 2000])
+def test_a_commit_cut_short_by_a_crash_is_not_called_lost(
+    set_aside: tuple[Settings, Path], cut: int
+) -> None:
+    settings, folder = set_aside
+    db = folder / "db" / "ppos.sqlite3"
+    log = _in_a_log(db, "finished", "half written")
+    Path(f"{db}-wal").write_bytes(log[:-cut])
+    result = put_back_previous_copy(settings, folder.name)
+    assert "note" not in result
+    assert "finished" in _titles(settings.db_path)
+
+
 def test_the_app_restore_keeps_the_folder_whose_log_is_damaged(
     seeded: tuple[Settings, Path],
 ) -> None:

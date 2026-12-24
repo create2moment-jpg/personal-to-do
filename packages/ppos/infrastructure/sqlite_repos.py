@@ -44,7 +44,7 @@ from ppos.domain.projects import Project, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
+from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room, using
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
@@ -1586,15 +1586,16 @@ class SqliteUnitOfWorkFactory:
     @contextmanager
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
-        conn = self._begin()
-        uow = SqliteUnitOfWork(conn, title_words=self.title_words)
-        try:
-            yield uow
-        finally:
+        with using(self._db_path):
+            conn = self._begin()
+            uow = SqliteUnitOfWork(conn, title_words=self.title_words)
             try:
-                self._finish(uow)
+                yield uow
             finally:
-                conn.close()
+                try:
+                    self._finish(uow)
+                finally:
+                    conn.close()
         if any(uow.pictures_moved):
             self.on_pictures(*uow.pictures_moved)
         if uow.wiped:
@@ -1602,14 +1603,15 @@ class SqliteUnitOfWorkFactory:
 
     @contextmanager
     def read(self) -> Iterator[SqliteUnitOfWork]:
-        conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
-        try:
-            conn.execute("PRAGMA query_only = ON")
-            conn.execute("BEGIN")
-            yield uow
-        finally:
+        with using(self._db_path):
+            conn = connect(self._db_path)
+            uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
             try:
-                self._finish(uow)
+                conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
+                yield uow
             finally:
-                conn.close()
+                try:
+                    self._finish(uow)
+                finally:
+                    conn.close()

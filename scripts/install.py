@@ -93,11 +93,38 @@ def build_web() -> None:
     run([npm, "run", "build", "--silent"], cwd=web)
 
 
+def set_names(path: Path) -> set[str]:
+    """The names a settings file gives a value, in capitals (the app reads any letter case)."""
+    if not path.is_file():
+        return set()
+    text = path.read_text(encoding="utf-8", errors="replace")
+    found = re.findall(r"""(?m)^[ \t]*(?:export[ \t]+)?['"]?(\w+)['"]?[ \t]*=[ \t]*\S""", text)
+    return {name.upper() for name in found}
+
+
+def stop_on_old_name() -> None:
+    """Only LOCAL_DATA_DIR, which the app does not read: going on would use another folder."""
+    if os.name == "nt":
+        user = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming")
+        user = user / "PersonalOS" / ".env"
+    else:
+        user = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ppos" / ".env"
+    places = [("in the environment", {k.upper() for k, v in os.environ.items() if v})]
+    places += [(f"in {p}", set_names(p)) for p in (ROOT / ".env", user)]
+    if any("PPOS_LOCAL_DATA_DIR" in names for _, names in places):
+        return
+    for where, names in places:
+        if "LOCAL_DATA_DIR" in names:
+            fail(
+                f"Only LOCAL_DATA_DIR is set ({where}), which Personal OS does not read: set "
+                "PPOS_LOCAL_DATA_DIR instead. Nothing was done."
+            )
+
+
 def write_env(data_dir: Path) -> bool:
     """Save the data folder in .env. False when .env already names one (it is kept as it is)."""
     env = ROOT / ".env"
-    lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
-    if any(line.startswith("PPOS_LOCAL_DATA_DIR=") for line in lines):
+    if "PPOS_LOCAL_DATA_DIR" in set_names(env):
         say("Keeping the data folder already set in .env")
         return False
     with env.open("a", encoding="utf-8") as f:
@@ -124,6 +151,7 @@ def main() -> None:
         help="folder for the Python environment (default: .venv here)",
     )
     a = p.parse_args()
+    stop_on_old_name()
 
     if sys.version_info < (3, 10):  # noqa: UP036 - runs before the venv exists
         fail("Python 3.10 or newer is required (https://www.python.org/downloads/)")
