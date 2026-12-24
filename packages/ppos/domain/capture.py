@@ -156,7 +156,7 @@ def parse_capture(
             result.priority = Priority(int(token[1]))
         elif (m := _EST_RE.match(lower)) and (m.group(1) or m.group(2)):
             result.estimate_minutes = int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
-        elif lower.startswith("with:") and len(token) > 5 and result.with_name is None:
+        elif lower.startswith("with:") and len(token) > 5 and result.with_token is None:
             found = people_named(token[5:], people())
             result.with_token = token
             if len(found) == 1:

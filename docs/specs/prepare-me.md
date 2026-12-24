@@ -38,7 +38,26 @@ A button **Prepare** on a meeting (list, day, project page), on a person, and in
 
 A team meeting (three or more people, or a project) shows it by project first and by person second. "Put into the note" writes the
 chosen lines into the meeting's own note by the rules "Prepare 1:1" has today (made if there is none, added to, never
-overwritten, Undo). Prepared twice, only what is new is added.
+overwritten, Undo). Prepared twice, only what is new is added: a chosen line is compared with what the note holds now, so
+one that was taken out of the note and is chosen again goes in again. The title of a locked note or board is not chosen
+by itself.
+
+### The owner's own lines
+
+A line leaves its box only when the server has said that this very line is in the note now.
+
+| Where a line is | When | Shown |
+|---|---|---|
+| The box of the sheet (kept with the meeting, or with the person while there is no meeting) | typed or spoken, and not yet in a note | in the box |
+| Kept with the person | typed before a meeting with them existed | "Noted earlier" on their next one-to-one |
+| Kept with a meeting that is over (ended, skipped or removed) | never put into its note | "Noted earlier" on the next meeting of its series or with its people, "from 17 Dec" |
+| Kept with a meeting whose note is locked | typed before the note was locked (it is not locked itself) | no box; the lines, "Not locked", with Copy and Remove |
+| In the note | after "Put into the note" | in the note |
+
+The only ways a line leaves where it is kept: it is in the note and the server has confirmed it; or the owner deletes it
+(in the box, with Remove, or by deleting the person, which Undo brings back). Undo of "Put into the note" adds the lines
+back to the box. A line is put in as text: it opens no code block, comment or heading. The "Conflict copy" line a field
+writes above a second text is never put into a note.
 
 ## Step 3: a review or development dialogue
 
@@ -65,5 +84,7 @@ Notes about people that the owner did not write, performance scores, sharing the
 - Every line has a source that opens; nothing of a locked item in the sheet, the note, copied text or a request to the model;
   the lock closing while the sheet is open.
 - Prepared twice, on two windows, with the note open and being typed in: no line of the owner lost, none doubled; Undo.
+- Random sequences of typing, putting, Undo, reload, a second window, a failed write and the lock: no typed line is ever
+  in neither place. A restore with own lines in the box.
 - The sheet answers in under 100 ms with 5,000 notes, 10,000 tasks and three years of meetings.
 - Two people with the same first name; a person renamed, merged, deleted; a meeting without people; a first meeting ever.

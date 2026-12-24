@@ -523,12 +523,19 @@ class NoteService:
         )
 
     def bring_up_to_date(
-        self, note: Note, fresh: Fresh, nothing: Sequence[str] = (), whole: bool = True
+        self,
+        note: Note,
+        fresh: Fresh,
+        nothing: Sequence[str] = (),
+        whole: bool = True,
+        then: Callable[[str], str] | None = None,
     ) -> Note:
         """A note the app wrote (``write(fresh)``) with what is new since. Text nobody touched is
         written again; in any other text every line stays and only news is added. Without news
         nothing is saved. The text before is always kept in History. ``whole=False``: ``fresh`` is
-        only a choice of lines, so nothing that is there is ever written again."""
+        only a choice of lines, so nothing that is there is ever written again; it was chosen just
+        now, so it is compared with what the note holds now and nothing older. ``then``: a last
+        step on the new text."""
         for attempt in range(3):
             note = self.get(note.id)
             if note.sealed:
@@ -538,8 +545,10 @@ class NoteService:
             if untouched and whole:
                 body, reason = write(fresh), REFRESHED
             else:
-                body = add_news(note.body, fresh, [v.body for v in held], nothing)
+                before = [v.body for v in held] if whole else []
+                body = add_news(note.body, fresh, before, nothing, anywhere=not whole)
                 reason = ADDED
+            body = then(body) if then else body
             if body == note.body:
                 return note
             try:

@@ -13,6 +13,7 @@ import { api, type SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
+import { afterComposition, replaceFocusedText } from "./takeover";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
@@ -427,6 +428,22 @@ export function keptField(kind: KindName, id: string, server: string): Kept {
     k.saver.recover(server);
   }
   return k;
+}
+
+/**
+ * A change the app makes to a field's text, to what it holds at this moment: shown, kept and sent like typing, and a
+ * caret in it stays where it was.
+ */
+export function changeKept(kind: KindName, id: string, server: string, change: (now: string) => string): void {
+  if (afterComposition(() => changeKept(kind, id, server, change))) return;
+  const kept = all.get(storageKey(kind, id)) ?? keptField(kind, id, server);
+  const old = kept.saver.value;
+  const next = change(old);
+  if (next === old) return;
+  replaceFocusedText(document.activeElement, old, next);
+  kept.saver.change(next);
+  kept.listeners.forEach((l) => l(next));
+  void kept.saver.flush();
 }
 
 /** Copies of a person's role that a page from before the update left under another name. */

@@ -96,10 +96,19 @@ def _new_lines(text: str, have: set[str]) -> list[str]:
     return out
 
 
-def add_news(body: str, fresh: Fresh, written: Iterable[str], nothing: Sequence[str] = ()) -> str:
+def add_news(
+    body: str,
+    fresh: Fresh,
+    written: Iterable[str],
+    nothing: Sequence[str] = (),
+    anywhere: bool = False,
+    as_is: bool = False,
+) -> str:
     """``body`` with what is new in ``fresh``. ``written``: the texts the app gave this note before.
     A line that was in one of them and is gone was taken out by the owner: it is not news.
-    ``nothing``: lines that only say that there is nothing ("- none on file")."""
+    ``nothing``: lines that only say that there is nothing ("- none on file").
+    ``anywhere``: a line that is in any part of the note is not news. ``as_is``: all of ``fresh``
+    goes in (the caller has looked already)."""
     before = list(written)
     apart: list[tuple[str, str]] = []
     last: list[str] = []
@@ -110,10 +119,10 @@ def add_news(body: str, fresh: Fresh, written: Iterable[str], nothing: Sequence[
         here = _sections(out, key)
         said = [t for old in before for _i, t in _sections(old, key)]
         # not certain where the part is (or its text has headings of its own): look everywhere
-        known = said + ([here[0][1]] if len(here) == 1 else [body])
+        known = said + ([here[0][1]] if len(here) == 1 and not anywhere else [body])
         if _ONE_THING.search(text):
             known += [body, *before]
-        news = _news(text, "\n".join([*known, *nothing]))
+        news = text if as_is else _news(text, "\n".join([*known, *nothing]))
         found = len(here) == 1 and bool(heading)
         if news and open_at_end(news):  # it would swallow what comes after it
             last.append(write([(heading, news)]))

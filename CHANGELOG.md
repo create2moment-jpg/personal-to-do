@@ -17,7 +17,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 - **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
   happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
   left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
-  Undo. Your own lines on the sheet are kept until they are in the note. Of a locked note only the title is read.
+  Undo. Your own lines on the sheet are kept until they are in the note, and leave the box only once they are in it; what
+  was noted for a person, or on a meeting that is over, shows on the next one. Of a locked note only the title is read, and
+  it is not chosen by itself. A meeting whose note is locked has no box: write in the note.
 - **Prepare** takes the place of **Prep 1:1** on a person's page, and is on a meeting in the Week view too.
 - A meeting with one other person stays a one-to-one when it belongs to a project, with one part for the project: its next
   step, what is blocked, what changed. **Understand** in quick capture keeps `with:` and a handover you said.

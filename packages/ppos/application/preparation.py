@@ -9,6 +9,8 @@ page, made when there is none, added to, never written over, with Undo.
 from __future__ import annotations
 
 import hashlib
+import html
+import re
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -22,7 +24,7 @@ from ppos.application.people import _FollowUps, handed_to
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, Person
 from ppos.domain.note_content import closed_box, parts
-from ppos.domain.note_refresh import write
+from ppos.domain.note_refresh import add_news, write
 from ppos.domain.notes import Note, NoteKind
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.wikilinks import heading_key, title_key
@@ -33,6 +35,42 @@ WITHOUT_A_LAST_TIME = timedelta(days=14)  # "since then" when nobody has met bef
 MOST = 30  # lines of one sort
 OWN_MOST, OWN_LONG = 50, 500
 TEAM = 2  # people besides the owner: three or more in the room
+# the line a field puts above a second text (lib/fieldSaver.ts): the app's, not the owner's
+_COPY = re.compile(r"^\s*(?:[-*+]\s+)?--- Conflict copy:.*---\s*$")
+_BULLET = re.compile(r"^\s*(?:[-*+]\s+(?=\S))*(?:\[[ xX]\]\s+(?=\S))?")
+_OPENS = re.compile(r"```|~~~|#{1,6}(?:\s|$)|\||\$\$|>|(?:[-*_]\s*){3,}$|[-*+]$")
+
+
+def _typed(text: str) -> list[str]:
+    """The lines of a box that the owner typed."""
+    return [x for x in text.splitlines() if x.strip() and not _COPY.match(x)]
+
+
+def _same(line: str) -> str:
+    """A line of the owner's and a line of a note, as they are compared: the bullet and what the
+    editor escapes aside, every character counts."""
+    text = _BULLET.sub("", line)
+    text = html.unescape(re.sub(r"\\([^\w\s])", r"\1", text))
+    return " ".join(text.split())
+
+
+def _as_text(line: str) -> str:
+    """The owner's line as a list item that stays text: it opens no code, comment or heading."""
+    said = re.sub(r"^(?:[-*+]\s+)+(?=\S)", "", line)
+    said = re.sub(r"<(?=[A-Za-z!/?])", "&lt;", said)
+    return f"- \\{said}" if _OPENS.match(said) else f"- {said}"
+
+
+def _in_note(body: str) -> set[str]:
+    return {_same(x) for x in body.splitlines()} - {""}
+
+
+def _with_own(body: str, own: list[str]) -> str:
+    have = _in_note(body)
+    missing = [_as_text(x) for x in own if _same(x) not in have]
+    if not missing:
+        return body
+    return add_news(body, [("To say", "\n".join(missing))], [], as_is=True)
 
 
 @dataclass
@@ -40,6 +78,8 @@ class Prepared:
     note: Note
     added: bool = False  # something was added to a note that was there
     undo: int | None = None  # the version with the text before
+    there: list[str] = field(default_factory=list)  # the owner's lines, as sent, now in the note
+    cleared: list[str] = field(default_factory=list)  # lines noted earlier that are in it now
 
 
 @dataclass
@@ -48,9 +88,7 @@ class Line:
     text: str
     kind: str  # where it opens: task | note | board | meeting | project | person
     id: str
-    tag: str = (
-        ""  # handed | naming | point | agreed | box | locked | done | changed | next | talking
-    )
+    tag: str = ""  # handed naming point agreed box locked done changed next talking own
     who: str = ""
     since: datetime | None = None
     due: date | None = None
@@ -59,7 +97,7 @@ class Line:
 
 @dataclass
 class Section:
-    key: str  # last | open | since | say | project:<id> | person:<id>
+    key: str  # last | open | since | say | waiting | project:<id> | person:<id>
     title: str
     heading: str  # in the note
     lines: list[Line] = field(default_factory=list)
@@ -85,6 +123,24 @@ class Sheet:
     sections: list[Section]
     draft_key: str = ""  # "meeting:<id>" or "person:<id>": where the owner's own lines are kept
     own: str = ""
+
+
+def _without(text: str, gone: set[str]) -> str:
+    """A box without these lines; with nothing typed left in it, empty."""
+    out = "\n".join(x for x in text.splitlines() if _same(x) not in gone)
+    return out if _typed(out) else ""
+
+
+def _with_said(fresh: list[tuple[str, str]], own: list[str]) -> list[tuple[str, str]]:
+    """``fresh`` with the owner's lines under "To say", those it has already left out."""
+    have = _in_note("\n".join(t for _h, t in fresh))
+    text = "\n".join(_as_text(x) for x in own if _same(x) not in have)
+    if not text:
+        return fresh
+    at = next((i for i, (h, _t) in enumerate(fresh) if h == "To say"), None)
+    if at is None:
+        return [*fresh, ("To say", text)]
+    return [*fresh[:at], ("To say", f"{fresh[at][1]}\n{text}"), *fresh[at + 1 :]]
 
 
 def _draft_at(key: str) -> tuple[str, str]:
@@ -164,6 +220,8 @@ class PreparationService:
             last = self._last_time(uow, meeting, people, person_id)
             sections = self._gather(uow, meeting, people, project_id, team, last, note)
             key = f"meeting:{meeting.id}" if meeting else f"person:{person_id}"
+            if noted := self._noted_earlier(uow, key, meeting, people, person_id):
+                sections.append(Section("waiting", "Noted earlier", "To say", noted))
             own = uow.meetings.prepare_draft(*_draft_at(key))
         title = meeting.title if meeting else f"1:1 with {people[0].name}"
         return Sheet(
@@ -184,6 +242,18 @@ class PreparationService:
     def own_lines(self, key: str) -> str:
         with self._uow.read() as uow:
             return uow.meetings.prepare_draft(*_draft_at(key))
+
+    def change_lines(self, key: str, remove: str = "", add: str = "") -> None:
+        """One line deleted by the owner (or brought back), from what is stored at this moment."""
+        column, ident = _draft_at(key)
+        with self._uow() as uow:
+            text = uow.meetings.prepare_draft(column, ident)
+            if remove:
+                text = _without(text, {_same(remove)})
+            if add and _same(add) not in _in_note(text):
+                text = f"{text}\n{add}".strip("\n")
+            uow.meetings.set_prepare_draft(column, ident, text, self._clock.now())
+            uow.commit()
 
     def keep_lines(self, key: str, text: str, base: str | None = None) -> None:
         """``base``: the text these lines were typed over (another window changed it: refused)."""
@@ -233,6 +303,63 @@ class PreparationService:
         )
         return NoteAt(own.id, title, "live") if own else NoteAt(None, title, "none")
 
+    def _noted_earlier(
+        self,
+        uow: UnitOfWork,
+        key: str,
+        meeting: Meeting | None,
+        people: list[Person],
+        person_id: str | None,
+    ) -> list[Line]:
+        """Own lines kept elsewhere that belong on this sheet: a person's, on their next
+        one-to-one; a meeting's that has passed, on the next of its series or with its people. So
+        nothing typed waits where nobody looks."""
+        now = self._clock.now()
+        series = uow.meetings.series()
+        ids = {p.id for p in people}
+        ours = {person_id} if person_id else ids if len(ids) == 1 else set()
+
+        def passed(m: Meeting) -> bool:
+            of = series.get(m.series_key or "")
+            return bool(
+                m.cancelled
+                or m.source_cancelled
+                or m.end_at <= now
+                or m.effective_status(of) == Attendance.SKIPPED
+            )
+
+        def belongs(m: Meeting) -> bool:
+            if meeting and meeting.series_key and m.series_key == meeting.series_key:
+                return True
+            if ids & set(m.people_ids):
+                return True
+            if m.people_ids or meeting is None:
+                return False
+            if m.project_id and m.project_id == meeting.project_id:
+                return True
+            return title_key(m.title) == title_key(meeting.title)
+
+        out: list[Line] = []
+        for column, ident, text in uow.meetings.prepare_drafts():
+            since = None
+            if meeting and passed(meeting) and not person_id:
+                continue  # a sheet that is over is not where one looks next
+            if column == "person_id":
+                kind = "person"
+                if ident not in ours:
+                    continue
+            else:
+                kind = "meeting"
+                m = uow.meetings.get(ident)
+                if m is None or not passed(m) or not belongs(m):
+                    continue
+                since = m.start_at
+            if f"{kind}:{ident}" == key:
+                continue
+            for said in _typed(text):
+                out.append(_line("waiting", kind, ident, said, tag="own", since=since))
+        return sorted(out, key=lambda x: x.since or now)
+
     def _own_title(self, person: Person) -> str:
         return f"1:1 {person.name} {self._clock.today().isoformat()}"
 
@@ -277,7 +404,7 @@ class PreparationService:
             out.append(_line("last", "note", note.id, note.title, tag="locked"))
             return out, note.id  # the small box is not locked with it, but it belongs to it
         for said in closed_box(last.note).split("\n"):
-            if said.strip("-*+ \t`~"):
+            if said.strip("-*+ \t`~") and not _COPY.match(said):
                 out.append(
                     _line("last", "meeting", last.id, said.strip().lstrip("-*+ "), tag="box")
                 )
@@ -410,7 +537,7 @@ class PreparationService:
             _, points = uow.people.profile(p.id)
             return [
                 _line("say", "person", p.id, text, tag="talking", who=p.name if team else "")
-                for text in (raw.strip().lstrip("-*+ ").strip() for raw in points.split("\n"))
+                for text in (raw.strip().lstrip("-*+ ").strip() for raw in _typed(points))
                 if text and text not in ("[ ]", "[x]")
             ][:MOST]
 
@@ -461,38 +588,58 @@ class PreparationService:
         deleted: str | None = None,
     ) -> Prepared:
         """Write the chosen lines (``keys``, of the sheet as it is now) and the owner's ``own``
-        lines into the note. What the note has already, or had and the owner took out, is not
-        written again."""
-        own = [" ".join(x.split()) for x in own]
-        own = [x for x in own if x]
+        lines into the note. What the note holds already is not written again; what was taken out
+        of it is, for the owner sees it on the sheet and chooses it. The answer names the own lines
+        that are in the note now: only those may leave the box."""
         if len(own) > OWN_MOST or any(len(x) > OWN_LONG for x in own):
             raise ValidationError("that is more than fits on the sheet")
         with self._writing:
             sheet = self.sheet(meeting_id, person_id)
             chosen = set(keys)
             fresh: list[tuple[str, str]] = []
+            noted: list[Line] = []
             for s in sheet.sections:
-                lines = [self._written(s, x) for x in s.lines if x.key in chosen]
-                if lines:
+                picked = [x for x in s.lines if x.key in chosen]
+                if s.key == "waiting":
+                    noted = picked
+                elif picked:
+                    lines = [self._written(s, x) for x in picked]
                     fresh.append((s.heading, "\n".join(dict.fromkeys(lines))))
-            if own:
-                text = "\n".join(f"- {x}" for x in own)
-                at = next((i for i, (h, _t) in enumerate(fresh) if h == "To say"), None)
-                if at is None:
-                    fresh.append(("To say", text))
-                else:
-                    fresh[at] = ("To say", f"{fresh[at][1]}\n{text}")
-            if not fresh:
+            typed = [y for x in own for y in _typed(x)]
+            said = list(
+                dict.fromkeys([x.text for x in noted] + [" ".join(x.split()) for x in typed])
+            )
+            if not fresh and not said:
                 raise ValidationError("nothing is chosen")
-            return self._write(sheet, fresh, deleted)
+            out = self._write(sheet, fresh, said, deleted)
+            have = _in_note(out.note.body)
+            out.there = [x for x in own if _typed(x) and _same(x) in have]
+            if out.there:  # the app's own line above a second text goes with what was under it
+                out.there += [x for x in own if _COPY.match(x)]
+            out.cleared = self._clear([x for x in noted if _same(x.text) in have])
+            return out
+
+    def _clear(self, noted: list[Line]) -> list[str]:
+        """Lines noted earlier that are in the note: gone from where they were kept."""
+        if noted:
+            with self._uow() as uow:
+                for key in {(f"{x.kind}_id", x.id) for x in noted}:
+                    gone = {_same(x.text) for x in noted if (f"{x.kind}_id", x.id) == key}
+                    text = _without(uow.meetings.prepare_draft(*key), gone)
+                    uow.meetings.set_prepare_draft(*key, text, self._clock.now())
+                uow.commit()
+        return [x.text for x in noted]
 
     @staticmethod
     def _written(section: Section, line: Line) -> str:
         who = line.who if section.key.startswith("project:") and line.who else ""
         return f"- {line.text} ({who})" if who else f"- {line.text}"
 
-    def _write(self, sheet: Sheet, fresh: list[tuple[str, str]], deleted: str | None) -> Prepared:
+    def _write(
+        self, sheet: Sheet, fresh: list[tuple[str, str]], own: list[str], deleted: str | None
+    ) -> Prepared:
         meeting = sheet.meeting
+        new = _with_said(fresh, own)  # for a note that is not there yet
         if meeting:
             state = self._pages.note_state(meeting.id)
             if state and state[1] == "trash" and not sheet.person_id:
@@ -500,19 +647,19 @@ class PreparationService:
                     raise ConflictError(
                         "the meeting's note is in the trash: restore it, or make a new one"
                     )
-                made = self._pages.open(meeting.id, deleted, extra=write(fresh))
+                made = self._pages.open(meeting.id, deleted, extra=write(new))
                 if made.created:
                     return Prepared(self._notes.get(made.note_id))
                 state = (made.note_id, "live")
             if state is None or state[1] == "gone":
-                made = self._pages.open(meeting.id, extra=write(fresh))
+                made = self._pages.open(meeting.id, extra=write(new))
                 if made.created:
                     return Prepared(self._notes.get(made.note_id))
                 state = (made.note_id, "live")
             if state[1] == "live":
                 page = self._notes.get(state[0])
                 if not page.locked:
-                    return self._add(page, fresh)
+                    return self._add(page, fresh, own)
                 if not sheet.person_id:
                     raise LockedError(
                         f"the meeting's note “{page.title}” is locked: nothing was written"
@@ -523,20 +670,22 @@ class PreparationService:
         intro = f"Prep for a 1:1 with [[{person.name}]] on {self._clock.today().isoformat()}."
         target = sheet.note
         if target.id and target.state == "live" and target.title == self._own_title(person):
-            return self._add(self._notes.get(target.id), fresh)
+            return self._add(self._notes.get(target.id), fresh, own)
         return Prepared(
             self._notes.create(
                 title=self._own_title(person),
-                body=write([("", intro), *fresh]),
+                body=write([("", intro), *new]),
                 kind=NoteKind.MEETING,
                 tags=["one-on-one"],
                 reason=PREPARED,
             )
         )
 
-    def _add(self, note: Note, fresh: list[tuple[str, str]]) -> Prepared:
+    def _add(self, note: Note, fresh: list[tuple[str, str]], own: list[str]) -> Prepared:
         before = self._notes.get(note.id)
-        after = self._notes.bring_up_to_date(before, fresh, whole=False)
+        after = self._notes.bring_up_to_date(
+            before, fresh, whole=False, then=lambda body: _with_own(body, own)
+        )
         if after.rev == before.rev:
             return Prepared(after)
         held = next(
