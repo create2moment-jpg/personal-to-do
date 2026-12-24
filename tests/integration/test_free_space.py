@@ -688,10 +688,12 @@ def test_a_save_need_not_wait_for_the_whole_removal(container: Container) -> Non
     store.delete = slow  # type: ignore[method-assign]
     saver = threading.Thread(target=save)
     saver.start()
+    began = time.monotonic()
     removed, _, kept = c.free_space.remove(items)
+    whole = time.monotonic() - began
     saver.join(10)
     waited, still_there = left[0]
-    assert waited < 1.2 and still_there > 100
+    assert waited < 0.75 * whole and still_there > 100
     assert (removed, [k.name for k in kept]) == (599, [name_of("m599")])
 
 
