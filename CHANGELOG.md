@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the old setting name `LOCAL_DATA_DIR` is not passed over in silence
+
+- When only `LOCAL_DATA_DIR` is set (environment or `.env`), every `ppos` command and the installer stop and name
+  `PPOS_LOCAL_DATA_DIR`. Before, another data folder than the one meant was used.
+
 ### Changed: `ppos restore` shows what it replaces, asks, and can be undone
 
 - It prints the data folder and the backup with their numbers of notes, boards and tasks and the last change of each, and asks

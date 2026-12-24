@@ -35,7 +35,13 @@ from ppos.infrastructure.backup import (
     undo_restore,
 )
 from ppos.infrastructure.backup_crypto import is_encrypted
-from ppos.infrastructure.config import REPO_ROOT, Settings, enforce_data_boundary, ensure_data_dir
+from ppos.infrastructure.config import (
+    REPO_ROOT,
+    Settings,
+    enforce_data_boundary,
+    ensure_data_dir,
+    old_data_dir_name_only,
+)
 from ppos.infrastructure.data_summary import data_summary
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
@@ -486,7 +492,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return 0
     print(f"ppos {__version__}")
     print(f"repository:     {REPO_ROOT}")
-    print(f"LOCAL_DATA_DIR: {settings.local_data_dir}")
+    print(f"PPOS_LOCAL_DATA_DIR: {settings.local_data_dir}")
     announce_data_dir(settings)
     enforce_data_boundary(settings)
     print("data boundary:  OK (data dir is outside the repository)")
@@ -723,7 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("backup", help="write a verified backup archive")
     p.add_argument("--label", default="manual", help="short name added to the archive file name")
-    p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/backups)")
+    p.add_argument("--dest", help="directory (default: PPOS_LOCAL_DATA_DIR/backups)")
     p.add_argument(
         "--encrypt",
         action="store_true",
@@ -752,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("export", help="export all data as JSON")
-    p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/exports)")
+    p.add_argument("--dest", help="directory (default: PPOS_LOCAL_DATA_DIR/exports)")
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("demo", help="create a synthetic showcase workspace (separate data dir)")
@@ -835,6 +841,13 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = build_parser().parse_args(argv)
+    if where := old_data_dir_name_only():
+        print(
+            f"error: only LOCAL_DATA_DIR is set ({where}), which Personal OS does not read: set "
+            "PPOS_LOCAL_DATA_DIR instead. Nothing was done.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         return int(args.func(args))
     except PposError as exc:

@@ -170,7 +170,7 @@ Full spec: [specs/meetings-and-time.md](specs/meetings-and-time.md).
 - Upload PDF / .txt / .md (drag anywhere onto Knowledge, up to 50 MB); type is
   checked by content, not name; SHA-256 de-duplication.
 - Originals stored untouched and content-addressed in
-  `LOCAL_DATA_DIR/documents/` (`0600`), served back sandboxed.
+  `PPOS_LOCAL_DATA_DIR/documents/` (`0600`), served back sandboxed.
 - Background pipeline (in-process worker, resumed after restarts):
   checksum verify → per-page extraction (pypdf) → heading/section detection →
   chunking that never spans pages → FTS index. Scanned PDFs are flagged

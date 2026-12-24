@@ -28,10 +28,10 @@ repository is inside it).
 ## Backup
 
 ```bash
-ppos backup                          # -> LOCAL_DATA_DIR/backups/ppos-<ts>-manual.tar.gz
+ppos backup                          # -> PPOS_LOCAL_DATA_DIR/backups/ppos-<ts>-manual.tar.gz
 ppos backup --dest /mnt/usb/ppos     # somewhere else (recommended: off-machine too)
 # or set PPOS_BACKUP_DIR=/mnt/usb/ppos once: the app's own backups (Settings → Backup & restore)
-# and `ppos backup` then default to that folder instead of LOCAL_DATA_DIR/backups
+# and `ppos backup` then default to that folder instead of PPOS_LOCAL_DATA_DIR/backups
 ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 ```
 
