@@ -126,7 +126,8 @@ class NoteService:
     def _seal_titles(self, uow: UnitOfWork, note_id: str | None = None) -> None:
         locks = self._lock_service()
         for i, version, title in uow.notes.older_titles(note_id):
-            uow.notes.set_version_title(i, version, locks.seal(_title_label(i, version), title))
+            sealed = locks.seal(_title_label(i, version), title, uow)
+            uow.notes.set_version_title(i, version, sealed)
 
     def seal_old_titles(self) -> None:
         """The versions of notes locked by an older version of the app. Needs the lock open."""
@@ -142,8 +143,8 @@ class NoteService:
         locks = self._lock_service()
         uow.pictures.closed |= pictures_in(note.body)
         self._arrived(note.id, note.body)
-        uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body), True)
-        sealed = locks.seal(f"note:{note.id}@{note.version}", note.body)
+        uow.notes.set_body(note.id, locks.seal(f"note:{note.id}", note.body, uow), True)
+        sealed = locks.seal(f"note:{note.id}@{note.version}", note.body, uow)
         uow.notes.add_version(NoteVersion(note.id, note.version, note.title, sealed, at, reason))
 
     def lock(self, note_id: str) -> Note:
@@ -165,9 +166,9 @@ class NoteService:
                 uow.pictures.closed |= pictures_in(v.body)
                 self._arrived(note_id, v.body)
                 uow.notes.set_version_body(
-                    note_id, v.version, locks.seal(f"note:{note_id}@{v.version}", v.body)
+                    note_id, v.version, locks.seal(f"note:{note_id}@{v.version}", v.body, uow)
                 )
-            uow.notes.set_body(note_id, locks.seal(f"note:{note_id}", note.body), True)
+            uow.notes.set_body(note_id, locks.seal(f"note:{note_id}", note.body, uow), True)
             uow.notes.replace_links(note_id, [])
             something_locked(uow)
             uow.embeddings.delete(f"note:{note_id}")
@@ -515,7 +516,7 @@ class NoteService:
         note.version += 1
         body = note.body
         if note.locked:
-            body = self._lock_service().seal(f"note:{note.id}@{note.version}", body)
+            body = self._lock_service().seal(f"note:{note.id}@{note.version}", body, uow)
         uow.notes.add_version(
             NoteVersion(note.id, note.version, note.title, body, now, OVERWRITTEN)
         )

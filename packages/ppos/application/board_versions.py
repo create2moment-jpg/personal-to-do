@@ -12,6 +12,7 @@ import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from typing import Any, Protocol
 
 from ppos.application.locking import LockService
@@ -116,10 +117,11 @@ class BoardVersions:
         log.warning("an earlier version of a board could not be read")
         return None
 
-    def _sealed(self, v: BoardVersion) -> BoardVersion:
+    def _sealed(self, uow: UnitOfWork, v: BoardVersion) -> BoardVersion:
         lock, label = self._lock(), self._label(v)
-        content = lock.crypto.seal_bytes(lock.key(), label, v.content)
-        return replace(v, sealed=True, content=content, **self._turned(v, lock.seal))
+        content = lock.seal_bytes(label, v.content, uow)
+        words = self._turned(v, partial(lock.seal, uow=uow))
+        return replace(v, sealed=True, content=content, **words)
 
     def _turned(self, v: BoardVersion, turn: Callable[[str, str], str]) -> dict[str, Any]:
         words = {"name": v.name, "changes": v.changes}
@@ -133,12 +135,12 @@ class BoardVersions:
     def _put(self, uow: UnitOfWork, v: BoardVersion, names: set[str], locked: bool) -> None:
         """Store a readable version the way its board is stored (``names``: its pictures)."""
         if locked:
-            uow.board_versions.put(self._sealed(v), self._hidden(names))
+            uow.board_versions.put(self._sealed(uow, v), self._hidden(names))
         else:
             uow.board_versions.put(v, names)
 
     def _put_words(self, uow: UnitOfWork, v: BoardVersion, sealed: bool) -> None:
-        words = self._turned(v, self._lock().seal) if sealed else {}
+        words = self._turned(v, partial(self._lock().seal, uow=uow)) if sealed else {}
         uow.board_versions.put_words(replace(v, **words))
 
     def _items(self, uow: UnitOfWork, board_id: str, number: int) -> list[dict[str, Any]] | None:
