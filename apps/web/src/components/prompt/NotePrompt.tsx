@@ -20,7 +20,7 @@ import { copyText } from "../blanks/BlankForm";
 import { insertInline, markdownOfRange } from "../NoteAssist";
 import { Dialog } from "../primitives";
 import { PromptPicker, type Picked } from "./PromptPicker";
-import { ProposalText } from "./ProposalText";
+import { plainPictures, ProposalText } from "./ProposalText";
 import { usePlace } from "./usePlace";
 import "../../styles/prompt-run.css";
 
@@ -164,12 +164,13 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     // checked after the wait above and applied right away
     if (editor.isDestroyed || !editor.isEditable || runOf(noteId)?.answer !== run.answer) return;
     const source = runOf(noteId)!.source;
+    const answer = source.code ? run.answer : plainPictures(run.answer);
     editor.view.dispatch(closeHistory(editor.state.tr));
     if (how === "replace") {
       if (!source.range || !unchanged(editor, source)) return void toast.error("The text you selected changed, so nothing was replaced.", { description: "Insert the answer below, or run the prompt again." });
       const { from, to } = source.range;
-      if (source.inline && !source.code && !run.answer.includes("\n")) insertInline(editor, from, to, run.answer);
-      else editor.chain().focus().insertContentAt({ from, to }, source.code ? { type: "text", text: run.answer } : guardMarkdown(run.answer)).run();
+      if (source.inline && !source.code && !answer.includes("\n")) insertInline(editor, from, to, answer);
+      else editor.chain().focus().insertContentAt({ from, to }, source.code ? { type: "text", text: answer } : guardMarkdown(answer)).run();
     } else {
       // after the block the selection ends in, else at the end
       const size = editor.state.doc.content.size;
@@ -177,7 +178,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
       const end = source.range && !source.range.to ? foundOnce(editor, source.said) : source.range?.to;
       const $to = end && end <= size ? editor.state.doc.resolve(end) : null;
       const at = $to && $to.depth ? $to.after(1) : size;
-      editor.chain().focus().insertContentAt(at, guardMarkdown(run.answer)).scrollIntoView().run();
+      editor.chain().focus().insertContentAt(at, guardMarkdown(answer)).scrollIntoView().run();
     }
     toNote();
     toast.success("Applied — Undo takes it back; the text before is in History");
@@ -192,7 +193,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     setBusy(true);
     try {
       const from = linkable(title) ? `\n\nFrom [[${title}]]` : "";
-      const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: run.answer + from });
+      const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: plainPictures(run.answer) + from });
       discard();
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     } catch (e) {

@@ -472,3 +472,20 @@ test("changed elsewhere and read again: Insert below finds the passage, else goe
     else expect(body.slice(added + "After.".length).trim()).not.toBe("");
   }
 });
+
+test("a web picture written with <address> in an accepted answer is the usual not-loaded box", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Pic ${n}`, "Say it.");
+  const id = await makeNote(request, `Pic note ${n}`, "Words.");
+  const answer = 'Here ![a](<http://tracker.example/my cat (1).png> "t") and `![b](<http://x.example/y z>)` end.';
+  await page.route("**/api/assistant/note-prompt/stream", (r) =>
+    r.fulfill({ body: `${JSON.stringify({ type: "start", model: "m", sent: 6, total: 6, cut: false, used: [] })}\n${JSON.stringify({ type: "done", text: answer, note: "" })}\n` }),
+  );
+  await openNote(page, id);
+  await choose(page, `Pic ${n}`);
+  await runIt(page);
+  await proposal(page).getByRole("button", { name: "Insert below" }).click();
+  await expect(editorOf(page).locator("img.img-blocked")).toHaveCount(1);
+  await expect(editorOf(page).getByText("Kept exactly as written")).toHaveCount(0);
+  await expect.poll(() => stored(request, id)).toContain('![a](http://tracker.example/my%20cat%20%281%29.png "t") and `![b](<http://x.example/y z>)`');
+});
