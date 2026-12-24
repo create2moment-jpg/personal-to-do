@@ -85,6 +85,7 @@ LIVE_SECRETS = (
     "config/vault_attempts.tmp",
     "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
 )
+IMPORT_RECORD = "import/ledger.json"  # import_ledger.py
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
 PARTIAL = ".partial"
@@ -398,6 +399,7 @@ def _remade_by_the_app(rel: str) -> bool:
     first, name = rel.split("/", 1)[0], rel.rsplit("/", 1)[-1]
     return (
         first == "cache"
+        or rel == IMPORT_RECORD  # of the data it was made with: an import can be done again
         or first.startswith(STAGING_PREFIX)
         or rel in (RESTORE_EPOCH_FILE, PREVIOUS_MARKER, INNER_JOURNAL, f"{INNER_JOURNAL}.tmp")
         or rel in (f"{DB_REL}-wal", f"{DB_REL}-shm", f"{DB_REL}-journal")
@@ -420,6 +422,8 @@ def _in_backup(rel: str, path: Path, files: Mapping[str, str] | None) -> bool:
 def _holds_backed(folder: Path, rel: str, files: Mapping[str, str] | None) -> bool:
     for path in folder.iterdir():
         inner = f"{rel}/{path.name}"
+        if inner == IMPORT_RECORD:  # stays behind, so its folder is not moved as a whole
+            return True
         if path.is_dir() and not path.is_symlink():
             if _holds_backed(path, inner, files):
                 return True
@@ -2100,7 +2104,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
     (match / UNUSED_RECORD).unlink(missing_ok=True)  # as after a restore
-    _keep_live_secrets(root, match, (*COPY_FILES, "config/server.json"))
+    _keep_live_secrets(root, match)  # a browser removed since stays removed, as after a restore
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))
     if inner and match.parent != root:

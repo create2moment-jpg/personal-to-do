@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from ppos.infrastructure import backup
 from ppos.infrastructure.backup import (
     create_backup,
     previous_copies,
+    put_back_previous_copy,
     recover_at_start,
     restore_backup,
     restore_into_running_app,
@@ -272,8 +274,13 @@ def test_a_restore_killed_at_any_step_loses_none_of_them(
             assert any(os.path.lexists(p / rel) for p in places), (n, rel)
         if done.returncode == 0:
             break
-        for folder in tmp_path.iterdir():  # as it was, for the next step
-            shutil.rmtree(folder)
+        close_connections(settings.db_path)
+        for _ in range(50):  # as it was, for the next step
+            for folder in tmp_path.iterdir():
+                shutil.rmtree(folder, ignore_errors=True)  # a thread of the app may still end in it
+            if not any(tmp_path.iterdir()):
+                break
+            time.sleep(0.1)
         shutil.copytree(tmp_path.parent / f"{tmp_path.name}-start", tmp_path, symlinks=True,
                         dirs_exist_ok=True)  # fmt: skip
         os.mkfifo(root / "documents" / "pipe")
@@ -281,3 +288,34 @@ def test_a_restore_killed_at_any_step_loses_none_of_them(
         pytest.fail("the restore never finished")
     assert n > 8
     all_there(root)
+
+
+def test_the_record_of_imports_goes_with_the_old_data(workspace: tuple[Settings, Path]) -> None:
+    """``import/ledger.json`` says what was imported already. It belongs to the data it was made
+    with: after going back to before an import, the same import must bring everything again."""
+    settings, archive = workspace
+    ledger = settings.local_data_dir / "import" / "ledger.json"
+    ledger.parent.mkdir()
+    ledger.write_text('{"agent": {"tasks": {"1": "x"}}}')
+    (ledger.parent / "my list.csv").write_text("the owner's")
+    restore_into_running_app(settings, archive)
+    assert not ledger.exists()
+    assert (ledger.parent / "my list.csv").read_text() == "the owner's"
+    assert not previous_copies(settings)
+
+
+def test_put_back_keeps_a_browser_out_that_was_removed(
+    workspace: tuple[Settings, Path], mode: str
+) -> None:
+    settings, archive = workspace
+    config = settings.local_data_dir / "config"
+    (config / "devices.json").write_text('[{"id": "old browser"}]')
+    (config / "api_token").write_text("old token")
+    restore_backup(settings, archive, force=True)
+    (config / "devices.json").write_text("[]")  # the owner removes the browser
+    (config / "api_token").write_text("new token")
+    (kept, _), *_ = previous_copies(settings)
+    assert "old browser" in (kept / "config" / "devices.json").read_text()
+    put_back_previous_copy(settings, kept.name)
+    assert (config / "devices.json").read_text() == "[]"
+    assert (config / "api_token").read_text() == "new token"
