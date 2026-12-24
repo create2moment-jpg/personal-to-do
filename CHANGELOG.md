@@ -45,6 +45,16 @@ migrations (`ppos migrate up`); a backup is taken first.
   restored data is removed on the word of the old one.
 - "Restoring — try again in a moment" no longer stays for ever after a restore that was killed.
 
+### Fixed: a note locked elsewhere no longer takes your keyboard (B-172)
+
+- When a note is locked from another window or device while you type in it, the password box does not open by itself any
+  more. The note gives way to the locked panel with its **Unlock** button, what you typed waits in the page and is saved
+  after you unlock, and the letters still coming do not run shortcuts.
+- The same holds for a board that is locked elsewhere: it gives way to its locked screen.
+- Leaving a locked note while what you typed waits says so on the screen you go to, until it is saved.
+- When the lock is opened in another window or device, waiting text is stored at the first notice of it.
+- **Ctrl+S** and **Lock** on a note that turns out to be locked say "This note is locked: unlock to save".
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.

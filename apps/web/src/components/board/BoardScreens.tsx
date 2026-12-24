@@ -7,7 +7,8 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { sayKept } from "../../lib/boardReadable";
 import { fillNewBoard, missingPictures } from "../../lib/boardRescue";
-import { ensureUnlocked, requestUnlock } from "../../lib/lock";
+import { ensureUnlocked, lockFoundShut, requestUnlock } from "../../lib/lock";
+import { useKeyboardFrom } from "../../lib/takenAway";
 import { ConfirmDialog } from "../ConfirmDialog";
 import type { Board } from "./types";
 
@@ -139,9 +140,12 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
 /** The board is locked: ask for the password. */
 export function LockedBoardScreen({ board }: { board: Board }) {
   const { load, leaveToBoards } = board;
+  const panel = useRef<HTMLDivElement>(null);
+  useKeyboardFrom(panel);
+  useEffect(() => lockFoundShut(), []);
   if (inShareView) return <LockedInShare load={load} />;
   return (
-    <div className="locked-panel" role="region" aria-label="Locked board">
+    <div className="locked-panel" role="region" aria-label="Locked board" ref={panel} tabIndex={-1}>
       <Lock size={28} />
       <h2>Locked board</h2>
       <p className="faint">This board is locked. Its text is encrypted on this computer.</p>

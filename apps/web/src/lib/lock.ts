@@ -104,11 +104,24 @@ function noticeLocks(ids: string[]): void {
   if (before) for (const id of ids) if (!before.has(id)) sendLockSignal({ type: "item-locked", kind: "note", id });
 }
 
+/** Something here was refused or shown closed: the next look that finds the lock open is news, also when no look saw it shut. */
+let foundShut = false;
+export const lockFoundShut = () => void (foundShut = true);
+
 const askIfOpen = (qc: QueryClient) => void (qc.getQueryData<LockStatus>(["lock"])?.unlocked && qc.invalidateQueries({ queryKey: ["lock"] }));
 /** Asked often, also in a tab nobody looks at. What it finds about the lock is only passed on: `useLockStatus` asks itself and acts. */
 export function useLocksElsewhere(onOpenOrClosed?: () => void) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus, refetchInterval: 3_000, refetchIntervalInBackground: true });
+  // Opened elsewhere: this is the first this page hears of it, so what waited for the lock is stored and read now.
+  useEffect(() => {
+    if (!q.data) return;
+    if (!q.data.unlocked) return void (foundShut = true);
+    if (!foundShut) return;
+    foundShut = false;
+    for (const k of ["lock", "notes", "note", "boards"]) void qc.invalidateQueries({ queryKey: [k] });
+    announceUnlocked();
+  }, [q.dataUpdatedAt, qc]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (q.data?.locked_notes) noticeLocks(q.data.locked_notes);
     // closed or opened elsewhere: only passed on
