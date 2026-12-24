@@ -137,6 +137,26 @@ test("two notes side by side: the proposal stays inside its own pane; Ctrl+K goe
   await expect(proposal(page)).toBeFocused();
 });
 
+test("from the / menu and the Improve menu; with the model off it says why and sends nothing", async ({ page, request }) => {
+  const id = await makeNote(request, `Menus ${uid()}`, "Some words.");
+  await openNote(page, id);
+  await editorOf(page).getByText("Some words.").click();
+  await page.keyboard.press("End");
+  await page.keyboard.type(" /prompt");
+  await page.getByRole("listbox", { name: "Insert" }).getByRole("option", { name: /Run a prompt/ }).click();
+  await expect(picker(page).getByPlaceholder("Which prompt?")).toBeFocused();
+  await expect(editorOf(page)).toHaveText("Some words. ");
+  await page.keyboard.press("Escape");
+  await expect(editorOf(page)).toBeFocused();
+
+  await page.route("**/api/assistant/note-prompt", (r) => r.fulfill({ json: { pages: [], why: "Local AI is off. Set it up in Settings → Local AI." } }));
+  await page.getByRole("button", { name: "Improve" }).click();
+  await page.getByRole("menuitem", { name: "Run a prompt…" }).click();
+  await expect(picker(page)).toContainText("Local AI is off");
+  await expect(picker(page).getByRole("button", { name: "Open AI settings" })).toBeFocused();
+  await expect(picker(page).getByPlaceholder("Which prompt?")).toHaveCount(0);
+});
+
 test("the selected text: it is all that is sent, Replace puts the answer in its place, one Undo takes it back", async ({ page, request }) => {
   const name = `Tidy ${uid()}`;
   await makePrompt(request, name, "Tidy this.");
