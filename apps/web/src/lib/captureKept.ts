@@ -6,6 +6,7 @@
  */
 import { holdTab, tabAlive } from "./boardSync";
 import { randomId } from "./noteSaver";
+import { isRestoredError } from "./restoreGuard";
 
 const PREFIX = "ppos:capture:";
 const PAGE = `c${randomId()}`;
@@ -18,6 +19,8 @@ export interface Kept {
   /** A line for a note, and that note once the server has named it (null: it was to be made). */
   note?: boolean;
   note_id?: string | null;
+  /** The server refused it: surely not saved. */
+  refused?: boolean;
   /** In memory only: the note is locked, so the words leave the screen when the lock closes. */
   secret?: boolean;
 }
@@ -57,13 +60,31 @@ function stored(): { at: string; line: Stored }[] {
     return line?.text && (!line.ws || !workspace || line.ws === workspace) ? [{ at, line }] : [];
   });
 }
-const bare = ({ text, key, own, note, note_id }: Kept): Kept => ({ text, key, own: own ?? null, ...(note ? { note, note_id } : {}) });
+const bare = ({ text, key, own, note, note_id, refused }: Kept): Kept => ({ text, key, own: own ?? null, ...(note ? { note, note_id } : {}), ...(refused ? { refused } : {}) });
 /** The lines for notes that are kept here, of every page. */
 export const keptLines = (): Kept[] => stored().flatMap(({ line }) => (line.note ? [bare(line)] : []));
 
 export function keep(line: Kept) {
   holdTab(PAGE);
   put(PREFIX + line.key, { ...bare(line), page: PAGE, ws: workspace });
+}
+
+/** Lines of which some try may have arrived. */
+const unclear = new Set<string>();
+
+/** It is sent now: until the answer comes nobody knows. */
+export function sending(line: Kept) {
+  line.refused = false;
+  if (isKept(line.key)) keep(line);
+}
+
+/** The try failed with `e`. */
+export function notSent(line: Kept, e: unknown) {
+  if (!isRestoredError(e)) unclear.add(line.key);
+  else if (!unclear.has(line.key)) {
+    line.refused = true;
+    if (isKept(line.key)) keep(line); // a line for a locked note is in memory only
+  }
 }
 
 export function isKept(key: string): boolean {
@@ -90,6 +111,7 @@ export async function orphans(alive: (page: string) => Promise<boolean> = tabAli
     const line = read(at); // another window may have been first
     if (!line || line.page !== first.page) continue;
     put(at, { ...line, page: PAGE });
+    if (!line.refused) unclear.add(line.key);
     found.push(bare(line));
   }
   return found;

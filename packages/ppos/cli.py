@@ -19,6 +19,7 @@ from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.api_token import load_or_create_token, token_path
 from ppos.infrastructure.backup import (
     LostDatabaseError,
+    app_is_running,
     create_backup,
     export_json,
     lost_database,
@@ -317,6 +318,12 @@ def cmd_restore(args: argparse.Namespace) -> int:
         print(
             f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})"
         )
+        running = app_is_running(settings)
+        if running:
+            print(
+                "Personal OS is running with this data folder. What is saved in it until the "
+                "restore is done stays in the old data; open pages will ask to be loaded again."
+            )
         aside = restore_backup(settings, archive, force=args.force, passphrase=passphrase)
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, KeyError, ValueError, OSError) as exc:
         print(f"error: {archive} is not a usable Personal OS backup ({exc})", file=sys.stderr)
@@ -324,6 +331,8 @@ def cmd_restore(args: argparse.Namespace) -> int:
     if aside:
         print(f"previous data moved to {aside}")
     print(f"restored into {settings.local_data_dir}")
+    if running:
+        print("Now stop Personal OS and start it again, so that it forgets the old data.")
     return 0
 
 

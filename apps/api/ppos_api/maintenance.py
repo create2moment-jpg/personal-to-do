@@ -6,6 +6,9 @@ and the restore itself waits for writes already in flight, so the safety backup 
 first contains every acknowledged write. Each successful restore bumps ``epoch`` (kept in
 the data folder, so it survives a restart); other open tabs compare it to the one they
 loaded with and ask for a reload.
+
+``ppos restore`` in a terminal does not wait for this app. A write that it overtakes is refused by
+the unit of work, which compares the number once the database is open (``restore_count``).
 """
 
 from __future__ import annotations
@@ -16,14 +19,13 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from ppos.infrastructure.backup import read_restore_epoch
+from ppos.infrastructure.restore_count import raise_restore_epoch, read_restore_epoch
 from ppos.shared.errors import ConflictError
 
-EPOCH_FILE = "restore-epoch"
 RESTORING_MESSAGE = "Restoring — try again in a moment"
 
 
-DATA_HEADER = "X-PPOS-Data"  # which state of the data: the number of restores so far
+DATA_HEADER = "X-PPOS-Data"  # which data: the number of restores so far, and the folder
 RESTORED_HEADER = "X-PPOS-Restored"  # on a refused write: the page is from before a restore
 RESTORED_MESSAGE = "Data was restored — reload this page before saving anything"
 # What a page from before a restore may still do: nothing it shows goes into the data. The vault
@@ -42,17 +44,17 @@ _NOT_FROM_THE_PAGE = (
 
 
 class Maintenance:
-    def __init__(self, data_dir: Path) -> None:
+    def __init__(self, data_dir: Path, folder: str = "") -> None:
+        """``folder``: the random id of the data folder. Two folders can have the same number."""
         self._dir = data_dir
+        self._folder = folder
         self._cond = threading.Condition()
         self._writers = 0
         self._readers = 0
         self._restoring = False
         self._wrote = 0.0
-        self._epoch = self._read_epoch()
-
-    def _read_epoch(self) -> int:
-        return read_restore_epoch(self._dir)
+        self._unwritten = 0  # restores that could not be counted on the disk
+        self._epoch = read_restore_epoch(self._dir)
 
     @property
     def restoring(self) -> bool:
@@ -60,11 +62,25 @@ class Maintenance:
 
     @property
     def epoch(self) -> int:
-        """Read from the file each time: a command-line restore changes it under a running app."""
-        on_disk = self._read_epoch()
-        if on_disk > self._epoch:
-            self._epoch = on_disk
+        """Read from the file each time: a command-line restore changes it under a running app,
+        and takes it back when it is undone."""
+        if self._dir.is_dir():  # else between the two renames of a swap: as it was
+            self._epoch = read_restore_epoch(self._dir) + self._unwritten
         return self._epoch
+
+    @property
+    def on_disk(self) -> int:
+        """The number as the unit of work reads it."""
+        return self.epoch - self._unwritten
+
+    @property
+    def state(self) -> str:
+        """Names the data for ``X-PPOS-Data``."""
+        return f"{self.epoch}-{self._folder}" if self._folder else str(self.epoch)
+
+    def being_replaced(self, state: str) -> bool:
+        """Has a command-line restore swapped the data since ``state``, or is it at it now?"""
+        return state != self.state or not (self._dir / "db").is_dir()
 
     # -- requests ---------------------------------------------------------------------
     def begin_write(self) -> bool:
@@ -75,12 +91,9 @@ class Maintenance:
             self._writers += 1
             return True
 
-    def is_from_before(self, seen: str | None, path: str) -> bool:
-        """Was the page that sends this write loaded before a restore? Ask between ``begin_write``
-        and ``end_write``: no restore can come in between then. Without a mark (a script, an older
-        page) nothing is known, and the write goes on."""
-        if seen is None or seen == str(self.epoch):
-            return False
+    @staticmethod
+    def concerns(path: str) -> bool:
+        """Does a write there put something of the page into the data?"""
         return not any(path == p or path.startswith(p + "/") for p in _NOT_FROM_THE_PAGE)
 
     def quiet_for(self) -> float:
@@ -143,20 +156,14 @@ class Maintenance:
                 self._cond.notify_all()
                 raise ConflictError("the app is busy saving — try the restore again in a moment")
         ok = False
+        before = self.epoch
         try:
             yield
             ok = True
         finally:
             with self._cond:
-                if ok:
-                    self._epoch = max(self._epoch, self._read_epoch()) + 1
-                    self._write_epoch()
+                if ok and self.epoch <= before:  # the swap has counted itself, if it could
+                    raise_restore_epoch(self._dir, before + 1)
+                    self._unwritten += self.epoch <= before
                 self._restoring = False
                 self._cond.notify_all()
-
-    def _write_epoch(self) -> None:
-        try:
-            self._dir.mkdir(parents=True, exist_ok=True)
-            (self._dir / EPOCH_FILE).write_text(str(self._epoch), encoding="utf-8")
-        except OSError:
-            pass  # the in-memory number still tells every open tab

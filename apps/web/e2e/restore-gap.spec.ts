@@ -114,3 +114,24 @@ test("a board changed right after a real restore writes nothing into it, and has
   await expect(page.locator("[data-item]").filter({ hasText: "Typed after it" })).toBeVisible();
   await expect.poll(texts).toEqual(["Typed after it"]);
 });
+
+test("a line captured right after a real restore is offered as not saved", async ({ page, request }) => {
+  await keepUnaware(page);
+  const title = `Captured ${Date.now()}`;
+  const name = await backup(request);
+  await page.goto("/#/today");
+  await page.getByRole("heading", { level: 1 }).waitFor();
+  await page.locator("body").click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press("c");
+  await page.getByLabel("Capture text").fill(title);
+  await restore(request, name);
+  await page.keyboard.press("Enter");
+  await expect(cannotSave(page).or(banner(page)).first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => JSON.stringify({ ...localStorage }).includes('\\"refused\\":true'))).toBe(true);
+  page.on("dialog", (d) => void d.accept());
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload();
+  const offered = page.locator("[data-sonner-toast]").filter({ hasText: title });
+  await expect(offered).toContainText("It was not saved", { timeout: 10_000 });
+  await expect(offered).not.toContainText("may not");
+});

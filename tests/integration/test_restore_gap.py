@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
 import threading
+import time
+from contextlib import closing
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from ppos.infrastructure import backup as backup_mod
+from ppos.infrastructure import sqlite_repos
 from ppos.infrastructure.backup import (
+    BackupError,
     create_backup,
     read_restore_epoch,
     recover_interrupted_restore,
@@ -140,3 +151,211 @@ def test_the_count_goes_up_with_the_swap_itself(
     assert read_restore_epoch(settings.local_data_dir) == 1
     with TestClient(create_app(settings)) as c:
         assert c.post("/api/tasks", json={"title": "x"}, headers=page).status_code == 412
+
+
+def _cli_restore(settings: Settings, archive: Path) -> subprocess.CompletedProcess[str]:
+    where = ["--data-dir", str(settings.local_data_dir)]
+    return subprocess.run(
+        [sys.executable, "-m", "ppos.cli", *where, "restore", str(archive), "--force"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    )
+
+
+def _titles(db: Path) -> set[str]:
+    with closing(sqlite3.connect(db)) as conn:
+        return {r[0] for r in conn.execute("SELECT title FROM tasks")}
+
+
+@pytest.mark.parametrize("rounds", [int(os.environ.get("PPOS_RESTORE_ROUNDS", "2"))])
+def test_no_write_gets_into_data_restored_on_the_command_line(tmp_path: Path, rounds: int) -> None:
+    """The app does not know that the folder is about to be swapped, so a write can be in the
+    middle of anything. The pages reload as soon as they are told."""
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    client = TestClient(create_app(settings), raise_server_exceptions=False)
+    archive = create_backup(settings, label="base").path
+    archive = archive.rename(tmp_path / archive.name)
+    marks: dict[str, str] = {}  # title -> the state it was sent for
+    codes: dict[str, int] = {}
+    stop = threading.Event()
+
+    def write(n: int) -> None:
+        for i in range(1_000_000):
+            if stop.is_set():
+                return
+            if i % 20 == 0:  # a reload
+                page = client.get("/api/tasks/count").headers.get(MARK, "")
+            title = f"w{n}-{i}"
+            marks[title] = page
+            headers = {MARK: page} if n else {}  # the first one is a script
+            r = client.post("/api/tasks", json={"title": title}, headers=headers)
+            codes[title] = r.status_code
+
+    threads = [threading.Thread(target=write, args=(n,)) for n in range(4)]
+    for t in threads:
+        t.start()
+    try:
+        for _ in range(rounds):
+            stop.wait(0.3)
+            _cli_restore(settings, archive)
+    finally:
+        stop.wait(0.3)
+        stop.set()
+        for t in threads:
+            t.join()
+    now = client.get("/api/tasks/count").headers[MARK]
+    close_connections(settings.db_path)
+    live = _titles(settings.db_path)
+    assert set(codes.values()) <= {201, 412, 503}
+    assert {201, 412} <= set(codes.values())
+    # in the live data are the accepted writes of the pages loaded from it, and no other
+    pages = {t for t in codes if not t.startswith("w0-")}
+    assert live & pages == {t for t in pages if codes[t] == 201 and marks[t] == now}
+    assert all(codes[t] == 201 for t in live - pages)
+    print(f"accepted {[*codes.values()].count(201)} of {len(codes)}")
+
+
+def _overtaken(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str, marked: bool
+) -> tuple[int, Path]:
+    """A write that a command-line restore overtakes ``at`` its opening or its commit."""
+    settings: Settings = client.app.state.container.settings  # type: ignore[attr-defined]
+    archive = Path(create_backup(settings, label="base").path)
+    page = {MARK: client.get("/api/tasks").headers[MARK]} if marked else {}
+    todo = [archive]
+
+    def swap() -> None:
+        if todo:
+            restore_backup(settings, todo.pop(), force=True)
+
+    if at == "opening":
+        real = sqlite_repos.connect
+
+        def connect(path: Path | str) -> sqlite3.Connection:
+            swap()
+            return real(path)
+
+        monkeypatch.setattr(sqlite_repos, "connect", connect)
+    else:
+        commit = sqlite_repos.SqliteUnitOfWork.commit
+
+        def committed(self: sqlite_repos.SqliteUnitOfWork) -> None:
+            commit(self)
+            monkeypatch.setattr(backup_mod, "close_connections", lambda _p: 0)  # another process
+            swap()
+
+        monkeypatch.setattr(sqlite_repos.SqliteUnitOfWork, "commit", committed)
+    r = client.post("/api/tasks", json={"title": "overtaken"}, headers=page)
+    return r.status_code, settings.db_path
+
+
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize("at", ["opening", "commit"])
+def test_a_write_overtaken_by_a_restore_is_not_told_saved(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, at: str, marked: bool
+) -> None:
+    code, db = _overtaken(client, monkeypatch, at, marked)
+    assert code == (412 if marked else 503)  # a script can send it again
+    assert "overtaken" not in _titles(db)
+
+
+def test_work_of_the_app_itself_overtaken_while_opening_goes_into_the_restored_data(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings: Settings = client.app.state.container.settings  # type: ignore[attr-defined]
+    archives = [create_backup(settings, label="base").path]
+    real = sqlite_repos.connect
+
+    def connect(path: Path | str) -> sqlite3.Connection:
+        conn = real(path)
+        if archives:  # opened, and then the folder is swapped
+            monkeypatch.setattr(backup_mod, "close_connections", lambda _p: 0)
+            restore_backup(settings, archives.pop(), force=True)
+        return conn
+
+    monkeypatch.setattr(sqlite_repos, "connect", connect)
+    client.app.state.container.tasks.create("the app")  # type: ignore[attr-defined]
+    assert "the app" in _titles(settings.db_path)
+
+
+def test_another_folder_with_the_same_number_is_another_state(tmp_path: Path) -> None:
+    def app(name: str) -> TestClient:
+        return TestClient(create_app(Settings(local_data_dir=tmp_path / name, auth=False)))
+
+    page = {MARK: app("one").get("/api/tasks").headers[MARK]}
+    assert app("two").post("/api/tasks", json={"title": "t"}, headers=page).status_code == 412
+    again = app("one")  # started again: the same folder
+    assert again.post("/api/tasks", json={"title": "t"}, headers=page).status_code == 201
+    assert again.get("/api/health").headers[MARK] == page[MARK]
+    shutil.copytree(tmp_path / "one", tmp_path / "copy")
+    assert app("copy").get("/api/tasks").headers[MARK] == page[MARK]
+
+
+def test_two_processes_that_start_at_once_agree_on_the_id(tmp_path: Path) -> None:
+    code = (
+        "import sys,time;from pathlib import Path;from ppos.infrastructure.config import Settings;"
+        "from ppos.infrastructure.pairing import install_id;"
+        "s=Settings(local_data_dir=Path(sys.argv[1]));time.sleep(max(0,float(sys.argv[2])-time.time()));"
+        "print(install_id(s))"
+    )
+    start = str(time.time() + 1.5)
+    ps = [
+        subprocess.Popen(
+            [sys.executable, "-c", code, str(tmp_path / "data"), start],
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(6)
+    ]
+    assert len({p.communicate(timeout=60)[0] for p in ps}) == 1
+    assert [p.name for p in (tmp_path / "data" / "config").iterdir()] == ["install_id"]
+
+
+@pytest.mark.parametrize("step", ["staged", "aside", "live"])
+@pytest.mark.parametrize("contents", [True, False])
+@pytest.mark.parametrize("how", ["fails", "crash"])
+def test_the_number_goes_back_when_the_swap_is_undone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str, contents: bool, how: str
+) -> None:
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    client = TestClient(create_app(settings))
+    archive = create_backup(settings, label="base").path
+    page = {MARK: client.get("/api/tasks").headers[MARK]}
+    assert client.post("/api/tasks", json={"title": "newer"}, headers=page).status_code == 201
+    during: list[int] = []
+    monkeypatch.setattr(backup_mod, "swaps_contents", lambda _s: contents)
+
+    def checkpoint(now: str) -> None:
+        if now == step:
+            during.append(read_restore_epoch(settings.local_data_dir))
+            raise OSError("no") if how == "fails" else Crash
+
+    monkeypatch.setattr(backup_mod, "_checkpoint", checkpoint)
+    with pytest.raises(BackupError if how == "fails" else Crash):
+        restore_backup(settings, archive, force=True)
+    monkeypatch.setattr(backup_mod, "_checkpoint", lambda _s: None)
+    recover_interrupted_restore(settings)
+    done = "newer" not in _titles(settings.db_path)
+    assert done == (step == "live")
+    assert read_restore_epoch(settings.local_data_dir) == int(done)
+    if contents and step == "aside":
+        assert during == [1]  # before the new data can be opened
+    r = client.post("/api/tasks", json={"title": "after"}, headers=page)
+    assert r.status_code == (412 if done else 201)
+
+
+def test_the_command_line_says_that_the_app_is_running(tmp_path: Path) -> None:
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    create_app(settings)
+    archive = create_backup(settings, label="base").path
+    archive = archive.rename(tmp_path / archive.name)
+    close_connections(settings.db_path)
+    assert "running" not in _cli_restore(settings, archive).stdout
+    with socket.create_server(("127.0.0.1", 0)) as port:
+        info = {"pid": os.getpid(), "host": "127.0.0.1", "port": port.getsockname()[1]}
+        path = settings.local_data_dir / "config" / "server.json"
+        path.write_text(json.dumps(info), encoding="utf-8")
+        said = _cli_restore(settings, archive).stdout
+    assert "Personal OS is running" in said and "loaded again" in said and "restored into" in said

@@ -234,7 +234,9 @@ with a reason).
 | B-170 | A scratch pad open in several windows during a restore ends as the pad and up to four copies "(other window)", some with the same text: one copy per different text | 2026-12-24 | idea, priority 4 — nothing is lost | Scratchpad |
 | B-171 | Rare texts: thousands of `[` in one line take about 2 s to read; a stored picture's name broken by a line break in raw HTML is not seen in an earlier version of a board; a picture address in capitals is not shown in the editor | 2026-12-24 | idea, priority 5 — the app never writes such text itself | Notes, Boards |
 | B-172 | When a note is locked elsewhere while it is typed into, the password box opens by itself and takes the next letters: do not take the keyboard while somebody types | 2026-12-24 | idea, priority 3 — a few letters are missing from the note | Lock |
-| B-x | A restore no longer loses unsaved text of a locked note or board without a word: said at once, read after the password, kept as a new locked note or board | 2026-12-24 | done |
+| B-175 | A restore no longer loses unsaved text of a locked note or board without a word: said at once, read after the password, kept as a new locked note or board | 2026-12-24 | done |
+| B-173 | Finding code in a note gets slow on a made-up text in which every row of backticks has another length (0.5 s at 50 KB, some seconds at 200 KB): read the rows once, as the minutes do, here and in `noteFormats.ts` | 2026-12-24 | idea, priority 5 | Notes |
+| B-174 | `ppos restore` beside the running app: the app keeps what it holds in memory of the old data (an open lock key, settings, Undo) until it is started again; the command says so. Forget it by itself when the number of restores changes, as the restore in the app does | 2026-12-24 | idea, priority 3 | Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

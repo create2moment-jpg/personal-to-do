@@ -210,7 +210,7 @@ _ITEM = re.compile(r"^(\s*)(?:[-*+]|\d{1,4}[.)])\s+(.*)$")
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _CHECK = re.compile(r"^\[[ xX]\]\s+")
 # the link that ties a line to its task (B-120): not words of the note
-_TIE = re.compile(r"\[task\]\(#/task/[^)]*\)")
+_TIE = re.compile(r"\[task\]\(#/task/[^)\[]*\)")
 
 
 def _words(md: str) -> str:

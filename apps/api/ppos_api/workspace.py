@@ -53,7 +53,8 @@ def _last_backup(settings: Settings, label: str) -> datetime | None:
 def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     recover_at_start(settings)  # before anything opens (or creates) the data folder
     container = build_container(settings, clock)
-    maintenance = Maintenance(settings.local_data_dir)
+    folder = install_id(settings)
+    maintenance = Maintenance(settings.local_data_dir, folder)
     container.secrets_vault.from_the_timer = maintenance.write_later
     container.vault_sync.hold = maintenance.reading
     leftovers = LeftoverCleaner(
@@ -95,6 +96,6 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         copier=BackupCopier(settings, maintenance.reading),
         disk=DiskSpace(settings),
         api_token=load_or_create_token(settings),
-        install_id=install_id(settings),
+        install_id=folder,
         devices=Devices(settings),
     )

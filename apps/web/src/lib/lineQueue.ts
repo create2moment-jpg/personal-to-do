@@ -9,7 +9,7 @@ import { createElement } from "react";
 import { toast } from "sonner";
 import type { AddedLineOut, NoteLineIn, NoteLinePlanOut, NoteLineShown } from "./api.gen";
 import { api } from "./api";
-import { forget, isKept, keep, type Kept } from "./captureKept";
+import { forget, isKept, keep, type Kept, notSent, sending } from "./captureKept";
 import { errorText } from "./errors";
 import { errorStatus } from "./fieldSaver";
 import { onUnlocked, requestUnlock } from "./lock";
@@ -266,7 +266,7 @@ export function sendLine(job: LineJob) {
         if (now.status !== "ready") throw new Error(now.message || "Choose where the line goes.");
         if (!now.locked) keep(Object.assign(line, { note: true, note_id: now.note_id }));
         if (job.seen && moved(job.seen, now)) throw new Error("Where the line goes has changed. Look at it, then press Enter again.");
-        const added = await addNoteLine(job.qc, { ...job.ask, key: line.key, shown: shownOf(now) }, now, () => (sent = true));
+        const added = await addNoteLine(job.qc, { ...job.ask, key: line.key, shown: shownOf(now) }, now, () => ((sent = true), sending(line)));
         if (now.new_note) notes.set(noteKey(now), added.note.id);
         if (now.new_heading) headings.add(headingKey(now));
         letGo(line);
@@ -280,6 +280,7 @@ export function sendLine(job: LineJob) {
           return kept(line, put?.note_id ?? null);
         }
         waiting--;
+        if (sent || isRestoredError(e)) notSent(line, e);
         const status = errorStatus(e);
         if (status === 423) {
           line.secret = true;

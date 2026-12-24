@@ -30,7 +30,7 @@ export function ResumeKept() {
           return lock.unlocked ? away() : hidden(line, away);
         }
       }
-      offer(line, `It may not have been saved: “${line.text.slice(0, 200)}”`, () => open.current(line.text));
+      offer(line, `${line.refused ? "It was not saved" : "It may not have been saved"}: “${line.text.slice(0, 200)}”`, () => open.current(line.text));
     };
     const all = () => {
       resume();
