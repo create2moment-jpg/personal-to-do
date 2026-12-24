@@ -41,6 +41,7 @@ from ppos.infrastructure.backup import (
     restore_notice,
     set_auto_settings,
     staging,
+    staging_left,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.infrastructure.synced_folders import look
@@ -97,6 +98,8 @@ def _out(ws: Workspace) -> dict[str, Any]:
         "backups": [_file(b) for b in files[:_LIST_CAP]],
         # entries in the data folder that are not this app's: left out of backups on purpose
         "foreign_entries": foreign_entries(ws.settings.local_data_dir)[:20],
+        # unencrypted scratch in PPOS_STAGING_DIR that could not be removed
+        "staging_left": staging_left(ws.settings),
         "auto": auto_settings(ws.settings),
         # a restore that a crash interrupted was finished or undone at start-up: say which
         "restore_notice": restore_notice(ws.settings),

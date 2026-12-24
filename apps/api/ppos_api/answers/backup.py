@@ -56,6 +56,7 @@ class BackupStatusOut(Answer):
     safety_keep_newest: int
     backups: list[BackupFileOut]
     foreign_entries: list[str]
+    staging_left: list[str]
     auto: BackupAutoOut
     restore_notice: BackupNoticeOut | None
     previous_copies: list[PreviousCopyOut]

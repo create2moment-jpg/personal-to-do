@@ -43,6 +43,7 @@ from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect, out_of_room
 from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
+from ppos.infrastructure.pairing import install_id
 from ppos.infrastructure.restore_count import (
     RESTORE_EPOCH_FILE,
     raise_restore_epoch,
@@ -177,6 +178,72 @@ def _in_use(scratch: Path) -> bool:
     return _alive(pid) and _process_tag(pid) == f"{owner[1]}-{owner[2]}"
 
 
+# PPOS_STAGING_DIR may be shared by several installations, so a scratch folder there carries the
+# mark of the one that made it, and holds a lock file while it is in use: a process number says
+# nothing from another container, and a killed process lets its lock go.
+ELSEWHERE_PREFIX = "ppos-scratch-"
+_LOCK_FILE = ".in-use"
+_ACTIVE: set[Path] = set()  # this process's own, where there are no file locks
+
+
+def _elsewhere_prefix(settings: Settings) -> str:
+    who = f"{install_id(settings)}\0{settings.local_data_dir.resolve()}"
+    return f"{ELSEWHERE_PREFIX}{hashlib.sha256(who.encode()).hexdigest()[:16]}-"
+
+
+def _locked(scratch: Path) -> bool:
+    try:
+        import fcntl
+
+        fd = os.open(scratch / _LOCK_FILE, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    except (ImportError, OSError):
+        return False
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        return False
+    finally:
+        os.close(fd)
+    return False
+
+
+def _own_elsewhere(settings: Settings) -> list[tuple[Path, bool]]:
+    """This installation's scratch folders under PPOS_STAGING_DIR, each with "is in use"."""
+    configured = os.environ.get(STAGING_ENV)
+    if not configured or not Path(configured).is_dir():
+        return []
+    own = re.compile(re.escape(_elsewhere_prefix(settings)) + r"[a-z-]+-\d+-\d+-[a-z0-9_]+")
+    return [
+        (p, p in _ACTIVE or _in_use(p) or _locked(p))
+        for p in sorted(Path(configured).iterdir())
+        if own.fullmatch(p.name) and p.is_dir() and not p.is_symlink()
+    ]
+
+
+def staging_left(settings: Settings) -> list[str]:
+    """Unencrypted scratch of this installation that is still there although nothing uses it."""
+    try:
+        return [str(path) for path, used in _own_elsewhere(settings) if not used]
+    except OSError:  # it cannot even be listed
+        return [os.environ[STAGING_ENV]]
+
+
+def _remove_elsewhere(settings: Settings) -> bool:
+    """Remove what crashes left there; True when something is in use."""
+    at_work = False
+    try:
+        for path, used in _own_elsewhere(settings):
+            if used:
+                at_work = True
+            else:
+                shutil.rmtree(path, ignore_errors=True)  # what stays is said in Settings
+    except OSError:
+        logging.getLogger("ppos.backup").warning("the scratch folder cannot be listed")
+    return at_work
+
+
 def explain_os_error(exc: OSError, what: str = "the backup") -> str:
     """A readable sentence for the errors people actually meet (a full disk, no permission)."""
     code = exc.errno
@@ -214,7 +281,8 @@ def stage_dir(settings: Settings, kind: str) -> Path:
         if configured and kind != "restore-new":
             base = Path(configured)
             base.mkdir(parents=True, exist_ok=True)
-            return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind_by}", dir=base))
+            prefix = f"{_elsewhere_prefix(settings)}{kind_by}"
+            return Path(tempfile.mkdtemp(prefix=prefix, dir=base))
         if swaps_contents(settings):
             return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind_by}", dir=root))
         parent = root.parent
@@ -231,10 +299,21 @@ def _tmp_prefix(settings: Settings) -> str:
 @contextmanager
 def staging(settings: Settings, kind: str) -> Iterator[Path]:
     path = stage_dir(settings, kind)
+    held: int | None = None
     try:
+        if path.name.startswith(ELSEWHERE_PREFIX):
+            _ACTIVE.add(path)
+            with suppress(ImportError, OSError):  # Windows, a full disk: the process number stays
+                import fcntl
+
+                held = os.open(path / _LOCK_FILE, os.O_WRONLY | os.O_CREAT, 0o600)
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
+        _ACTIVE.discard(path)
+        if held is not None:
+            os.close(held)
 
 
 def create_backup(
@@ -1288,8 +1367,7 @@ def recover_interrupted_restore(
     prefix = f"{_tmp_prefix(settings)}*"
     left = list(root.parent.glob(prefix)) if root.parent.is_dir() else []
     left += root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []
-    elsewhere = os.environ.get(STAGING_ENV)
-    at_work = any(_in_use(p) for p in Path(elsewhere).glob(prefix)) if elsewhere else False
+    at_work = _remove_elsewhere(settings)
     for leftover in left:
         if _in_use(leftover):  # another command unpacks or packs there now
             at_work = True
