@@ -226,3 +226,19 @@ def test_loading_means_the_recogniser_is_there(
     assert not engine_package._loads()  # it imports, and is of no use
     (tmp_path / "sherpa_onnx" / "__init__.py").write_text("OfflineRecognizer = 1\n")
     assert engine_package._loads()
+
+
+@pytest.mark.parametrize("record", [b"\xff\xfe\x00", b"a" * 200_000 + b",,\n", b"\n\n"])
+def test_a_damaged_list_is_a_broken_package_not_an_error(site: Path, record: bytes) -> None:
+    put(site)
+    (site / f"sherpa_onnx-{VERSION}.dist-info" / "RECORD").write_bytes(record)
+    assert not engine_package.present()
+
+
+def test_clearing_takes_only_the_two_packages(site: Path) -> None:
+    put(site)
+    others = ["sherpa_onnx_bin", f"sherpa_onnx_bin-{VERSION}.dist-info", "~herpa_other"]
+    for name in others:
+        (site / name).mkdir()
+    engine_package._clear()
+    assert sorted(p.name for p in site.iterdir()) == sorted(others)
