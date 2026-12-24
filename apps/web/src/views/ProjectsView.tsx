@@ -34,7 +34,7 @@ export function ProjectsView({ side = false }: { side?: boolean }) {
 
   return (
     <div className={side ? "page pp-sbs-page" : "page"}>
-      <header className="page-head">
+      <header className="page-head projects-head">
         <div>
           <h1 className="page-title">Projects</h1>
           <div className="page-sub">Your streams of work, grouped by area.</div>
