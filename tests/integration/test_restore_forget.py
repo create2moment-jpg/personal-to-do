@@ -23,6 +23,8 @@ from ppos.infrastructure import backup
 from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import close_connections
+from ppos.infrastructure.document_store import DocumentStore
+from ppos.infrastructure.restore_count import set_restore_epoch
 from ppos.shared.errors import LockedError
 from ppos_api import maintenance as maintenance_mod
 from ppos_api.main import create_app
@@ -286,3 +288,20 @@ def test_nothing_encrypts_around_the_lock() -> None:
                 if node.name == "AesGcmLockCrypto" and path.name != "bootstrap.py":
                     wrong.append(where)
     assert not wrong
+
+
+def test_a_write_never_makes_the_data_folder(tmp_path: Path) -> None:
+    """Between the two renames of a restore there is none; a new one would make the restore fail."""
+    root = tmp_path / "data"
+    store = DocumentStore(root, "note-files")
+    rel = f"note-files/{_name(_png())[:2]}/{_name(_png())}"
+    with pytest.raises(OSError):
+        store.write_checked(rel, _png())
+    with pytest.raises(OSError):
+        store.save(hashlib.sha256(_png()).hexdigest(), ".png", _png())
+    set_restore_epoch(root, 3)
+    assert not root.exists()
+    root.mkdir()  # folders below one that is there are made
+    store.write_checked(rel, _png())
+    assert store.read(rel) == _png()
+    assert store.save(hashlib.sha256(b"x").hexdigest(), ".png", b"x")

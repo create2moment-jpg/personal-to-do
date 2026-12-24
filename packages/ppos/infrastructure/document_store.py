@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import stat
@@ -132,6 +133,17 @@ def sweep_parts(data_dir: Path) -> int:
     return removed
 
 
+def _make_below(folder: Path, data_dir: Path) -> None:
+    """Make ``folder``, never the data folder itself: between the two renames of a restore there is
+    none, and one made then would stop the restore."""
+    if folder.is_dir():
+        return
+    if folder in (data_dir, folder.parent):
+        raise FileNotFoundError(errno.ENOENT, "the data folder is not there", str(data_dir))
+    _make_below(folder.parent, data_dir)
+    folder.mkdir(exist_ok=True, mode=0o700)  # no parents: one that just went stays away
+
+
 class DocumentStore:
     def __init__(self, data_dir: Path, folder: str = "documents") -> None:
         self.root = data_dir
@@ -141,7 +153,7 @@ class DocumentStore:
     def save(self, sha256: str, ext: str, data: bytes) -> str:
         rel = Path(self.folder) / sha256[:2] / f"{sha256}{ext}"
         path = self.root / rel
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _make_below(path.parent, self.root)
         if not path.exists():
             tmp = path.with_suffix(path.suffix + ".part")
             with tmp.open("wb") as f:
@@ -160,7 +172,7 @@ class DocumentStore:
         """Write a file so that it survives a crash, and prove that it can be read again. Raises
         ``OSError`` otherwise; what was there before is only replaced by a complete file."""
         path = self.path(rel)
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _make_below(path.parent, self.root.resolve())
         tmp = path.with_name(path.name + ".part")
         try:
             fd = os.open(
