@@ -19,6 +19,8 @@ export interface Reading {
   choices: Choice[];
   /** The words that leave the title when it is used. */
   spans: [number, number][];
+  /** "in the morning", which settled this time: it leaves with it (and, where it names the day too, only with that). */
+  halfDay?: { span: [number, number]; namesDay: boolean }[];
 }
 
 const EN_DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
@@ -65,7 +67,16 @@ interface Found {
   kind: Kind;
   span: [number, number];
   choices: Choice[];
+  /** "tomorrow morning": the day is read, the words stay unless a time needs them. */
+  keepWords?: boolean;
+  /** The half of the day said beside it settled this time. */
+  usedPart?: boolean;
 }
+
+interface Part {
+  part: "am" | "pm";
+}
+type HalfDay = NonNullable<Reading["halfDay"]>;
 
 function all(text: string, pattern: RegExp): RegExpExecArray[] {
   const found: RegExpExecArray[] = [];
@@ -74,18 +85,23 @@ function all(text: string, pattern: RegExp): RegExpExecArray[] {
 }
 const spanOf = (m: RegExpExecArray): [number, number] => [m.index, m.index + m[0].length];
 
-function days(text: string, parts: { part: "am" | "pm" }[], partSpans: [number, number][], today: Date): Found[] {
+function days(text: string, parts: Part[], partSpans: HalfDay, today: Date): Found[] {
   const found: Found[] = [];
   const add = (m: RegExpExecArray, due: boolean, label: string, when: string) =>
     found.push({ kind: due ? "due" : "day", span: spanOf(m), choices: [{ label: due ? `Due ${label.toLowerCase()}` : label, token: due ? `due:${when}` : `@${when}` }] });
   // "heute morgen" is this morning, "tonight" is today, "tomorrow morning" settles the half of the day too
   let rest = text;
+  // "from Monday to Tuesday", "zwischen Montag und Mittwoch": a span of days is no one date
+  const dayish = `(?:(?:next|this|nächsten?|kommenden) )?(?:${Object.keys(DAY_NAME).join("|")}|today|tomorrow|heute|morgen|(?:${MONTH}) (?:the )?\\d{1,2}(?:st|nd|rd|th)?|(?:the )?\\d{1,2}(?:st|nd|rd|th|\\.)?(?: of)? (?:${MONTH})|(?:the )?\\d{1,2}(?:st|nd|rd|th|\\.))`;
+  for (const m of all(text, re(`(?:(?:from|von|vom) )?${dayish} (?:to|till|until|through|bis(?: zum)?|-|–) ${dayish}|(?:between|zwischen) ${dayish} (?:and|und) ${dayish}`)))
+    rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length);
   const withPart = "heute (?:morgen|früh|vormittag|nachmittag|abend)|morgen (?:früh|vormittag|nachmittag|abend)|this (?:morning|afternoon|evening)|tonight|tomorrow (?:morning|afternoon|evening)";
-  for (const m of all(text, re(withPart))) {
+  for (const m of all(rest, re(withPart))) {
     const later = /^(morgen|tomorrow)/i.test(m[0]);
     add(m, false, later ? "Tomorrow" : "Today", later ? "tomorrow" : "today");
+    found[found.length - 1]!.keepWords = true;
     parts.push({ part: /(morg\S*|früh|vormittag|morning)$/i.test(m[0].replace(/^(morgen|tomorrow) /i, "")) ? "am" : "pm" });
-    partSpans.push(spanOf(m));
+    partSpans.push({ span: spanOf(m), namesDay: true });
     rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length);
   }
   const blank = (m: RegExpExecArray) => (rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length));
@@ -167,20 +183,21 @@ function days(text: string, parts: { part: "am" | "pm" }[], partSpans: [number, 
   return found;
 }
 
-function times(text: string, parts: { part: "am" | "pm" }[]): Found[] {
+function times(text: string, parts: Part[]): Found[] {
   const found: Found[] = [];
   const taken: [number, number][] = [];
   const add = (m: RegExpExecArray, hour: number, minute: number, half?: "am" | "pm") => {
     const span = spanOf(m);
     if (hour > 23 || minute > 59 || taken.some(([a, b]) => span[0] < b && span[1] > a)) return;
     taken.push(span);
-    const said = half ?? (new Set(parts.map((p) => p.part)).size === 1 ? parts[0]!.part : undefined);
+    const beside = new Set(parts.map((p) => p.part)).size === 1 ? parts[0]!.part : undefined;
+    const said = half ?? beside;
     const at = (h: number): Choice => ({ label: `${two(h)}:${two(minute)}`, token: `@${two(h)}:${two(minute)}` });
     let hours = [hour];
     if (said && hour <= 12) hours = [(hour % 12) + (said === "pm" ? 12 : 0)];
     // one to twelve without saying which half of the day: asked, the likelier one first
     else if (hour >= 1 && hour <= 12 && !/^0/.test(m.groups?.h ?? "")) hours = hour === 12 ? [12, 0] : hour >= 7 ? [hour, hour + 12] : [hour + 12, hour];
-    found.push({ kind: "time", span, choices: hours.map(at) });
+    found.push({ kind: "time", span, choices: hours.map(at), usedPart: !half && !!beside && hour <= 12 });
   };
   const half = (s?: string) => (s ? (s.toLowerCase().startsWith("a") ? "am" : "pm") : undefined);
   const ampm = "(a\\.?m\\.?|p\\.?m\\.?)";
@@ -247,13 +264,13 @@ export function readSpoken(text: string, spoken: string[], today = new Date()): 
   // notes, calls and lines for a note keep their words as they are
   if (!heard || /^\s*(idea|note|call|meeting|mtg|log)\s*:|^\s*>/i.test(text)) return [];
   const said = (f: Found) => heard.includes(text.slice(...f.span).toLowerCase());
-  const parts: { part: "am" | "pm" }[] = [];
-  const partSpans: [number, number][] = [];
+  const parts: Part[] = [];
+  const partSpans: HalfDay = [];
   for (const [words, part] of PARTS)
     for (const m of all(text, re(words))) {
       if (!heard.includes(m[0].toLowerCase())) continue;
       parts.push({ part });
-      partSpans.push(spanOf(m));
+      partSpans.push({ span: spanOf(m), namesDay: false });
     }
   const day = days(text, parts, partSpans, today).filter(said);
   const time = times(text, parts).filter(said);
@@ -265,29 +282,28 @@ export function readSpoken(text: string, spoken: string[], today = new Date()): 
     if (!found.length || typed[kind]) continue;
     // two different days (or times) said: the person picks
     const choices = [...new Map(found.flatMap((f) => f.choices).map((c) => [c.token, c])).values()];
-    const spans = found.map((f) => f.span);
+    const spans = found.filter((f) => !f.keepWords).map((f) => f.span);
     readings.push({ kind, id: `${kind}:${found.map((f) => text.slice(...f.span).toLowerCase()).join("|")}`, said: found.map((f) => text.slice(...f.span)).join(", "), choices, spans });
   }
-  // "morning" goes with the time it settles, or with the day
-  const carrier = readings.find((r) => r.kind === "time") ?? readings.find((r) => r.kind === "day");
-  if (carrier) carrier.spans.push(...partSpans);
+  // "morning" leaves the title only with a time it settled; else it says something and stays
+  const at = readings.find((r) => r.kind === "time");
+  if (at && time.some((f) => f.usedPart)) {
+    const inDay = (a: number, b: number) => partSpans.some((p) => p.namesDay && a >= p.span[0] && b <= p.span[1]);
+    at.halfDay = partSpans.filter((p) => p.namesDay || !inDay(...p.span));
+  }
   for (const m of all(text, re("(?:please )?remind me(?: to| that| about| of)?|(?:bitte )?erinnere? mich(?: bitte)?(?: daran)?"))) {
     if (!heard.includes(m[0].toLowerCase())) continue;
     readings.push({ kind: "remind", id: "remind", said: m[0], choices: [{ label: `Without “${m[0].toLowerCase()}”`, token: "" }], spans: [spanOf(m)] });
     break;
   }
-  return readings;
+  // nothing but dates said: there is nothing to call it, so nothing is offered that would not be saved
+  return titleLeft(text, readings) ? readings : [];
 }
 
-/** The line to save: the title without what was used, and the rest in the typed syntax. */
-export function compose(text: string, readings: Reading[], removed: ReadonlySet<string>, chosen: Readonly<Record<string, string>>): string {
-  const used = readings.flatMap((r) => {
-    if (removed.has(r.id)) return [];
-    const choice = r.choices.length === 1 ? r.choices[0] : r.choices.find((c) => c.token === chosen[r.id]);
-    return choice ? [{ reading: r, choice }] : [];
-  });
-  if (!used.length) return text;
-  const cut = used.flatMap((u) => u.reading.spans).sort((a, b) => a[0] - b[0]);
+/** The words of the line that are not used by these readings, as a title. */
+function titleLeft(text: string, used: Reading[]): string {
+  const namesDay = used.some((r) => r.kind === "day");
+  const cut = used.flatMap((r) => [...r.spans, ...(r.halfDay ?? []).filter((h) => namesDay || !h.namesDay).map((h) => h.span)]).sort((a, b) => a[0] - b[0]);
   let title = "";
   let at = 0;
   for (const [a, b] of cut) {
@@ -300,10 +316,22 @@ export function compose(text: string, readings: Reading[], removed: ReadonlySet<
     .replace(/ ([.,;:!?])/g, "$1")
     .replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, "")
     // "Bitte, die ..." is what is left of "Bitte erinnere mich daran, die ..."
-    .replace(/^(?:please|bitte|and|und)[,\s]+/i, "")
+    .replace(/^(?:please|bitte|and|und)(?![\p{L}])[,\s]*/iu, "")
     .replace(/,(?=,)/g, "");
   // "remind me tomorrow to call": the "to" was not beside "remind me"
-  if (used.some((u) => u.reading.kind === "remind")) title = title.replace(/^(?:to|that|about|of|daran)(?![\p{L}])[,\s]*/iu, "");
+  if (used.some((r) => r.kind === "remind")) title = title.replace(/^(?:to|that|about|of|daran)(?![\p{L}])[,\s]*/iu, "");
+  return title;
+}
+
+/** The line to save: the title without what was used, and the rest in the typed syntax. */
+export function compose(text: string, readings: Reading[], removed: ReadonlySet<string>, chosen: Readonly<Record<string, string>>): string {
+  const used = readings.flatMap((r) => {
+    if (removed.has(r.id)) return [];
+    const choice = r.choices.length === 1 ? r.choices[0] : r.choices.find((c) => c.token === chosen[r.id]);
+    return choice ? [{ reading: r, choice }] : [];
+  });
+  if (!used.length) return text;
+  let title = titleLeft(text, used.map((u) => u.reading));
   if (!title) return text; // nothing would be left to call it
   title = title.charAt(0).toUpperCase() + title.slice(1);
   return [title, ...used.map((u) => u.choice.token).filter(Boolean)].join(" ");
