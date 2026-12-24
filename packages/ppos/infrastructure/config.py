@@ -10,6 +10,7 @@ import os
 import stat
 from pathlib import Path
 
+from dotenv import dotenv_values
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -148,6 +149,25 @@ class Settings(BaseSettings):
         return self.backup_dir if self.backup_dir else self.local_data_dir / "backups"
 
 
+def old_data_dir_name_only() -> str | None:
+    """Where ``LOCAL_DATA_DIR`` is set while ``PPOS_LOCAL_DATA_DIR`` is nowhere (names in any
+    letter case, as settings are read). The old name is not read, so another folder would be used
+    than the one meant."""
+    places: list[tuple[str, dict[str, str | None]]] = [("in the environment", dict(os.environ))]
+    files = Settings.model_config.get("env_file") or ()
+    for path in (files,) if isinstance(files, (str, Path)) else files:
+        if Path(path).is_file():
+            places.append((f"in {path}", dotenv_values(path)))
+    old = None
+    for where, values in places:
+        names = {name.upper() for name, value in values.items() if value}
+        if "PPOS_LOCAL_DATA_DIR" in names:
+            return None
+        if old is None and "LOCAL_DATA_DIR" in names:
+            old = where
+    return old
+
+
 def is_inside(child: Path, parent: Path) -> bool:
     try:
         child.resolve().relative_to(parent.resolve())
@@ -163,12 +183,12 @@ def enforce_data_boundary(settings: Settings, repo_root: Path = REPO_ROOT) -> No
         return
     if is_inside(data_dir, repo_root):
         raise DataBoundaryError(
-            f"LOCAL_DATA_DIR {data_dir} is inside the source repository {repo_root}. "
+            f"PPOS_LOCAL_DATA_DIR {data_dir} is inside the source repository {repo_root}. "
             "Private data must live outside Git; set PPOS_LOCAL_DATA_DIR elsewhere."
         )
     if is_inside(repo_root, data_dir):
         raise DataBoundaryError(
-            f"The source repository {repo_root} is inside LOCAL_DATA_DIR {data_dir}. "
+            f"The source repository {repo_root} is inside PPOS_LOCAL_DATA_DIR {data_dir}. "
             "Keep code and private data physically separate."
         )
 

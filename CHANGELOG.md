@@ -22,6 +22,55 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
   the engine or the save fails the sound stays with **Try again**, **Save recording** and **Copy words**.
 
+### Fixed: a restore cut short by a kill or a full disk
+
+- When writing fails after the folders were already swapped, the restore is finished and says that the restored data is in
+  place. Before, it said that nothing had changed.
+- After a crash during `ppos restore`, the set-aside folder is no longer marked as covered by an older safety backup.
+- Where the data folder is a mount point, recovery and Put back remove the emptied folder only when it is really empty.
+
+### Fixed: the old setting name `LOCAL_DATA_DIR` is not passed over in silence
+
+- When only `LOCAL_DATA_DIR` is set (environment or `.env`), every `ppos` command and the installer stop and name
+  `PPOS_LOCAL_DATA_DIR`. Before, another data folder than the one meant was used.
+
+### Changed: `ppos restore` shows what it replaces, asks, and can be undone
+
+- It prints the data folder and the backup with their numbers of notes, boards and tasks and the last change of each, and asks
+  you to type `yes`. `--force` prints the same and does not ask.
+- It refuses while the app is running with that data folder. The mark left by a crashed app does not block it.
+- New: `ppos restore --undo` swaps back to the data from before by renaming folders; nothing is deleted.
+
+### Fixed: a restore in the app could end the program while work ran in the background
+
+- A restore or Put back now waits for reading a document, extracting facts and updating the search index to finish with the
+  database. When they do not finish in half a minute, it says so and changes nothing.
+
+### Fixed: “Put back” could lose the newest changes
+
+- The newest changes of a database can be only in its log (`-wal`). Put back removed that log, so they were lost when the log
+  had not been folded in, for example while another program had the database open. The log is now folded into the database
+  before a folder is moved or used, and it is never removed.
+- When a log is damaged so that changes cannot be read, the app and `ppos restore` say so and keep a copy of the log.
+
+### Fixed: the data restored from outside while the app runs
+
+- The app notices it and forgets what it kept about the old data, as after a restore in the app: it locks again, Undo and
+  search words are dropped. If that fails it says "Stop Personal OS and start it again" and serves nothing until it works.
+- A note or picture is never encrypted with the password of the data that was replaced, and no picture or file of the
+  restored data is removed on the word of the old one.
+- "Restoring — try again in a moment" no longer stays for ever after a restore that was killed.
+
+### Fixed: a note locked elsewhere no longer takes your keyboard (B-172)
+
+- When a note is locked from another window or device while you type in it, the password box does not open by itself any
+  more. The note gives way to the locked panel with its **Unlock** button, what you typed waits in the page and is saved
+  after you unlock, and the letters still coming do not run shortcuts.
+- The same holds for a board that is locked elsewhere: it gives way to its locked screen.
+- Leaving a locked note while what you typed waits says so on the screen you go to, until it is saved.
+- When the lock is opened in another window or device, waiting text is stored at the first notice of it.
+- **Ctrl+S** and **Lock** on a note that turns out to be locked say "This note is locked: unlock to save".
+
 ### Added: one microphone for the whole app (B-178)
 
 - Speak into **any plain text field**, not only notes, the Scratchpad, quick capture and the Draw box. Hold **Ctrl+Shift+Space**

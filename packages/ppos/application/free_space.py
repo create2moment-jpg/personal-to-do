@@ -24,13 +24,13 @@ import logging
 import re
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
-from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import Stamp, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.pictures import FOLDERS, Picture, Seen, is_stored_name
 from ppos.shared.clock import new_id
 from ppos.shared.errors import ConflictError, LockedError, ValidationError
@@ -235,6 +235,7 @@ class FreeSpace:
         stayed: list[tuple[Asked, str | None]] = []  # None: in use
         removed = freed = 0
         since = self._recorded()  # only a look writes it
+        stamps = self._pictures.stamps()  # before any look: only this data's files go
         with self._uow() as uow:
             uow.pause()
             if self._closed(uow, key):
@@ -254,7 +255,7 @@ class FreeSpace:
                         assert seen is not None
                         done = None
                         if seen[0] == uow.data_version():
-                            done = self._portion(uow, key, seen, portion, since, stayed)
+                            done = self._portion(uow, key, seen, portion, since, stayed, stamps)
                         uow.pause()
                     # SQLite's waiters only look now and then (at most 0.1 s apart): without a gap
                     # they would miss the lock between two portions, and wait for the whole removal
@@ -273,6 +274,7 @@ class FreeSpace:
         portion: list[Asked],
         since: dict[str, Seen],
         stayed: list[tuple[Asked, str | None]],
+        stamps: Mapping[str, Stamp],
     ) -> tuple[int, int] | None:
         """Under both locks: (how many went, their bytes). None when somebody wrote in between,
         so the look has to be made again."""
@@ -312,7 +314,7 @@ class FreeSpace:
         removed = freed = 0
         for one, size in going:
             try:
-                if pictures.delete_forms(key, *one):
+                if pictures.delete_forms(key, *one, stamps[one[0]]):
                     removed += 1
                     freed += size
             except OSError as exc:

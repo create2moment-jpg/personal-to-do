@@ -7,13 +7,16 @@ pip is told never to compile anything and never to touch another package.
 
 from __future__ import annotations
 
-import contextlib
+import csv
 import importlib
+import importlib.metadata
 import importlib.util
 import os
 import re
+import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from collections.abc import Callable
@@ -32,9 +35,46 @@ NO_PACKAGE = (
 )
 
 
+def _whole(name: str, version: str) -> bool:
+    """Every file pip wrote for this package is there: a set-up broken off leaves some out."""
+    try:
+        dist = importlib.metadata.distribution(name)
+        # RECORD read by hand: ``dist.files`` leaves out what is missing. pip writes it last.
+        files = [row[0] for row in csv.reader((dist.read_text("RECORD") or "").splitlines())]
+        return (
+            dist.metadata.get_all("Version") == [version]
+            and bool(files)
+            and all(
+                Path(str(dist.locate_file(f))).exists()
+                for f in files
+                if not f.endswith(".pyc") and not f.startswith("..")
+            )
+        )
+    except (importlib.metadata.PackageNotFoundError, KeyError, OSError, AttributeError):
+        return False
+
+
 def present() -> bool:
-    """Is sherpa-onnx installed? Not imported here: that happens in the speech child only."""
-    return importlib.util.find_spec("sherpa_onnx") is not None
+    """Is the pinned sherpa-onnx installed, all of it? Not imported here: that happens in the
+    speech child only."""
+    spec = importlib.util.find_spec("sherpa_onnx")
+    if not spec or not (spec.origin or "").endswith("__init__.py"):  # a bare folder imports too
+        return False
+    try:
+        pinned = re.findall(r"^(sherpa\S*?)==([^\s;\\]+)", REQUIREMENTS.read_text("utf-8"), re.M)
+    except OSError:
+        return False
+    return bool(pinned) and all(_whole(name, version) for name, version in pinned)
+
+
+def _clear() -> None:
+    """Both packages off the app's environment, whatever half of them is there. By hand: pip
+    cannot remove what it has not finished writing, and calls a half package installed."""
+    for site in {sysconfig.get_path("purelib"), sysconfig.get_path("platlib")}:
+        for pattern in ("sherpa_onnx", "sherpa_onnx*.dist-info", "sherpa_onnx*.libs", "~herpa*"):
+            for path in Path(site).glob(pattern):
+                shutil.rmtree(path, ignore_errors=True)
+    importlib.invalidate_caches()
 
 
 def can_install() -> bool:
@@ -72,7 +112,7 @@ def _loads() -> bool:
     try:
         return (
             subprocess.run(
-                [sys.executable, "-c", "import sherpa_onnx"],
+                [sys.executable, "-c", "from sherpa_onnx import OfflineRecognizer"],
                 capture_output=True,
                 timeout=120,
                 check=False,
@@ -84,15 +124,25 @@ def _loads() -> bool:
 
 
 def install(stopping: Callable[[], None], wheels: Path | None = None) -> None:
-    """Nothing when it is there. ``wheels``: a folder with the two packages, for no internet."""
-    if present():
+    """Nothing when it is there and loads; a broken or older one is installed again. ``wheels``: a
+    folder with the two packages, for no internet."""
+    if present() and _loads():
         return
     if not can_install():
         raise ValidationError("this installation cannot add packages (no pip); docs/speaking.md")
     args = ["install", "--require-hashes", "--only-binary", ":all:", "--no-deps"]
     if wheels and any(wheels.glob("sherpa_onnx*.whl")):
         args += ["--no-index", "--find-links", str(wheels)]
-    code, out = _pip([*args, "-r", str(REQUIREMENTS)], stopping)
+    _clear()
+    try:
+        _install([*args, "-r", str(REQUIREMENTS)], stopping)
+    except BaseException:  # cancelled, the app ending or failed: nothing half stays
+        _clear()
+        raise
+
+
+def _install(args: list[str], stopping: Callable[[], None]) -> None:
+    code, out = _pip(args, stopping)
     importlib.invalidate_caches()
     if code != 0:
         if re.search(r"Retrying|ConnectionError|ProxyError|NewConnectionError|SSLError", out):
@@ -105,7 +155,4 @@ def install(stopping: Callable[[], None], wheels: Path | None = None) -> None:
         why = errors[-1][7:200] if errors else f"pip ended with {code}"
         raise ValidationError(f"the speech engine could not be installed: {why}")
     if not _loads():  # a package that does not start here is of no use
-        with contextlib.suppress(OSError, ValidationError):
-            _pip(["uninstall", "-y", "sherpa-onnx", "sherpa-onnx-core"], lambda: None)
-        importlib.invalidate_caches()
         raise ValidationError(NO_PACKAGE)

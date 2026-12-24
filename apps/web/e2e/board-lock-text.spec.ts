@@ -37,7 +37,7 @@ async function away(page: Page) {
   const c = (await canvas(page).boundingBox())!;
   await page.mouse.click(c.x + c.width - 60, c.y + c.height - 60);
 }
-/** Answer the unlock dialog (it opens by itself when a save was refused, else from the panel). */
+/** Answer the unlock dialog, opened from the panel if it is not open. */
 async function unlockHere(page: Page) {
   const dialog = page.getByRole("dialog", { name: "Unlock" });
   if (!(await dialog.isVisible())) await panel(page).getByRole("button", { name: "Unlock" }).click();
@@ -161,7 +161,8 @@ test("a second refused save leaves the unlock dialog alone while the password is
   await open(page, id);
   await type(page, "SECRET asked twice");
   await closeLock(request);
-  await away(page); // the save is refused: the dialog opens by itself
+  await away(page); // the save is refused: the locked screen takes the board's place, and the password is asked for from there
+  await panel(page).getByRole("button", { name: "Unlock" }).click();
   const field = page.getByRole("dialog", { name: "Unlock" }).getByLabel("Password");
   await expect(field).toBeFocused({ timeout: 15_000 });
   await page.keyboard.type(PASSWORD.slice(0, 6));
@@ -190,15 +191,17 @@ test("the lock closes before the save: the text comes back after unlocking", asy
   expect(await inStorage(page, "SECRET")).toBe(false);
 });
 
-test("the lock closes, another view is opened and unlocked there: the text is saved", async ({ page, request }) => {
-  const { id } = await make(request, "Other view");
+test("the lock closes, another view is opened and the lock is opened elsewhere: the text is saved", async ({ page, request }) => {
+  const { id, title } = await make(request, "Other view");
   await open(page, id);
   await type(page, "SECRET other view");
   await closeLock(request);
   await page.evaluate(() => (location.hash = "#/notes"));
-  await expect(page.getByRole("dialog", { name: "Unlock" })).toBeVisible({ timeout: 10_000 });
+  // the password box does not open by itself (B-172): it is said that the text waits
+  await expect(page.locator("[data-sonner-toast]", { hasText: title })).toContainText("only in this page", { timeout: 10_000 });
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toHaveCount(0);
   expect(await asksOnClose(page)).toBe(true);
-  await unlockHere(page);
+  await unlock(request);
   await expect.poll(() => texts(request, id), { timeout: 15_000 }).toContain("SECRET other view");
   await expect.poll(() => asksOnClose(page)).toBe(false);
 });
@@ -209,9 +212,8 @@ test("left from the locked panel: the text waits, says so, and is saved when the
   await type(page, "SECRET from the panel");
   await closeLock(request);
   await expect(panel(page)).toBeVisible({ timeout: 15_000 });
-  const dialog = page.getByRole("dialog", { name: "Unlock" }); // the refused save may have asked for the password
   await page.waitForTimeout(800);
-  if (await dialog.isVisible()) await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toHaveCount(0); // the refused save asks for nothing (B-172)
   await panel(page).getByRole("button", { name: "All boards" }).click();
   const note = page.locator("[data-sonner-toast]", { hasText: title });
   await expect(note).toContainText("only in this page", { timeout: 10_000 });

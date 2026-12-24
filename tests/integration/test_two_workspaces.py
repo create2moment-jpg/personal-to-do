@@ -227,6 +227,8 @@ SHARED_ON_PURPOSE = {
     "packages/ppos/domain/settings.py:_ZONES",  # the names of the world's time zones
     "packages/ppos/infrastructure/db.py:_open",  # open connections, each with its own file
     "packages/ppos/infrastructure/db.py:_open_lock",
+    # the databases whose folder is being swapped, each by its own file: every connection asks here
+    "packages/ppos/infrastructure/db.py:_swaps",
     # one password check at a time: it limits the memory of the whole computer, not of one workspace
     "packages/ppos/infrastructure/kdf.py:_one_at_a_time",
     "packages/ppos/infrastructure/pairing.py:_FILE_LOCK",  # one writer at a time, of any file

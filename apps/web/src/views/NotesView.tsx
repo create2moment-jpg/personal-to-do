@@ -33,8 +33,9 @@ import { withoutFormats } from "../lib/noteFormats";
 import { isHeld, onHold } from "../lib/noteHold";
 import { focusBeforeClick } from "../lib/clickCaret";
 import { afterComposition, moveDocPos, replaceFocusedText } from "../lib/takeover";
+import { LockedNotePanel } from "../components/notes/LockedNotePanel";
 import { adopt, claimOutboxes, describeSaveError, followServer, hookUnload, LEASE_MS, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../lib/noteSaver";
-import { afterSave, noteSaverFor, rescueNote } from "../lib/noteSaverFor";
+import { afterSave, noteSaverFor, rescueNote, sayIfWaitingForLock } from "../lib/noteSaverFor";
 import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from "../lib/smallWindow";
 import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
@@ -259,9 +260,11 @@ interface PaneProps {
 
 /** A locked note shows a lock panel until the password is entered. */
 function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
-  const qc = useQueryClient();
   const { data: note, isError } = useQuery({ queryKey: keys.note(noteId), queryFn: () => api.note(noteId), retry: false });
   useEffect(() => showNote(noteId), [noteId]);
+  // left while text typed into it waits for the lock: said on whatever screen comes next, until it is stored
+  const left = useQueryClient();
+  useEffect(() => () => void (inSmallWindow(noteId) || sayIfWaitingForLock(noteId, left)), [noteId, left]);
   useEffect(() => void (note && rememberNote(noteId)), [!!note, noteId]); // eslint-disable-line react-hooks/exhaustive-deps
   const small = useSmallWindow();
   const heldBack = useTextHeldBack(noteId, !!note?.locked);
@@ -295,29 +298,16 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
         <p>What you typed into this locked note is held by this page only. Do not reload before you have it.</p>
       </div>
     );
-  if (note.sealed)
-    return (
-      <div className="locked-panel" role="region" aria-label="Locked note">
-        <Lock size={28} />
-        <h2>{note.title}</h2>
-        <p className="faint">This note is locked. Its text is encrypted on this computer.</p>
-        {peekOutboxes(noteId).length > 0 && <p role="status">Text you typed earlier is waiting. Unlock the note to get it back.</p>}
-        <button
-          className="btn primary"
-          onClick={async () => {
-            if (await requestUnlock()) void qc.invalidateQueries({ queryKey: keys.note(noteId) });
-          }}
-        >
-          <LockOpen /> Unlock
-        </button>
-      </div>
-    );
+  if (note.sealed) return <LockedNotePanel noteId={noteId} title={note.title} />;
   return <NoteEditor noteId={noteId} {...pane} />;
 }
 
 /** Why something that needs the text saved cannot be done. Waiting does not help where a choice is needed. */
-const whyNotYet = (state: SaveState) =>
-  state === "conflict"
+const UNLOCK_TO_SAVE = "This note is locked: unlock to save";
+const whyNotYet = ({ state, refusedAsLocked }: { state: SaveState; refusedAsLocked: boolean }) =>
+  refusedAsLocked
+    ? UNLOCK_TO_SAVE
+    : state === "conflict"
     ? "This note changed somewhere else: first choose in the note which text to keep."
     : state === "deleted"
       ? "This note was deleted elsewhere: first restore it, or keep your text as a new note."
@@ -836,7 +826,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         if (owner ? owner.getAttribute("data-note-id") !== noteId : paneRef.current.beside) return;
         e.preventDefault();
         if (!version) return;
-        void saveVersion().then((ok) => (ok ? toast.success("Version saved") : toast.error("Couldn’t save a version — your text is kept and will be retried")));
+        void saveVersion().then((ok) => (ok ? toast.success("Version saved") : toast.error(saver.refusedAsLocked ? UNLOCK_TO_SAVE : "Couldn’t save a version — your text is kept and will be retried")));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1064,7 +1054,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             title="Make a mind map on a board from this note's headings and lists"
             onClick={async () => {
               await commitRef.current();
-              if (!(await saver.flush())) return void toast.error(whyNotYet(saver.state));
+              if (!(await saver.flush())) return void toast.error(whyNotYet(saver));
               setMindMap(true);
             }}
           >
@@ -1082,7 +1072,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             title={note.locked ? "Store this note unencrypted again" : "Encrypt this note and its pictures with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
-              if (!(await saver.flush())) return void toast.error(whyNotYet(saver.state));
+              if (!(await saver.flush())) return void toast.error(whyNotYet(saver));
               const plan = note.locked ? null : await lockTogether.before(noteId, editor ? bodyOf(editor) : note.body).catch((e: Error) => void toast.error("Not locked", { description: e.message }));
               if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
@@ -1203,7 +1193,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           </button>
         </div>
       )}
-      <motion.article className="doc with-handles" data-secret={note.locked ? "" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
+      <motion.article className="doc with-handles" data-lock-kind="note" data-lock-id={note.id} data-secret={note.locked ? "" : undefined} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }}>
         <textarea
           ref={titleInput}
           className="doc-title"

@@ -30,13 +30,13 @@ microservices); background work will run in an in-process worker first
 
 ## 2. Code vs. private data
 
-| Lives in Git (this repo) | Lives in `LOCAL_DATA_DIR` (default `~/PersonalProductivityData`) |
+| Lives in Git (this repo) | Lives in `PPOS_LOCAL_DATA_DIR` (default `~/PersonalProductivityData`) |
 |---|---|
 | source, tests, migrations, prompt templates, schemas, safe fixtures, docs, deploy config | `db/ppos.sqlite3`, `notes/`, `documents/` (originals), `indexes/`, `cache/`, `ai/` (histories, model state), `backups/`, `exports/`, `config/` (private settings) |
 
 Enforced, not just documented:
 
-- The app refuses to start if `LOCAL_DATA_DIR` is inside the repository or vice
+- The app refuses to start if `PPOS_LOCAL_DATA_DIR` is inside the repository or vice
   versa (`infrastructure/config.py::enforce_data_boundary`).
 - Data directories are created `0700`; backups and exports `0600`.
 - `scripts/check_repo_safety.py` runs as a pre-commit hook and in CI; it
@@ -57,7 +57,7 @@ initialised automatically.
 | Version history | `note_versions` (one immutable row per editing window) | Append-only; restore creates a new version. |
 | Audit trail | `audit_log` with `actor ∈ {user, system, ai}` | Append-only (DB trigger blocks UPDATE). |
 | Full-text index | FTS5 `search_index`, maintained by triggers | Derived; rebuildable; points to `(entity_type, entity_id)`. Written only through the view `search_index_entries`, which keeps the row numbers in `search_index_rows`. |
-| Original documents | `LOCAL_DATA_DIR/documents` (Phase 4) | Content-hashed, never modified. |
+| Original documents | `PPOS_LOCAL_DATA_DIR/documents` (Phase 4) | Content-hashed, never modified. |
 | Vector index | Phase 6, behind a `VectorStore` port (sqlite-vec or pgvector) | Derived; every embedding references chunk → document → hash. |
 | Extracted facts | Phase 4/7 table with provenance columns | Every fact: doc id, page/section/chunk, extractor + model + prompt version, timestamp, confidence. |
 | Analytics | Phase 8 materialised views / tables | Derived from canonical + audit. |

@@ -28,10 +28,10 @@ repository is inside it).
 ## Backup
 
 ```bash
-ppos backup                          # -> LOCAL_DATA_DIR/backups/ppos-<ts>-manual.tar.gz
+ppos backup                          # -> PPOS_LOCAL_DATA_DIR/backups/ppos-<ts>-manual.tar.gz
 ppos backup --dest /mnt/usb/ppos     # somewhere else (recommended: off-machine too)
 # or set PPOS_BACKUP_DIR=/mnt/usb/ppos once: the app's own backups (Settings → Backup & restore)
-# and `ppos backup` then default to that folder instead of LOCAL_DATA_DIR/backups
+# and `ppos backup` then default to that folder instead of PPOS_LOCAL_DATA_DIR/backups
 ppos backup --encrypt                # passphrase-encrypted: ...tar.gz.enc
 ```
 
@@ -249,10 +249,20 @@ backups themselves are not removed there.
 
 ```bash
 ppos restore path/to/backup.tar.gz            # into an empty data dir
-ppos restore path/to/backup.tar.gz --force    # replace existing data
+ppos restore path/to/backup.tar.gz --force    # the same, without asking
+ppos restore --undo                           # swap back to the data from before
 ```
 
-Restore verifies every checksum in a staging directory first. With `--force`,
+Close the app first: `ppos restore` refuses while Personal OS runs with that data folder. It prints the data folder and the backup
+with the number of notes, boards and tasks in each (locked ones counted, never titles) and when each last changed. When there is
+data to replace it asks you to type `yes`; `--force` prints the same and does not ask. At the end it prints the undo command.
+
+`ppos restore --undo` swaps the data folder with the newest set-aside folder, by renaming the two: nothing is copied or deleted, and
+running it again swaps back. Older set-aside folders are in Settings → Backup & Data. A folder you named yourself is renamed only
+when no other is there and you type `yes`, never with `--force`. A restore made in the app normally leaves no set-aside folder;
+go back with its safety backup in Settings.
+
+Restore verifies every checksum in a staging directory first. When it replaces data,
 the current data dir is **moved aside** to
 `<data_dir>.pre-restore-<timestamp>` (a full plaintext copy; `ppos uninstall`
 lists it and you delete it yourself); existing backups are carried over. The

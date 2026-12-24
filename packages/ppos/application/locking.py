@@ -11,10 +11,16 @@ How much work it takes to turn a password into a key is stored with the lock (B-
 with a weaker setting is made stronger at the next successful unlock, when the password is known:
 the same data key is wrapped again and one database row is replaced in one transaction. Content
 is not touched, and a crash at any moment leaves the old row or the new one, both complete.
+
+Everything that is encrypted is encrypted here, and only with a key that belongs to the lock stored
+in the data as it is now: the data can be restored from outside while the key is held, and what is
+sealed with the key of another lock cannot be read by anyone.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import threading
 import time
@@ -22,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from ppos.application.ports import LockCrypto, UnitOfWorkFactory
+from ppos.application.ports import LockCrypto, LockReader, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.locks import IDLE_CHOICES, LockKeys, check_password
 from ppos.shared.clock import Clock
 from ppos.shared.errors import (
@@ -62,6 +68,8 @@ class LockService:
         # guesses cannot get past the wait, and an upgrade cannot undo a password change.
         self._keys_lock = threading.Lock()
         self._key: bytes | None = None
+        # which key each stored row of the lock wraps, as far as seen here: row -> hash of the key
+        self._known: dict[bytes, bytes] = {}
         self._last_used = 0.0
         self._fails = 0
         self._wait_until = 0.0
@@ -72,9 +80,9 @@ class LockService:
 
     def reload(self) -> None:
         """Lock again and re-read the configuration (after the data was replaced by a restore)."""
+        self.lock()  # first: reading may fail
         keys = self._keys()
         with self._state:
-            self._key = None
             self._configured = keys is not None
             self._idle = float((keys.idle_minutes if keys else 10) * 60)
 
@@ -135,11 +143,53 @@ class LockService:
             return self._key if self._alive() else None
 
     @property
-    def crypto(self) -> LockCrypto:
+    def crypto(self) -> LockReader:
+        """What reads with a key. To encrypt, use ``seal`` and ``seal_bytes``."""
         return self._crypto
 
-    def seal(self, label: str, text: str) -> str:
-        return self._crypto.seal(self.key(), label, text)
+    def seal(
+        self, label: str, text: str, uow: UnitOfWork | None = None, key: bytes | None = None
+    ) -> str:
+        return self._crypto.seal(self._checked(uow, key), label, text)
+
+    def seal_bytes(
+        self, label: str, data: bytes, uow: UnitOfWork | None = None, key: bytes | None = None
+    ) -> bytes:
+        return self._crypto.seal_bytes(self._checked(uow, key), label, data)
+
+    def fits(self, uow: UnitOfWork, key: bytes) -> bool:
+        """Is this the key of the lock that is stored in the data this unit reads?"""
+        stored = uow.lock_keys.get()
+        return stored is not None and self._known.get(_row(stored)) == _digest(key)
+
+    def _checked(self, uow: UnitOfWork | None, key: bytes | None) -> bytes:
+        """The key to encrypt with (``key``: one the caller holds already, for work that does not
+        count as activity), proven to be the stored lock's. A unit that writes holds the database
+        from its start, so it is compared once in it. On another lock the key is dropped."""
+        if key is None:
+            key = self.key()
+        if uow is not None and uow.lock_keys.checked == key:
+            return key
+        if uow is None:
+            with self._uow.read() as own:
+                stored = own.lock_keys.get()
+        else:
+            stored = uow.lock_keys.get()
+        if stored is None or self._known.get(_row(stored)) != _digest(key):
+            with self._state:
+                if self._key == key:
+                    self._key = None
+                self._configured = stored is not None
+            if stored is None:
+                raise LockedError("set a lock password first (Settings → Lock)")
+            raise LockedError("the lock of this data was changed — enter its password")
+        if uow is not None and not uow.read_only:
+            uow.lock_keys.checked = key
+        return key
+
+    def _learn(self, keys: LockKeys, key: bytes) -> None:
+        """``keys``, a row of the lock, wraps ``key``."""
+        self._known[_row(keys)] = _digest(key)
 
     def open(self, label: str, token: str) -> str:
         return self._crypto.open(self.key(), label, token)
@@ -170,6 +220,7 @@ class LockService:
             with self._uow() as uow:
                 if uow.lock_keys.get() is not None:  # set in another process meanwhile
                     raise ConflictError("a lock password is already set — change it instead")
+                self._learn(keys, data_key)  # before it can be read by another request
                 uow.lock_keys.put(keys)
                 uow.audit.record("lock", "lock", "setup")
                 uow.commit()
@@ -195,6 +246,9 @@ class LockService:
             current = uow.lock_keys.get()
             if current is None or _secrets(current) != _secrets(seen):
                 raise ConflictError("the lock password was changed elsewhere — try again")
+            # before the commit: whoever reads the new row right after it may seal under it
+            if (digest := self._known.get(_row(seen))) is not None:
+                self._known[_row(new)] = digest
             uow.lock_keys.put(replace(new, idle_minutes=current.idle_minutes))
             stored = uow.lock_keys.get()
             if stored is None or _secrets(stored) != _secrets(new):
@@ -267,6 +321,7 @@ class LockService:
             if keys is None:
                 raise ValidationError("no lock password is set yet")
             key = self._unwrap(keys, password, recovery_key)
+            self._learn(keys, key)
             secret = _norm(recovery_key) if recovery_key else password or ""
             self._strengthen(keys, key, secret, bool(recovery_key))
         with self._state:
@@ -287,6 +342,7 @@ class LockService:
             if keys is None:
                 raise ValidationError("no lock password is set yet")
             key = self._unwrap(keys, current, recovery_key)
+            self._learn(keys, key)
             salt, kdf, wrapped = self._wrapped(new_password, key)
             new = replace(keys, salt=salt, kdf=kdf, wrapped=wrapped, changed_at=self._clock.now())
             self._replace(keys, new, "change_password")
@@ -308,6 +364,15 @@ class LockService:
 
 def _norm(recovery_key: str) -> str:
     return "".join(ch for ch in recovery_key.upper() if ch.isalnum())
+
+
+def _digest(key: bytes) -> bytes:
+    return hashlib.sha256(key).digest()
+
+
+def _row(k: LockKeys) -> bytes:
+    """Names what a stored row wraps the key with."""
+    return _digest(json.dumps(_secrets(k), sort_keys=True, default=bytes.hex).encode())
 
 
 def _secrets(k: LockKeys) -> tuple[Any, ...]:

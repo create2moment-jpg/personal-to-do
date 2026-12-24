@@ -21,6 +21,8 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
+from ppos.infrastructure.process_guard import protect_memory
+
 RATE = 16_000
 # A recording is cut at its pauses: the model hears one language at a time and drops what was said
 # in another one (tried: a German and an English sentence in one piece). Words also show sooner.
@@ -240,6 +242,7 @@ class Recogniser:
 
 
 def main(argv: list[str]) -> int:
+    protect_memory()  # what was said is in here: a crash writes no core dump
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)  # whatever a library prints must not get between the frames
     jobs: queue.Queue[bytes] = queue.Queue()  # a recording: its words (JSON), then its sound

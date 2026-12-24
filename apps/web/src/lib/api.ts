@@ -321,8 +321,9 @@ export const api = {
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId } satisfies LinkMentionIn),
   noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title } satisfies FromTemplateIn),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
-  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string; keep_stored?: boolean }, keepalive = false) =>
-    request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive),
+  /** `ask`: open the password box when the note turns out to be locked. A save nobody pressed must not (B-172). */
+  updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string; keep_stored?: boolean }, keepalive = false, ask = true) =>
+    request<Note>("PATCH", `/api/notes/${id}`, changes, keepalive, ask),
   /** Moves the note to the trash (kept until you empty it). `ifEmpty`: only while it is still empty and untitled. */
   deleteNote: (id: string, ifEmpty = false) => request<void>("DELETE", `/api/notes/${id}${ifEmpty ? "?if_empty=true" : ""}`),
   deletedNotes: (o: { limit?: number; ids?: string[] } = {}) =>
@@ -556,7 +557,8 @@ export const api = {
     }
     return out;
   },
-  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}, keep?: Keep) => {
+  /** `ask`: as for `updateNote`. The board's own saving never asks. */
+  boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}, keep?: Keep, ask = true) => {
     if (isRestored()) throw new Error(RESTORED_MESSAGE); // what this page shows is older than what was restored
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases, keep }) });
     if (res.status === 409) {
@@ -565,7 +567,7 @@ export const api = {
     }
     if (!res.ok) {
       const err = await apiError(res);
-      if (res.status === 423) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
+      if (res.status === 423 && ask) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
       throw err;
     }
     window.dispatchEvent(new Event(WROTE_EVENT));

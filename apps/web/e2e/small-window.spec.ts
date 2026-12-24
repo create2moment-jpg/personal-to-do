@@ -331,8 +331,10 @@ test("hidden app tab: a locked note and the Scratchpad are saved without its tim
   asked.length = 0;
   await page.close({ runBeforeUnload: true });
   await expect.poll(() => asked).toContain("beforeunload");
-  // the app asked for the password when the save was refused: given there, the text is saved
+  // the password box did not open by itself (B-172): the message offers it, and the text is saved once it is given
   const ask = page.getByRole("dialog", { name: "Unlock" });
+  await expect(ask).toHaveCount(0);
+  await page.locator("[data-sonner-toast]", { hasText: "is not saved yet" }).getByRole("button", { name: "Unlock" }).click();
   await ask.locator("input").first().fill(PASSWORD);
   await ask.getByRole("button", { name: "Unlock" }).click();
   await expect.poll(() => stored(request, id), { timeout: 10_000 }).toBe("Zqhid one two three");

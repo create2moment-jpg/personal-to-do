@@ -267,3 +267,166 @@ for (const [op, how] of [["Move", "lock closes"], ["Copy", "lock closes, found b
     await expect(editor).toHaveText("Start");
   });
 }
+
+for (const where of ["text", "title"] as const) {
+  test(`B-172 a note locked elsewhere while its ${where} is typed into: no password box takes the keyboard`, async ({ page, request }) => {
+    await lockOpen(request);
+    const id = await makeNote(request, `Taken ${uid()}`, "Start");
+    const editor = await openNote(page, id);
+    // (each word starts with its own letters: titles of earlier runs stay listed, and the last letters can come after the panel)
+    const [before, after] = [`${uid()}KEPTBEFORE`, `${uid()}TYPEDAFTER`];
+    const start = after.slice(0, 8);
+    const field = where === "text" ? editor : page.getByRole("textbox", { name: "Title", exact: true });
+    if (where === "title") {
+      await field.click();
+      await page.keyboard.press("End");
+    }
+    await page.keyboard.type(` ${before}`);
+    await page.waitForTimeout(900); // saved while it was open
+    // elsewhere: the note is locked, and the lock closed
+    expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+    expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    await page.keyboard.type(` ${after}`, { delay: 40 });
+    const panel = page.getByRole("region", { name: "Locked note" });
+    await expect(panel).toBeVisible({ timeout: 10_000 });
+    // the person goes on: these letters have nowhere to go, and must not run shortcuts either
+    await page.keyboard.type(" c g t n q /", { delay: 60 });
+    await page.waitForTimeout(1500);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(page.url()).toContain(`/notes/${id}`);
+    await expect(panel.getByRole("button", { name: "Unlock" })).toBeVisible();
+    await expect(panel).toContainText("waiting");
+    const readable = await page.evaluate(() => document.body.innerText + [...document.querySelectorAll("input, textarea")].map((e) => (e as HTMLInputElement).value).join() + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+    for (const word of where === "text" ? [before.slice(0, 8), start] : [start]) expect(readable).not.toContain(word);
+    // closing the page would lose it, so the browser asks
+    expect(await page.evaluate(() => !window.dispatchEvent(new Event("beforeunload", { cancelable: true })))).toBe(true);
+    await panel.getByRole("button", { name: "Unlock" }).click();
+    const ask = page.getByRole("dialog", { name: "Unlock" });
+    await ask.getByLabel("Password").fill(PASSWORD);
+    await ask.getByRole("button", { name: "Unlock", exact: true }).click();
+    const read = async () => {
+      const n = (await (await request.get(`/api/notes/${id}`)).json()) as { body: string; title: string };
+      return where === "text" ? n.body : n.title;
+    };
+    await expect.poll(read, { timeout: 20_000 }).toContain(start);
+    expect(await read()).toContain(before);
+  });
+}
+
+/** A note typed into, then locked elsewhere and the lock closed: the panel has taken the text's place. */
+async function takenAway(page: Page, request: APIRequestContext) {
+  await lockOpen(request);
+  const id = await makeNote(request, `Waits ${uid()}`, "Start");
+  await openNote(page, id);
+  await page.waitForTimeout(900);
+  expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+  expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+  const word = `${uid()}WAITING`;
+  await page.keyboard.type(` ${word}`);
+  const panel = page.getByRole("region", { name: "Locked note" });
+  await expect(panel).toContainText("waiting", { timeout: 10_000 });
+  return { id, word, panel };
+}
+/** A note that was locked all along, typed into as the lock closes. */
+async function closedOn(page: Page, request: APIRequestContext) {
+  await lockOpen(request);
+  const id = await makeNote(request, `Closed ${uid()}`, "Start", true);
+  await openNote(page, id);
+  await page.waitForTimeout(900);
+  expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+  const word = `${uid()}WAITING`;
+  await page.keyboard.type(` ${word}`);
+  const panel = page.getByRole("region", { name: "Locked note" });
+  await expect(panel).toContainText("waiting", { timeout: 20_000 });
+  return { id, word, panel };
+}
+
+const openAgain = async (request: APIRequestContext) => expect((await request.post("/api/lock/unlock", { data: { password: PASSWORD } })).ok()).toBe(true);
+const waits = (page: Page) => page.locator("[data-sonner-toast]", { hasText: "is not saved yet" });
+
+test("B-172 leaving the note while its text waits says so on the other pages, until it is saved", async ({ page, request }) => {
+  const { id, word } = await takenAway(page, request);
+  await expect(waits(page)).toHaveCount(0); // the panel says it
+  await page.evaluate(() => (location.hash = "#/reviews"));
+  await expect(waits(page)).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await openAgain(request);
+  await expect.poll(() => stored(request, id), { timeout: 15_000 }).toContain(word);
+  await expect(waits(page)).toHaveCount(0);
+});
+
+for (const origin of ["locked while open", "locked from the start"] as const) {
+  test(`B-172 an unlock elsewhere (${origin}): the text is stored at the first notice, and until then the note says it waits`, async ({ page, request }) => {
+    const { id, word, panel } = await (origin === "locked while open" ? takenAway(page, request) : closedOn(page, request));
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let sentAt = 0;
+    await page.route(`**/api/notes/${id}`, async (r) => {
+      if (r.request().method() !== "PATCH") return r.continue();
+      sentAt ||= Date.now();
+      await held;
+      await r.continue();
+    });
+    const from = Date.now();
+    await openAgain(request);
+    await expect.poll(() => sentAt, { timeout: 6000 }).toBeGreaterThan(0); // the lock is looked at every 3 s
+    expect(sentAt - from).toBeLessThan(5000);
+    const shows = () => page.locator("main").innerText();
+    for (let i = 0; i < 6; i++) {
+      const now = await shows();
+      expect(now.includes(word) || /waiting|Saving/.test(now)).toBe(true);
+      await page.waitForTimeout(700);
+    }
+    release();
+    await expect.poll(() => stored(request, id), { timeout: 10_000 }).toContain(word);
+    await expect(page.getByRole("textbox", { name: "Note text" })).toContainText(word);
+    await expect(panel).toHaveCount(0);
+  });
+}
+
+for (const how of ["Ctrl+S", "Lock"] as const) {
+  test(`B-172 ${how} on a note that turns out to be locked says to unlock`, async ({ page, request }) => {
+    await lockOpen(request);
+    const id = await makeNote(request, `Words ${uid()}`, "Start");
+    await openNote(page, id);
+    await page.route("**/api/lock", (r) => (r.request().method() === "GET" ? r.abort() : r.continue())); // the page does not hear of it by looking
+    expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+    expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    await page.keyboard.type(" x");
+    if (how === "Lock") await page.getByRole("button", { name: "Lock", exact: true }).click();
+    else await page.keyboard.press("Control+s");
+    await expect(page.locator("[data-sonner-toast]", { hasText: "This note is locked: unlock to save" })).toBeVisible();
+    await expect(page.getByText(/will be retried|try again in a moment/)).toHaveCount(0);
+  });
+}
+
+test("B-172 a board locked elsewhere while a sticky is typed into: no password box takes the keyboard", async ({ page, request }) => {
+  await lockOpen(request);
+  const b = (await (await request.post("/api/boards", { data: { title: `Taken board ${uid()}` } })).json()) as { id: string };
+  const item = `o${uid()}`;
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [{ id: item, kind: "sticky", x: 100, y: 100, w: 180, h: 140, z: 1, text: "first" }] } });
+  await page.goto(`/#/boards/${b.id}`);
+  await expect(indicator(page)).toBeVisible();
+  await page.locator(".b-item.b-sticky").dblclick();
+  await expect(page.getByLabel("Edit text")).toBeFocused();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type(" kept");
+  await page.waitForTimeout(900);
+  expect((await request.post(`/api/boards/${b.id}/lock`)).ok()).toBe(true);
+  expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+  const word = `${uid()}AFTER`;
+  await page.keyboard.type(` ${word}`, { delay: 40 });
+  const panel = page.getByRole("region", { name: "Locked board" });
+  await expect(panel).toBeVisible({ timeout: 12_000 });
+  await page.keyboard.type(" c g t n q /", { delay: 60 });
+  await page.waitForTimeout(1500);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(page.url()).toContain(`/boards/${b.id}`);
+  const readable = await page.evaluate(() => document.body.innerText + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(readable).not.toContain(word.slice(0, 8));
+  await panel.getByRole("button", { name: "Unlock" }).click();
+  const ask = page.getByRole("dialog", { name: "Unlock" });
+  await ask.getByLabel("Password").fill(PASSWORD);
+  await ask.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect.poll(async () => JSON.stringify(await (await request.get(`/api/boards/${b.id}`)).json()), { timeout: 20_000 }).toContain(word.slice(0, 8));
+});

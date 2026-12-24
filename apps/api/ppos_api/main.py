@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from contextlib import closing
 
+import anyio
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
@@ -23,7 +24,7 @@ from ppos import __version__
 from ppos.ai.provider import AIOutputError, AIUnavailableError
 from ppos.infrastructure.backup import restore_notice
 from ppos.infrastructure.config import REPO_ROOT, Settings
-from ppos.infrastructure.db import connect
+from ppos.infrastructure.db import connect, using
 from ppos.infrastructure.document_store import sweep_parts
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.ocr import sweep_leftovers
@@ -48,6 +49,7 @@ from ppos_api.maintenance import (
     RESTORED_HEADER,
     RESTORED_MESSAGE,
     RESTORING_MESSAGE,
+    STOP_MESSAGE,
     Maintenance,
 )
 from ppos_api.routes import (
@@ -190,12 +192,46 @@ def _restored(maintenance: Maintenance) -> JSONResponse:
     )
 
 
-def _restoring() -> JSONResponse:
+def _restoring(message: str = RESTORING_MESSAGE) -> JSONResponse:
     return JSONResponse(
-        {"detail": RESTORING_MESSAGE, "error": "Restoring"},
+        {"detail": message, "error": "Restart" if message == STOP_MESSAGE else "Restoring"},
         status_code=503,
         headers={"Retry-After": "1"},
     )
+
+
+LOCK_NOW = "/api/lock/lock"  # always goes through: it only drops the key, and reads no data
+READ_WAITS = 5.0  # seconds, while the app forgets the old data or another process swaps it
+RESTORE_WAITS = 30.0  # for the restore in the app
+SWAP_WAITS = 60.0  # the write that found out: running writes and the swap, then the forgetting
+
+
+async def _admit(maintenance: Maintenance, write: bool) -> str | None:
+    """Count the request in (None), or say why not. A restore from outside is noticed here, and
+    forgotten about before anything else is done. Waiting takes no worker thread: however many
+    wait, what they wait for can go on."""
+    started = maintenance.catch_up()
+    begun = time.monotonic()
+    while True:
+        if maintenance.busy:
+            # a write waits only if it is the one that found out; another is told to try again
+            refused: str | None = maintenance.refusal() or RESTORING_MESSAGE
+            if write and not (started and maintenance.forgetting):
+                return refused
+        else:
+            refused = maintenance.refusal()
+            if refused is None:
+                begin = maintenance.begin_write if write else maintenance.try_begin_read
+                if begin():
+                    return None
+                continue
+            if refused == STOP_MESSAGE or write:
+                return refused
+            maintenance.catch_up()
+        limit = RESTORE_WAITS if maintenance.restoring else READ_WAITS
+        if time.monotonic() - begun > (SWAP_WAITS if write else limit):
+            return refused
+        await anyio.sleep(0.02 if maintenance.busy else 0.1)
 
 
 def _overtaken(request: Request, maintenance: Maintenance) -> JSONResponse:
@@ -226,7 +262,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     sweep_parts(settings.local_data_dir)  # of an upload the app was killed in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     unused_look.start(workspace.container.free_space, workspace.maintenance, workspace.auto_backup)
-    workspace.container.speech.should_stop = lambda: workspace.maintenance.restoring
+    workspace.container.speech.should_stop = lambda: workspace.maintenance.busy
     workspace.container.speech.write_later = workspace.maintenance.write_later
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
@@ -245,6 +281,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         """A page left open from before an update names its version: its writes are refused (503,
         so it keeps the text and tries again after it was reloaded)."""
         seen = request.headers.get("x-ppos-build")
+        if request.url.path == LOCK_NOW:
+            return await call_next(request)
         if seen and seen != build and request.method not in ("GET", "HEAD", "OPTIONS"):
             return JSONResponse(
                 {"detail": "Reload this page to go on.", "error": "Updated"},
@@ -258,15 +296,20 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.url.path
-        if not path.startswith("/api/"):
+        if not path.startswith("/api/") or (path == LOCK_NOW and request.method == "POST"):
             return await call_next(request)
         maintenance = current_workspace(request).maintenance
         if path == "/api/health":  # answers during a restore too, which can still be undone
+            maintenance.catch_up()
             state = maintenance.state
             response = await call_next(request)
             return response if maintenance.restoring else _named(response, state)
-        if request.method in ("GET", "HEAD", "OPTIONS"):
-            await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
+        write = request.method not in ("GET", "HEAD", "OPTIONS")
+        if write and (path.startswith("/api/backup/restore") or path.endswith("/put-back")):
+            return await call_next(request)  # the restore takes the exclusive hold itself
+        if refused := await _admit(maintenance, write):
+            return _restoring(refused)
+        if not write:
             state = maintenance.state
             try:
                 return _named(await call_next(request), state)
@@ -276,10 +319,6 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 raise
             finally:
                 maintenance.end_read()
-        if path.startswith("/api/backup/restore") or path.endswith("/put-back"):
-            return await call_next(request)  # the restore takes the exclusive hold itself
-        if not maintenance.begin_write():
-            return _restoring()
         wrote = True
         state = maintenance.state
         try:
@@ -394,7 +433,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     @app.get("/api/health", response_model=HealthOut, tags=["system"])
     def health(ws: WorkspaceDep) -> HealthOut:
         settings, maintenance = ws.settings, ws.maintenance
-        if maintenance.restoring:  # the data folder is being swapped: do not open it
+        # the data folder is being swapped: do not open it
+        if maintenance.restoring or maintenance.swapping():
             return HealthOut(
                 status="restoring",
                 version=__version__,
@@ -409,7 +449,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             )
         ws.copier.tick()  # an open page asks every few seconds: a due second copy starts here
         try:
-            with closing(connect(settings.db_path)) as conn:
+            with using(settings.db_path), closing(connect(settings.db_path)) as conn:
                 version = current_version(conn)
         except sqlite3.OperationalError as exc:
             if ws.disk.failed(exc) is None:
