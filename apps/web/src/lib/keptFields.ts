@@ -13,7 +13,8 @@ import { api, type SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
-import { afterComposition, replaceFocusedText } from "./takeover";
+import { afterComposition, quiet, replaceFocusedText } from "./takeover";
+import { OWN_TEXT } from "./ownLines";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
@@ -24,6 +25,8 @@ interface Kind {
   read: (id: string) => Promise<string>;
   /** `base`: the text it was typed over. The server refuses it (409) when it holds another one by now. */
   write: (id: string, value: string, base: string, keepalive: boolean, keys: SaveKeys) => Promise<unknown>;
+  /** A box of lines: two windows are merged line by line (fieldMerge.ts). */
+  lines?: boolean;
   /** One line of text: a changed server text is asked about instead of putting both into the field. */
   oneLine?: boolean;
   /** How the server stores it, for comparing. */
@@ -234,6 +237,7 @@ export const KINDS = {
   },
   "prepare.lines": {
     label: "Your lines for the meeting",
+    lines: true,
     read: async (key) => (await api.prepareLines(key)).text,
     write: async (key, v, base, keepalive, keep) => {
       try {
@@ -353,7 +357,12 @@ export class Kept {
           return keepalive ? put() : inTurn(`${kind}|${id}`, put); // a page that is closing cannot wait for its turn
         },
         fetchServer: () => k.read(id),
-        onValue: (v) => this.listeners.forEach((l) => l(v)),
+        onValue: (v, old) => {
+          if (old !== undefined) replaceFocusedText(document.activeElement, old, v);
+          this.listeners.forEach((l) => l(v));
+        },
+        quiet,
+        lines: k.lines,
         keepBoth: !k.oneLine,
         ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
@@ -365,6 +374,10 @@ export class Kept {
           if (e.kind === "error" && e.status === 423 && kind === "prepare.lines") {
             this.keepSecret(true); // locked meanwhile: no copy of it stays in this browser
             toast.error("This note is locked now", { id: toastId, duration: 12_000, closeButton: true, description: "What you typed stays on this page. It is not saved." });
+            return;
+          }
+          if (e.kind === "error" && e.status === 422 && kind === "prepare.lines" && this.saver.value.length > OWN_TEXT) {
+            toast.error("Too long to save", { id: toastId, duration: 12_000, closeButton: true, description: `${e.kept ? "What you typed stays on this page and in this browser." : "What you typed stays on this page."} Shorten it and it is saved.` });
             return;
           }
           if (e.kind === "error") {

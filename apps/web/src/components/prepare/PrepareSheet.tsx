@@ -12,7 +12,7 @@ import { errorText } from "../../lib/errors";
 import { errorStatus } from "../../lib/fieldSaver";
 import { changeKept, takeUnsaved } from "../../lib/keptFields";
 import { onLockSignal } from "../../lib/lockSignal";
-import { boxLines, typedCount, withBack, without } from "../../lib/ownLines";
+import { boxLines, tooMuch, typedCount, withBack, without } from "../../lib/ownLines";
 import { openProject } from "../../lib/projects";
 import { closePrepare, openPrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
 import { tryUndo } from "../../lib/tryUndo";
@@ -119,6 +119,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const lines = boxLines(own.value);
   const saved = boxLines(server);
   const count = chosen.length + typedCount(own.value);
+  const over = noBox ? undefined : tooMuch(own.value);
   const change = (next: (now: string) => string) => changeKept("prepare.lines", boxKey, server, next);
   const again = () => void qc.invalidateQueries({ queryKey: ["prepare"] });
   // deleted by the owner: the only other way a line leaves
@@ -311,7 +312,6 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
               }}
               className="input prep-own"
               rows={3}
-              maxLength={20000}
               aria-label="Your own lines"
               placeholder="One line each. Kept here until they are in the note."
               value={own.value}
@@ -322,7 +322,13 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
                 // (the window losing the focus is not leaving the field)
                 if (document.activeElement !== e.currentTarget) setTypingIn(null);
               }}
+              aria-describedby={over ? "prep-over" : undefined}
             />
+            {over && (
+              <p id="prep-over" className="prep-over" role="status">
+                {over}
+              </p>
+            )}
           </section>
         )}
       </div>
@@ -354,7 +360,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </button>
           </>
         ) : (
-          <button className="btn primary" disabled={busy || !count || noBox} onClick={() => void put()}>
+          <button className="btn primary" disabled={busy || !count || noBox || !!over} onClick={() => void put()}>
             <NotebookPen /> Put into the note
           </button>
         )}

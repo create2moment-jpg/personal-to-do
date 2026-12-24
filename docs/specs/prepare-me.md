@@ -99,6 +99,11 @@ Somebody added while a line is being typed: the box changes only when it is left
 was begun for. A meeting whose locked note is in the trash is still locked. A copy in the browser that the server refuses
 because of the lock is dropped.
 
+Two windows on one box are merged line by line against the text both knew: added lines of both stay, a line removed in
+one and untouched in the other goes, one reworded in both keeps both; no marker, none twice, the cursor stays. The box
+takes what is typed; past 20,000 characters it is not saved, past 50 lines (or a line of 500 characters) it cannot go
+into the note, and the sheet says which.
+
 The only ways a line leaves where it is kept: it is in the note and the server has confirmed it; or the owner deletes it
 (in the box, with Remove, on lines that stand apart with Delete, or by deleting the person, which Undo brings back). Undo of "Put into the note" adds the lines
 back to the box. A line is put in as text: it opens no code block, comment or heading. The "Conflict copy" line a field

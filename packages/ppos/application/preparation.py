@@ -35,6 +35,7 @@ from ppos.shared.errors import ConflictError, LockedError, NotFoundError, Valida
 WITHOUT_A_LAST_TIME = timedelta(days=14)  # "since then" when nobody has met before
 MOST = 30  # lines of one sort
 OWN_MOST, OWN_LONG = 50, 500
+OWN_TEXT = 20_000  # what a box keeps
 TEAM = 2  # people besides the owner: three or more in the room
 # the line a field puts above a second text (lib/fieldSaver.ts): the app's, not the owner's
 _COPY = re.compile(r"^\s*(?:[-*+]\s+)?--- Conflict copy:.*---\s*$")
@@ -465,7 +466,7 @@ class PreparationService:
     def keep_lines(self, key: str, text: str, base: str | None = None) -> None:
         """``base``: the text these lines were typed over (another window changed it: refused)."""
         column, ident, _people = _draft_at(key)
-        if len(text) > OWN_MOST * OWN_LONG:
+        if len(text) > OWN_TEXT:
             raise ValidationError("that is more than fits on the sheet")
         with self._uow() as uow:
             found = uow.meetings.get(ident) if column == "meeting_id" else uow.people.get(ident)

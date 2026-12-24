@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import { FieldSaver, type FieldStore } from "./fieldSaver";
 import type { SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
+import { quiet, replaceFocusedText } from "./takeover";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 function browserStore(): FieldStore | null {
@@ -90,7 +91,11 @@ export function useFieldSaver(opts: Options) {
         ask: (theirs, mine, choose) => askWhich(optsRef.current.label, toastId, theirs, mine, choose),
         fetchServer: () => optsRef.current.fetchServer(),
         onSaved: (v) => optsRef.current.onSaved?.(v),
-        onValue: (v) => live.current.show(v),
+        onValue: (v, old) => {
+          if (old !== undefined) replaceFocusedText(document.activeElement, old, v);
+          live.current.show(v);
+        },
+        quiet,
         notify: (e) => {
           const label = optsRef.current.label;
           const reopen = optsRef.current.reopen;

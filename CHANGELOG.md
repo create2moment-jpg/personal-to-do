@@ -14,6 +14,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The card shows the name. The person's page has **With …**: what they have, since when, the last change, late first, and
   what was finished in the last four weeks. Backlog and board have a filter **With somebody**. Search (`person:`), export
   and import know it.
+- Fixed: a long text field open in two windows could double on every save while both were typed in (task description and
+  notes, the day and week review, sprint notes, talking points, review texts). A text already held is not added again.
 - **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
   happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
   left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with

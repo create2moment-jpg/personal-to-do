@@ -50,6 +50,9 @@ export function afterComposition(then: () => void): boolean {
   return true;
 }
 
+/** Resolves once no composition is open. */
+export const quiet = (): Promise<void> => new Promise((done) => void (afterComposition(done) || done()));
+
 /** Where a position in `old` is in `next`: before the changed stretch it stays, after it it moves along. */
 function mapped(pos: number, start: number, oldEnd: number, newEnd: number): number {
   if (pos <= start) return pos;

@@ -18,9 +18,6 @@ from ppos.bootstrap import Container
 from ppos.shared.errors import ConflictError, LockedError
 from tests.integration.test_prepare import PASSWORD, keys, meet, pid
 
-COPY = (
-    "--- Conflict copy: what you typed here at 10:00, kept because this was changed elsewhere ---"
-)
 ODD = ["```", "<!-- open", "# one", "- dashed", "a_b *c*", "1. first", "> quoted", "| cell"]
 
 
@@ -44,11 +41,12 @@ class Window:
         """False: the meeting's note is locked, the text stays on the page and is not stored."""
         try:
             self.c.preparation.keep_lines(self.key, self.box, self.base)
-        except ConflictError:  # changed elsewhere: both texts, as the field does
+        except ConflictError:  # changed elsewhere: merged line by line, as the field does
             server = self.c.preparation.own_lines(self.key)
-            if server:  # (and the owner tidies what is there twice)
-                both = f"{server}\n{COPY}\n{self.box}".split("\n")
-                self.box = "\n".join(dict.fromkeys(x for x in both if x))
+            was, theirs = self.base.split("\n"), server.split("\n")
+            mine = [x for x in self.box.split("\n") if x not in was or x in theirs]
+            more = [x for x in theirs if x not in mine and x not in was]
+            self.box = "\n".join(x for x in [*mine, *more] if x)
             self.c.preparation.keep_lines(self.key, self.box, server)
         except LockedError:
             return False
@@ -154,7 +152,7 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
             c.preparation.undo(out.note.id, out.note.rev, out.undo or 0)
         except (ConflictError, LockedError):
             return
-        back = [x for x in [*out.there, *out.cleared] if x != COPY]
+        back = [*out.there, *out.cleared]
         have = set(w.lines())
         w.box = "\n".join([w.box, *[x for x in back if x.strip() not in have]]).strip("\n")
         if how != "not saved yet":

@@ -8,7 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query, status
 from pydantic import BaseModel, Field
 
-from ppos.application.preparation import Line
+from ppos.application.preparation import OWN_TEXT, Line
 from ppos_api.answers import Answer, declared
 from ppos_api.answers.people_habits import RevOut
 from ppos_api.answers.prepare import SheetOut
@@ -64,7 +64,7 @@ class LinesOut(Answer):
 
 class LinesIn(BasedOn):
     key: str = Field(max_length=KEY)
-    text: str = Field(max_length=25_000)
+    text: str = Field(max_length=OWN_TEXT)
 
 
 @router.get("/lines", responses=declared(LinesOut))
