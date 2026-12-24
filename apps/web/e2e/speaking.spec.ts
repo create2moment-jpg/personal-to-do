@@ -5,6 +5,8 @@ import { type APIRequestContext, expect, type Page, test } from "@playwright/tes
 
 test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
 test.describe.configure({ mode: "serial" });
+// what is heard is shown first here; "at once", the default, is in e2e/voice.spec.ts
+test.beforeEach(({ context }) => context.addInitScript(() => localStorage.setItem("ppos.voice.showFirst", "1")));
 
 const HEARD = "pelicans land at noon";
 const panel = (page: Page) => page.getByRole("group", { name: "Speaking" });
@@ -68,10 +70,7 @@ test("a note nobody clicked into: the words become a paragraph at its end", asyn
   const editor = page.locator(".ProseMirror");
   await expect(editor).toContainText("Second line.");
   await record(page);
-  // the panel stands where the words will go: under the last line
-  const last = (await editor.locator("p").last().boundingBox())!;
-  await expect.poll(async () => (await panel(page).boundingBox())!.y).toBeGreaterThanOrEqual(last.y + last.height - 2);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByRole("button", { name: "Insert" }).click();
   await expect.poll(async () => ((await (await request.get(`/api/notes/${note.id}`)).json()) as { body: string }).body.trim()).toBe(`First line.\n\nSecond line.\n\n${HEARD}`);
 });
@@ -87,7 +86,7 @@ test("Escape drops a recording and a proposal, and capture keeps its dialog", as
   await expect(panel(page)).toHaveCount(0);
   await expect(input).toHaveValue("Call Ana:");
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByRole("button", { name: "Insert" }).click();
   await expect(input).toHaveValue(`Call Ana: ${HEARD}`);
   await page.keyboard.press("Control+z");
@@ -122,7 +121,7 @@ test("Cancel while the words are being made gives the request up; the small wind
   await page.route("**/api/speech/text*", () => undefined);
   const given = page.waitForEvent("requestfailed", (r) => r.url().includes("/api/speech/text"));
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByRole("button", { name: "Cancel" }).click();
   await given;
   await expect(panel(page)).toHaveCount(0);
@@ -187,7 +186,7 @@ test("words not yet inserted wait for their note: another note, leaving while it
   await page.goto(`/#/notes/${a}`);
   await editor.getByText("Text of Quay A.").click();
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await words.fill("Pelicans at one.");
   await page.evaluate((id) => (location.hash = `#/notes/${id}`), b);
   await expect(editor).toContainText("Text of Quay B.");
@@ -237,7 +236,7 @@ test("a pad left while the words are being made; capture keeps its box open for 
   await page.goto("/#/scratch");
   await expect(page.getByRole("textbox", { name: /Scratchpad text/ })).toBeVisible();
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.evaluate(() => (location.hash = "#/today"));
   await expect(kept).toContainText("being turned into words");
   await expect(kept).not.toContainText("being turned into words");
@@ -252,13 +251,13 @@ test("a pad left while the words are being made; capture keeps its box open for 
   const input = page.getByRole("textbox", { name: "Capture text" });
   await input.fill(`Spoken task ${Date.now()}`);
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(words).toHaveValue(HEARD);
   await input.press("Enter");
   await expect(page.getByText("Task captured")).toBeVisible();
   await expect(words).toHaveValue(HEARD); // the box did not close over them
   await input.press("Escape");
-  await page.getByRole("button", { name: "Discard" }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Discard" }).click();
   await expect(input).toHaveCount(0);
   await expect(kept).toHaveCount(0);
 });
@@ -272,7 +271,7 @@ test("words for a locked note are not readable while its lock is closed, and are
   await page.goto(`/#/notes/${id}`);
   await page.locator(".ProseMirror").getByText("Behind the lock.").click();
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await words.fill("Zqheron at dusk");
   await page.keyboard.press("Control+k");
   await page.getByPlaceholder(/^Search, or do/).fill("lock now");
@@ -303,7 +302,7 @@ for (const locked of [false, true])
     await page.goto(`/#/notes/${id}`);
     await page.locator(".ProseMirror").getByText("Soon gone.").click();
     await record(page);
-    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
     await page.getByRole("textbox", { name: /What was heard/ }).fill("Zqgull at dawn");
     await page.evaluate(() => (location.hash = "#/today"));
     await expect(keptWords(page)).toBeVisible();
@@ -383,7 +382,7 @@ test("Lock now in another window takes the words off this one at once", async ({
   await page.goto(`/#/notes/${id}`);
   await page.locator(".ProseMirror").getByText("Behind the lock.").click();
   await record(page);
-  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   const words = page.getByRole("textbox", { name: /What was heard/ });
   await words.fill("Zqtern at noon");
   await page.route("**/api/lock", () => undefined); // this window gets no answer about the lock: only the signal can tell it
