@@ -56,6 +56,9 @@ At start, half-written `<hash>.<ending>.part` files of a killed upload are remov
 - While a locked note is being edited, a picture seen in open use is not looked up again for five minutes (looking through 25,000 items takes
   about 0.14 s); an unlock, a lock and a "delete for good" always look.
 - One process-wide lock for moving files. The text is saved first: a failure (a full disk) never undoes or blocks a save; it is tried again.
+- A run looks at all text once before it moves files. Inside the write step, where saves wait, it looks again and works out only
+  what is new or changed. A text that cannot hold a name (no 64 hex digits, however written) is not decoded. When the lock closes,
+  the run stops after the picture it is on.
 
 ## Existing locked notes and boards
 
