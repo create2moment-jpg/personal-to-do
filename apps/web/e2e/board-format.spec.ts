@@ -217,6 +217,8 @@ test("a tick on a locked board: nothing readable stays when the lock closes, and
   await expect(page.getByRole("region", { name: "Locked board" })).toBeVisible({ timeout: 15_000 });
   expect(await page.evaluate(() => [document.documentElement.outerHTML, JSON.stringify({ ...localStorage }), JSON.stringify({ ...sessionStorage })].some((s) => s.includes("SECRET")))).toBe(false);
   const dialog = page.getByRole("dialog", { name: "Unlock" });
+  await expect(dialog).toHaveCount(0); // the password is asked for only when somebody wants in
+  await page.getByRole("region", { name: "Locked board" }).getByRole("button", { name: "Unlock" }).click();
   await dialog.getByLabel(/^Password/).fill(password);
   await dialog.getByRole("button", { name: /Unlock/ }).click();
   await expect.poll(async () => JSON.stringify((await (await request.get(`/api/boards/${b.id}`)).json()).items ?? []), { timeout: 15_000 }).toContain("- [x] SECRET **plan**");

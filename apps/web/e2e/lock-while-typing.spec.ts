@@ -74,7 +74,9 @@ test("B-lock what is locked inside an ordinary note leaves the screen; the note 
   await expect(second).toContainText("Locked note");
   await expect(page.getByRole("button", { name: "Locked board" })).toBeVisible();
   await expect(preview).toHaveCount(0);
-  for (const words of ["HIDDENWORDS", "LATERWORDS", "STICKYWORDS"]) expect(await page.content()).not.toContain(words);
+  for (const words of ["HIDDENWORDS", "STICKYWORDS"]) expect(await page.content()).not.toContain(words);
+  // the list's preview of the one locked elsewhere: gone with the list's next answer, which is asked for at once
+  await expect.poll(async () => (await page.content()).includes("LATERWORDS"), { timeout: 2_000 }).toBe(false);
   await page.keyboard.type(" still");
   await expect(editor).toContainText("Start here still");
 });
