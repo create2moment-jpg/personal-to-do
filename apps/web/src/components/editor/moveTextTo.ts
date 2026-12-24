@@ -67,7 +67,8 @@ async function takeBackAdd(done: ContentAdded, qc: QueryClient) {
   try {
     if (!(await allStored([id]))) return void toast.error("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment." });
     if (done.target.locked && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return;
-    await untilAnswered(() => contentApi.undo(done.undo), () => {});
+    const asking = `undo-${done.undo.key}`;
+    await untilAnswered(() => contentApi.undo(done.undo), () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: "Checking whether it was undone." })).finally(() => toast.dismiss(asking));
     toast.success("Taken out again");
   } catch (e) {
     if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });

@@ -92,9 +92,9 @@ export async function addNoteLine(qc: QueryClient, ask: Api.NoteLineIn, plan: Ap
 }
 
 /** True when the note made for the line went with it. */
-export async function undoNoteLine(qc: QueryClient, a: Api.AddedLineOut): Promise<boolean> {
+export async function undoNoteLine(qc: QueryClient, a: Api.AddedLineOut, sending?: () => void): Promise<boolean> {
   const { line, at, above, count, made_note, made_heading, before } = a;
-  const undone = await withNote(qc, a.note.id, a.title, () => api.undoNoteLine({ note_id: a.note.id, rev: a.note.rev, before, line, at, above, count, made_note, made_heading }));
+  const undone = await withNote(qc, a.note.id, a.title, () => (sending?.(), api.undoNoteLine({ note_id: a.note.id, rev: a.note.rev, before, line, at, above, count, made_note, made_heading })));
   return undone.note === null;
 }
 

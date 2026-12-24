@@ -63,6 +63,13 @@ migrations (`ppos migrate up`); a backup is taken first.
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
 
+### Fixed: Undo of a line added to a note answers at once
+
+- "Undo" on "Line added" took the message away and showed nothing until the server had answered, which could take
+  several seconds. "Taking the line out…" is there at once now and becomes the answer.
+- When the answer is lost it no longer says "Not undone": the line may have been taken out, and the message says so.
+- "Undo" after adding text to a note says when the app is not answering, instead of staying silent.
+
 ### Fixed
 
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
