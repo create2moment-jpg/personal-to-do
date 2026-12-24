@@ -100,6 +100,12 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 - Free up space: a picture whose name stands behind an invisible NUL sign in a text (only pasted data or the API can
   bring one) counts as used.
+
+- The lock closing (idle time, “Lock now”) no longer disturbs typing in an ordinary note: it was made
+  anew mid-word, the cursor was lost and the next keys acted as shortcuts. Only locked things leave
+  the screen. A conflict's banner and choice stay, and a copy of kept text has the note's name.
+- “Not locked” goes once the lock closes or the note is locked, and shows no picture addresses. With a
+  conflict open, Lock says that a choice is needed first.
 - On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
 
 - **What you said is no longer lost without a word.** Words you did not insert yet wait for their note, pad, capture box
