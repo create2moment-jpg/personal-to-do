@@ -275,6 +275,7 @@ export interface BackupMadeOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -309,6 +310,7 @@ export interface BackupRestoredOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -336,6 +338,7 @@ export interface BackupStatusOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
