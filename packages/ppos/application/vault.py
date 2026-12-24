@@ -35,7 +35,7 @@ from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
 from ppos.domain.notes import Note, NoteKind, inline_tags
-from ppos.domain.pictures import MAX_FILE_BYTES, shown_name
+from ppos.domain.pictures import MAX_FILE_BYTES, note_file_at, shown_name
 from ppos.domain.task_links import task_ids, without_box_letters
 from ppos.domain.wikilinks import code_ranges, retarget_links, title_key
 from ppos.shared.clock import Clock
@@ -524,7 +524,9 @@ class VaultService:
         """Stored picture links become ``attachments/<hash>.png``; the files go in the zip."""
 
         def swap(m: re.Match[str]) -> str:
-            name = m.group(1)
+            name = note_file_at(m.group(0))
+            if name is None:
+                return m.group(0)
             if name not in pictures:
                 try:
                     data = self._notes.attachment(name)[0]
@@ -540,7 +542,8 @@ class VaultService:
                 pictures.add(name)
             return f"{up}attachments/{name}"
 
-        return _API_FILE.sub(swap, body)
+        # the usual address first, then one written some other way that opens the same file
+        return _LINKED.sub(swap, _API_FILE.sub(swap, body))
 
     # ------------------------------------------------------------------ import
     def import_files(

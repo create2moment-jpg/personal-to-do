@@ -412,7 +412,9 @@ class LockedPictures:
                     continue
                 used.add("this note" if label == f"note:{owner}" else "a locked note")
             for board_id, text in self.boards.texts(uow, key):
-                if board_id != owner and any(n in text for n in names):
+                if board_id != owner and (
+                    any(n in text for n in names) or not set(names).isdisjoint(names_in(text))
+                ):
                     used.add("a board (its words or an earlier version)")
             if self._just_added(p, key, owner):
                 used.add(JUST_ADDED)

@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 
 from ppos.domain.pictures import (
-    IN_TEXT,
+    OTHER_WRITING,
     PICTURES_DONE,
     SEALED_PICTURE,
     Picture,
@@ -15,6 +15,21 @@ from ppos.domain.pictures import (
     on_board,
     pictures_in,
 )
+
+
+def has_name(values: Iterable[object], names: Sequence[str]) -> bool:
+    """One of these names stands in one of the values, written plainly or otherwise."""
+    wanted = {n.lower() for n in names}
+    return any(
+        isinstance(v, str) and (any(n in v for n in names) or not wanted.isdisjoint(names_in(v)))
+        for v in values
+    )
+
+
+def may_show(column: str) -> str:
+    """A quick look in SQL: whether ``pictures_in`` could find anything in this column."""
+    signs = "".join(f" OR instr(\"{column}\", '{sign}')" for sign in OTHER_WRITING)
+    return f"(instr(lower(\"{column}\"), 'files'){signs})"
 
 
 class SqlitePictureUses:
@@ -35,7 +50,7 @@ class SqlitePictureUses:
         ).fetchall()
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
-            has = " OR ".join(f"instr(\"{c}\", '{IN_TEXT}')" for c in columns)
+            has = " OR ".join(may_show(c) for c in columns)
             for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {has}'):
                 for value in row:
                     if isinstance(value, str):
@@ -135,9 +150,12 @@ class SqlitePictureUses:
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
             has = " OR ".join(f'instr("{c}", ?)' for c in columns for _ in names)
+            encoded = " OR ".join(f"instr(\"{c}\", '{sign}')" for c in columns for sign in "&%")
             values = [n for _ in columns for n in names]
-            for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {has}', values):
-                yield table, dict(row)
+            query = f'SELECT * FROM "{table}" WHERE {has} OR {encoded}'
+            for row in self._c.execute(query, values):
+                if has_name(row, names):
+                    yield table, dict(row)
 
     def _named(self, kind: str, ident: object) -> str:
         table = "boards" if kind == "board" else "notes"
