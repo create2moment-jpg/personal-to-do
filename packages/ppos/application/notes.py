@@ -30,6 +30,7 @@ from ppos.domain.pictures import (
 )
 from ppos.domain.tasks import normalize_tags
 from ppos.domain.wikilinks import (
+    fill_outside_code,
     headings,
     link_first_mention,
     linkable,
@@ -1065,7 +1066,10 @@ class NoteService:
                 "edges": [{"source": a, "target": b} for a, b in sorted(edges)],
             }
 
-    def from_template(self, template_id: str, title: str = "") -> Note:
+    def from_template(
+        self, template_id: str, title: str = "", blanks: dict[str, str] | None = None
+    ) -> Note:
+        """``blanks``: the answers to the template's own blanks, asked before the note is made."""
         tpl = self.get(template_id)
         if tpl.sealed:
             raise LockedError("that template is locked — unlock it first")
@@ -1087,9 +1091,12 @@ class NoteService:
             "weekday": today.strftime("%A"),
             "title": name,
         }
+        body = render_template(tpl.body, values)  # first: an answer is never filled again
+        if blanks is not None:
+            body = fill_outside_code(body, blanks)
         return self.create(
             title=name,
-            body=render_template(tpl.body, values),
+            body=body,
             tags=[t for t in tpl.tags if t != "template"],
         )
 

@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.domain.blanks import fill_blanks, parse_blanks
 from ppos.domain.md_links import stored_ranges, without_stored
 from ppos.domain.text_format import tag_ranges, words_of_start, words_only
 
@@ -356,3 +357,26 @@ def render_template(body: str, values: dict[str, str]) -> str:
         lambda m: m[0] if _in(code, m.start()) else values.get(m[1].lower(), m[0]),
         body,
     )
+
+
+def fill_outside_code(body: str, values: dict[str, str]) -> str:
+    """The answers put into the blanks ({{who}}, {{who=default}}, {{env:a|b}}) outside code;
+    one left empty takes its default or first choice, else stays as written."""
+    code = sorted(_template_code(body))
+    outside, at = [], 0
+    for a, b in code:
+        outside.append(body[at:a])
+        at = max(at, b)
+    outside.append(body[at:])
+    given = {
+        b.name: values.get(b.name) or b.default or (b.options[0] if b.options else "")
+        for b in parse_blanks("\n".join(outside))
+    }
+    out, at = [], 0
+    for a, b in code:
+        if a < at:  # inside one already taken
+            continue
+        out += [fill_blanks(body[at:a], given), body[a:b]]
+        at = b
+    out.append(fill_blanks(body[at:], given))
+    return "".join(out)

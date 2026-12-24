@@ -501,7 +501,7 @@ def build_container(
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
-        prompt_run=PromptRunService(uow, stream_template, local_model_missing),
+        prompt_run=PromptRunService(uow, stream_template, local_model_missing, locks.is_unlocked),
         diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
         pictures=pictures,
