@@ -1790,7 +1790,9 @@ def _safety_is_good(archive: Path, settings: Settings | None = None) -> bool:
                 (tmp / rel).is_file() and _sha256(tmp / rel) == want
                 for rel, want in manifest["files"].items()
             )
-    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError):
+    # PposError: no room for temporary files. The data is swapped by then, so this is no failure
+    # of the restore: nothing is proven, and the folder moved aside stays.
+    except (tarfile.TarError, EOFError, OSError, KeyError, ValueError, PposError):
         return False
 
 
