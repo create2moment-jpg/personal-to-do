@@ -91,9 +91,13 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
   }, [editor, noteId]);
 
   // after a dialog or the panel has gone: once it has given the focus back to whatever had it before
-  // Not out of a field taken up in the meantime (Ctrl+K pressed right away). A command menu that is fading out may have
-  // been given the focus back: that is not a field.
-  const toNote = () => void setTimeout(() => !editor.isDestroyed && !document.activeElement?.matches("input, textarea, select") && editor.view.focus(), 30);
+  // Focus goes to the note once the form or the panel is closed, however long that takes: the effect runs after the
+  // dialog has let go of the focus (child effects are cleaned up first).
+  const [back, setBack] = useState(0);
+  const toNote = () => setBack((n) => n + 1);
+  useEffect(() => {
+    if (back && !editor.isDestroyed) editor.view.focus();
+  }, [back]); // eslint-disable-line react-hooks/exhaustive-deps
   const discard = () => {
     dropRun(noteId);
     toNote();

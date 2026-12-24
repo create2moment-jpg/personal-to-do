@@ -396,3 +396,19 @@ test("the lock closes: a finished proposal stays, until its note or a note it li
   expect((await request.post(`/api/notes/${linked}/lock`)).ok()).toBe(true);
   await expect(proposal(page)).toHaveCount(0, { timeout: 10_000 });
 });
+
+test("the form closed by hand at a person's pace: the focus is in the note again", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const n = uid();
+  await makePrompt(request, `Pace ${n}`, "Sum up for {{who}}.");
+  const id = await makeNote(request, `Pace note ${n}`, "Some words.");
+  await openNote(page, id);
+  await choose(page, `Pace ${n}`);
+  const who = picker(page).getByLabel("Who", { exact: true });
+  await who.fill("Ada");
+  await expect(page.getByRole("dialog")).toHaveCount(1); // the command menu has gone: nothing to give the focus back to
+  await who.press("Enter");
+  await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(editorOf(page)).toBeFocused();
+});
