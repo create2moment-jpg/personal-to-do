@@ -120,6 +120,7 @@ def annotated(m: Meeting, *, with_people: bool = True) -> bool:
         or m.note.strip()
         or m.status is not None
         or m.attended_minutes is not None
+        or m.project_own  # a project given to this one
         or (with_people and (m.topic_id or m.people_ids))
     )
 
@@ -216,6 +217,12 @@ class TimeInsights:
     rated_minutes: int
     avg_rating: float | None
     reconsider: list[dict[str, Any]] = field(default_factory=list)
+
+
+def _project(uow: UnitOfWork, project_id: str | None) -> str | None:
+    if project_id and uow.projects.get(project_id) is None:
+        raise NotFoundError("project", project_id)
+    return project_id or None
 
 
 def _noted(request: Request | None) -> dict[str, Any]:
@@ -389,6 +396,7 @@ class MeetingService:
         rating: int | None = None,
         kind: MeetingKind = MeetingKind.CALL,
         request: Request | None = None,
+        project_id: str | None = None,
     ) -> Meeting:
         """``request``: the quick add it comes from, as for tasks."""
         if not 1 <= minutes <= 12 * 60:
@@ -415,6 +423,8 @@ class MeetingService:
                 note=note,
                 rating=rating,
                 people_ids=person_ids,
+                project_id=_project(uow, project_id),
+                project_own=bool(project_id),
                 created_at=now,
                 updated_at=now,
             )
@@ -448,6 +458,7 @@ class MeetingService:
         kind: str = "meeting",
         recurrence: Recurrence | None = None,
         request: Request | None = None,
+        project_id: str | None = None,
     ) -> Meeting | MeetingSeries:
         """Add a meeting (or call) to the calendar — once, or as a recurring series. ``request``:
         the quick add it comes from, as for tasks."""
@@ -469,6 +480,8 @@ class MeetingService:
                 m = self._occurrence(uow, title, plan, day, None, tz)
                 m.id = request.id if request else m.id
                 m.note = note
+                m.project_id = _project(uow, project_id)
+                m.project_own = m.project_id is not None
                 uow.meetings.add(m)
                 uow.audit.record(
                     "meeting", m.id, "schedule", details={"minutes": minutes} | _noted(request)
@@ -479,10 +492,12 @@ class MeetingService:
         with self._uow() as uow:
             uow.meetings.set_series_plan(key, title.strip(), recurrence.describe(), plan.to_dict())
             created, _ = self._materialise(uow, key, title.strip(), plan, from_day=day)
-            if plan.topic:
+            if plan.topic or project_id:
                 s = uow.meetings.get_series(key)
                 assert s is not None
-                s.topic_id = uow.topics.get_or_create(plan.topic).id
+                if plan.topic:
+                    s.topic_id = uow.topics.get_or_create(plan.topic).id
+                s.project_id = _project(uow, project_id)
                 uow.meetings.update_series(s)
             uow.audit.record(
                 "meeting_series",
@@ -508,6 +523,7 @@ class MeetingService:
             "topic",
             "location",
             "kind",
+            "project_id",
         }
         unknown = set(changes) - allowed
         if unknown:
@@ -534,6 +550,10 @@ class MeetingService:
             if "topic" in changes:
                 s = uow.meetings.get_series(key) or s
                 s.topic_id = uow.topics.get_or_create(new_plan.topic).id if new_plan.topic else None
+                uow.meetings.update_series(s)
+            if "project_id" in changes:
+                s = uow.meetings.get_series(key) or s
+                s.project_id = _project(uow, changes["project_id"])
                 uow.meetings.update_series(s)
             _, kept = self._materialise(
                 uow,
@@ -701,6 +721,7 @@ class MeetingService:
             "start_at",
             "minutes",
             "kind",
+            "project_id",
         }
         unknown = set(changes) - allowed
         if unknown:
@@ -726,6 +747,13 @@ class MeetingService:
                     )
                 elif key == "kind":
                     m.kind = MeetingKind(value)
+                elif key == "project_id":
+                    s = uow.meetings.get_series(m.series_key) if m.series_key else None
+                    m.project_id = _project(uow, value)
+                    # the series' own project again: it follows the series again
+                    m.project_own = s is None or m.project_id != s.project_id
+                    if s is None and m.project_id is None:
+                        m.project_own = False
                 elif key == "start_at":
                     duration = m.end_at - m.start_at
                     start = value if value.tzinfo else value.replace(tzinfo=tz)
@@ -777,7 +805,7 @@ class MeetingService:
     def update_series(
         self, key: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
     ) -> MeetingSeries:
-        allowed = {"default_status", "rating", "topic", "notes", "people"}
+        allowed = {"default_status", "rating", "topic", "notes", "people", "project_id"}
         unknown = set(changes) - allowed
         if unknown:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
@@ -799,6 +827,8 @@ class MeetingService:
                     s.rating = v
                 elif k == "topic":
                     s.topic_id = uow.topics.get_or_create(v).id if v else None
+                elif k == "project_id":
+                    s.project_id = _project(uow, v)  # occurrences not changed themselves follow
                 elif k == "people":
                     # a recurring 1:1 with Priya: every occurrence (past and future, and the
                     # ones a later import adds) is with her; people added one by one stay

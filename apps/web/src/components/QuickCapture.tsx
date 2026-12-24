@@ -452,7 +452,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
         {line.on && <NoteLinePreview text={text} line={line} setText={setText} focus={() => ref.current?.focus()} />}
-        {preview?.kind === "task" && preview.project_hint && !preview.project_name && (
+        {preview && ["task", "call", "meeting"].includes(preview.kind) && preview.project_hint && !preview.project_name && (
           <NewProject
             key={preview.project_hint}
             name={preview.project_hint}
@@ -484,7 +484,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@dec 15 2027</code> <code>@mon 14:00</code> <code>@tomorrow at 3pm</code> <code>@next mon</code> <code>@in 3 days</code> schedule</span>
         <span><code>due:fri</code> <code>due:dec 20</code> due date</span>
         <span><code>every mon</code> <code>every weekday</code> <code>every 2 weeks from completion</code> repeat</span>
-        <span><code>+project</code> project</span>
+        <span><code>+project</code> project (tasks, meetings, calls)</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
         <span><code>log: rang the bank</code> a line in today’s journal, with the time</span>
@@ -519,7 +519,7 @@ function NewProject({ name, onCreated }: { name: string; onCreated: () => void }
     <div className="capture-newproject">
       {asking ? (
         <>
-          <span>Create the project “{name}” and file this task under it?</span>
+          <span>Create the project “{name}” and file this under it?</span>
           <button className="btn sm primary" onClick={() => void create()} disabled={busy}>
             Create project
           </button>
@@ -539,6 +539,8 @@ function NewProject({ name, onCreated }: { name: string; onCreated: () => void }
   );
 }
 
+const projectChip = (p: CapturePreview) => ({ icon: FolderKanban, text: p.project_name ?? `${p.project_hint} (unknown)`, tone: p.project_name ? undefined : "red" });
+
 function PreviewChips({ p }: { p: CapturePreview }) {
   const chips: { icon: typeof Flag; text: string; tone?: string }[] = [];
   if (p.kind === "call") {
@@ -548,6 +550,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
     chips.push({ icon: Clock, text: formatMinutes(p.estimate_minutes ?? 30) });
     chips.push({ icon: CalendarClock, text: p.start_time ? `at ${p.start_time}` : "just ended", tone: "green" });
     p.tags.slice(0, 1).forEach((t) => chips.push({ icon: Hash, text: `topic: ${t}` }));
+    if (p.project_hint) chips.push(projectChip(p));
     return (
       <motion.div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
         {chips.map((c, i) => (
@@ -566,6 +569,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
     if (p.repeat) chips.push({ icon: Repeat, text: p.repeat, tone: "accent" });
     (p.people ?? []).forEach((n) => chips.push({ icon: UserRound, text: n }));
     p.tags.slice(0, 1).forEach((t) => chips.push({ icon: Hash, text: `topic: ${t}` }));
+    if (p.project_hint) chips.push(projectChip(p));
     return <ChipRow chips={chips} />;
   }
   if (p.kind !== "task") chips.push({ icon: p.kind === "idea" ? Lightbulb : NotebookPen, text: p.kind === "idea" ? "Ideas inbox" : "Note", tone: "accent" });
@@ -575,7 +579,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
   if (p.repeat) chips.push({ icon: Repeat, text: p.repeat, tone: "accent" });
   if (p.scheduled_date) chips.push({ icon: CalendarClock, text: relativeDay(p.scheduled_date), tone: "green" });
   if (p.due_date) chips.push({ icon: AlarmClock, text: `Due ${relativeDay(p.due_date)}` });
-  if (p.project_hint) chips.push({ icon: FolderKanban, text: p.project_name ?? `${p.project_hint} (unknown)`, tone: p.project_name ? undefined : "red" });
+  if (p.project_hint) chips.push(projectChip(p));
   if (p.start_time && p.kind === "task") chips.push({ icon: CalendarClock, text: `at ${p.start_time}`, tone: "green" });
   p.tags.forEach((t) => chips.push({ icon: Hash, text: t }));
   (p.unparsed ?? []).forEach((t) => chips.push({ icon: AlertTriangle, text: `didn’t understand “${t}”`, tone: "red" }));

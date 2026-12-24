@@ -271,3 +271,13 @@ def test_a_locked_voice_note_of_a_project_is_filed_there_once(
     got = client.get(f"/api/projects/{pid}/page")
     assert titles(got.json()["notes"]) == ["Heard"] and got.json()["notes_total"] == 1
     assert "egrets" not in got.text
+
+
+def test_a_new_board_is_filed_in_the_call_that_makes_it(client: TestClient) -> None:
+    pid = project(client)["id"]
+    board = made(client, "/api/boards", {"title": "Sketch", "project_id": pid})
+    assert board["project_id"] == pid
+    before = client.get("/api/boards").json()
+    r = client.post("/api/boards", json={"title": "Nowhere", "project_id": "gone"})
+    assert r.status_code == 404, r.text
+    assert client.get("/api/boards").json() == before  # no unfiled board is left behind

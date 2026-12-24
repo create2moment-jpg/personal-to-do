@@ -98,6 +98,7 @@ def log_call(body: CallCreate, c: ContainerDep) -> MeetingOut:
         note=body.note,
         rating=body.rating,
         kind=MeetingKind(body.kind),
+        project_id=body.project_id,
     )
     return MeetingSerializer(c)(m, {})
 
@@ -160,6 +161,7 @@ def list_series(c: ContainerDep) -> list[SeriesOut]:
             occurrences_4w=o.occurrences_4w,
             avg_minutes=o.avg_minutes,
             minutes_per_month=o.minutes_per_month,
+            project_id=o.series.project_id,
             next_start=o.next_start,
             last_start=o.last_start,
             source=o.series.source,
@@ -182,7 +184,7 @@ def schedule_meeting(body: ScheduleIn, c: ContainerDep) -> dict[str, object]:
     result = c.meetings.schedule(
         body.title, body.day, body.start_time, body.minutes,
         people=body.people, topic=body.topic, location=body.location,
-        note=body.note, kind=body.kind, recurrence=rec,
+        note=body.note, kind=body.kind, recurrence=rec, project_id=body.project_id,
     )  # fmt: skip
     if isinstance(result, Meeting):
         return {"meeting": MeetingSerializer(c)(result, {}).model_dump(mode="json")}

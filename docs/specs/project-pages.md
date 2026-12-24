@@ -35,8 +35,18 @@ seconds: **where was I, what is next, what waits for somebody.**
 
 - A meeting or a series can belong to a project (`project_id`), chosen in its form; `+project` in quick capture works for meetings.
 - The page shows the next and the last meetings with their open agenda points, and the people met in them.
-- **Activity by week:** the last twelve weeks as small bars (tasks done, notes and boards worked on, meetings, focus time); a click
+- **Activity by week:** the last twelve weeks as small bars (tasks done, notes and boards worked on, meetings, time logged); a click
   on a week lists what happened. It is the material for a review, and can be copied as text.
+
+As built, from what is recorded (nothing is guessed, and the page says so):
+
+- Focus time is not stored, so the fourth row is **time logged**: what was added to the spent minutes of the project's tasks,
+  in the week it was typed in; a correction in the same week counts against it, one in a later week does not.
+- A note counts in the week it was made and each week its title or text was saved; meeting notes of the project's meetings
+  count too. Boards have a record of changes from migration 0052 on; earlier only when made and last changed.
+- A meeting counts when it is over and not marked skipped or cancelled. Open agenda points are the open checklist lines of
+  the meeting's own note, not of its small notes box.
+- History counts for the project a thing belongs to now. Deleted things and tasks opened again are not counted.
 
 ## Not in these steps
 

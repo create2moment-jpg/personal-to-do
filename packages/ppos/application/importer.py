@@ -140,7 +140,7 @@ class ImportPlanner:
         self._people(plan, existing_people)
         self._tasks(plan, uow)
         self._notes(plan, uow)
-        self._meetings(plan, existing_people)
+        self._meetings(plan, uow, existing_people)
         self._dependency_cycles(plan)
 
     def _err(self, plan: Plan, where: str, message: str) -> None:
@@ -405,7 +405,7 @@ class ImportPlanner:
             if spec is not None:
                 self._project_ref(plan, uow, e, "project", spec)
 
-    def _meetings(self, plan: Plan, existing: dict[str, str]) -> None:
+    def _meetings(self, plan: Plan, uow: Any, existing: dict[str, str]) -> None:
         batch_names = {_name_key(_str(p.data, "name") or "") for p in plan.entries["people"]}
         fresh: dict[str, str] = {}
         for e in plan.entries["meetings"]:
@@ -415,6 +415,9 @@ class ImportPlanner:
             start = _str(e.data, "start")
             if start is not None and len(start) >= 19 and parse_moment(start) is None:
                 self._err(plan, f"{e.where}.start", f'"{start}" is not a real date and time')
+            spec = _str(e.data, "project")
+            if spec is not None:
+                self._project_ref(plan, uow, e, "project", spec)
             attendees = e.data.get("attendees")
             for name in attendees if isinstance(attendees, list) else []:
                 if not isinstance(name, str):
@@ -535,6 +538,7 @@ class ImportService:
                 people=e.attendees,
                 note=d.get("notes", ""),
                 kind=MeetingKind(d.get("kind", "meeting")),
+                project_id=self._project_of(e, ids),
             )
             self._remember(e, meeting.id, ids, result)
         self._ledger.save()

@@ -29,20 +29,28 @@
 .pp-empty { text-align: center; padding: 3rem 1rem; color: var(--text-2); }
 .pp-empty p { margin: 0 0 1rem; }
 
-.pp-grid { display: grid; gap: 1.1429rem; align-items: start; grid-template-columns: minmax(0, 1fr); grid-template-areas: "left" "now" "files"; }
-.pp-grid.no-left { grid-template-areas: "now" "files"; }
-.pp-left { grid-area: left; }
-.pp-now { grid-area: now; }
-.pp-files { grid-area: files; display: grid; gap: 1.1429rem; min-width: 0; }
+/* One column on a phone: where I was, what is now, the meetings, what is filed. Wider: beside each other. */
+.pp-grid { display: flex; flex-direction: column; gap: 1.1429rem; }
+.pp-grid > * { min-width: 0; }
+.pp-side { display: contents; }
+.pp-left { order: 0; }
+.pp-now { order: 1; }
+.pp-met { order: 2; display: grid; gap: 1.1429rem; min-width: 0; }
+.pp-files { order: 3; display: grid; gap: 1.1429rem; min-width: 0; }
 @container (min-width: 720px) {
-  .pp-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "now left" "now files"; }
-  .pp-grid.no-files { grid-template-rows: auto; grid-template-areas: "now left"; }
+  .pp-grid { display: grid; align-items: start; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "now side" "now files"; }
+  .pp-side { display: grid; gap: 1.1429rem; grid-area: side; min-width: 0; }
+  .pp-now { grid-area: now; }
+  .pp-files { grid-area: files; }
+  .pp-grid.no-files { grid-template-rows: auto; grid-template-areas: "now side"; }
   .pp-grid.no-left { grid-template-rows: auto; grid-template-areas: "now files"; }
+  .pp-grid.no-left.no-files { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now"; }
 }
 @container (min-width: 1150px) {
-  .pp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "left now files"; }
-  .pp-grid.no-files { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "left now"; }
+  .pp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "side now files"; }
+  .pp-grid.no-files { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "side now"; }
   .pp-grid.no-left { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "now files"; }
+  .pp-grid.no-left.no-files { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now"; }
 }
 
 .pp-card { padding: 0.8571rem 1rem 1rem; min-width: 0; }
@@ -91,3 +99,40 @@
   .pp-next textarea { flex: none; width: 100%; font-size: 1.1429rem; }
   .pp-actions { width: 100%; }
 }
+
+/* meetings and people */
+.pp-meetings { list-style: none; margin: 0 -0.4286rem; padding: 0; }
+.pp-meeting { display: flex; align-items: center; gap: 0.2857rem; }
+.pp-meeting .pp-row { flex: 1; min-width: 0; }
+.pp-points { margin: 0 0 0.4286rem; padding: 0 0.4286rem 0 3.1429rem; list-style: "–  "; color: var(--text-2); font-size: 0.8929rem; overflow-wrap: anywhere; }
+.pp-people { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; }
+
+/* activity by week: one row a measure, one column a week; the number stands under each bar */
+.pp-activity { margin-top: 1.1429rem; }
+.pp-activity > header { justify-content: space-between; align-items: center; flex-wrap: wrap; }
+.pp-weeks { display: grid; gap: 0.5714rem; font-variant-numeric: tabular-nums; }
+.pp-week-row { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); column-gap: 0.1429rem; align-items: end; }
+.pp-week-row > [role="rowheader"] { grid-column: 1 / -1; font-size: 0.8214rem; color: var(--text-2); }
+.pp-week-row > [role="columnheader"]:first-child { display: none; }
+.pp-week { display: flex; flex-direction: column; align-items: center; width: 100%; min-height: 2.5rem; padding: 0.2143rem 0; border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--text-2); font: inherit; font-size: 0.8571rem; line-height: 1.2; cursor: pointer; }
+.pp-week small { color: var(--text-3); font-size: 0.75rem; white-space: nowrap; }
+.pp-week:hover { background: var(--bg-sunken); }
+.pp-week.on { border-color: var(--accent); color: var(--accent-text); font-weight: 650; }
+.pp-bar { display: flex; flex-direction: column; align-items: center; gap: 0.1429rem; min-width: 0; border-radius: var(--radius-sm); cursor: pointer; }
+.pp-bar.on { background: var(--bg-sunken); }
+.pp-bar-room { display: flex; align-items: flex-end; width: min(60%, 1.7143rem); height: 2rem; border-bottom: 1px solid var(--border); }
+.pp-bar-room i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--series-1); }
+.pp-bar-value { font-size: 0.6875rem; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
+.pp-bar.none .pp-bar-value { color: var(--text-3); }
+@container (min-width: 720px) {
+  .pp-week-row { grid-template-columns: 9rem repeat(12, minmax(0, 1fr)); }
+  .pp-week-row > [role="rowheader"] { grid-column: auto; align-self: center; }
+  .pp-week-row > [role="columnheader"]:first-child { display: block; }
+  .pp-bar-value { font-size: 0.75rem; letter-spacing: 0; }
+}
+.pp-recorded { margin: 0.8571rem 0 0; font-size: 0.8214rem; max-width: 62rem; }
+.pp-opened { margin-top: 1rem; padding-top: 0.8571rem; border-top: 1px solid var(--border); }
+.pp-opened > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5714rem; }
+.pp-opened h3 { margin: 0; font-size: 1rem; }
+.pp-opened h4 { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin: 0 0 0.2857rem; }
+.pp-opened-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.7143rem; align-items: start; }

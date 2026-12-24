@@ -123,7 +123,7 @@ class CaptureService:
         return parsed
 
     def _capture_meeting(
-        self, parsed: ParsedCapture, note: str, request: Request | None
+        self, parsed: ParsedCapture, note: str, request: Request | None, project_id: str | None
     ) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("meetings are not available")
@@ -143,6 +143,7 @@ class CaptureService:
             note=note,
             recurrence=parsed.recurrence,
             request=request,
+            project_id=project_id,
         )
         if isinstance(out, Meeting):
             return CaptureResult(parsed, meeting=out, warnings=[])
@@ -209,10 +210,12 @@ class CaptureService:
     ) -> CaptureResult:
         parsed = parse_capture(text, self._clock.today(), self._last_workday())
         warnings: list[str] = []
-        if parsed.kind == CaptureKind.CALL:
-            return self._capture_call(parsed, original, request)
-        if parsed.kind == CaptureKind.MEETING:
-            return self._capture_meeting(parsed, original, request)
+        if parsed.kind in (CaptureKind.CALL, CaptureKind.MEETING):
+            project_id = self._hinted(parsed, warnings) or list_project
+            take = self._capture_call if parsed.kind == CaptureKind.CALL else self._capture_meeting
+            out = take(parsed, original, request, project_id)
+            out.warnings = warnings
+            return out
         if parsed.kind in (CaptureKind.IDEA, CaptureKind.NOTE):
             kind = NoteKind.IDEA if parsed.kind == CaptureKind.IDEA else NoteKind.GENERAL
             body = f"{parsed.title}\n\nMy words: {original}" if original else parsed.title
@@ -221,14 +224,7 @@ class CaptureService:
 
         if not parsed.title:
             raise ValidationError("a task needs a title")
-        project_id = None
-        if parsed.project_hint:
-            with self._uow.read() as uow:
-                project = uow.projects.find_by_name(parsed.project_hint)
-            if project is None:
-                warnings.append(f"unknown project {parsed.project_hint!r}; captured without it")
-            else:
-                project_id = project.id
+        project_id = self._hinted(parsed, warnings)
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
         day = self.task_day(parsed) or list_day
@@ -252,6 +248,17 @@ class CaptureService:
         )
         return CaptureResult(parsed, task=task, warnings=warnings)
 
+    def _hinted(self, parsed: ParsedCapture, warnings: list[str]) -> str | None:
+        """The project ``+name`` means, if there is one; else it is said."""
+        if not parsed.project_hint:
+            return None
+        with self._uow.read() as uow:
+            project = uow.projects.find_by_name(parsed.project_hint)
+        if project is None:
+            warnings.append(f"unknown project {parsed.project_hint!r}; captured without it")
+            return None
+        return project.id
+
     def _estimate_for(self, given: int | None) -> int | None:
         """A typed estimate (~45m) wins; otherwise a new task gets the workspace default."""
         if given is not None or self._workspace is None:
@@ -259,7 +266,7 @@ class CaptureService:
         return self._workspace().default_estimate_minutes or None
 
     def _capture_call(
-        self, parsed: ParsedCapture, note: str, request: Request | None
+        self, parsed: ParsedCapture, note: str, request: Request | None, project_id: str | None
     ) -> CaptureResult:
         if self._meetings is None:
             raise ValidationError("call logging is not available")
@@ -281,5 +288,6 @@ class CaptureService:
             topic=parsed.tags[0] if parsed.tags else None,
             note=note,
             request=request,
+            project_id=project_id,
         )
         return CaptureResult(parsed, meeting=meeting, warnings=[])

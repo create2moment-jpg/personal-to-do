@@ -74,6 +74,17 @@ def _is_open(row: PointRow, ref: TaskRef | None) -> bool:
     return not row.done
 
 
+def open_texts(uow: UnitOfWork, notes: set[str]) -> dict[str, list[str]]:
+    """The open lines of these notes, in their order, as the list of open points reads them."""
+    rows = uow.notes.open_points(notes)
+    refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
+    out: dict[str, list[str]] = {}
+    for row in rows:
+        if _is_open(row, refs.get(row.task) if row.task else None):
+            out.setdefault(row.note_id, []).append(row.text)
+    return out
+
+
 def _people_of_notes(uow: UnitOfWork, people: dict[str, Person]) -> dict[str, list[str]]:
     """The people a note links to outside its checklist lines: they are about every line of it. A
     name written in one line is that line's alone."""
@@ -95,9 +106,7 @@ class OpenPointsService:
         """Every open point; with ``person_id`` only that person's: the line names them, or the
         note links to them. ``only``: these notes alone."""
         with self._uow.read() as uow:
-            rows = uow.notes.open_points()
-            if only is not None:
-                rows = [r for r in rows if r.note_id in only]
+            rows = uow.notes.open_points(only)
             refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
             people = {title_key(p.name): p for p in uow.people.find()}
             of_note = _people_of_notes(uow, people)

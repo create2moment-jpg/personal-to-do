@@ -8,7 +8,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Any, Protocol
 
@@ -297,6 +297,14 @@ class BoardView:
 
 
 MAX_KEPT_SKETCHES = 500
+
+
+def _record_edit(uow: UnitOfWork, board_id: str) -> None:
+    """That something on the board was changed, for "Activity by week" (B-179): a board itself
+    keeps only its last change. Not every save: at most one in ten minutes."""
+    since = datetime.now(timezone.utc) - timedelta(minutes=10)  # the log keeps the real time
+    if not uow.audit.recorded_after("board", board_id, "edit", since):
+        uow.audit.record("board", board_id, "edit")
 
 
 class BoardService:
@@ -719,8 +727,10 @@ class BoardService:
         emoji: str | None = None,
         *,
         locked: bool = False,
+        project_id: str | None = None,
     ) -> Board:
-        """``locked``: locked from the start, in one step (the lock must be open)."""
+        """``locked``: locked from the start, in one step (the lock must be open).
+        ``project_id``: filed there in the same step, so a failure leaves no unfiled board."""
         if template not in TEMPLATES:
             raise ValidationError(f"template must be one of {', '.join(TEMPLATES)}")
         name, items = TEMPLATES[template]
@@ -729,7 +739,12 @@ class BoardService:
         now = self._clock.now()
         board = Board(new_id(), title or name, now, now, emoji, locked=locked)
         with self._uow() as uow:
+            if project_id and uow.projects.get(project_id) is None:
+                raise NotFoundError("project", project_id)
             uow.boards.add(board)
+            if project_id:
+                board.project_id = project_id
+                uow.boards.file(board)
             for z, (kind, x, y, w, h, text, color, style) in enumerate(items):
                 self._store(
                     uow,
@@ -1084,6 +1099,7 @@ class BoardService:
                 board.updated_at = now
                 uow.boards.update(board)
                 uow.boards.reindex(board.id)
+                _record_edit(uow, board.id)
             uow.commit()
             result.version = board.version
             result.base_version = base_version

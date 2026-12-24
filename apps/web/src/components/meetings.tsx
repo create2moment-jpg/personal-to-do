@@ -11,6 +11,7 @@ import { TextPromptDialog } from "./ConfirmDialog";
 import { EditMeetingDialog } from "./MeetingDialogs";
 import { MeetingNoteButton } from "./notes/MeetingNoteButton";
 import { Dialog, Kbd } from "./primitives";
+import { ProjectChip, ProjectField } from "./ProjectOptions";
 import "../styles/work-growth.css";
 import { tryUndo } from "../lib/tryUndo";
 
@@ -123,6 +124,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
               </span>
             )}
             {m.topic && <span className="chip accent">{m.topic}</span>}
+            <ProjectChip id={m.project_id} />
             {m.cadence && <span>{m.cadence}</span>}
             {m.series_default_status === "skipped" && m.status === null && <span className="chip">Series skipped</span>}
             {m.location && <span>{m.location}</span>}
@@ -213,6 +215,7 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
   const [whoInput, setWhoInput] = useState("");
   const [title, setTitle] = useState("");
   const [topic, setTopic] = useState("");
+  const [project, setProject] = useState("");
   const [day, setDay] = useState(isoDay(startDate));
   const [time, setTime] = useState(clockTime(startDate).replace(/\s?[AP]M$/i, ""));
   const [duration, setDuration] = useState(formatMinutes(draft?.minutes ?? 30).replace(" ", ""));
@@ -243,7 +246,7 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
     }
     try {
       const hhmm = /^\d{1,2}:\d{2}$/.test(time) ? time : "09:00";
-      await api.logCall({ title, people, topic: topic || null, start_at: zonedInstant(day, hhmm), minutes, rating, kind, note: note.trim() });
+      await api.logCall({ title, people, topic: topic || null, project_id: project || null, start_at: zonedInstant(day, hhmm), minutes, rating, kind, note: note.trim() });
       invalidateTime(qc);
       toast.success(kind === "call" ? "Call logged" : "Meeting logged", { description: `${people.join(", ") || title} · ${formatMinutes(minutes)}` });
       onClose();
@@ -332,6 +335,7 @@ function LogCallBody({ draft, onClose }: { draft?: CallDraft; onClose: () => voi
           ))}
         </datalist>
       </label>
+      <ProjectField value={project} onChange={setProject} />
       <div className="lc-row">
         <label className="lc-field">
           <span>Day</span>

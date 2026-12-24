@@ -145,7 +145,8 @@
           "description": "Names (or refs from `people`). People that do not exist yet are created.",
           "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" }
         },
-        "notes": { "$ref": "#/$defs/text" }
+        "notes": { "$ref": "#/$defs/text" },
+        "project": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     }
   }

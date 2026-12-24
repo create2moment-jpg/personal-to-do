@@ -164,6 +164,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   which you check before saving. Meetings too:
   `meeting: Sprint planning @mon @10:00 ~1h30 every 2 weeks with Ana, Ben #planning`
   `Review PR #code !2 ~1h30m @tomorrow due:fri +ml-platform` · `idea: …` · `note: …`
+  (`+project` files a meeting or call too).
+- **A page for each project**: the next step in your words, where you left off, what is in progress and blocked, its
+  notes, boards, meetings and people, and **activity by week** to copy into a review.
 - **Command menu** (`Ctrl/⌘+K`) with full-text search, navigation and theme
   switching; `g t` / `g b` / `g n` navigation; `?` shows all shortcuts.
 - **Prompt Book** (`g k`): a book for the prompts you give AI assistants —

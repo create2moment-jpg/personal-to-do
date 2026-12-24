@@ -6,6 +6,8 @@ import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-quer
 import { CheckSquare, ChevronRight, FolderKanban, LayoutDashboard, Lock, MoreHorizontal, NotebookPen, Plus } from "lucide-react";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Activity, hasActivity } from "../components/project/Activity";
+import { Meetings, People } from "../components/project/Meetings";
 import { ProjectIcon } from "../components/project/ProjectIcon";
 import { ProjectMenu, useProjectSave } from "../components/project/ProjectMenu";
 import { ProjectRow } from "../components/project/ProjectRow";
@@ -60,7 +62,9 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   const color = project.color ?? "#64748b";
   const total = page.open + page.done;
   const hasFiles = page.notes_total + page.boards_total > 0;
-  const empty = !hasFiles && total === 0 && page.recent.length === 0;
+  const hasMeetings = page.meetings_next.length + page.meetings_last.length + page.people.length > 0;
+  const hasLeft = page.recent.length > 0 || hasMeetings;
+  const empty = !hasFiles && total === 0 && !hasLeft && !hasActivity(page.weeks);
   const open = (kind: "task" | "note" | "board", id: string) => (kind === "task" ? ui.openTask(id) : ui.navigate(kind === "note" ? "notes" : "boards", id));
 
   const newNote = async () => {
@@ -74,8 +78,7 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   };
   const newBoard = async () => {
     try {
-      const board = await api.createBoard({ title: "Untitled board" });
-      await api.fileBoard(board.id, { project_id: project.id });
+      const board = await api.createBoard({ title: "Untitled board", project_id: project.id });
       void qc.invalidateQueries({ queryKey: ["boards"] });
       ui.navigate("boards", board.id);
     } catch (e) {
@@ -142,18 +145,28 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
           </button>
         </div>
       ) : (
-        <div className={`pp-grid${page.recent.length ? "" : " no-left"}${hasFiles ? "" : " no-files"}`}>
-          {page.recent.length > 0 && (
-            <Card title="Where I left off" className="pp-left">
-              <ul className="pp-rows">
-                {page.recent.map((r) => {
-                  const Icon = ICON[r.kind];
-                  return (
-                    <Row key={`${r.kind}:${r.id}`} icon={r.locked ? <Lock aria-label="Locked" /> : <Icon />} title={r.title || "Untitled"} sub={`${WHAT[r.what]} ${relativeTime(r.at)}`} onClick={() => open(r.kind, r.id)} />
-                  );
-                })}
-              </ul>
-            </Card>
+        <div className={`pp-grid${hasLeft ? "" : " no-left"}${hasFiles ? "" : " no-files"}`}>
+          {hasLeft && (
+            <div className="pp-side">
+              {page.recent.length > 0 && (
+                <Card title="Where I left off" className="pp-left">
+                  <ul className="pp-rows">
+                    {page.recent.map((r) => {
+                      const Icon = ICON[r.kind];
+                      return (
+                        <Row key={`${r.kind}:${r.id}`} icon={r.locked ? <Lock aria-label="Locked" /> : <Icon />} title={r.title || "Untitled"} sub={`${WHAT[r.what]} ${relativeTime(r.at)}`} onClick={() => open(r.kind, r.id)} />
+                      );
+                    })}
+                  </ul>
+                </Card>
+              )}
+              {hasMeetings && (
+                <div className="pp-met">
+                  <Meetings next={page.meetings_next} last={page.meetings_last} />
+                  <People people={page.people} total={page.people_total} />
+                </div>
+              )}
+            </div>
           )}
           <Now page={page} allNext={allNext} setAllNext={setAllNext} autoFocus={adding} />
           {hasFiles && (
@@ -164,6 +177,7 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
           )}
         </div>
       )}
+      <Activity key={page.project.id} page={page} />
       <ProjectMenu
         open={menu}
         onClose={() => setMenu(false)}
