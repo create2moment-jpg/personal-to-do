@@ -27,8 +27,8 @@ def _own(fd: int) -> None:
         fcntl.flock(fd, fcntl.LOCK_EX)
 
 
-# Removing relative to an open folder. Windows has no such thing.
-_DIR_FD = {os.open, os.unlink, os.stat} <= os.supports_dir_fd
+# Removing and writing relative to an open folder. Windows has no such thing.
+_DIR_FD = {os.open, os.unlink, os.stat, os.mkdir, os.rename, os.utime} <= os.supports_dir_fd
 _MARKS = (RESTORE_EPOCH_FILE, "config/install_id")  # which data a folder holds
 
 
@@ -74,6 +74,30 @@ class Held:
         if folder not in self._folders:
             self._folders[folder] = os.open(folder, os.O_RDONLY, dir_fd=self._folders["."])
         return self._folders[folder], name
+
+    def place(self, rel: str) -> tuple[int | None, str]:
+        """(open folder, name in it) to write ``rel`` to, its folders made; without ``dir_fd``
+        (None, the whole path)."""
+        if self._gone:
+            raise FileNotFoundError(errno.ENOENT, "the data was replaced", rel)
+        path = self._store.path(rel)
+        if self._root is None:
+            _make_below(path.parent, self._store.root.resolve())
+            return None, str(path)
+        *parts, name = rel.removeprefix(f"{self._store.folder}/").split("/")
+        above = "."
+        for i, part in enumerate(parts):
+            here = "/".join(parts[: i + 1])
+            if here not in self._folders:
+                with suppress(FileExistsError):
+                    os.mkdir(part, 0o700, dir_fd=self._folders[above])
+                self._folders[here] = os.open(part, os.O_RDONLY, dir_fd=self._folders[above])
+            above = here
+        return self._folders[above], name
+
+    def write(self, rel: str, data: bytes, when: float | None = None) -> None:
+        """``write_checked`` into this folder, only while the data is still the same."""
+        self._store.write_checked(rel, data, self, when)
 
     def read(self, rel: str) -> bytes:
         if self._gone:
@@ -168,39 +192,68 @@ class DocumentStore:
                 tmp.replace(path)
         return rel.as_posix()
 
-    def write_checked(self, rel: str, data: bytes) -> None:
+    def write_checked(
+        self,
+        rel: str,
+        data: bytes,
+        held: Held | None = None,
+        when: float | None = None,
+    ) -> None:
         """Write a file so that it survives a crash, and prove that it can be read again. Raises
-        ``OSError`` otherwise; what was there before is only replaced by a complete file."""
-        path = self.path(rel)
-        _make_below(path.parent, self.root.resolve())
-        tmp = path.with_name(path.name + ".part")
+        ``OSError`` otherwise; what was there before is only replaced by a complete file. With
+        ``held``: into the folder that was opened, and not once the data was replaced. ``when``:
+        the file's time."""
+        folder: int | None = None
+        if held is None:
+            path = self.path(rel)
+            _make_below(path.parent, self.root.resolve())
+            name = str(path)
+        else:
+            folder, name = held.place(rel)
+        tmp = name + ".part"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+
+        def in_folder(file: str, how: int) -> int:
+            return os.open(file, how, 0o600, dir_fd=folder)
+
+        def put() -> None:
+            if held is not None and not held.same():
+                raise FileNotFoundError(errno.ENOENT, "the data was replaced", rel)
+            os.replace(tmp, name, src_dir_fd=folder, dst_dir_fd=folder)
+
         try:
-            fd = os.open(
-                tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0), 0o600
-            )
-            with os.fdopen(fd, "wb") as f:
+            if held is not None and not held.same():
+                raise FileNotFoundError(errno.ENOENT, "the data was replaced", rel)
+            with os.fdopen(in_folder(tmp, flags), "wb") as f:
                 _own(f.fileno())
                 f.write(data)
                 f.flush()
                 os.fsync(f.fileno())
-                if tmp.read_bytes() != data:
-                    raise OSError(f"{path.name} could not be read back as it was written")
+                binary = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+                with os.fdopen(in_folder(tmp, binary), "rb") as back:
+                    if back.read() != data:
+                        raise OSError(f"{Path(name).name} could not be read back as it was written")
+                if when is not None:
+                    os.utime(tmp, (when, when), dir_fd=folder)
                 if os.name == "posix":
-                    tmp.replace(path)
+                    put()
             if os.name != "posix":
-                tmp.replace(path)
+                put()
         except BaseException:
             with suppress(OSError):
-                tmp.unlink(missing_ok=True)
+                os.unlink(tmp, dir_fd=folder)
             raise
-        for folder in (path.parent, *path.parent.parents):
+        if folder is not None:
+            os.fsync(folder)
+            return
+        for above in (Path(name).parent, *Path(name).parent.parents):
             with suppress(OSError):  # not possible on Windows
-                fd = os.open(folder, os.O_RDONLY)
+                fd = os.open(above, os.O_RDONLY)
                 try:
                     os.fsync(fd)
                 finally:
                     os.close(fd)
-            if folder == self.root:
+            if above == self.root:
                 break
 
     def exists(self, rel: str) -> bool:

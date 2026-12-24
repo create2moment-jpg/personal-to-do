@@ -7,11 +7,13 @@ import ast
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -19,7 +21,7 @@ from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container, build_container
 from ppos.domain.pictures import Picture
-from ppos.infrastructure import backup
+from ppos.infrastructure import backup, document_store
 from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import close_connections
@@ -305,3 +307,47 @@ def test_a_write_never_makes_the_data_folder(tmp_path: Path) -> None:
     store.write_checked(rel, _png())
     assert store.read(rel) == _png()
     assert store.save(hashlib.sha256(b"x").hexdigest(), ".png", b"x")
+
+
+@pytest.mark.parametrize("when", ["before the write", "during the write"])
+def test_no_readable_copy_is_put_into_restored_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """A lock is removed, and the restore comes as the picture is written back in the open."""
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    elsewhere = Settings(local_data_dir=tmp_path / "elsewhere", auth=False)
+    build_container(elsewhere)
+    archive = create_backup(elsewhere, label="empty").path
+    c = build_container(settings)
+    c.notes.save_attachment(_png())
+    note = c.notes.create(title="N", body=f"![p](/api/notes/files/{_name(_png())})").id
+    c.locks.setup(PW)
+    c.notes.lock(note)
+    _finish()
+    original = settings.local_data_dir / "note-files" / _name(_png())[:2] / _name(_png())
+    assert not original.exists()
+    done: list[bool] = []
+
+    def swap() -> None:
+        if not done:
+            done.append(True)
+            _outside(settings, archive)
+
+    write, flush = DocumentStore.write_checked, os.fsync
+
+    def late_write(store: DocumentStore, rel: str, *args: Any) -> Any:
+        swap()
+        return write(store, rel, *args)
+
+    def late_flush(fd: int) -> None:
+        swap()
+        flush(fd)
+
+    if when == "before the write":
+        monkeypatch.setattr(DocumentStore, "write_checked", late_write)
+    else:
+        monkeypatch.setattr(document_store.os, "fsync", late_flush)
+    c.notes.remove_lock(note)
+    _finish()
+    assert done and not original.exists()
+    assert not list(settings.local_data_dir.rglob("*.part"))
