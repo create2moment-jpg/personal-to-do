@@ -36,11 +36,11 @@ Step-by-step instructions, the prompts and an export cheat sheet for each tool a
 
 | Section | Fields |
 |---|---|
-| `projects` | `ref`, `name`, `emoji`, `area` (a free-text label such as "Work"), `notes` (the project description) |
+| `projects` | `ref`, `name`, `emoji`, `area` (a free-text label such as "Work"), `notes` (the project description), `kind` (ongoing or outcome, the default), `next_step` (one line) |
 | `people` | `ref`, `name`, `role`, `talking_points` |
 | `tasks` | `ref`, `title`, `project`, `status` (backlog, planned, in_progress, blocked, done), `scheduled_date` (the day to do it), `due_date` (the deadline), `start_time`, `kind` (initiative, epic, story or task; default task), `priority` (1 highest to 4), `estimate_minutes`, `tags`, `notes`, `repeat` ("every mon", "every weekday", "every 2 weeks", "every month"), `subtasks`, `depends_on`, `completed_on` |
 | `notes` | `ref`, `title`, `body` (Markdown), `kind` (general, journal, meeting, technical, project, idea, learning, career_evidence, template), `tags`, `note_date`, `project` |
-| `meetings` | `ref`, `title`, `start` (with a UTC offset), `minutes`, `kind` (meeting or call), `attendees`, `notes` |
+| `meetings` | `ref`, `title`, `start` (with a UTC offset), `minutes`, `kind` (meeting or call), `attendees`, `notes`, `project` |
 
 `kind` places an item in the Roadmap (`initiative`, `epic`, `story` or `task`; leave it out for a plain task). A task's `subtasks`
 become plain tasks under it, so an epic or story with `subtasks` arrives with its tasks. Nesting items of different levels

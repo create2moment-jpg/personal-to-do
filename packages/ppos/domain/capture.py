@@ -12,7 +12,7 @@ Grammar (tokens may appear anywhere, order-independent):
     @eod · @eow · due:eod · due:eow · @noon · every other week · every other fri
     @mon 14:00 · @tomorrow 9am · @tomorrow at 3pm · @9:30pm      (a time also timeboxes the task)
     due:2026-12-01  due date; takes the same dates as @ (due:fri, due:dec 20, due:next week)
-    +project-name   project hint (resolved by the application layer)
+    +project-name   project hint (resolved by the application layer); also for call: and meeting:
     idea: ...       prefix → goes to the Ideas inbox as a note
     note: ...       prefix → general note
     call: ...       prefix → log a call: ``call: Priya, Marcus / ADR review ~30m #topic @14:00``
@@ -31,6 +31,7 @@ parser is the deterministic baseline that always works offline.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
 from enum import Enum
@@ -73,7 +74,12 @@ _HHMM_RE = re.compile(r"^@([01]?\d|2[0-3]):([0-5]\d)$")
 _WEEKDAYS = WEEKDAYS
 
 
-def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCapture:
+def parse_capture(
+    text: str,
+    today: date,
+    last_workday: int = 4,
+    known_project: Callable[[str], bool] = lambda name: True,
+) -> ParsedCapture:
     kind = CaptureKind.TASK
     prefix = _PREFIX_RE.match(text)
     if prefix:
@@ -82,9 +88,9 @@ def parse_capture(text: str, today: date, last_workday: int = 4) -> ParsedCaptur
         text = text[prefix.end() :]
 
     if kind == CaptureKind.CALL:
-        return _parse_call(text)
+        return _parse_call(text, known_project)
     if kind == CaptureKind.MEETING:
-        return _parse_meeting(text, today)
+        return _parse_meeting(text, today, known_project)
 
     repeat: Recurrence | None = None
     from_completion = False
@@ -267,12 +273,34 @@ def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
     return text, None
 
 
-def _parse_call(text: str) -> ParsedCapture:
+def _is_project(token: str) -> bool:
+    """``+project`` in a meeting or a call: a word, not a number ("+1", "+49 30 …")."""
+    return len(token) > 1 and token[0] == "+" and token[1].isalpha()
+
+
+def _project_name(token: str) -> str:
+    return token[1:].replace("-", " ").replace("_", " ")
+
+
+def _project_token(result: ParsedCapture, token: str, known: Callable[[str], bool]) -> bool:
+    """Take ``+name`` as the project. False: the word stays in the text as typed ("+Ben" is not
+    a project); it is still the hint, so that it can be said and the project offered."""
+    name = _project_name(token)
+    if known(name) and not (result.project_hint and known(result.project_hint)):
+        result.project_hint = name
+        return True
+    result.project_hint = result.project_hint or name
+    return False
+
+
+def _parse_call(text: str, known: Callable[[str], bool]) -> ParsedCapture:
     result = ParsedCapture(kind=CaptureKind.CALL, title="")
     words: list[str] = []
     for token in text.split():
         if token.startswith("#") and len(token) > 1:
             result.tags.append(token[1:])
+        elif _is_project(token) and _project_token(result, token, known):
+            continue
         elif (m := _EST_RE.match(token.lower())) and (m.group(1) or m.group(2)):
             result.estimate_minutes = int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
         elif m2 := _HHMM_RE.match(token):
@@ -301,7 +329,7 @@ def _weekdays(spec: str) -> tuple[int, ...]:
     return tuple(_WEEKDAYS.index(d[:3]) for d in re.findall(_DAY, spec.lower()))
 
 
-def _parse_meeting(text: str, today: date) -> ParsedCapture:
+def _parse_meeting(text: str, today: date, known: Callable[[str], bool]) -> ParsedCapture:
     """``meeting:`` capture — phrases first (repeat, end, people), then tokens."""
     result = ParsedCapture(kind=CaptureKind.MEETING, title="")
 
@@ -344,7 +372,7 @@ def _parse_meeting(text: str, today: date) -> ParsedCapture:
     count = None
     if (m := take(r"\b(\d{1,4})\s*(?:times|x)\b")) and freq:
         count = int(m.group(1))
-    if m := take(r"\bwith\s+(.+?)(?=\s+[#@~]|$)"):
+    if m := take(r"\bwith\s+(.+?)(?=\s+(?:[#@~]|\+[^\W\d])|$)"):
         result.people = [p.strip() for p in re.split(r",|\band\b|&", m.group(1)) if p.strip()]
     if freq:
         try:
@@ -357,6 +385,8 @@ def _parse_meeting(text: str, today: date) -> ParsedCapture:
         lower = token.lower()
         if token.startswith("#") and len(token) > 1:
             result.tags.append(token[1:])
+        elif _is_project(token) and _project_token(result, token, known):
+            continue
         elif (m := _EST_RE.match(lower)) and (m.group(1) or m.group(2)):
             result.estimate_minutes = int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
         elif m2 := re.fullmatch(r"~(\d+)h(\d{1,2})", lower):  # ~1h30

@@ -57,8 +57,9 @@ export function StateGlyph({ state, size = 14 }: { state: CardState | "new"; siz
 }
 
 /** Small menu on a card that sets Planned / In progress / Blocked / Done. Positioned fixed so no scroll container clips it. */
-function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void }) {
+export function StatusMenu({ task, state, onSet, onPlan }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void; onPlan?: (t: Task, day: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [later, setLater] = useState(false); // the further days of "Plan for"
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -67,8 +68,12 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
     if (!open || !btn.current) return;
     const r = btn.current.getBoundingClientRect();
     const w = 168;
-    setPos({ top: Math.min(r.bottom + 4, window.innerHeight - 170), left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
-    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    const h = menu.current?.offsetHeight ?? 170;
+    setPos({ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - h - 8)), left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
+  }, [open, later]);
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    else setLater(false);
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -76,10 +81,13 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
+  // a task still in the backlog is not "planned": none is checked, and "Planned" plans it
+  const current = task.status === "backlog" ? null : state;
+  const now = task.status === "backlog" ? "backlog" : STATE_LABEL[state].toLowerCase();
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") {
       e.preventDefault();
@@ -99,7 +107,7 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-label={`Change status of ${task.title}: now ${STATE_LABEL[state].toLowerCase()}`}
+        aria-label={`Change status of ${task.title}: now ${now}`}
         title="Change status"
         {...stop}
         onClick={(e) => {
@@ -117,12 +125,12 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
               key={s}
               type="button"
               role="menuitemradio"
-              aria-checked={state === s}
-              tabIndex={state === s ? 0 : -1}
+              aria-checked={current === s}
+              tabIndex={(current ?? "planned") === s ? 0 : -1}
               className={cx("wk-status-item", `st-${s}`)}
               onClick={() => {
                 setOpen(false);
-                if (state !== s) onSet(task, s);
+                if (current !== s) onSet(task, s);
                 btn.current?.focus();
               }}
             >
@@ -130,6 +138,34 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
               {STATE_LABEL[s]}
             </button>
           ))}
+          {onPlan && (
+            <div role="group" aria-label="Plan for" className="wk-status-plan">
+              <span aria-hidden>Plan for</span>
+              {Array.from({ length: later ? 8 : 2 }, (_, i) => addDays(isoDay(), i)).map((d, i) => (
+                <button
+                  key={d}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="wk-status-item"
+                  onClick={() => {
+                    setOpen(false);
+                    onPlan(task, d);
+                    btn.current?.focus();
+                  }}
+                >
+                  <CalendarClock />
+                  {i === 0 ? "Today" : i === 1 ? "Tomorrow" : friendlyDate(d)}
+                </button>
+              ))}
+              {!later && (
+                <button type="button" role="menuitem" tabIndex={-1} className="wk-status-item" onClick={() => setLater(true)}>
+                  <ChevronDown />
+                  Another day…
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </>

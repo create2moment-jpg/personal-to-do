@@ -14,7 +14,7 @@ import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
-import type { Task, WeeklyObjective } from "./types";
+import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 interface Kind {
@@ -29,6 +29,8 @@ interface Kind {
   same?: (value: string) => string;
   /** How it reads in a question. */
   show?: (value: string) => string;
+  /** What it belongs to, for messages that come while another page is open. */
+  of?: (id: string) => string | undefined;
 }
 
 function found<T>(x: T | undefined): T {
@@ -38,11 +40,21 @@ function found<T>(x: T | undefined): T {
 
 const again = (...queryKey: string[]) => void queryClient.invalidateQueries({ queryKey });
 
-function againProjects(): void {
+/** Archived ones too: their page can be open. */
+const projectNow = async (id: string) => found((await api.allProjects()).find((p) => p.id === id));
+
+function againProjects(saved: Project): void {
+  // a page kept from before must not show the older text again when it is opened next
+  queryClient.setQueriesData<ProjectPage>({ queryKey: ["project-page", saved.id] }, (old) => (old && "project" in old ? { ...old, project: saved } : old));
   void queryClient.invalidateQueries({ queryKey: keys.projects });
   again("project-stats");
   invalidateTasks(queryClient);
 }
+
+/** The name as the pages read before have it. */
+export const projectName = (id: string): string | undefined =>
+  queryClient.getQueryData<Project[]>([...keys.projects, "all"])?.find((p) => p.id === id)?.name ??
+  queryClient.getQueriesData<Partial<ProjectPage>>({ queryKey: ["project-page", id] }).find(([, page]) => page?.project)?.[1]?.project?.name; // an opened week is kept under the same key
 
 export const tagList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
 
@@ -154,20 +166,28 @@ export const KINDS = {
   "project.name": {
     label: "Project name",
     oneLine: true,
-    read: async (id) => found((await api.projects()).find((p) => p.id === id)).name,
+    read: async (id) => (await projectNow(id)).name,
     write: async (id, v, base, keepalive, keep) => {
-      await api.updateProject(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive);
-      againProjects();
+      againProjects(await api.updateProject(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive));
     },
   },
   "project.area": {
     label: "Project area",
     oneLine: true,
-    read: async (id) => found((await api.projects()).find((p) => p.id === id)).area ?? "",
+    read: async (id) => (await projectNow(id)).area ?? "",
     write: async (id, v, base, keepalive, keep) => {
-      await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null }, ...keep }, keepalive);
-      againProjects();
+      againProjects(await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null }, ...keep }, keepalive));
     },
+  },
+  "project.next_step": {
+    label: "Next step",
+    of: projectName,
+    oneLine: true,
+    read: async (id) => (await projectNow(id)).next_step,
+    write: async (id, v, base, keepalive, keep) => {
+      againProjects(await api.updateProject(id, { next_step: v, base: { next_step: base }, ...keep }, keepalive));
+    },
+    same: (v) => v.replace(/[\r\n]+/g, " ").trim(),
   },
   "series.topic": {
     label: "Topic",
@@ -291,6 +311,9 @@ export class Kept {
     };
     const same = k.same ?? ((v: string) => v.trim());
     this.same = same;
+    // remembered: when it is said that it was deleted, its name may be gone from what was read
+    let owner = k.of?.(id);
+    const label = () => ((owner = k.of?.(id) ?? owner) ? `${k.label} of “${owner}”` : k.label);
     const toastId = `keep-${key}`;
     const show = k.show ?? ((v: string) => v);
     this.saver = new FieldSaver(
@@ -320,10 +343,10 @@ export class Kept {
         fetchServer: () => k.read(id),
         onValue: (v) => this.listeners.forEach((l) => l(v)),
         keepBoth: !k.oneLine,
-        ask: (theirs, mine, choose) => askWhich(k.label, toastId, show(theirs), show(mine), choose),
+        ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
           if (e.kind === "error" && e.status === 404) {
-            sayDeleted(k.label, toastId, show(this.saver.value), () => this.saver.discard());
+            sayDeleted(label(), toastId, show(this.saver.value), () => this.saver.discard());
             return;
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again

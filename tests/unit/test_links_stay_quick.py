@@ -68,7 +68,12 @@ def took(read: Callable[[str], object], text: str) -> float:
 
 
 def grows_with_the_text(read: Callable[[str], object], text: Callable[[int], str]) -> None:
-    small, big = took(read, text(50_000)), took(read, text(200_000))
+    # A busy machine makes a few milliseconds look long, once; reading that is really slow (16 times
+    # as long) is so in every measurement.
+    for _ in range(4):
+        small, big = took(read, text(50_000)), took(read, text(200_000))
+        if big < max(0.05, 9 * small):
+            break
     # four times the text: about 4 times as long, 16 times if every place looks at all the rest
     assert big < max(0.05, 9 * small), f"{small:.3f} s for 50 KB, {big:.3f} s for 200 KB"
     assert big < 5

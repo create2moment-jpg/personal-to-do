@@ -24,7 +24,7 @@ import { ThemePicker } from "../../components/ThemePicker";
 import { api } from "../../lib/api";
 import { moveNavItem, resolveNav, setNavPrefs, toggleNavHidden, useNavPrefs, DEFAULT_NAV_PREFS, loadNavPrefs } from "../../lib/navPrefs";
 import { useHealth, useSettings } from "../../lib/queries";
-import { useSpeechStatus } from "../../components/Speak";
+import { VoiceRows } from "./VoiceRows";
 import { HOLD_KEYS } from "../../lib/speaking";
 import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../../lib/settingsIO";
 import type { CategoryId } from "../../lib/settingsRegistry";
@@ -640,16 +640,32 @@ function PictureWords() {
   );
 }
 
-/** Speaking instead of typing (B-141): what to install, a try of it, and the switch. */
+/** Speaking instead of typing (B-141, B-178): one click sets it up, then a try and the choices. */
 function Speaking() {
   const qc = useQueryClient();
   const { data: s } = useSettings();
-  const { data: speech } = useSpeechStatus();
+  // the same query as the microphones use; asked again each second while the set-up runs
+  const { data: speech } = useQuery({
+    queryKey: ["speech"],
+    queryFn: api.speechStatus,
+    refetchInterval: (q) => (["installing", "fetching", "checking"].includes(q.state.data?.install.state ?? "") ? 1000 : false),
+  });
   const [tried, setTried] = useState("");
+  const step = speech?.install.state ?? "idle";
+  const running = step === "installing" || step === "fetching" || step === "checking";
+  const setUp = !running && !!speech?.installed && speech.engine_installed;
+  // a set-up that ends switches speaking on, on the server
+  useEffect(() => {
+    if (setUp) void qc.invalidateQueries({ queryKey: ["settings"] });
+  }, [setUp, qc]);
   const change = (patch: Parameters<typeof saveServer>[1]) => {
     saveServer(qc, patch);
     setTimeout(() => void qc.invalidateQueries({ queryKey: ["speech"] }), 500);
   };
+  const ask = (call: () => ReturnType<typeof api.speechStatus>) =>
+    void call()
+      .then((now) => qc.setQueryData(["speech"], now))
+      .catch((e: Error) => toast.error(e.message));
   const tryIt = () => {
     setTried("Trying…");
     void api
@@ -657,27 +673,84 @@ function Speaking() {
       .then((r) => setTried(`It works: a second of silence took ${r.seconds} s.`))
       .catch((e: Error) => setTried(e.message));
   };
-  const state = !speech
+  const mb = (bytes: number) => Math.round(bytes / 1_000_000);
+  const setUpHelp = !speech
     ? ""
-    : speech.available
-      ? `Uses ${speech.program} with ${speech.model}.`
-      : `Needs whisper.cpp (its whisper-cli program; macOS: brew install whisper-cpp) and a model file such as ggml-small.bin in ${speech.folder}, or name them with PPOS_SPEECH_PROGRAM and PPOS_SPEECH_MODEL in .env (only model files you trust; steps for Linux in docs/speaking.md). ${speech.program ? "The program is there, the model is not." : speech.model ? "The model is there, the program is not." : "Neither is there yet."} Nothing is downloaded by the app.`;
+    : step === "installing"
+      ? "Adding the speech engine…"
+      : step === "fetching"
+        ? `Fetching the model: ${mb(speech.install.done)} of ${mb(speech.install.total)} MB.`
+        : step === "checking"
+          ? "Checking and unpacking (about a minute)…"
+          : step === "failed"
+            ? `Not set up: ${speech.install.why}.`
+            : setUp
+              ? "Ready. It runs only on this computer."
+              : !speech.can_install
+                ? "This installation cannot add the built-in engine. Your own whisper.cpp works instead (docs/speaking.md)."
+                : speech.installed
+                  ? "The model is there; the engine has to be added once more (about 20 MB)."
+                  : `Set up voice: fetches about ${mb(speech.install.total)} MB once from GitHub, runs only on this computer.`;
+  const engine = speech?.engine ?? "";
   return (
-    <Group title="Speaking" footer="The sound goes to PersonalOS on your own computer and its speech program, never to a cloud, and is not saved.">
-      <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}. What was heard is shown first; you accept it. ${state}`}>
+    <Group title="Speaking" footer="The sound goes to PersonalOS on your own computer and its speech engine, never to a cloud, and is not saved.">
+      <Row id="speaking-setup" help={setUpHelp}>
+        {running ? (
+          <>
+            <progress aria-label="Voice set-up" max={step === "fetching" ? speech?.install.total : undefined} value={step === "fetching" ? speech?.install.done : undefined} />
+            <button type="button" className="sx-btn" onClick={() => ask(api.speechCancelInstall)}>
+              Cancel
+            </button>
+          </>
+        ) : setUp ? (
+          <span className="faint">Ready</span>
+        ) : (
+          <button type="button" className="sx-btn primary" disabled={!speech?.can_install} onClick={() => ask(api.speechInstall)}>
+            {step === "failed" ? "Try again" : "Set up voice"}
+          </button>
+        )}
+      </Row>
+      <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}.`}>
         {(l) => <Switch checked={!!s?.speaking} labelledBy={l} disabled={!s || (!speech?.available && !s.speaking)} onChange={(speaking) => change({ speaking })} />}
       </Row>
-      <Row id="speaking-language">
-        <select className="sx-select" aria-label="Spoken language" value={s?.speaking_language ?? "auto"} disabled={!s} onChange={(e) => change({ speaking_language: e.target.value as "auto" | "de" | "en" })}>
-          <option value="auto">Recognise it</option>
-          <option value="de">German</option>
-          <option value="en">English</option>
-        </select>
-      </Row>
-      <Row id="speaking-test" help={tried || "Runs the program once, without the microphone."}>
+      <VoiceRows />
+      <Row id="speaking-test" help={tried || "Runs the engine once, without the microphone."}>
         <button type="button" className="sx-btn" disabled={!speech?.available} onClick={tryIt}>
           Try it
         </button>
+      </Row>
+      {engine === "whisper" && (
+        <Row id="speaking-language" help={`whisper.cpp with the model ${speech?.model.split("/").pop()}.`}>
+          <select className="sx-select" aria-label="Spoken language" value={s?.speaking_language ?? "auto"} disabled={!s} onChange={(e) => change({ speaking_language: e.target.value as "auto" | "de" | "en" })}>
+            <option value="auto">Recognise it</option>
+            <option value="de">German</option>
+            <option value="en">English</option>
+          </select>
+        </Row>
+      )}
+      <Row id="speaking-engine" help={engine === "parakeet" ? "The built-in engine recognises the language by itself." : undefined}>
+        <select className="sx-select" aria-label="Engine used" value={s?.speaking_engine ?? "auto"} disabled={!s} onChange={(e) => change({ speaking_engine: e.target.value as "auto" | "parakeet" | "whisper" })}>
+          <option value="auto">Automatic</option>
+          <option value="parakeet" disabled={!speech?.engines.includes("parakeet")}>
+            Built-in
+          </option>
+          <option value="whisper" disabled={!speech?.engines.includes("whisper")}>
+            whisper.cpp
+          </option>
+        </select>
+      </Row>
+      <Row id="speaking-words" stack help="One word or name a line, at most 200, spelled as you want it. The built-in engine then prefers them; recognising takes about twice as long. Saved when you leave the box.">
+        <textarea
+          className="input"
+          rows={5}
+          style={{ width: "100%", height: "auto", lineHeight: 1.5, padding: "0.4rem 0.6rem", resize: "vertical" }}
+          aria-label="My words"
+          placeholder={"Lidar\nPunktwolke"}
+          disabled={!s}
+          key={s?.speaking_words}
+          defaultValue={s?.speaking_words}
+          onBlur={(e) => e.target.value !== s?.speaking_words && change({ speaking_words: e.target.value })}
+        />
       </Row>
     </Group>
   );

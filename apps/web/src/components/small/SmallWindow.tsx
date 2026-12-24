@@ -17,8 +17,8 @@ import { onLockSignal } from "../../lib/lockSignal";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { isHeld, onHold } from "../../lib/noteHold";
 import { detectLayout, editorText, withLayout } from "../../lib/noteMarkdown";
-import { adopt, followServer, hookUnload, isSecretNote, type NoteSaver, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../../lib/noteSaver";
-import { noteSaverFor, rescueNote, saveOnceUnlocked } from "../../lib/noteSaverFor";
+import { adopt, followServer, hookUnload, type NoteSaver, peekOutboxes, type SaveState, setSecretNote, writeOutbox } from "../../lib/noteSaver";
+import { noteSaverFor, rescueNote, sayIfWaitingForLock } from "../../lib/noteSaverFor";
 import { keys } from "../../lib/queries";
 import { scratchPanel, useScratch } from "../../lib/scratchRuntime";
 import { closeSmallWindow, type SmallState, useSmallWindow } from "../../lib/smallWindow";
@@ -384,11 +384,7 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
     win.addEventListener("pagehide", leave);
     return () => {
       win.removeEventListener("pagehide", leave);
-      void saver.flush().then(async (stored) => {
-        if (stored || !isSecretNote(noteId)) return;
-        const lock = await api.lockStatus().catch(() => null);
-        if (lock && !lock.unlocked) saveOnceUnlocked(saver);
-      });
+      void sayIfWaitingForLock(noteId, qc);
       // a moment later: the pane's editor takes the saver back first, when that is where the person goes
       window.setTimeout(() => adopt(saver, rescueNote(noteId, qc)), 100);
     };

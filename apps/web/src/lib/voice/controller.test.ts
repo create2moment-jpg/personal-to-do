@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const said = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), dismiss: vi.fn(), plain: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
-vi.mock("./speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
-import { api, ApiError } from "./api";
-import { sendLockSignal } from "./lockSignal";
-import { again, APART, change, claim, drop, leave, type Place, spokenFor, start } from "./spoken";
+vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
+import { api, ApiError } from "../api";
+import { sendLockSignal } from "../lockSignal";
+import { again, APART, change, claim, drop, leave, type Place, register, spokenFor, start, stop } from "./controller";
 
 class Recorder {
   state = "inactive";
@@ -201,4 +201,51 @@ it("ended at once, or started twice, it says what is true", async () => {
   await start(a, Symbol("other pane"), false);
   expect(said.plain).toHaveBeenLastCalledWith(expect.stringContaining("not in the text yet"), expect.anything());
   expect(spokenFor(a.key)!.phase.at).toBe("proposal");
+});
+
+const place = (caret: () => string) => {
+  const insert = vi.fn(() => true);
+  const off = register(me, { place: note("a"), insert, caret });
+  return { insert, off };
+};
+const say = async () => {
+  await record(note("a"));
+  stop(spokenFor("note:a")!);
+  await settle();
+};
+
+it("insert at once: in where the recording began, with nothing left to check", async () => {
+  const { insert, off } = place(() => "3:3");
+  await say();
+  expect(insert).toHaveBeenCalledWith("pelicans at noon");
+  expect(spokenFor("note:a")).toBeUndefined();
+  off();
+});
+
+it("the cursor moved meanwhile, or 'show me first': shown, never put somewhere else", async () => {
+  let at = "3:3";
+  const { insert, off } = place(() => at);
+  await record(note("a"));
+  at = "9:9";
+  stop(spokenFor("note:a")!);
+  await settle();
+  expect(insert).not.toHaveBeenCalled();
+  expect(spokenFor("note:a")).toMatchObject({ moved: true, phase: { at: "proposal" } });
+  drop(spokenFor("note:a")!);
+  localStorage.setItem("ppos.voice.showFirst", "1");
+  at = "3:3";
+  await say();
+  expect(insert).not.toHaveBeenCalled();
+  expect(spokenFor("note:a")?.phase.at).toBe("proposal");
+  off();
+});
+
+it("the place is gone when the words arrive: kept, not inserted", async () => {
+  const { insert, off } = place(() => "3:3");
+  await record(note("a"));
+  off();
+  leave("note:a", me);
+  await settle();
+  expect(insert).not.toHaveBeenCalled();
+  expect(spokenFor("note:a")).toMatchObject({ owner: null, phase: { at: "proposal" } });
 });

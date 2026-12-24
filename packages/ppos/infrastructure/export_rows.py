@@ -57,8 +57,9 @@ _TABLES: list[tuple[str, str, str]] = [
     ),
     (
         "projects",
-        "Name,Status,Area,Description,Created@",
-        "SELECT name, status, area, description, created_at FROM projects ORDER BY name",
+        "Name,Status,Area,Description,Created@,Kind,Next step",
+        "SELECT name, status, area, description, created_at, kind, next_step FROM projects"
+        " ORDER BY name",
     ),
     (
         "weeks",
@@ -158,9 +159,10 @@ _TABLES: list[tuple[str, str, str]] = [
     ),
     (
         "meeting series",
-        "Title,How often,Attending,Rating,Notes,Topic",
-        "SELECT s.title, s.cadence, s.default_status, s.rating, s.notes, t.name"
+        "Title,How often,Attending,Rating,Notes,Topic,Project",
+        "SELECT s.title, s.cadence, s.default_status, s.rating, s.notes, t.name, p.name"
         " FROM meeting_series s LEFT JOIN topics t ON t.id = s.topic_id"
+        " LEFT JOIN projects p ON p.id = s.project_id"
         " ORDER BY s.title COLLATE NOCASE",
     ),
     (
@@ -220,7 +222,10 @@ _MEETINGS = (
     " AS who, (SELECT max(coalesce(n.locked, json_extract(x.payload, '$.note.locked')))"
     " FROM meeting_notes mn LEFT JOIN notes n ON n.id = mn.note_id"
     " LEFT JOIN note_trash x ON x.id = mn.note_id"  # a deleted locked note keeps its box out too
-    " WHERE mn.meeting_id = m.id) AS locked FROM meetings m LEFT JOIN topics t ON t.id = m.topic_id"
+    " WHERE mn.meeting_id = m.id) AS locked,"
+    " (SELECT p.name FROM projects p WHERE p.id = CASE WHEN m.project_own THEN m.project_id"
+    " ELSE (SELECT s.project_id FROM meeting_series s WHERE s.series_key = m.series_key) END)"
+    " AS project FROM meetings m LEFT JOIN topics t ON t.id = m.topic_id"
     " ORDER BY m.start_at"
 )
 
@@ -289,11 +294,12 @@ class ExportRows:
                         m["status"] or "",
                         "" if m["attended_minutes"] is None else m["attended_minutes"],
                         "" if m["rating"] is None else m["rating"],
+                        m["project"] or "",
                     ]
                 )
             head = (
                 "Title,From,To,Kind,All day,Where,Organizer,People,Topic,Cancelled,Notes box,"
-                "Attending,Minutes attended,Rating"
+                "Attending,Minutes attended,Rating,Project"
             )
             tables.insert(4, Table("meetings", head.split(","), meetings))
             return Rows(tables, self._pages(conn))

@@ -22,7 +22,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 
 ## Principles
 
-- **Your data stays yours.** Everything private lives in `LOCAL_DATA_DIR`
+- **Your data stays yours.** Everything private lives in `PPOS_LOCAL_DATA_DIR`
   (default `~/PersonalProductivityData`), outside this repository. The app
   refuses to run otherwise, and a pre-commit/CI guard blocks database files,
   documents and secrets from ever being committed.
@@ -111,6 +111,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   completing one creates the next. Quick capture: `Water plants every mon`.
 - **Roadmap** (`g h`): an initiative → epic → story → task outline above the week, with progress rolled up from the work
   below, inline add, drag and keyboard re-filing with Undo, and a breadcrumb and an "Epic › Story" chip on tasks.
+- **A page for each project**: your next step in one line, where you left off, what is in progress, blocked and next, and
+  its notes and boards. A project is ongoing or has an end. Ctrl+K opens one by name, `,` and `.` go to the previous and
+  next, and **Side by side** shows all of them in columns.
 - **Backlog** and **Projects & Areas** views (projects can carry an emoji). Deleting a task is undoable:
   it stays in *Recently deleted* (bottom of Backlog) until you empty the trash. Nothing is
   ever removed by itself.
@@ -161,6 +164,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   which you check before saving. Meetings too:
   `meeting: Sprint planning @mon @10:00 ~1h30 every 2 weeks with Ana, Ben #planning`
   `Review PR #code !2 ~1h30m @tomorrow due:fri +ml-platform` · `idea: …` · `note: …`
+  (`+project` files a meeting or call too).
+- **A page for each project**: the next step in your words, where you left off, what is in progress and blocked, its
+  notes, boards, meetings and people, and **activity by week** to copy into a review.
 - **Command menu** (`Ctrl/⌘+K`) with full-text search, navigation and theme
   switching; `g t` / `g b` / `g n` navigation; `?` shows all shortcuts.
 - **Prompt Book** (`g k`): a book for the prompts you give AI assistants —
@@ -187,13 +193,11 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   **extract facts** with your local model: each fact must quote its source
   verbatim or it is dropped, and nothing counts until you accept it.
 - **Speaking instead of typing** (off at first): a microphone button in notes, the Scratchpad
-  and quick capture, or hold `Ctrl+Shift+Space`. It needs
-  [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (its `whisper-cli` program) and one model
-  file, which you put there yourself: `ggml-small.bin` (about 466 MB, German and English) or
-  `ggml-base.bin` (about 142 MB, quicker, more mistakes) in `~/.local/share/ppos-speech`, or name
-  them with `PPOS_SPEECH_PROGRAM` and `PPOS_SPEECH_MODEL`. Nothing is downloaded by the app. The
-  sound goes only to PersonalOS on your computer and is not saved. **Settings → Notes → Speaking**
-  says what is missing and tries it. Steps for Linux: [docs/speaking.md](docs/speaking.md).
+  and quick capture, or hold `Ctrl+Shift+Space`. One click sets it up (**Settings → Notes →
+  Speaking → Set up voice**, about 500 MB once, or `ppos voice install`); German and English are
+  recognised by themselves, **My words** helps with names and terms, and everything runs on your
+  computer. The sound is not saved and goes nowhere else. whisper.cpp works as before. Details:
+  [docs/speaking.md](docs/speaking.md).
 - **Boards** (`g o`), Miro-style whiteboards: an infinite canvas with sticky
   notes, text, shapes (rectangle, ellipse, diamond), frames that carry their
   contents, and arrows that stay attached (with labels). Live **cards** show
@@ -407,7 +411,7 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
 ## Security
 
 - The app listens on `127.0.0.1` only. Every API call (and `/docs`) needs either the
-  per-install token (scripts; created on first start in `LOCAL_DATA_DIR/config/api_token`,
+  per-install token (scripts; created on first start in `PPOS_LOCAL_DATA_DIR/config/api_token`,
   mode 0600) or the cookie of a **paired browser**.
 - **Browsers are paired, by default.** Other people who use the same computer (another OS
   account) can reach the port but get nothing, because a browser only gets in through a
@@ -468,7 +472,7 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
 
 ## Upgrading (bundle users)
 
-Your data lives in `LOCAL_DATA_DIR`, outside the app folder, so replacing the app never touches it.
+Your data lives in `PPOS_LOCAL_DATA_DIR`, outside the app folder, so replacing the app never touches it.
 
 1. `ppos backup` (or `ppos backup --encrypt`) with the **old** version still installed.
 2. Unzip the new `personal-os-<version>.zip` next to the old folder.
@@ -499,7 +503,7 @@ they do not slow down the app's start.
 ## Backups
 
 ```bash
-ppos backup                     # verified archive in LOCAL_DATA_DIR/backups
+ppos backup                     # verified archive in PPOS_LOCAL_DATA_DIR/backups
 ppos restore <archive> --force  # current data is moved aside, never deleted
 ppos export                     # everything as portable JSON
 ```

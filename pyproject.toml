@@ -64,5 +64,5 @@ mypy_path = ["packages", "apps/api"]
 packages = ["ppos", "ppos_api"]
 
 [[tool.mypy.overrides]]
-module = ["icalendar", "icalendar.*", "recurring_ical_events", "pypdf", "pypdf.*", "pyrage", "lxml"]
+module = ["icalendar", "icalendar.*", "recurring_ical_events", "pypdf", "pypdf.*", "pyrage", "lxml", "sherpa_onnx"]
 ignore_missing_imports = true

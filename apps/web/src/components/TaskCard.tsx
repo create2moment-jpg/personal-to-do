@@ -8,7 +8,8 @@ import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
 import { useBlockedIds } from "../lib/queries";
-import { WeekCard } from "./WeekCard";
+import { StatusMenu, WeekCard } from "./WeekCard";
+import { cardState } from "../lib/weekModel";
 import { KindBadge, TrailChip } from "./RoadmapParts";
 import { addDays, cx, formatMinutes, friendlyDate, isoDay, relativeDay } from "../lib/util";
 
@@ -64,6 +65,8 @@ export function TaskCard(props: TaskCardProps) {
   style,
   dragProps,
   innerRef,
+  onSetStatus,
+  foot,
   } = props;
   const done = task.status === "done";
   const blocked = useBlockedIds().has(task.id);
@@ -85,6 +88,11 @@ export function TaskCard(props: TaskCardProps) {
         if (onToggleDone && pressed(e.nativeEvent, "task.done")) {
           e.preventDefault();
           onToggleDone(task);
+        }
+        // the keys of the status menu: in progress, blocked (again: back to planned)
+        if (onSetStatus && !done && e.target === e.currentTarget) {
+          if (pressed(e.nativeEvent, "task.progress")) (e.preventDefault(), onSetStatus(task, task.status === "in_progress" ? "planned" : "in_progress"));
+          else if (pressed(e.nativeEvent, "task.blocked")) (e.preventDefault(), onSetStatus(task, task.status === "blocked" ? "planned" : "blocked"));
         }
       }}
       tabIndex={0}
@@ -166,8 +174,10 @@ export function TaskCard(props: TaskCardProps) {
             </span>
           ))}
         </div>
+        {foot}
       </div>
-      {onPlan && !done && !overlay && (
+      {onSetStatus && !done && !overlay && <StatusMenu task={task} state={cardState(task)} onSet={onSetStatus} onPlan={onPlan} />}
+      {onPlan && !onSetStatus && !done && !overlay && (
         <select
           className="plan-for"
           aria-label={`Plan ${task.title} for…`}

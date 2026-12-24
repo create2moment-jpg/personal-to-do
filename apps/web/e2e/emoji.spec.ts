@@ -12,8 +12,12 @@ test("projects and weekly objectives take an optional emoji", async ({ page, req
   await expect(card.locator(".project-icon")).toHaveText("🧪");
 
   await card.click();
+  await page.getByRole("button", { name: "Project menu" }).click();
   await page.getByRole("button", { name: "Project emoji: 🧪 — change" }).click();
   await page.getByRole("button", { name: "None" }).click();
+  await page.getByRole("dialog", { name: "Project menu" }).getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.locator(".pp-icon")).toHaveText("E");
+  await page.goto("/#/projects");
   await expect(card.locator(".project-icon")).toHaveText("E");
 
   await page.goto("/#/week");

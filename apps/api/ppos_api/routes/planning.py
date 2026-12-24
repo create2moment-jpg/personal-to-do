@@ -19,6 +19,8 @@ from ppos_api.answers.planning import (
 )
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
+    ActivityOut,
+    BlockedTaskOut,
     CapacityOut,
     CaptureOut,
     CapturePreviewOut,
@@ -28,11 +30,16 @@ from ppos_api.schemas import (
     DailyReviewUpdate,
     DatesParseOut,
     DatesParseRequest,
+    MetOut,
     NoteOut,
+    PageItemOut,
+    PageMeetingOut,
     ParsedWhenOut,
     PictureHitOut,
+    ProjectColumnOut,
     ProjectCreate,
     ProjectOut,
+    ProjectPageOut,
     ProjectUpdate,
     RollOverRequest,
     SearchFoundOut,
@@ -40,6 +47,8 @@ from ppos_api.schemas import (
     SearchWordsOut,
     TaskOut,
     TodayOut,
+    TouchedOut,
+    WeekCountOut,
 )
 from ppos_api.serializers import MeetingSerializer, day_time_out
 
@@ -278,6 +287,58 @@ def create_project(body: ProjectCreate, c: ContainerDep) -> ProjectOut:
 def project_stats(c: ContainerDep) -> dict[str, dict[str, int]]:
     """Open and done top-level task counts per project (true totals, not a page)."""
     return {pid: {"open": o, "done": d} for pid, (o, d) in c.projects.stats().items()}
+
+
+@router.get("/api/projects/side-by-side", response_model=list[ProjectColumnOut])
+def projects_side_by_side(c: ContainerDep) -> list[ProjectColumnOut]:
+    return [ProjectColumnOut.model_validate(x) for x in c.project_page.side_by_side()]
+
+
+@router.get("/api/projects/{project_id}/page", response_model=ProjectPageOut)
+def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> ProjectPageOut:
+    """Everything a project's page shows, in one read."""
+    page = c.project_page.page(project_id, all_next)
+    return ProjectPageOut(
+        project=ProjectOut.model_validate(page.project),
+        open=page.open,
+        done=page.done,
+        done_latest=[TaskOut.model_validate(t) for t in page.done_latest],
+        done_week=page.done_week,
+        in_progress=[TaskOut.model_validate(t) for t in page.in_progress],
+        in_progress_total=page.in_progress_total,
+        blocked=[
+            BlockedTaskOut(task=TaskOut.model_validate(t), waits_for=w) for t, w in page.blocked
+        ],
+        blocked_total=page.blocked_total,
+        next=[TaskOut.model_validate(t) for t in page.next],
+        next_total=page.next_total,
+        recent=[TouchedOut.model_validate(t) for t in page.recent],
+        notes=[PageItemOut.model_validate(n) for n in page.notes],
+        notes_total=page.notes_total,
+        boards=[PageItemOut.model_validate(b) for b in page.boards],
+        boards_total=page.boards_total,
+        meetings_next=[PageMeetingOut.model_validate(m) for m in page.meetings_next],
+        meetings_last=[PageMeetingOut.model_validate(m) for m in page.meetings_last],
+        people=[MetOut.model_validate(p) for p in page.people],
+        people_total=page.people_total,
+        boards_from=page.activity.boards_from,
+        weeks=[
+            WeekCountOut(
+                week=w.week,
+                tasks=len(w.tasks),
+                files=len(w.files),
+                meetings=len(w.meetings),
+                logged_minutes=sum(x.minutes for x in w.logged),
+            )
+            for w in page.activity.weeks
+        ],
+    )
+
+
+@router.get("/api/projects/{project_id}/activity", response_model=ActivityOut)
+def project_activity(project_id: str, c: ContainerDep, week: date | None = None) -> ActivityOut:
+    """What happened: the last twelve weeks, or the one of them ``week`` is in."""
+    return ActivityOut.model_validate(c.project_page.activity(project_id, week))
 
 
 @router.delete("/api/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)

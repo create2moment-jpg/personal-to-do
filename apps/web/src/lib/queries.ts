@@ -31,7 +31,7 @@ onLockSignal((s) => {
   for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
   // anything kept of other screens may hold its words: what is not on screen is forgotten, the rest is read again
   queryClient.removeQueries({ type: "inactive", predicate: (q) => !["lock", "locked-notes", "settings"].includes(String(q.queryKey[0])) });
-  for (const k of [["note", s.id], ["versions", s.id], ["note-graph"], ["person"], ["people-overview"], ["timeline"], ["note-tidy"], ["boards"]]) void queryClient.invalidateQueries({ queryKey: k });
+  for (const k of [["project-page"], ["note", s.id], ["versions", s.id], ["note-graph"], ["person"], ["people-overview"], ["timeline"], ["note-tidy"], ["boards"]]) void queryClient.invalidateQueries({ queryKey: k });
   // the list of notes keeps its rows; the locked one loses its first words at once, not when the list is next read
   const blank = () =>
     queryClient.setQueriesData<{ items: { id: string; preview?: string; locked?: boolean }[] }>({ queryKey: ["notes", "page"] }, (old) =>
@@ -66,12 +66,12 @@ export const keys = {
 
 /** Anything that changes tasks invalidates every task-shaped view. */
 export function invalidateTasks(qc: QueryClient = queryClient) {
-  for (const k of ["today", "tasks", "task", "task-refs", "task-notes", "open-points", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "tasks", "task", "task-refs", "task-notes", "open-points", "task-count", "task-rollups", "task-trails", "blocked-ids", "task-deps", "task-dependents", "project-stats", "project-page", "week", "sprint", "sprints", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 /** Meetings affect capacity, so they refresh day/week views too. */
 export function invalidateTime(qc: QueryClient = queryClient) {
-  for (const k of ["today", "week", "meetings", "series", "insights", "people", "topics", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "week", "meetings", "series", "insights", "people", "topics", "timeline", "project-page"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 5 * 60_000 });

@@ -6,6 +6,127 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: meetings, people and the weeks of a project (B-179)
+
+- A **meeting or a series can belong to a project**: chosen in its form, or with `+project` in quick capture (`meeting:`
+  and `call:`). One changed day of a series can have its own; the others follow the series. Export and import carry it.
+  Deleting a project clears it and deletes nothing. A calendar import that moves a meeting keeps its project.
+- In `meeting:` and `call:`, a `+word` that is no project stays in the text ("call: Priya +Ben").
+- The project's page shows the **next and the last meetings** with the open checklist lines of their notes, and the
+  **people** met in them.
+- **Activity by week:** the last twelve weeks as small bars (tasks done, notes and boards worked on, meetings held, time
+  logged on tasks). A click on a week lists what happened; "Copy as text" for that week or all twelve.
+- What the bars can and cannot say: notes count every week they were made or changed; **changes to boards are recorded only
+  from this version on** (before it: the week a board was made and last changed); time is what you entered on a task, in
+  the week you entered it, and a later correction downwards comes off the latest entries (the focus timer is not saved); a meeting counts unless it is marked skipped.
+- Dropping a task on a project says where it went and can be undone; "New board" on a project's page cannot leave an
+  unfiled board behind.
+- **Database**: migration 0052 (`ppos migrate up`; a backup is taken first).
+
+### Added: a page for each project (B-179)
+
+- A click on a project opens **its own page**: the line **Next step** in your own words, **Where I left off** (the last five
+  tasks, notes and boards touched), **Now** (in progress, blocked with what it waits for, next; "Done" behind one line),
+  and its notes and boards with "New note" and "New board". Tasks change status and are planned for a day right there.
+- A project is **Ongoing** (its activity is shown, no percent) or **Has an end** (done of total). Projects you have
+  already are "Has an end"; a new one is "Ongoing" unless you say otherwise.
+- **Switching**: Ctrl+K finds a project by name; the row of projects at the top of a page, in a fixed order; `,` and `.`
+  go to the previous and the next one (changeable under Settings, Shortcuts).
+- **Side by side** on the Projects page: one column a project with next step, in progress, blocked and last activity.
+- Name, emoji, colour, area, kind, archive and delete are in the page's **⋯** menu; the side panel of the list is gone.
+- A voice note started on a project's page is filed in that project.
+- Looking around a board no longer counts as a change of it.
+- **Database**: migration 0051 (`ppos migrate up`; a backup is taken first). Export and import carry the two new fields.
+
+### Added: dates said aloud in quick capture (B-178)
+
+- Say "tomorrow at three thirty for 30 minutes" or "morgen um halb vier" and quick capture shows what it read as chips,
+  English and German ("tomorrow", "next Monday", "next week", "in 3 days", "December 15", "on the 5th"), each removable. Which half of the day is asked, never guessed. The box keeps your words until you
+  save, and they stay with the task as its description. Typed text is read exactly as before.
+- On a phone the capture line has a row of its own; the voice sign no longer covers an open gadget dock.
+
+### Added: voice notes (B-178)
+
+- Talk for up to **10 minutes**, with Pause: from Ctrl+K (**Voice note**), from quick capture, or by holding the microphone.
+  Words appear **while you are still talking** (the sound is cut at your pauses), so a long note is ready seconds after
+  Stop, then one note lands in the Inbox, titled from its first words. A part that was not
+  understood shows as **[not understood]**.
+- The recording is kept with the note only when you tick it (off at first).
+- A voice note begun over a locked note or board is as locked as it: while the lock is closed it only says that it waits,
+  and it is saved as a locked note once the lock is open.
+- It pauses on the Vault page. While a board is presented its sign shows only the red dot, the time, Pause and Stop.
+- Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
+  the engine or the save fails the sound stays with **Try again**, **Save recording** and **Copy words**.
+
+### Fixed: a restore cut short by a kill or a full disk
+
+- When writing fails after the folders were already swapped, the restore is finished and says that the restored data is in
+  place. Before, it said that nothing had changed.
+- After a crash during `ppos restore`, the set-aside folder is no longer marked as covered by an older safety backup.
+- Where the data folder is a mount point, recovery and Put back remove the emptied folder only when it is really empty.
+
+### Fixed: the old setting name `LOCAL_DATA_DIR` is not passed over in silence
+
+- When only `LOCAL_DATA_DIR` is set (environment or `.env`), every `ppos` command and the installer stop and name
+  `PPOS_LOCAL_DATA_DIR`. Before, another data folder than the one meant was used.
+
+### Changed: `ppos restore` shows what it replaces, asks, and can be undone
+
+- It prints the data folder and the backup with their numbers of notes, boards and tasks and the last change of each, and asks
+  you to type `yes`. `--force` prints the same and does not ask.
+- It refuses while the app is running with that data folder. The mark left by a crashed app does not block it.
+- New: `ppos restore --undo` swaps back to the data from before by renaming folders; nothing is deleted.
+
+### Fixed: a restore in the app could end the program while work ran in the background
+
+- A restore or Put back now waits for reading a document, extracting facts and updating the search index to finish with the
+  database. When they do not finish in half a minute, it says so and changes nothing.
+
+### Fixed: “Put back” could lose the newest changes
+
+- The newest changes of a database can be only in its log (`-wal`). Put back removed that log, so they were lost when the log
+  had not been folded in, for example while another program had the database open. The log is now folded into the database
+  before a folder is moved or used, and it is never removed.
+- When a log is damaged so that changes cannot be read, the app and `ppos restore` say so and keep a copy of the log.
+
+### Fixed: the data restored from outside while the app runs
+
+- The app notices it and forgets what it kept about the old data, as after a restore in the app: it locks again, Undo and
+  search words are dropped. If that fails it says "Stop Personal OS and start it again" and serves nothing until it works.
+- A note or picture is never encrypted with the password of the data that was replaced, and no picture or file of the
+  restored data is removed on the word of the old one.
+- "Restoring — try again in a moment" no longer stays for ever after a restore that was killed.
+
+### Fixed: a note locked elsewhere no longer takes your keyboard (B-172)
+
+- When a note is locked from another window or device while you type in it, the password box does not open by itself any
+  more. The note gives way to the locked panel with its **Unlock** button, what you typed waits in the page and is saved
+  after you unlock, and the letters still coming do not run shortcuts.
+- The same holds for a board that is locked elsewhere: it gives way to its locked screen.
+- Leaving a locked note while what you typed waits says so on the screen you go to, until it is saved.
+- When the lock is opened in another window or device, waiting text is stored at the first notice of it.
+- **Ctrl+S** and **Lock** on a note that turns out to be locked say "This note is locked: unlock to save".
+
+### Added: one microphone for the whole app (B-178)
+
+- Speak into **any plain text field**, not only notes, the Scratchpad, quick capture and the Draw box. Hold **Ctrl+Shift+Space**
+  (changeable under Settings, Shortcuts) or press the microphone in the gadget dock, on a phone in the bar. With no field
+  focused, quick capture opens with the words in its line; nothing is saved before Enter.
+- The words now **go in at once**, and one Undo takes them back. Settings, Notes, **After speaking** brings back "Show me
+  first". They are shown first anyway when you left the field or moved the cursor while speaking.
+- One recording sign everywhere, with the time, a level bar, Stop and Cancel. Never on password, number or date fields,
+  the Vault page, the unlock box or a share view.
+
+### Added: voice set up with one click (B-178)
+
+- **Settings → Notes → Speaking → Set up voice** (or `ppos voice install`) adds a speech engine and model that run only on
+  this computer: about 500 MB once, with progress and Cancel. German and English are recognised by themselves. whisper.cpp
+  keeps working.
+- **My words**: names and terms the engine should prefer ("Lidar", "Punktwolke").
+- A long recording comes back piece by piece; a voice note may be 10 minutes. A part that was not understood is said, not
+  silently dropped.
+- The engine is no dependency of the app: installing or updating never fails because of it.
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.

@@ -11,11 +11,12 @@ import logging
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Protocol
 
 from ppos.application.locking import LockService
-from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import HeldFiles, Stamp, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.pictures import (
     FOLDERS,
     PICTURES_DONE,
@@ -26,7 +27,7 @@ from ppos.domain.pictures import (
     unpack,
 )
 from ppos.shared.clock import new_id
-from ppos.shared.errors import LockedError, NotFoundError
+from ppos.shared.errors import ConflictError, LockedError, NotFoundError
 
 log = logging.getLogger("ppos.pictures")
 SHARED_FOR = 300.0  # seconds: a save each second does not look through the whole database again
@@ -35,6 +36,7 @@ BATCH = 20  # pictures between two looks at the whole database
 # editor may not be saved yet. Kept as the file's own time too, so removal knows after a restart.
 ARRIVING_FOR = 3600.0
 JUST_ADDED = "was just added again"
+RESTORED = "the data was restored meanwhile: nothing was removed"
 
 
 @dataclass
@@ -47,11 +49,13 @@ class _Upload:
 class PictureStore(Protocol):
     folder: str
 
+    def stamp(self) -> Stamp: ...
+    def held(self, stamp: Stamp) -> AbstractContextManager[HeldFiles]: ...
+
     def write_checked(self, rel: str, data: bytes) -> None: ...
     def read(self, rel: str) -> bytes: ...
     def exists(self, rel: str) -> bool: ...
     def any_in(self, rel: str) -> bool: ...
-    def delete(self, rel: str) -> bool: ...
     def size(self, rel: str) -> tuple[int, float] | None: ...
     def listing(self) -> Iterator[tuple[str, int, float]]: ...
     def save(self, sha: str, ext: str, data: bytes) -> str: ...
@@ -101,9 +105,10 @@ class LockedPictures:
     def _sealed_path(self, folder: str, hidden: str) -> str:
         return f"{folder}/locked/{hidden[:2]}/{hidden}.enc"
 
-    def _unseal(self, key: bytes, p: Picture) -> bytes:
+    def _unseal(self, key: bytes, p: Picture, held: HeldFiles | None = None) -> bytes:
         hidden = self._hidden(key, p)
-        blob = self._stores[p.folder].read(self._sealed_path(p.folder, hidden))
+        where: HeldFiles | PictureStore = held or self._stores[p.folder]
+        blob = where.read(self._sealed_path(p.folder, hidden))
         whole = self._locks.crypto.open_bytes(key, f"picture:{p.folder}/{hidden}", blob)
         name, data = unpack(whole)
         if name != p.name or not _fits(p, data):
@@ -242,9 +247,7 @@ class LockedPictures:
 
     def _write_sealed(self, key: bytes, p: Picture, data: bytes) -> None:
         hidden = self._hidden(key, p)
-        blob = self._locks.crypto.seal_bytes(
-            key, f"picture:{p.folder}/{hidden}", pack(p.name, data)
-        )
+        blob = self._locks.seal_bytes(f"picture:{p.folder}/{hidden}", pack(p.name, data), key=key)
         store = self._stores[p.folder]
         was = store.modified(p.path)
         store.write_checked(self._sealed_path(p.folder, hidden), blob)
@@ -260,6 +263,7 @@ class LockedPictures:
         known: dict[str, set[Picture]] | None = None,
     ) -> None:
         """Encrypt those that nothing readable uses. ``known``: of an earlier look."""
+        stamps = self.stamps()  # before the first look: what is removed is that data's
         todo = [p for p in sorted(pictures) if self._stores[p.folder].exists(p.path)]
         if todo and known is None:  # the slow first look, while nobody waits for it
             known = {}
@@ -269,10 +273,18 @@ class LockedPictures:
             if self._locks.key_if_open() is None:
                 break  # locked meanwhile: the key is not kept in use; the next unlock goes on
             with self._moving:
-                self._encrypt_batch(key, todo[i : i + BATCH], known)
+                self._encrypt_batch(key, todo[i : i + BATCH], known, stamps)
+
+    def stamps(self) -> dict[str, Stamp]:
+        """Which data each folder is, to be taken before looking at what may be removed."""
+        return {folder: store.stamp() for folder, store in self._stores.items()}
 
     def _encrypt_batch(
-        self, key: bytes, pictures: list[Picture], known: dict[str, set[Picture]] | None
+        self,
+        key: bytes,
+        pictures: list[Picture],
+        known: dict[str, set[Picture]] | None,
+        stamps: Mapping[str, Stamp],
     ) -> None:
         ready = []
         for p in pictures:
@@ -299,13 +311,28 @@ class LockedPictures:
             if held.intersection(ready) - used:
                 self._when_let_go()
             for p in ready:
-                if p not in used | held:
+                if p not in used | held and self._remove_open(uow, key, p, stamps):
                     named |= p.folder == "boards" and uow.boards.clear_image_mark(p.name)
-                    self._stores[p.folder].delete(p.path)
                     _checkpoint("removed")
             if named:  # by a board that was deleted for good: the name says which picture it is
                 uow.wipe()
                 uow.commit()
+
+    def _remove_open(
+        self, uow: UnitOfWork, key: bytes, p: Picture, stamps: Mapping[str, Stamp]
+    ) -> bool:
+        """Remove the readable form, if the encrypted one is there to be read beside it, in the
+        same data, under the key of that data's lock."""
+        with self._stores[p.folder].held(stamps[p.folder]) as files:
+            try:
+                if not files.same() or not self._locks.fits(uow, key):
+                    return False
+                if not _fits(p, self._unseal(key, p, files)):
+                    return False
+            except (OSError, LockedError, ValueError):
+                log.warning("a picture stays readable: its encrypted form is not there")
+                return False
+            return files.delete(p.path)
 
     def _sealed_already(self, key: bytes, p: Picture, data: bytes) -> bool:
         try:
@@ -315,21 +342,21 @@ class LockedPictures:
 
     def _reopen(self, key: bytes, pictures: Iterable[Picture]) -> None:
         """Put those back in the open that are only there encrypted."""
+        stamps = self.stamps()
         for p in sorted(pictures):
             store = self._stores[p.folder]
             sealed = self._sealed_path(p.folder, self._hidden(key, p))
             if not store.exists(sealed):
                 continue
-            with self._moving:
+            with self._moving, store.held(stamps[p.folder]) as files:
                 try:
                     if not store.exists(p.path):
                         was = store.modified(sealed)
-                        store.write_checked(p.path, self._unseal(key, p))
-                        if was is not None:
-                            store.set_modified(p.path, was)
+                        # through the held folder: never into data restored meanwhile
+                        files.write(p.path, self._unseal(key, p, files), was)
                         _checkpoint("reopened")
-                    if _fits(p, store.read(p.path)):
-                        store.delete(sealed)
+                    if _fits(p, files.read(p.path)):
+                        files.delete(sealed)
                 except (FileNotFoundError, LockedError):
                     log.warning("a picture could not be put back in the open", exc_info=True)
 
@@ -376,11 +403,16 @@ class LockedPictures:
         found = [f for r in self._forms(key, folder, name, sealed) if (f := store.size(r))]
         return (sum(f[0] for f in found), max(f[1] for f in found)) if found else None
 
-    def delete_forms(self, key: bytes | None, folder: str, name: str, sealed: bool) -> bool:
-        """Remove a file that was just looked at; whether anything went. Needs ``moving``."""
+    def delete_forms(
+        self, key: bytes | None, folder: str, name: str, sealed: bool, stamp: Stamp
+    ) -> bool:
+        """Remove a file that was looked at, at ``stamp`` or later; whether anything went. Needs
+        ``moving``."""
         assert self._moving.locked()
         store = self._stores[folder]
-        went = [store.delete(r) for r in self._forms(key, folder, name, sealed) if store.size(r)]
+        with store.held(stamp) as files:
+            forms = self._forms(key, folder, name, sealed)
+            went = [files.delete(r) for r in forms if store.size(r)]
         if not sealed:
             with self._state:
                 self._arriving.pop(Picture(folder, name), None)
@@ -393,6 +425,7 @@ class LockedPictures:
         uses it; then nothing is removed."""
         key = self._locks.key_if_open()
         store = self._stores[p.folder]
+        stamp = store.stamp()
         with self._moving, self._uow() as uow:  # nobody can upload or save a new use meanwhile
             if key is None and uow.pictures.anything_locked():
                 raise LockedError("unlock first: a locked note or board may be using this picture")
@@ -433,9 +466,12 @@ class LockedPictures:
                 used.add(JUST_ADDED)
             if used:
                 return sorted(used)
-            if hidden:
-                store.delete(self._sealed_path(p.folder, hidden))
-            store.delete(p.path)
+            with store.held(stamp) as files:
+                if not files.same():
+                    raise ConflictError(RESTORED)
+                if hidden:
+                    files.delete(self._sealed_path(p.folder, hidden))
+                files.delete(p.path)
             if p.folder == "boards":
                 uow.boards.clear_image_mark(p.name)
             uow.picture_text.forget([p])  # the words read from it

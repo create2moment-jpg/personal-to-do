@@ -3,7 +3,7 @@ import { deletedSince } from "../lib/quickAdd";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlarmClock, AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
+import { AlarmClock, AlertTriangle, AudioLines, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -21,13 +21,22 @@ import { isNoteLine, whereText } from "../lib/noteLine";
 import { ARRIVED_TEXT, openNoteAction, handedTo, hidden, holdRefused, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
-import { useSpeak } from "./Speak";
-import { spaced } from "../lib/speaking";
-import { drop, spokenFor } from "../lib/spoken";
-import { replaceRange } from "../lib/scratchEdit";
+import { useVoiceTarget } from "./Speak";
+import { startVoiceNote } from "../lib/voice/note";
+import { compose, readSpoken } from "../lib/voice/spokenDates";
+import { SpokenChips } from "./SpokenChips";
+import { fieldCaret, insertWords } from "../lib/voice/fields";
+import { drop, spokenFor } from "../lib/voice/controller";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
+
+interface Speech {
+  said: string[];
+  removed: string[];
+  chosen: Record<string, string>;
+}
+const NO_SPEECH: Speech = { said: [], removed: [], chosen: {} };
 
 /** "Discard" is for what was said too. */
 const discardSpoken = () => {
@@ -66,19 +75,19 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
   const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const speak = useSpeak({
-    scope: bodyRef,
-    for: { key: "capture", show: () => ui.openCapture() },
+  const speak = useVoiceTarget({
+    scope: () => bodyRef.current,
+    owns: (el) => el === ref.current,
+    caret: () => (ref.current ? fieldCaret(ref.current) : null),
+    place: { key: "capture", show: () => ui.openCapture() },
     insert: (heard) => {
-      const el = ref.current;
-      if (!el) return false;
-      const from = el.selectionStart ?? el.value.length;
-      const words = spaced(el.value.slice(0, from), heard);
-      replaceRange(el, from, el.selectionEnd ?? from, words);
-      el.setSelectionRange(from + words.length, from + words.length);
-      return true;
+      const done = !!ref.current && insertWords(ref.current, heard);
+      if (done) setSpeech((s) => ({ ...s, said: [...s.said, heard] }));
+      return done;
     },
   });
+  /** What came by voice into this line, and what was answered about its reading. */
+  const [speech, setSpeech] = useState<Speech>(NO_SPEECH);
   const speaking = useRef(false);
   speaking.current = speak.busy; // said, and not in the box yet: it stays open
   useEffect(() => {
@@ -99,12 +108,17 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const [understanding, setUnderstanding] = useState(false);
 
   const line = useNoteLine(text); // "log: …" or ">Note: …": a line for a note
+  // dates said aloud; the box keeps the words, `asSent` is what is read and saved
+  const readings = before === null && !line.on ? readSpoken(text, speech.said).filter((r) => !speech.removed.includes(r.id)) : [];
+  const asSent = compose(text, readings, new Set(), speech.chosen);
+  const [fromSpeech, setFromSpeech] = useState(false); // a line given back that was written from spoken words
 
   const understand = async () => {
     if (!ai?.enabled || line.on || text.trim().length < 3 || understanding) return;
     setUnderstanding(true);
     try {
       const r = await api.captureAi(text);
+      setFromSpeech(false);
       setBefore(text);
       setAiWarning(r.warning ?? null);
       setText(r.line);
@@ -125,10 +139,10 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       return;
     }
     const t = setTimeout(() => {
-      api.capturePreview(text).then(setPreview).catch(() => setPreview(null));
+      api.capturePreview(asSent).then(setPreview).catch(() => setPreview(null));
     }, 90);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [asSent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const giveBack = useGiveBack(text, setText);
   const boxNow = useRef(text);
@@ -174,6 +188,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     const back = handedTo(initial ?? "");
     if (back) {
       take(back);
+      setFromSpeech(!!back.spoken);
       setBefore(back.own ?? null);
     }
     const close = openBox((l) => {
@@ -182,6 +197,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       take(l);
       holdRefused(l);
       setText(l.text);
+      setFromSpeech(!!l.spoken);
       setBefore(l.own ?? null);
       return true;
     }, (key, why) => {
@@ -244,27 +260,33 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     if (!text.trim()) return;
     if (line.on) return submitLine(keepOpen);
     const typed = text;
-    const own = before; // your own words, when your local AI rewrote the line
+    const kept = before; // your own words, when your local AI rewrote the line
+    const sent = asSent;
+    const said = speech;
     // the box clears at once, so the next line can be typed and entered while this one is still being saved
     setText("");
     setBefore(null);
     setAiWarning(null);
+    setSpeech(NO_SPEECH);
     const putBack = giveBack(typed);
     // sent again as it was (a try whose answer was lost) it keeps its key, and is not made twice
     const was = held.current;
-    const sending: Line = was && was.text === typed && (was.own ?? null) === own ? was : { text: typed, own, key: randomId() };
+    // the words as they were said stay with what is made, when the line was written differently from them
+    const own = sent !== typed ? typed : kept;
+    const spoken = sent !== typed || (kept !== null && fromSpeech);
+    const sending: Line = was && was.text === sent && (was.own ?? null) === own ? was : { text: sent, own, key: randomId(), ...(spoken ? { spoken } : {}) };
     if (was && was !== sending) letGo(was);
     held.current = original.current = null;
     keep(Object.assign(sending, { refused: false }));
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), take(sending), true),
+      putBack: () => putBack() && (setBefore(kept), setSpeech(said), take(sending), true),
       save: async () => {
-        const send = (k: string) => api.capture(typed, { ...(own ? { original: own } : {}), client_key: k });
+        const send = (k: string) => api.capture(sending.text, { ...(own ? { original: own } : {}), client_key: k });
         const r = await send(sending.key).catch((e: unknown) => {
           const again = () => void send(randomId()).then(() => (invalidateTasks(qc), invalidateTime(qc), qc.invalidateQueries({ queryKey: ["notes"] })), (err: unknown) => toast.error(errorText(err)));
-          if (deletedSince(e, typed, again)) return null;
+          if (deletedSince(e, sending.text, again)) return null;
           notSent(sending, e);
           throw e;
         });
@@ -322,6 +344,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           onChange={(e) => {
             const value = e.target.value;
             setText(value);
+            if (!value) setSpeech(NO_SPEECH);
             const was = held.current;
             const first = original.current;
             if (first && value === first.text && before === (first.own ?? null)) {
@@ -363,15 +386,28 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           </button>
         )}
         {speak.button}
+        {speak.button && (
+          <button
+            type="button"
+            className="btn ghost icon sm"
+            aria-label="Voice note"
+            title="Voice note: up to ten minutes, saved to the Inbox"
+            onClick={() => {
+              if (!text.trim()) onClose();
+              void startVoiceNote(qc);
+            }}
+          >
+            <AudioLines />
+          </button>
+        )}
         <span className="capture-kbd"><Kbd>↵</Kbd></span>
         <button className="btn sm primary capture-save" onClick={() => submit(false)} disabled={!text.trim()} aria-label="Save capture">
           Save
         </button>
       </div>
-      {speak.panel}
       {before !== null && (
         <div className="ai-line-note">
-          <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.
+          <Sparkles size={13} /> {fromSpeech ? "Written from what you said" : "Rewritten by your local AI"} — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.
           {aiWarning && (
             <span role="alert" className="ai-line-warning" style={{ display: "block", color: "var(--warning, #b54708)" }}>
               {aiWarning}
@@ -403,11 +439,20 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       )}
 
       <div className="capture-preview" aria-live="polite">
+        <SpokenChips
+          readings={readings}
+          chosen={speech.chosen}
+          onChoose={(id, token) => setSpeech((s) => ({ ...s, chosen: { ...s.chosen, [id]: token } }))}
+          onRemove={(id) => {
+            setSpeech((s) => ({ ...s, removed: [...s.removed, id] }));
+            ref.current?.focus();
+          }}
+        />
         <AnimatePresence initial={false}>
           {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
         {line.on && <NoteLinePreview text={text} line={line} setText={setText} focus={() => ref.current?.focus()} />}
-        {preview?.kind === "task" && preview.project_hint && !preview.project_name && (
+        {preview && ["task", "call", "meeting"].includes(preview.kind) && preview.project_hint && !preview.project_name && (
           <NewProject
             key={preview.project_hint}
             name={preview.project_hint}
@@ -439,7 +484,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         <span><code>@today</code> <code>@fri</code> <code>@dec 15</code> <code>@dec 15 2027</code> <code>@mon 14:00</code> <code>@tomorrow at 3pm</code> <code>@next mon</code> <code>@in 3 days</code> schedule</span>
         <span><code>due:fri</code> <code>due:dec 20</code> due date</span>
         <span><code>every mon</code> <code>every weekday</code> <code>every 2 weeks from completion</code> repeat</span>
-        <span><code>+project</code> project</span>
+        <span><code>+project</code> project (tasks, meetings, calls)</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
         <span><code>log: rang the bank</code> a line in today’s journal, with the time</span>
@@ -474,7 +519,7 @@ function NewProject({ name, onCreated }: { name: string; onCreated: () => void }
     <div className="capture-newproject">
       {asking ? (
         <>
-          <span>Create the project “{name}” and file this task under it?</span>
+          <span>Create the project “{name}” and file this under it?</span>
           <button className="btn sm primary" onClick={() => void create()} disabled={busy}>
             Create project
           </button>
@@ -494,6 +539,8 @@ function NewProject({ name, onCreated }: { name: string; onCreated: () => void }
   );
 }
 
+const projectChip = (p: CapturePreview) => ({ icon: FolderKanban, text: p.project_name ?? `${p.project_hint} (unknown)`, tone: p.project_name ? undefined : "red" });
+
 function PreviewChips({ p }: { p: CapturePreview }) {
   const chips: { icon: typeof Flag; text: string; tone?: string }[] = [];
   if (p.kind === "call") {
@@ -503,6 +550,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
     chips.push({ icon: Clock, text: formatMinutes(p.estimate_minutes ?? 30) });
     chips.push({ icon: CalendarClock, text: p.start_time ? `at ${p.start_time}` : "just ended", tone: "green" });
     p.tags.slice(0, 1).forEach((t) => chips.push({ icon: Hash, text: `topic: ${t}` }));
+    if (p.project_hint) chips.push(projectChip(p));
     return (
       <motion.div style={{ display: "flex", gap: 6, flexWrap: "wrap" }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
         {chips.map((c, i) => (
@@ -521,6 +569,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
     if (p.repeat) chips.push({ icon: Repeat, text: p.repeat, tone: "accent" });
     (p.people ?? []).forEach((n) => chips.push({ icon: UserRound, text: n }));
     p.tags.slice(0, 1).forEach((t) => chips.push({ icon: Hash, text: `topic: ${t}` }));
+    if (p.project_hint) chips.push(projectChip(p));
     return <ChipRow chips={chips} />;
   }
   if (p.kind !== "task") chips.push({ icon: p.kind === "idea" ? Lightbulb : NotebookPen, text: p.kind === "idea" ? "Ideas inbox" : "Note", tone: "accent" });
@@ -530,7 +579,7 @@ function PreviewChips({ p }: { p: CapturePreview }) {
   if (p.repeat) chips.push({ icon: Repeat, text: p.repeat, tone: "accent" });
   if (p.scheduled_date) chips.push({ icon: CalendarClock, text: relativeDay(p.scheduled_date), tone: "green" });
   if (p.due_date) chips.push({ icon: AlarmClock, text: `Due ${relativeDay(p.due_date)}` });
-  if (p.project_hint) chips.push({ icon: FolderKanban, text: p.project_name ?? `${p.project_hint} (unknown)`, tone: p.project_name ? undefined : "red" });
+  if (p.project_hint) chips.push(projectChip(p));
   if (p.start_time && p.kind === "task") chips.push({ icon: CalendarClock, text: `at ${p.start_time}`, tone: "green" });
   p.tags.forEach((t) => chips.push({ icon: Hash, text: t }));
   (p.unparsed ?? []).forEach((t) => chips.push({ icon: AlertTriangle, text: `didn’t understand “${t}”`, tone: "red" }));

@@ -52,7 +52,9 @@
         "name": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" },
         "emoji": { "type": "string", "minLength": 1, "maxLength": 8, "x-error": "must be a single emoji" },
         "area": { "type": "string", "minLength": 1, "maxLength": 120 },
-        "notes": { "$ref": "#/$defs/text", "description": "Stored as the project description." }
+        "notes": { "$ref": "#/$defs/text", "description": "Stored as the project description." },
+        "kind": { "type": "string", "enum": ["ongoing", "outcome"], "description": "'ongoing' for a stream that goes on; 'outcome' (the default) for one with an end." },
+        "next_step": { "type": "string", "minLength": 1, "maxLength": 500, "description": "One line: what comes next." }
       }
     },
     "person": {
@@ -143,7 +145,8 @@
           "description": "Names (or refs from `people`). People that do not exist yet are created.",
           "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "\\S" }
         },
-        "notes": { "$ref": "#/$defs/text" }
+        "notes": { "$ref": "#/$defs/text" },
+        "project": { "type": "string", "minLength": 1, "maxLength": 200 }
       }
     }
   }

@@ -8,7 +8,7 @@ import { useSecond } from "./VaultClip";
 
 export function Gate({ icon, title, lead, children, wide }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean }) {
   return (
-    <div className="vt-gate">
+    <div className="vt-gate" data-no-voice="">
       <section className={cx("card vt-gate-card", wide && "wide")} aria-label={title}>
         <span className="vt-gate-icon" aria-hidden>
           {icon}

@@ -51,6 +51,7 @@ class MeetingSeries:
     source: Literal["ics", "app"] = "ics"  # ics | app (created in the app, with a plan)
     plan: dict[str, object] | None = None
     people_ids: list[str] = field(default_factory=list)  # linked to every occurrence
+    project_id: str | None = None
     kept: int = 0  # set by an edit of the plan: meetings that stayed on their old day (not stored)
 
 
@@ -77,6 +78,8 @@ class Meeting:
     note: str = ""
     topic_id: str | None = None
     people_ids: list[str] = field(default_factory=list)
+    project_id: str | None = None  # its own, or else the series' (B-179)
+    project_own: bool = False  # changed itself: it no longer follows the series
 
     def __post_init__(self) -> None:
         self.title = " ".join(self.title.split()) or "(no title)"

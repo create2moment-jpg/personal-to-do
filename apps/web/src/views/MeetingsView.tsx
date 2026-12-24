@@ -8,6 +8,7 @@ import { DayTimeChart, RankBars } from "../components/charts";
 import { askToRemoveMissing, CalendarRemovalsHost } from "../components/CalendarRemovals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MeetingRow, Stars } from "../components/meetings";
+import { ProjectOptions } from "../components/ProjectOptions";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
 import { invalidateTime, useInsights, useMeetings, useNotes, useSeries } from "../lib/queries";
@@ -266,6 +267,13 @@ function SeriesRow({ s, onEdit }: { s: MeetingSeries; onEdit: () => void }) {
             </select>
           </label>
         )}
+        <label className="sr-template faint">
+          Project
+          <select className="prop-select" value={s.project_id ?? ""} aria-label={`Project of ${s.title}`} onChange={(e) => void update({ project_id: e.target.value || null })}>
+            <option value="">No project</option>
+            <ProjectOptions only={s.project_id} />
+          </select>
+        </label>
         {s.source !== "app" && (
           <input
             className="input"

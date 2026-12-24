@@ -5,12 +5,50 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   padding: 8px 10px;
-  margin: 6px 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: 34rem;
   font-size: 0.9286rem;
+  text-align: left;
+}
+/* the sign: at the lower right, beside the microphone and not over it */
+.voice-float {
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+  position: fixed;
+  right: 4.6rem;
+  bottom: 1rem;
+  z-index: 65;
+  width: min(27rem, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.voice-float > * {
+  pointer-events: auto;
+}
+.voice-sign.in-dialog {
+  margin: 0 10px 10px;
+}
+.speak-row {
+  flex-wrap: wrap;
+}
+/* how loud */
+.speak-level {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  max-width: 12rem;
+  border-radius: 2px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.speak-level i {
+  display: block;
+  height: 100%;
+  width: 40%;
+  background: var(--red);
 }
 .speak-row {
   display: flex;
@@ -18,7 +56,7 @@
   gap: 8px;
 }
 .speak-row > span {
-  flex: 1;
+  flex: 1 1 10rem;
 }
 .speak-words {
   width: 100%;
@@ -54,7 +92,7 @@
 .speak-mic.on {
   color: var(--red-text);
 }
-/* in a note: the button stays at the lower right of what is on screen, the panel at the cursor */
+/* in a note: the button stays at the lower right of what is on screen */
 .speak-dock {
   position: sticky;
   bottom: 12px;
@@ -66,22 +104,138 @@
 .speak-dock > * {
   pointer-events: auto;
 }
-.speak-at .speak-panel {
-  position: absolute;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  margin: 4px 0 0;
-}
 /* in the Draw box */
 .bd-speak {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  justify-content: flex-end;
 }
-.bd-speak .speak-panel {
-  align-self: stretch;
+/* a voice note */
+.voice-note p {
+  margin: 0;
 }
+.voice-words {
+  max-height: 9rem;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.voice-words mark {
+  background: color-mix(in srgb, var(--orange) 25%, transparent);
+  color: var(--text);
+}
+.voice-keep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 2rem;
+}
+@media (pointer: coarse), (max-width: 860px) {
+  .voice-keep {
+    min-height: 44px;
+  }
+}
+.voice-note-buttons > span {
+  flex: 1;
+}
+.voice-mic {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
+/* the microphone of the whole app */
+.voice-mic.on {
+  color: var(--red-text);
+  border-color: var(--red);
+}
+.rail-mic,
+.voice-fab {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: var(--shadow);
+  place-items: center;
+  cursor: pointer;
+}
+.rail-mic:hover,
+.voice-fab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.rail-mic svg,
+.voice-fab svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+/* at the foot of the dock, also while it scrolls */
+.rail-mic {
+  display: grid;
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  align-self: flex-end;
+  flex: none;
+  z-index: 2;
+}
+.rail.slim .rail-mic {
+  align-self: center;
+}
+/* floating, where there is no dock to hold it */
+.voice-fab {
+  display: none;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 39;
+}
+.shell[data-dock="hidden"] .voice-fab,
+.shell[data-dock="hover"]:not([data-dock-open]) .voice-fab,
+.shell[data-focus] .voice-fab {
+  display: grid;
+}
+@media (max-width: 860px) {
+  .shell[data-dock] .voice-fab {
+    display: none; /* the bar has it */
+  }
+  .voice-float {
+    right: 8px;
+    width: calc(100vw - 16px);
+    bottom: calc(var(--nav-bar, 3.8rem) + 1.2rem);
+  }
+  .voice-sign .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  /* one more button than before: the bar is as wide as they are, not half the screen */
+  .shell ~ .mobile-bar {
+    width: max-content;
+    max-width: calc(100vw - 8px);
+  }
+  .mobile-bar .voice-mic {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  .voice-sign .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .voice-sign .spin {
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] .voice-sign :is(.spin, .speak-dot) {
+  animation: none;
+}
+
 /* words whose note was deleted */
 .speak-left {
   display: flex;
@@ -91,4 +245,64 @@
 }
 .speak-left p {
   margin: 0;
+}
+
+/* what was read from the spoken words, in quick capture */
+.spoken-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.spoken-chip {
+  height: auto;
+  min-height: 1.75rem;
+  white-space: normal;
+}
+.spoken-pick,
+.spoken-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.spoken-pick {
+  border-color: currentColor;
+}
+.spoken-pick[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+@media (pointer: coarse), (max-width: 860px) {
+  .spoken-pick,
+  .spoken-remove {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* an open gadget dock is not covered */
+@media (min-width: 1000px) {
+  body:has(.shell:not([data-dock="hover"], [data-dock="hidden"]) > .rail:not(.slim)) .voice-float,
+  body:has(.shell[data-dock="hover"][data-dock-open] > .rail:not(.slim)) .voice-float {
+    right: calc(var(--rail-w) + 0.75rem);
+  }
+}
+
+/* while a board or its slides are shown to a room: the dot, the time, Pause and Stop, above the slide, and never words */
+body:has(.board-shell.presenting) .voice-float {
+  z-index: 1001;
+}
+body:has(.board-shell.presenting) .voice-note :is(.vn-more, .speak-level) {
+  display: none;
 }

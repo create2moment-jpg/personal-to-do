@@ -14,6 +14,10 @@ from ppos.shared.errors import ValidationError
 DEFAULT_TIMEZONE = "Europe/Berlin"
 
 
+MAX_WORDS = 200
+MAX_WORD_LENGTH = 60
+
+
 @dataclass(frozen=True)
 class WorkspaceSettings:
     timezone: str = DEFAULT_TIMEZONE
@@ -29,6 +33,8 @@ class WorkspaceSettings:
     ask_ai: bool = True  # "Ask and prepare": shown only while a local model is on
     speaking: bool = False  # a microphone button; the words are made on this computer
     speaking_language: str = "auto"  # auto | de | en
+    speaking_engine: str = "auto"  # auto | parakeet | whisper
+    speaking_words: str = ""  # "My words": one word or name a line, for the engine to prefer
     # Screen layouts (sidebar, right panel, Today widgets, Week sizes): one JSON document the app
     # owns and validates. Here it is only kept (and size-checked) so it is in backups and exports.
     layouts: dict[str, Any] = field(default_factory=dict)
@@ -54,6 +60,11 @@ class WorkspaceSettings:
             raise ValidationError("default estimate must be between 0 and 480 minutes")
         if self.estimate_step_minutes not in (5, 10, 15, 30):
             raise ValidationError("estimate step must be 5, 10, 15 or 30 minutes")
+        words = self.spoken_words()
+        if len(words) > MAX_WORDS or any(len(w) > MAX_WORD_LENGTH for w in words):
+            raise ValidationError(
+                f"My words: at most {MAX_WORDS}, one a line, none over {MAX_WORD_LENGTH} letters"
+            )
         _check_layouts(self.layouts)
         # a damaged entry is dropped, never a reason for the other settings not to load
         object.__setattr__(self, "shortcuts", _kept_shortcuts(self.shortcuts))
@@ -84,6 +95,11 @@ class WorkspaceSettings:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+    def spoken_words(self) -> list[str]:
+        """The lines of "My words", without the empty and the repeated ones."""
+        lines = (" ".join(line.split()) for line in self.speaking_words.splitlines())
+        return list(dict.fromkeys(line for line in lines if line))
 
     def merged(self, changes: dict[str, Any]) -> WorkspaceSettings:
         unknown = set(changes) - set(asdict(self))

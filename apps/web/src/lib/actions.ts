@@ -8,7 +8,7 @@ import { MOD } from "./platform";
 import { DARK_PALETTES } from "./theme";
 
 /** Where a key works. "app" works over the others; present, board, vault ... each only in their own place. */
-export type Scope = "app" | "editor" | "capture" | "task" | "notes-list" | "board" | "present" | "vault" | "settings";
+export type Scope = "app" | "editor" | "capture" | "task" | "notes-list" | "board" | "present" | "vault" | "settings" | "project";
 
 export interface Action {
   id: string;
@@ -31,6 +31,7 @@ export const ACTIONS: Action[] = [
     ["app.scratch", "Scratchpad: open / close (over any page)", "Alt+KeyP"],
     ["app.scratch2", "Scratchpad: open / close (second key)", "Ctrl+Backquote"],
     ["app.help", "Keyboard shortcuts", "?"],
+    ["app.speak", "Speak instead of typing (hold)", "Mod+Shift+Space"],
     ["app.zoom-in", "Zoom in", "Mod+Alt+Equal"],
     ["app.zoom-out", "Zoom out", "Mod+Alt+Minus"],
     ["app.zoom-reset", "Reset zoom to 100%", "Mod+Alt+Digit0"],
@@ -47,6 +48,7 @@ export const ACTIONS: Action[] = [
     ["cmd.new-meeting", "New meeting"],
     ["cmd.new-recurring-meeting", "New recurring meeting"],
     ["cmd.new-idea", "New idea"],
+    ["cmd.voice-note", "Voice note"],
     ["cmd.log-call", "Log a call"],
     ["cmd.paste-screenshot", "Paste a screenshot"],
     ["cmd.picture-file", "Picture from a file"],
@@ -75,6 +77,10 @@ export const ACTIONS: Action[] = [
     ["cmd.theme-dark", "Dark theme"],
     ["cmd.theme-system", "System theme"],
     ...Object.entries(DARK_PALETTES).map(([key, p]): [string, string] => [`cmd.palette-${key}`, `Dark palette: ${p.label}`]),
+  ]),
+  ...make("Project page", "project", [
+    ["project.previous", "Project page: previous project", ","],
+    ["project.next", "Project page: next project", "."],
   ]),
   ...make("Tasks", "task", [
     ["task.done", "Complete focused task (any list)", "x"],
@@ -141,7 +147,6 @@ export const FIXED_ROWS: [string, string][] = [
   ["Open focused task", "↵"],
   ["Pick up / drop task (keyboard)", "Space"],
   ["Move picked-up task", "← ↑ → ↓"],
-  ["Speak instead of typing: hold (note, Scratchpad, capture)", "Ctrl Shift Space"],
   ["Save capture, keep open", `${MOD} ↵`],
   ["Close panel (saves what you typed)", "Esc"],
   ["Prompt Book: previous / next page", "← →"],

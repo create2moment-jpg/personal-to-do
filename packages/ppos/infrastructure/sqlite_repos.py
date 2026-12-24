@@ -40,11 +40,11 @@ from ppos.domain.notes import (
     without_mark_words,
 )
 from ppos.domain.pictures import Picture, pictures_in
-from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.projects import Project, ProjectKind, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
-from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
+from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room, using
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
@@ -79,12 +79,14 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteTopicRepository,
     SqliteWeeklyPlanRepository,
 )
+from ppos.infrastructure.sqlite_project_activity import SqliteProjectActivity
+from ppos.infrastructure.sqlite_project_pages import SqliteProjectPages
 from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
 from ppos.infrastructure.sqlite_workflows import SqliteWorkflowRunRepository
-from ppos.infrastructure.task_sql import NOT_A_SUBTASK
+from ppos.infrastructure.task_sql import NOT_A_SUBTASK, WAITS
 
 
 def _ts(value: datetime | None) -> str | None:
@@ -226,6 +228,8 @@ class SqliteTaskRepository:
         if query.project_id is not None:
             where.append("project_id = ?")
             args.append(query.project_id)
+        if query.stuck is not None:
+            where.append(WAITS if query.stuck else f"NOT {WAITS}")
         if query.kinds:
             where.append(f"kind IN ({','.join('?' * len(query.kinds))})")
             args.extend(k.value for k in query.kinds)
@@ -284,6 +288,11 @@ class SqliteTaskRepository:
         "priority": "priority, position, created_at",
         "due": "due_date IS NULL, due_date, priority, position",
         "newest": "created_at DESC",
+        "completed": "completed_at DESC",
+        # what comes next: the planned ones (by their day), then the backlog by priority
+        "next": (
+            "status <> 'planned', scheduled_date IS NULL, scheduled_date, priority, created_at DESC"
+        ),
     }
 
     _DEFAULT_ORDER = (
@@ -411,6 +420,22 @@ class SqliteTaskRepository:
         )
         return {r[0]: (int(r[1]), int(r[2])) for r in rows}
 
+    def waiting_on(self, task_ids: list[str]) -> dict[str, list[str]]:
+        """For each of these tasks, the titles of the unfinished tasks it waits for."""
+        out: dict[str, list[str]] = {}
+        if not task_ids:
+            return out
+        rows = self._c.execute(
+            "SELECT d.task_id, dep.title FROM task_dependencies d"
+            " JOIN tasks dep ON dep.id = d.depends_on"
+            f" WHERE d.task_id IN ({','.join('?' * len(task_ids))})"
+            " AND dep.status <> 'done' AND dep.deleted_at IS NULL ORDER BY dep.created_at",
+            task_ids,
+        )
+        for task_id, title in rows:
+            out.setdefault(task_id, []).append(title)
+        return out
+
     def spawned_followup(self, task_id: str) -> str | None:
         row = self._c.execute(
             "SELECT entity_id FROM audit_log WHERE entity_type = 'task' AND action = 'repeat'"
@@ -495,14 +520,16 @@ class SqliteProjectRepository:
             id=row["id"], name=row["name"], description=row["description"], area=row["area"],
             status=ProjectStatus(row["status"]), color=row["color"],
             created_at=created, updated_at=updated, emoji=row["emoji"],
+            kind=ProjectKind(row["kind"]), next_step=row["next_step"],
         )  # fmt: skip
 
     def add(self, project: Project) -> None:
         self._c.execute(
             "INSERT INTO projects (id, name, description, area, status, color, created_at,"
-            " updated_at, emoji) VALUES (?,?,?,?,?,?,?,?,?)",
+            " updated_at, emoji, kind, next_step) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (project.id, project.name, project.description, project.area, project.status.value,
-             project.color, _ts(project.created_at), _ts(project.updated_at), project.emoji),
+             project.color, _ts(project.created_at), _ts(project.updated_at), project.emoji,
+             project.kind.value, project.next_step),
         )  # fmt: skip
 
     def get(self, project_id: str) -> Project | None:
@@ -518,12 +545,15 @@ class SqliteProjectRepository:
     def update(self, project: Project) -> None:
         self._c.execute(
             "UPDATE projects SET name=?, description=?, area=?, status=?, color=?, updated_at=?,"
-            " emoji=? WHERE id=?",
+            " emoji=?, kind=?, next_step=? WHERE id=?",
             (project.name, project.description, project.area, project.status.value,
-             project.color, _ts(project.updated_at), project.emoji, project.id),
+             project.color, _ts(project.updated_at), project.emoji, project.kind.value,
+             project.next_step, project.id),
         )  # fmt: skip
 
     def delete(self, project_id: str) -> None:
+        # a meeting given this project itself follows its series again (B-179)
+        self._c.execute("UPDATE meetings SET project_own = 0 WHERE project_id = ?", (project_id,))
         self._c.execute("DELETE FROM projects WHERE id = ?", (project_id,))
 
     def find(self, include_archived: bool = False) -> list[Project]:
@@ -772,18 +802,25 @@ class SqliteNoteRepository:
         self._c.execute("DELETE FROM upgrade_steps WHERE name = 'note_points'")
         return len(ids)
 
-    def open_points(self) -> list[PointRow]:
+    def open_points(self, only: set[str] | None = None) -> list[PointRow]:
         """Checklist lines that may be open (unticked, or tied to a task, which then decides), of
         notes that count: not locked, not archived, not a template. Newest note first."""
+        chosen = ""
+        args: tuple[str, ...] = ()
+        if only is not None:
+            chosen, args = " AND id IN (SELECT value FROM json_each(?))", (json.dumps(list(only)),)
         notes = self._c.execute(
             "SELECT id, title, project_id, updated_at, rev FROM notes"
-            " WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'"
-            " ORDER BY updated_at DESC, rowid DESC"
+            f" WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'{chosen}"
+            " ORDER BY updated_at DESC, rowid DESC",
+            args,
         ).fetchall()
         lines: dict[str, list[sqlite3.Row]] = {}
         for r in self._c.execute(
             "SELECT note_id, position, heading, text, done, task, digest, names FROM note_points"
-            " WHERE position >= 0 AND (done = 0 OR task IS NOT NULL) ORDER BY note_id, position"
+            " WHERE position >= 0 AND (done = 0 OR task IS NOT NULL)"
+            f"{chosen.replace(' id ', ' note_id ')} ORDER BY note_id, position",
+            args,
         ):
             lines.setdefault(r[0], []).append(r)
         out: list[PointRow] = []
@@ -1347,6 +1384,16 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def recorded_after(
+        self, entity_type: str, entity_id: str, action: str, since: datetime
+    ) -> bool:
+        r = self._c.execute(
+            "SELECT 1 FROM audit_log WHERE entity_type = ? AND entity_id = ? AND at >= ?"
+            " AND action = ? LIMIT 1",
+            (entity_type, entity_id, since.isoformat(), action),
+        ).fetchone()
+        return r is not None
+
     def made_from(self, board_id: str) -> list[str]:
         rows = self._c.execute(
             "SELECT entity_id FROM audit_log WHERE entity_type = 'board' AND action = 'create'"
@@ -1436,6 +1483,8 @@ class SqliteUnitOfWork:
         self.pictures_moved: tuple[set[Picture], set[Picture]] = (set(), set())  # committed
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
+        self.project_pages = SqliteProjectPages(conn)
+        self.project_activity = SqliteProjectActivity(conn)
         self.notes = SqliteNoteRepository(conn, self.pictures.opened)
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
@@ -1500,10 +1549,12 @@ class SqliteUnitOfWork:
         if self._title_words and self.conn.total_changes != self._changes:
             self._changes = self.conn.total_changes
             self._title_words.forget()
+        self.lock_keys.checked = None  # another transaction begins
         # Keep later work in this unit transactional and serialised too.
         self.conn.execute("BEGIN IMMEDIATE")
 
     def rollback(self) -> None:
+        self.lock_keys.checked = None
         if self.conn.in_transaction:
             self.conn.execute("ROLLBACK")
 
@@ -1584,15 +1635,16 @@ class SqliteUnitOfWorkFactory:
     @contextmanager
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
-        conn = self._begin()
-        uow = SqliteUnitOfWork(conn, title_words=self.title_words)
-        try:
-            yield uow
-        finally:
+        with using(self._db_path):
+            conn = self._begin()
+            uow = SqliteUnitOfWork(conn, title_words=self.title_words)
             try:
-                self._finish(uow)
+                yield uow
             finally:
-                conn.close()
+                try:
+                    self._finish(uow)
+                finally:
+                    conn.close()
         if any(uow.pictures_moved):
             self.on_pictures(*uow.pictures_moved)
         if uow.wiped:
@@ -1600,14 +1652,15 @@ class SqliteUnitOfWorkFactory:
 
     @contextmanager
     def read(self) -> Iterator[SqliteUnitOfWork]:
-        conn = connect(self._db_path)
-        uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
-        try:
-            conn.execute("PRAGMA query_only = ON")
-            conn.execute("BEGIN")
-            yield uow
-        finally:
+        with using(self._db_path):
+            conn = connect(self._db_path)
+            uow = SqliteUnitOfWork(conn, read_only=True, title_words=self.title_words)
             try:
-                self._finish(uow)
+                conn.execute("PRAGMA query_only = ON")
+                conn.execute("BEGIN")
+                yield uow
             finally:
-                conn.close()
+                try:
+                    self._finish(uow)
+                finally:
+                    conn.close()

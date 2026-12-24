@@ -8,7 +8,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Any, Protocol
 
@@ -57,7 +57,6 @@ class FileStore(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
-    def delete(self, rel: str) -> object: ...
 
 
 ITEM_FIELDS = (
@@ -300,6 +299,14 @@ class BoardView:
 MAX_KEPT_SKETCHES = 500
 
 
+def _record_edit(uow: UnitOfWork, board_id: str) -> None:
+    """That something on the board was changed, for "Activity by week" (B-179): a board itself
+    keeps only its last change. Not every save: at most one in ten minutes."""
+    since = datetime.now(timezone.utc) - timedelta(minutes=10)  # the log keeps the real time
+    if not uow.audit.recorded_after("board", board_id, "edit", since):
+        uow.audit.record("board", board_id, "edit")
+
+
 class BoardService:
     def __init__(
         self,
@@ -387,12 +394,16 @@ class BoardService:
                 log.warning("a locked board stays partly readable until later", exc_info=True)
 
     def _seal_open_words(self, key: bytes, board_id: str) -> None:
-        crypto = self._lock_service().crypto
-
-        def seal(label: str, text: str) -> str:
-            return text if text.startswith(SEALED_PREFIX) else crypto.seal(key, label, text)
+        locks = self._lock_service()
+        crypto = locks.crypto
 
         with self._uow() as uow:
+
+            def seal(label: str, text: str) -> str:
+                if text.startswith(SEALED_PREFIX):
+                    return text
+                return locks.seal(label, text, uow, key)
+
             board = uow.boards.get(board_id) or uow.boards.get(board_id, trashed=True)
             if board is None or not board.locked:
                 return  # meanwhile
@@ -441,7 +452,7 @@ class BoardService:
             return i
         picture = on_board(i.text)
         uow.pictures.closed.add(picture)
-        sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text)
+        sealed = self._lock_service().seal(f"board:{board.id}:{i.id}:picture", i.text, uow)
         style = {**i.style, SEALED_PICTURE: sealed}
         return replace(i, text=self._pictures.hidden_name(picture), style=style)
 
@@ -494,7 +505,7 @@ class BoardService:
         if board.locked and item.kind == "image":
             item = self._hide_name(uow, board, item)
         if board.locked:
-            item = self._sealed(board, item, self._lock_service().seal)
+            item = self._sealed(board, item, partial(self._lock_service().seal, uow=uow))
         uow.boards.upsert_item(item)
 
     # -- steps of a larger transaction (the caller commits, then calls ``on_change``)
@@ -518,6 +529,7 @@ class BoardService:
         board.updated_at = self._clock.now()
         uow.boards.update(board)
         uow.boards.reindex(board.id)
+        _record_edit(uow, board.id)
 
     def add_in(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
         """A new board with these items."""
@@ -716,8 +728,10 @@ class BoardService:
         emoji: str | None = None,
         *,
         locked: bool = False,
+        project_id: str | None = None,
     ) -> Board:
-        """``locked``: locked from the start, in one step (the lock must be open)."""
+        """``locked``: locked from the start, in one step (the lock must be open).
+        ``project_id``: filed there in the same step, so a failure leaves no unfiled board."""
         if template not in TEMPLATES:
             raise ValidationError(f"template must be one of {', '.join(TEMPLATES)}")
         name, items = TEMPLATES[template]
@@ -726,7 +740,12 @@ class BoardService:
         now = self._clock.now()
         board = Board(new_id(), title or name, now, now, emoji, locked=locked)
         with self._uow() as uow:
+            if project_id and uow.projects.get(project_id) is None:
+                raise NotFoundError("project", project_id)
             uow.boards.add(board)
+            if project_id:
+                board.project_id = project_id
+                uow.boards.file(board)
             for z, (kind, x, y, w, h, text, color, style) in enumerate(items):
                 self._store(
                     uow,
@@ -842,7 +861,8 @@ class BoardService:
             old_title = b.title
             for k, v in changes.items():
                 setattr(b, k, v)
-            b.updated_at = self._clock.now()
+            if set(changes) - {"viewport"}:  # where one looked last is not a change of the board
+                b.updated_at = self._clock.now()
             Board.__post_init__(b)
             uow.boards.update(b)
             uow.boards.reindex(b.id)
@@ -898,6 +918,7 @@ class BoardService:
             uow.boards.reindex(b.id)
             name_taken(uow, f"board:{b.title}", board_id)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
+            _record_edit(uow, board_id)
             if b.locked:
                 self._forget_old_titles(uow, b)
             drawn = not b.locked and any(
@@ -1080,6 +1101,7 @@ class BoardService:
                 board.updated_at = now
                 uow.boards.update(board)
                 uow.boards.reindex(board.id)
+                _record_edit(uow, board.id)
             uow.commit()
             result.version = board.version
             result.base_version = base_version
@@ -1243,6 +1265,7 @@ class BoardService:
             uow.boards.update(b)
             uow.boards.reindex(board_id)
             uow.audit.record("board", board_id, "sticky_to_task", details={"task_id": task.id})
+            _record_edit(uow, board_id)
             uow.commit()
         self.on_change(board_id)
         return card

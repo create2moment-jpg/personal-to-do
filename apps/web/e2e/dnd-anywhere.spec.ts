@@ -26,18 +26,18 @@ test("backlog task dropped on sidebar Today is planned for today", async ({ page
   expect(today.tasks.map((t: { title: string }) => t.title)).toContain("Read: 'Lost in the Middle' (long-context retrieval)");
 });
 
-test("task dropped on a project card moves into that project", async ({ page, request }) => {
+test("task dropped on a project moves into that project", async ({ page, request }) => {
   await open(page, "projects");
   await page.locator(".project-card", { hasText: "Model Evaluation" }).click();
-  // wait until the list shows that project's tasks before picking a card
+  // wait until the page shows that project's tasks before picking a card
   await expect(page.getByRole("region", { name: "Project Model Evaluation" })).toBeVisible();
   await expect(page.locator(".list .task-card", { hasText: "Run regression evals" })).toBeVisible();
-  await page.waitForLoadState("networkidle"); // project cards settle (counts refresh) before the drag
+  await page.waitForLoadState("networkidle"); // the page and its row of projects settle before the drag
   const card = page.locator(".list .task-card").first();
   const title = (await card.locator(".t-title").innerText()).trim();
   // a stepwise gesture, like a real pointer (one-step dragTo is unreliable for HTML5 drag)
   const from = (await card.locator(".t-title").boundingBox())!;
-  const to = (await page.locator(".project-card", { hasText: "Deep Learning Reading Group" }).boundingBox())!;
+  const to = (await page.locator(".pp-tab", { hasText: "Deep Learning Reading Group" }).boundingBox())!;
   await page.mouse.move(from.x + 10, from.y + from.height / 2);
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) {
@@ -74,4 +74,22 @@ test("board card dragged onto sidebar Backlog is unscheduled", async ({ page, re
   await expect(page.locator("[data-sonner-toast]", { hasText: "Moved to the backlog" })).toBeVisible();
   const backlog = (await (await request.get("/api/tasks?status=backlog")).json()) as { title: string }[];
   expect(backlog.map((t) => t.title)).toContain(title);
+});
+
+// The list itself shows no tasks, so the drag comes from another window of the app: what arrives is this drop.
+test("task dropped on a project card moves into that project", async ({ page, request }) => {
+  const task = (await (await request.post("/api/tasks", { data: { title: "Onto a card" } })).json()) as { id: string };
+  await open(page, "projects");
+  const data = await page.evaluateHandle((id) => {
+    const d = new DataTransfer();
+    d.setData("application/x-ppos-task", id);
+    return d;
+  }, task.id);
+  const card = page.locator(".project-card", { hasText: "Promotion Readiness" });
+  await card.dispatchEvent("dragover", { dataTransfer: data });
+  await expect(card).toHaveClass(/drop-over-zone/);
+  await card.dispatchEvent("drop", { dataTransfer: data });
+  const projects = (await (await request.get("/api/projects")).json()) as { id: string; name: string }[];
+  const target = projects.find((p) => p.name === "Promotion Readiness")!;
+  await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()) as { project_id: string }).project_id).toBe(target.id);
 });

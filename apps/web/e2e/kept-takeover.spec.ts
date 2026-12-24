@@ -183,6 +183,7 @@ test("projects: name and area", async ({ page, request }) => {
   const made = await send(request, "post", "/api/projects", { name: `Kept ${Date.now()}` });
   await page.goto("/#/projects");
   await page.getByText(made.name, { exact: true }).first().click();
+  await page.getByRole("button", { name: "Project menu" }).click(); // the two fields are in the page's menu
   const patch = (data: object) => send(request, "patch", `/api/projects/${made.id}`, data);
   const fields: Field[] = [
     { name: "name", box: page.getByLabel("Project name", { exact: true }), set: (v) => patch({ name: v }) },

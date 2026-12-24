@@ -181,6 +181,11 @@
 .wk-status-item { display: flex; align-items: center; gap: 0.5714rem; width: 100%; height: 2.1429rem; padding: 0 0.5714rem; border: 0; border-radius: 0.4286rem; background: none; color: var(--text); font-size: 0.9286rem; text-align: left; cursor: pointer; }
 .wk-status-item:hover, .wk-status-item:focus-visible { background: var(--accent-soft); }
 .wk-status-item[aria-checked="true"] { font-weight: 650; }
+.wk-status-menu { max-height: calc(100vh - 1rem); overflow-y: auto; }
+.wk-status-plan { display: flex; flex-direction: column; margin-top: 0.2857rem; padding-top: 0.2857rem; border-top: 1px solid var(--border); }
+.wk-status-plan > span { padding: 0.2857rem 0.5714rem 0; font-size: 0.7857rem; color: var(--text-3); }
+.wk-status-plan .wk-status-item { flex: none; }
+.wk-status-plan svg { width: 1rem; height: 1rem; color: var(--text-3); }
 .wk-status-item.st-in_progress svg { color: var(--accent-text); }
 .wk-status-item.st-blocked svg { color: var(--orange-text); }
 .wk-status-item.st-done svg { color: var(--green-text); }

@@ -13,7 +13,7 @@ from ppos.domain.meetings import Attendance, MeetingKind
 from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.planning import SprintStatus
-from ppos.domain.projects import ProjectStatus
+from ppos.domain.projects import NEXT_STEP_MAX, ProjectKind, ProjectStatus
 from ppos.domain.tasks import TaskKind, TaskStatus
 
 
@@ -182,6 +182,144 @@ class ProjectOut(Out):
     created_at: datetime
     updated_at: datetime
     emoji: str | None = None
+    kind: ProjectKind
+    next_step: str
+
+
+class BlockedTaskOut(Out):
+    task: TaskOut
+    waits_for: list[str]  # titles of the unfinished tasks it depends on
+
+
+class TouchedOut(Out):
+    kind: Literal["task", "note", "board"]
+    id: str
+    title: str
+    at: datetime
+    what: Literal["added", "edited", "done"]
+    locked: bool
+
+
+class PageItemOut(Out):
+    id: str
+    title: str
+    updated_at: datetime
+    locked: bool
+    emoji: str | None = None
+
+
+class ColumnTaskOut(Out):
+    id: str
+    title: str
+    priority: int
+    waits_for: list[str]
+
+
+class ProjectColumnOut(Out):
+    project: ProjectOut
+    in_progress: list[ColumnTaskOut]
+    in_progress_total: int
+    blocked: list[ColumnTaskOut]
+    blocked_total: int
+    last_activity: datetime | None
+
+
+class PageMeetingOut(Out):
+    id: str
+    title: str
+    kind: str
+    start_at: datetime
+    all_day: bool
+    series: bool
+    note_id: str | None
+    note_locked: bool
+    open_points: list[str]  # of its note; none of a locked one
+    open_total: int
+
+
+class MetOut(Out):
+    id: str
+    name: str
+    meetings: int
+    last_at: datetime
+
+
+class WeekCountOut(BaseModel):
+    week: date  # its Monday
+    tasks: int  # done
+    files: int  # notes and boards worked on
+    meetings: int  # held
+    logged_minutes: int  # time entered on tasks
+
+
+class DoneTaskOut(Out):
+    id: str
+    title: str
+    at: datetime
+
+
+class WorkedOnOut(Out):
+    kind: Literal["note", "board"]
+    id: str
+    title: str
+    locked: bool
+
+
+class HeldMeetingOut(Out):
+    id: str
+    title: str
+    start_at: datetime
+    all_day: bool
+    minutes: int
+    people: list[str]
+
+
+class LoggedTimeOut(Out):
+    id: str
+    title: str
+    minutes: int
+
+
+class ActivityWeekOut(Out):
+    week: date
+    tasks: list[DoneTaskOut]
+    files: list[WorkedOnOut]
+    meetings: list[HeldMeetingOut]
+    logged: list[LoggedTimeOut]
+
+
+class ActivityOut(Out):
+    """What happened in a project, week by week, oldest first."""
+
+    weeks: list[ActivityWeekOut]
+    boards_from: date | None  # changes to boards are recorded from this day on
+
+
+class ProjectPageOut(Out):
+    """A project's page. Notes and boards come with their titles only, never their text."""
+
+    project: ProjectOut
+    open: int
+    done: int
+    done_latest: list[TaskOut]
+    done_week: int
+    in_progress: list[TaskOut]
+    in_progress_total: int
+    blocked: list[BlockedTaskOut]
+    blocked_total: int
+    next: list[TaskOut]
+    next_total: int
+    recent: list[TouchedOut]
+    notes: list[PageItemOut]
+    notes_total: int
+    boards: list[PageItemOut]
+    boards_total: int
+    meetings_next: list[PageMeetingOut]
+    meetings_last: list[PageMeetingOut]
+    people: list[MetOut]  # met in its meetings, the latest first
+    people_total: int
+    weeks: list[WeekCountOut]  # the last twelve, this one last
+    boards_from: date | None  # set when some of them are older than the record of board changes
 
 
 class ProjectCreate(BaseModel):
@@ -190,6 +328,8 @@ class ProjectCreate(BaseModel):
     area: str | None = None
     color: str | None = None
     emoji: str | None = Field(default=None, max_length=16)
+    kind: ProjectKind = ProjectKind.OUTCOME
+    next_step: str = Field(default="", max_length=NEXT_STEP_MAX)
 
 
 class ProjectUpdate(BasedOn):
@@ -199,6 +339,8 @@ class ProjectUpdate(BasedOn):
     status: ProjectStatus | None = None
     color: str | None = None
     emoji: str | None = Field(default=None, max_length=16)
+    kind: ProjectKind | None = None
+    next_step: str | None = Field(default=None, max_length=NEXT_STEP_MAX)
 
 
 class NoteOut(Out):
@@ -502,6 +644,8 @@ class WorkspaceSettingsOut(BaseModel):
     ask_ai: bool = True
     speaking: bool = False
     speaking_language: str = "auto"
+    speaking_engine: str = "auto"
+    speaking_words: str = ""
     layouts: dict[str, Any] = Field(default_factory=dict)
     shortcuts: dict[str, str] = Field(default_factory=dict)
     layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
@@ -527,6 +671,8 @@ class WorkspaceSettingsUpdate(BaseModel):
     ask_ai: bool | None = None
     speaking: bool | None = None
     speaking_language: Literal["auto", "de", "en"] | None = None
+    speaking_engine: Literal["auto", "parakeet", "whisper"] | None = None
+    speaking_words: str | None = Field(default=None, max_length=15_000)
     layouts: dict[str, Any] | None = None
     # the whole map ({} puts every key back), or only what changed (null: back to the default)
     shortcuts: dict[str, str] | None = None
@@ -630,6 +776,7 @@ class MeetingOut(BaseModel):
     note: str
     topic: str | None
     people: list[str]
+    project_id: str | None = None  # its own, or else the series'
     series_default_status: Literal["attending", "skipped"] | None
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
@@ -660,6 +807,7 @@ class MeetingUpdate(BasedOn):
     start_at: datetime | None = None
     minutes: int | None = Field(default=None, ge=1, le=720)
     kind: str | None = Field(default=None, pattern="^(meeting|call)$")
+    project_id: str | None = None
     clear_status: bool = False
 
 
@@ -672,6 +820,7 @@ class CallCreate(BaseModel):
     note: str = ""
     rating: int | None = Field(default=None, ge=1, le=5)
     kind: str = Field(default="call", pattern="^(meeting|call)$")
+    project_id: str | None = None
 
 
 class RecurrenceIn(BaseModel):
@@ -693,6 +842,7 @@ class ScheduleIn(BaseModel):
     note: str = ""
     kind: str = Field(default="meeting", pattern="^(meeting|call)$")
     recurrence: RecurrenceIn | None = None
+    project_id: str | None = None
 
 
 class SeriesPlanPatch(BaseModel):
@@ -704,6 +854,7 @@ class SeriesPlanPatch(BaseModel):
     topic: str | None = None
     location: str | None = None
     kind: str | None = Field(default=None, pattern="^(meeting|call)$")
+    project_id: str | None = None
 
 
 class SeriesUpdate(BasedOn):
@@ -712,6 +863,7 @@ class SeriesUpdate(BasedOn):
     topic: str | None = None
     notes: str | None = None
     people: list[str] | None = None  # linked to every occurrence
+    project_id: str | None = None  # of every occurrence not changed itself
     template_id: str | None = None  # of its meeting notes; null: the short built-in one
 
 
@@ -728,6 +880,7 @@ class SeriesOut(BaseModel):
     minutes_per_month: int
     next_start: datetime | None
     last_start: datetime | None
+    project_id: str | None = None
     source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []

@@ -122,6 +122,9 @@ LIMITS: dict[str, tuple[int, int, int]] = {
     "/api/search?q=planning": (11, 45, 1140),
     "/api/projects": (6, 20, 40),
     "/api/projects/stats": (6, 20, 1900),
+    # the page of one project: about 800 of the 10,000 tasks are its own
+    "/api/projects/p1/page": (28, 160, 390),
+    "/api/projects/side-by-side": (8, 220, 1100),
     "/api/goals": (12, 1500, 1160),
     "/api/people": (6, 90, 40),
     "/api/people-overview": (110, 16000, 960),

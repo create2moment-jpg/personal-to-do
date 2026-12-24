@@ -8,6 +8,7 @@ import { invalidateTime, usePeople, useTopics } from "../lib/queries";
 import type { Meeting } from "../lib/types";
 import { clockTime, cx, formatMinutes, isoDay, parseDuration, zonedInstant } from "../lib/util";
 import { Dialog } from "./primitives";
+import { ProjectField } from "./ProjectOptions";
 import "../styles/work-growth.css";
 
 /** Edit a meeting or call: notes and people on any meeting; title, time and length on ones you created. */
@@ -37,6 +38,7 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
   const [duration, setDuration] = useState(formatMinutes(m.duration_minutes).replace(" ", ""));
   const [who, setWho] = useState(m.people.join(", "));
   const [topic, setTopic] = useState(m.topic ?? "");
+  const [project, setProject] = useState(m.project_id ?? "");
   const [note, setNote] = useState(m.note);
   const [wasNote, setWasNote] = useState(m.note);
   const [elsewhere, setElsewhere] = useState<string | null>(null); // what the box says now, after a refused save
@@ -49,6 +51,8 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
     if (own && !/^\d{1,2}:\d{2}$/.test(time)) return toast.error("Start time looks like 14:30");
     const people = who.split(",").map((p) => p.trim()).filter(Boolean);
     const changes: Parameters<typeof api.updateMeeting>[1] = { people, topic: topic.trim() || null };
+    // only when chosen here: a meeting of a series goes on following the series' project
+    if (project !== (m.project_id ?? "")) changes.project_id = project || null;
     // only when typed in here: text moved into a locked note elsewhere must not come back with a save
     if (note !== wasNote) Object.assign(changes, { note, base: { note: wasNote } });
     if (own) Object.assign(changes, { title: title.trim(), minutes: minutes!, start_at: zonedInstant(day, time) });
@@ -123,6 +127,7 @@ function EditForm({ m, onClose }: { m: Meeting; onClose: () => void }) {
           ))}
         </datalist>
       </label>
+      <ProjectField value={project} onChange={setProject} />
       <label className="lc-field">
         <span>Notes</span>
         <textarea className="input" rows={5} value={note} placeholder="What was said or decided — shows on the person's page and in 1:1 prep" onChange={(e) => setNote(e.target.value)} aria-label="Notes" style={{ resize: "vertical" }} />

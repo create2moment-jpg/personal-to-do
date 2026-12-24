@@ -1,11 +1,12 @@
 import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag, Mic, FolderKanban } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
-import { invalidateTasks } from "../lib/queries";
+import { invalidateTasks, useProjects } from "../lib/queries";
+import { openProject } from "../lib/projects";
 import { ask, askStore } from "../lib/ask";
 import { api, WROTE_EVENT } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
@@ -120,6 +121,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
     };
   }, [q, stored]);
 
+  const { data: projects = [] } = useProjects();
   const qc = useQueryClient();
   const does = (id: string) => runCommand(id, { ui, qc });
   useKeymap();
@@ -251,6 +253,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // It has a group of its own at the top: the rows of the other groups keep their order whatever their score.
   const typedName = q.trim().toLowerCase();
   const named = typedName.length >= 2 ? ALL_NAV.filter((n) => n.label.toLowerCase().startsWith(typedName)) : [];
+  // a project is found by its name (any word of it) and opens its page
+  const projectsFound = typedName.length >= 2 ? projects.filter((p) => ` ${p.name.toLowerCase()}`.includes(` ${typedName}`)).slice(0, 5) : [];
   // the command typed exactly comes first too, also above search results
   const lockFirst = typedName.length >= 3 && ("lock".startsWith(typedName) || typedName === "lock now");
   const lockItem = (
@@ -311,6 +315,17 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         {commandsFirst && <Command.Group heading="Command">{commandsItem}</Command.Group>}
 
         {named.length > 0 && <Command.Group heading="Page">{named.map(goTo)}</Command.Group>}
+
+        {projectsFound.length > 0 && (
+          <Command.Group heading="Projects">
+            {projectsFound.map((p) => (
+              <Command.Item key={p.id} value={`${p.name} project ${p.id}`} onSelect={run(() => openProject(p.id))}>
+                {p.emoji ? <span aria-hidden>{p.emoji}</span> : <FolderKanban />} {p.name}
+                <span className="cmd-hint">project</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
 
         {question && (
           <Command.Group heading="Ask">
@@ -451,6 +466,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Item>
           <Command.Item value="log a call" onSelect={run(() => does("cmd.log-call"))}>
             <Phone /> Log a call <Hint id="cmd.log-call" />
+          </Command.Item>
+          <Command.Item value="voice note record dictate microphone" onSelect={run(() => does("cmd.voice-note"))}>
+            <Mic /> Voice note <Hint id="cmd.voice-note" />
           </Command.Item>
           <Command.Item value="new idea inbox" onSelect={run(() => does("cmd.new-idea"))}>
             <NotebookPen /> New idea <Hint id="cmd.new-idea" />

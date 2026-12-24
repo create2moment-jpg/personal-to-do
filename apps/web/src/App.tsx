@@ -10,6 +10,9 @@ import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { ShotHost } from "./components/ShotHost";
 import { SpokenLeft } from "./components/SpokenLeft";
+import { VoiceButton } from "./components/voice/VoiceButton";
+import { VoiceHost } from "./components/voice/VoiceHost";
+import "./styles/speak.css";
 import { RightRail } from "./components/RightRail";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ScratchPanel } from "./components/scratch/ScratchPanel";
@@ -68,6 +71,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { api } from "./lib/api";
 import { queryClient, useSettings } from "./lib/queries";
 import { cachedTimeZone, getWorkspaceTimeZone, setWorkspaceTimeZone } from "./lib/util";
+import { ProjectPage } from "./views/ProjectPage";
 import { ProjectsView } from "./views/ProjectsView";
 import { ScratchView } from "./views/ScratchView";
 import { SettingsView } from "./views/SettingsView";
@@ -77,7 +81,8 @@ import { TodayView } from "./views/TodayView";
 const NotesView = lazy(() => import("./views/NotesView").then((m) => ({ default: m.NotesView })));
 
 function routeFromHash(): { view: ViewId; arg?: string } {
-  const [view, raw] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const [first, raw] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const view = first === "project" ? "projects" : first; // #/project/<id>: one project's page, under Projects
   const found = ALL_NAV.find((n) => n.id === view);
   let arg = raw || undefined;
   try {
@@ -337,7 +342,7 @@ export function App() {
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
-  else if (view === "projects") page = <ProjectsView />;
+  else if (view === "projects") page = arg && arg !== "side-by-side" ? <ProjectPage key={arg} id={arg} /> : <ProjectsView side={arg === "side-by-side"} />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
   else if (view === "scratch") page = <ScratchView />;
   else page = <SettingsView section={arg} />;
@@ -447,6 +452,7 @@ export function App() {
           </motion.div>
         </main>
         <RightRail view={view} />
+        <VoiceButton className="voice-fab" />
         <ReminderRunner />
         <TidyInbox />
         <ResumeKept />
@@ -479,6 +485,7 @@ export function App() {
         <button onClick={() => setPaletteOpen(true)} aria-label="Search">
           <Search />
         </button>
+        <VoiceButton className="bar-mic" />
         <button onClick={() => setCapture({ open: true })} aria-label="Capture" style={{ background: "var(--accent)", color: "#fff" }}>
           <Plus />
         </button>
@@ -490,6 +497,7 @@ export function App() {
       <ShotHost view={view} />
       <DrawingOverlay />
       <SpokenLeft />
+      <VoiceHost />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <LogCallDialog open={callDraft !== null} draft={callDraft ?? undefined} onClose={() => setCallDraft(null)} />

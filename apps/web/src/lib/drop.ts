@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "./api";
 import { invalidateTasks, invalidateTime, queryClient } from "./queries";
 import { announceMove } from "./bulk";
+import { undoEach } from "./tryUndo";
 import { addDays, isoDay, relativeDay } from "./util";
 
 /*
@@ -44,6 +45,16 @@ export function droppedNotes(e: DragEvent): string[] {
   }
 }
 
+/** Says where the task went and offers the way back. */
+async function moveToProject(taskId: string, projectId: string): Promise<void> {
+  const [before, projects] = await Promise.all([api.task(taskId), api.allProjects()]);
+  if (before.project_id === projectId) return; // it is there already
+  await api.updateTask(taskId, { project_id: projectId });
+  const name = projects.find((p) => p.id === projectId)?.name;
+  const back = () => undoEach([before], (t) => api.updateTask(t.id, { project_id: t.project_id }), () => invalidateTasks(), () => "Could not put it back");
+  toast.success(name ? `Moved to ${name}` : "Moved to the project", { description: before.title, action: { label: "Undo", onClick: back } });
+}
+
 export async function dropTask(target: DropTarget, taskId: string): Promise<void> {
   try {
     const before = target === "today" || target === "tomorrow" || target === "backlog" || target.startsWith("day:") ? await api.task(taskId).catch(() => null) : null;
@@ -69,9 +80,7 @@ export async function dropTask(target: DropTarget, taskId: string): Promise<void
       void queryClient.invalidateQueries({ queryKey: ["goals"] });
       toast.success("Linked to the goal 🎯");
     } else if (target.startsWith("project:")) {
-      const projectId = target.slice(8);
-      await api.updateTask(taskId, { project_id: projectId });
-      toast.success("Moved to project");
+      await moveToProject(taskId, target.slice(8));
     } else {
       toast("Drop a note here to turn it into a prompt page");
       return;

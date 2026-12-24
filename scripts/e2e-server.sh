@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the app on a throwaway demo workspace for end-to-end tests.
-# Never touches your real LOCAL_DATA_DIR. A deterministic fake local LLM
+# Never touches your real PPOS_LOCAL_DATA_DIR. A deterministic fake local LLM
 # (scripts/fake_llm.py, 127.0.0.1 only) backs the "Improve with AI" flow
 # through the OpenAI-compatible API (model auto-detected from /v1/models).
 set -euo pipefail

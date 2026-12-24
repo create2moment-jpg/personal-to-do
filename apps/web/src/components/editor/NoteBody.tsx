@@ -21,7 +21,8 @@ import { findTies } from "./taskTie";
 import { offerFold } from "./undoDelete";
 import { useTaskTies } from "./useTaskTies";
 import { PictureBar } from "./PictureBar";
-import { useSpeak } from "../Speak";
+import { useVoiceTarget } from "../Speak";
+import { elsewhere } from "../../lib/voice/fields";
 import { spaced } from "../../lib/speaking";
 import { NoteDrawing } from "../drawing/NoteDrawing";
 import { useUi } from "../../lib/ui-store";
@@ -355,19 +356,12 @@ function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: s
     view.focus();
     return true;
   };
-  const place = () => {
-    const box = wrap.current?.getBoundingClientRect();
-    if (!box) return undefined;
-    const { selection, doc } = editor.state;
-    const at = placed.current === noteId ? selection.to : Selection.atEnd(doc).to; // where ``insert`` puts them
-    return { top: editor.view.coordsAtPos(at).bottom - box.top };
-  };
-  const speak = useSpeak({ scope: wrap, insert, for: { key: `note:${noteId}`, noteId, locked, show: () => ui.navigate("notes", noteId) }, place });
-  if (!speak.button && !speak.panel) return null;
-  return (
-    <>
-      <div className="speak-at">{speak.panel}</div>
-      <div className="speak-dock">{speak.button}</div>
-    </>
-  );
+  const speak = useVoiceTarget({
+    insert,
+    place: { key: `note:${noteId}`, noteId, locked, show: () => ui.navigate("notes", noteId) },
+    scope: () => wrap.current,
+    owns: (el) => !editor.isDestroyed && editor.view.dom.contains(el),
+    caret: () => (editor.isDestroyed ? null : elsewhere(editor.view.dom) ? "elsewhere" : `${editor.state.selection.from}:${editor.state.selection.to}`),
+  });
+  return speak.button ? <div className="speak-dock">{speak.button}</div> : null;
 }

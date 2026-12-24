@@ -1,3 +1,4 @@
+import { startVoiceNote } from "./voice/note";
 /**
  * What the command menu's commands do, by the id they have in the list of actions, so that the menu and a key of the
  * owner's own do the same thing (B-159).
@@ -33,6 +34,7 @@ const RUNS: Record<string, (c: CommandContext) => void> = {
   "cmd.new-meeting": ({ ui }) => ui.openScheduleMeeting(),
   "cmd.new-recurring-meeting": ({ ui }) => ui.openScheduleMeeting({ recurring: true }),
   "cmd.new-idea": ({ ui }) => ui.openCapture("idea: "),
+  "cmd.voice-note": ({ qc }) => void startVoiceNote(qc),
   "cmd.log-call": ({ ui }) => ui.openLogCall(),
   "cmd.paste-screenshot": () => void pasteScreenshot(),
   "cmd.picture-file": () => void pictureFromFile(),

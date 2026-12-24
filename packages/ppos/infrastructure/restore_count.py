@@ -32,7 +32,6 @@ def set_restore_epoch(root: Path, n: int) -> None:
     """In one step: a reader sees the old number or the new one, never an empty file."""
     tmp = root / f"{RESTORE_EPOCH_FILE}.{os.getpid()}.tmp"
     try:
-        root.mkdir(parents=True, exist_ok=True)
         tmp.write_text(str(n), encoding="utf-8")
         tmp.replace(root / RESTORE_EPOCH_FILE)
     except OSError:  # the app counts in memory then (``Maintenance``)

@@ -1,0 +1,4 @@
+# The speech engine of "speaking instead of typing". It is not a dependency of the app: some systems
+# have no ready-made package of it, and an installation or update must never fail for that. The app
+# installs requirements-voice.lock into its own environment on "Set up voice" / `ppos voice install`.
+sherpa-onnx==2.0.4

@@ -31,12 +31,7 @@
 .more-item svg { width: 1.0714rem; height: 1.0714rem; flex: none; color: var(--text-3); }
 .more-item.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
 
-/* Projects: edit panel, archived cards */
-.project-detail { padding: 1rem 1.1429rem 1.1429rem; margin-bottom: 1.5rem; }
-.project-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7143rem; }
-.project-name-input { flex: 2; min-width: 12rem; font-weight: 620; }
-.project-area-input { flex: 1; min-width: 9rem; }
-.project-edit-actions { display: flex; gap: 0.4286rem; margin-left: auto; }
+/* Projects: archived cards */
 .project-card.archived { opacity: 0.6; }
 .project-card h4 .chip { margin-left: 0.4286rem; vertical-align: middle; }
 .check-label { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.9286rem; color: var(--text-2); }
@@ -99,15 +94,6 @@
   :root .list-row .row-actions { opacity: 1; flex-wrap: wrap; }
   .stat-value small { white-space: normal; }
   .more-grid { grid-template-columns: 1fr; }
-  .project-edit-actions { margin-left: 0; }
-}
-
-/* Projects: the selected project's panel sits beside the cards (above them on narrow screens) */
-.projects-layout.has-detail { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 1.2857rem; align-items: start; }
-.projects-layout.has-detail .project-detail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; margin-bottom: 0; }
-@media (max-width: 1100px) {
-  .projects-layout.has-detail { grid-template-columns: minmax(0, 1fr); }
-  .projects-layout.has-detail .project-detail { order: -1; position: static; max-height: none; }
 }
 
 .dialog:focus, .sheet:focus { outline: none; }
@@ -118,7 +104,10 @@
 @media (hover: none) { .capture-kbd { display: none; } }
 @media (max-width: 480px) {
   :root .capture-input-row { gap: 0.5714rem; padding-left: 0.8571rem; padding-right: 0.8571rem; }
-  .capture-input-row .capture-input { min-width: 0; }
+  /* the line has a row of its own, the buttons stand under it */
+  .capture-input-row { flex-wrap: wrap; }
+  .capture-input-row .capture-input { min-width: 0; flex-basis: calc(100% - 2.5rem); }
+  .capture-input-row .capture-save { margin-left: auto; }
   .capture-kbd { display: none; }
 }
 .dep-result:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -185,3 +174,7 @@
 .from-notes .btn { max-width: 100%; height: auto; text-align: left; white-space: normal; }
 .from-notes .btn > span { min-width: 0; overflow-wrap: anywhere; }
 .offered-text { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Projects: the view switch and the buttons go under the title where there is no room beside it */
+.projects-head { flex-wrap: wrap; }
+@media (max-width: 640px) { .page-head.projects-head { flex-direction: column; align-items: flex-start; } }

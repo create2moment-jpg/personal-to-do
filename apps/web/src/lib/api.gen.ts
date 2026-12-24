@@ -11,6 +11,19 @@ export interface ActionOut {
   params: Record<string, unknown>;
 }
 
+export interface ActivityOut {
+  weeks: ActivityWeekOut[];
+  boards_from: string | null;
+}
+
+export interface ActivityWeekOut {
+  week: string;
+  tasks: DoneTaskOut[];
+  files: WorkedOnOut[];
+  meetings: HeldMeetingOut[];
+  logged: LoggedTimeOut[];
+}
+
 export interface AddedLineOut {
   note: NoteOut;
   before: string | null;
@@ -349,6 +362,11 @@ export interface BeginRecoveryIn {
   questions: SecretsVaultQuestionIn[];
 }
 
+export interface BlockedTaskOut {
+  task: TaskOut;
+  waits_for: string[];
+}
+
 export interface BoardCardOut {
   id: string;
   ref_type: string;
@@ -378,6 +396,7 @@ export interface BoardIn {
   template?: string;
   emoji?: string | null;
   locked?: boolean;
+  project_id?: string | null;
 }
 
 export interface BoardItemOut {
@@ -604,6 +623,7 @@ export interface CallCreate {
   note?: string;
   rating?: number | null;
   kind?: string;
+  project_id?: string | null;
 }
 
 export interface CapacityOut {
@@ -749,6 +769,13 @@ export interface ClaimIn {
 export interface CleanSafetyIn {
   confirm?: boolean;
   names?: string[];
+}
+
+export interface ColumnTaskOut {
+  id: string;
+  title: string;
+  priority: number;
+  waits_for: string[];
 }
 
 export interface ConfirmIn {
@@ -1046,6 +1073,12 @@ export interface DocumentPatch {
   earlier_keys?: string[];
   title?: string | null;
   kind?: string | null;
+}
+
+export interface DoneTaskOut {
+  id: string;
+  title: string;
+  at: string;
 }
 
 export interface DraftIn {
@@ -1450,6 +1483,15 @@ export interface HealthOut {
   disk_help: string | null;
 }
 
+export interface HeldMeetingOut {
+  id: string;
+  title: string;
+  start_at: string;
+  all_day: boolean;
+  minutes: number;
+  people: string[];
+}
+
 export interface HintOut {
   fact: FactOut;
   document_title: string;
@@ -1667,6 +1709,12 @@ export interface LockUnlockIn {
   recovery_key?: string | null;
 }
 
+export interface LoggedTimeOut {
+  id: string;
+  title: string;
+  minutes: number;
+}
+
 export interface LookOut {
   closed: boolean;
   items: UnusedOut[];
@@ -1773,6 +1821,7 @@ export interface MeetingOut {
   note: string;
   topic: string | null;
   people: string[];
+  project_id: string | null;
   series_default_status: "attending" | "skipped" | null;
   cadence: string | null;
   source_cancelled: boolean;
@@ -1806,6 +1855,7 @@ export interface MeetingUpdate {
   start_at?: string | null;
   minutes?: number | null;
   kind?: string | null;
+  project_id?: string | null;
   clear_status?: boolean;
 }
 
@@ -1814,6 +1864,13 @@ export interface MentionOut {
   title: string;
   count: number;
   snippets: string[];
+}
+
+export interface MetOut {
+  id: string;
+  name: string;
+  meetings: number;
+  last_at: string;
 }
 
 export interface MindMapPlanIn {
@@ -2308,6 +2365,27 @@ export interface PadsEmptiedOut {
   skipped: number;
 }
 
+export interface PageItemOut {
+  id: string;
+  title: string;
+  updated_at: string;
+  locked: boolean;
+  emoji: string | null;
+}
+
+export interface PageMeetingOut {
+  id: string;
+  title: string;
+  kind: string;
+  start_at: string;
+  all_day: boolean;
+  series: boolean;
+  note_id: string | null;
+  note_locked: boolean;
+  open_points: string[];
+  open_total: number;
+}
+
 export interface PageOut {
   id: string;
   book_id: string;
@@ -2554,6 +2632,15 @@ export interface ProgressOut {
   total: number;
 }
 
+export interface ProjectColumnOut {
+  project: ProjectOut;
+  in_progress: ColumnTaskOut[];
+  in_progress_total: number;
+  blocked: ColumnTaskOut[];
+  blocked_total: number;
+  last_activity: string | null;
+}
+
 export interface ProjectCountsOut {
   open: number;
   done: number;
@@ -2565,6 +2652,8 @@ export interface ProjectCreate {
   area?: string | null;
   color?: string | null;
   emoji?: string | null;
+  kind?: ProjectKind;
+  next_step?: string;
 }
 
 export interface ProjectHomeOut {
@@ -2577,8 +2666,12 @@ export interface ProjectHomeOut {
   created_at: string;
   updated_at: string;
   emoji: string | null;
+  kind: ProjectKind;
+  next_step: string;
   count: number;
 }
+
+export type ProjectKind = "ongoing" | "outcome";
 
 export interface ProjectOut {
   id: string;
@@ -2590,6 +2683,33 @@ export interface ProjectOut {
   created_at: string;
   updated_at: string;
   emoji: string | null;
+  kind: ProjectKind;
+  next_step: string;
+}
+
+export interface ProjectPageOut {
+  project: ProjectOut;
+  open: number;
+  done: number;
+  done_latest: TaskOut[];
+  done_week: number;
+  in_progress: TaskOut[];
+  in_progress_total: number;
+  blocked: BlockedTaskOut[];
+  blocked_total: number;
+  next: TaskOut[];
+  next_total: number;
+  recent: TouchedOut[];
+  notes: PageItemOut[];
+  notes_total: number;
+  boards: PageItemOut[];
+  boards_total: number;
+  meetings_next: PageMeetingOut[];
+  meetings_last: PageMeetingOut[];
+  people: MetOut[];
+  people_total: number;
+  weeks: WeekCountOut[];
+  boards_from: string | null;
 }
 
 export type ProjectStatus = "active" | "paused" | "archived";
@@ -2608,6 +2728,8 @@ export interface ProjectUpdate {
   status?: ProjectStatus | null;
   color?: string | null;
   emoji?: string | null;
+  kind?: ProjectKind | null;
+  next_step?: string | null;
 }
 
 export interface PromptPageOut {
@@ -2843,6 +2965,7 @@ export interface SchemasScheduleIn {
   note?: string;
   kind?: string;
   recurrence?: RecurrenceIn | null;
+  project_id?: string | null;
 }
 
 export interface ScopeIn {
@@ -2928,6 +3051,7 @@ export interface SeriesOut {
   minutes_per_month: number;
   next_start: string | null;
   last_start: string | null;
+  project_id: string | null;
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
@@ -2943,6 +3067,7 @@ export interface SeriesPlanPatch {
   topic?: string | null;
   location?: string | null;
   kind?: string | null;
+  project_id?: string | null;
 }
 
 export interface SeriesPlanSavedOut {
@@ -2974,6 +3099,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  project_id?: string | null;
   template_id?: string | null;
 }
 
@@ -3093,12 +3219,25 @@ export interface SpanOut {
   minutes: number;
 }
 
+export interface SpeechInstallOut {
+  state: "idle" | "installing" | "fetching" | "checking" | "failed";
+  done: number;
+  total: number;
+  why: string;
+}
+
 export interface SpeechStatusOut {
   enabled: boolean;
   available: boolean;
   program: string;
   model: string;
   folder: string;
+  engine: string;
+  engines: string[];
+  can_install: boolean;
+  engine_installed: boolean;
+  installed: boolean;
+  install: SpeechInstallOut;
 }
 
 export interface SpeechTestOut {
@@ -3107,6 +3246,7 @@ export interface SpeechTestOut {
 
 export interface SpeechTextOut {
   text: string;
+  missed: boolean;
 }
 
 export interface SprintComplete {
@@ -3530,6 +3670,15 @@ export interface TodayOut {
   meetings: MeetingOut[];
 }
 
+export interface TouchedOut {
+  kind: "task" | "note" | "board";
+  id: string;
+  title: string;
+  at: string;
+  what: "added" | "edited" | "done";
+  locked: boolean;
+}
+
 export interface TrashEmptiedOut {
   removed: number;
   skipped: number;
@@ -3681,6 +3830,14 @@ export interface ViewUpdate {
   position?: number | null;
 }
 
+export interface WeekCountOut {
+  week: string;
+  tasks: number;
+  files: number;
+  meetings: number;
+  logged_minutes: number;
+}
+
 export interface WeekDayOut {
   day: string;
   tasks: TaskOut[];
@@ -3775,6 +3932,13 @@ export interface WithoutEstimateOut {
   count: number;
 }
 
+export interface WorkedOnOut {
+  kind: "note" | "board";
+  id: string;
+  title: string;
+  locked: boolean;
+}
+
 export interface WorkflowScheduleOut {
   enabled: boolean;
   weekday: number;
@@ -3806,6 +3970,8 @@ export interface WorkspaceSettingsOut {
   ask_ai: boolean;
   speaking: boolean;
   speaking_language: string;
+  speaking_engine: string;
+  speaking_words: string;
   layouts: Record<string, unknown>;
   shortcuts: Record<string, string>;
   layouts_rev: string;
@@ -3827,6 +3993,8 @@ export interface WorkspaceSettingsUpdate {
   ask_ai?: boolean | null;
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
+  speaking_engine?: "auto" | "parakeet" | "whisper" | null;
+  speaking_words?: string | null;
   layouts?: Record<string, unknown> | null;
   shortcuts?: Record<string, string> | null;
   shortcut_changes?: Record<string, string | null> | null;

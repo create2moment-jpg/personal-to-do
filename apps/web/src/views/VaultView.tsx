@@ -34,7 +34,7 @@ export function VaultView() {
 
   if (s.refused) {
     return (
-      <div className="vt-gate">
+      <div className="vt-gate" data-no-voice="">
         <EmptyState icon={ShieldOff} title="The vault is not available here">
           {s.refused}
         </EmptyState>
@@ -43,7 +43,7 @@ export function VaultView() {
   }
   if (!s.status) {
     return (
-      <div className="vt-gate">
+      <div className="vt-gate" data-no-voice="">
         {problem ? (
           <EmptyState icon={ShieldOff} title="The vault does not answer">
             {problem}
@@ -205,7 +205,7 @@ function OpenVault() {
 
   const saving = Object.values(drafts).some((d) => d.state === "saving");
   return (
-    <div className="vt" data-pane={pane}>
+    <div className="vt" data-pane={pane} data-no-voice="">
       <header className="vt-bar">
         <h1 className="vt-bar-title">Vault</h1>
         {saving && (

@@ -1,4 +1,4 @@
-/** Words said for a note, board or pad that was deleted meanwhile: read them, copy them, or put them into a new note. */
+/** Words said for a note, board or pad that was deleted meanwhile, or a field that was closed: read them, copy them, or put them into a new note. */
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { useRef, useState, useSyncExternalStore } from "react";
@@ -8,7 +8,7 @@ import { errorText } from "../lib/errors";
 import { useLockStatus } from "../lib/lock";
 import { stillCounts } from "../lib/lockOrder";
 import { randomId } from "../lib/noteSaver";
-import { again, APART, change, drop, leave, onSpoken, spokenChanges, spokenOf } from "../lib/spoken";
+import { again, APART, change, drop, leave, onSpoken, spokenChanges, spokenOf } from "../lib/voice/controller";
 import { useUi } from "../lib/ui-store";
 import { Dialog } from "./primitives";
 import "../styles/speak.css";
@@ -60,7 +60,7 @@ function Left() {
   return (
     <div className="speak-left">
       <p>
-        The {place.noteId ? "note" : place.boardId ? "board" : "pad"} you said this for was deleted.
+        {place.field ? "The field you said this for is not on screen any more." : `The ${place.noteId ? "note" : place.boardId ? "board" : "pad"} you said this for was deleted.`}
         {place.locked && " It was locked, so a new note is locked too."}
       </p>
       {phase.at === "proposal" ? (

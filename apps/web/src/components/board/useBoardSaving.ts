@@ -1,5 +1,5 @@
 import type { BoardMeta } from "../../lib/board";
-import { useQuery } from "@tanstack/react-query";
+import { type QueryClient, useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
@@ -13,9 +13,9 @@ import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoabl
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
-import { type LockStatus, onUnlocked } from "../../lib/lock";
+import { lockFoundShut, type LockStatus, onUnlocked } from "../../lib/lock";
 import { lockClock, lockWasOpen, stillCounts } from "../../lib/lockOrder";
-import { onLockSignal } from "../../lib/lockSignal";
+import { onLockSignal, sendLockSignal } from "../../lib/lockSignal";
 import { askBeforeLosing, registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
@@ -26,9 +26,21 @@ import type { WithView } from "./useBoardView";
 /** The sync object of the board screen that is open right now, per board (an older one may still be finishing). */
 const activeSyncs = new Map<string, BoardSync>();
 
+/**
+ * The board turned out to be locked elsewhere, and the lock closed: the same is done as when that is heard of. It gives way to
+ * the locked screen, what is unsaved waits in this page, and the password box does not open by itself (it would take the
+ * letters being typed).
+ */
+function lockedElsewhere(boardId: string, qc: QueryClient, known: boolean) {
+  lockFoundShut();
+  if (!known) sendLockSignal({ type: "item-locked", kind: "board", id: boardId });
+  void qc.invalidateQueries({ queryKey: ["lock"] });
+}
+
 /** A board was left with changes that are not saved yet and only in this page (it is locked, or the browser took no copy): say so
  *  (a save that is just running gets a moment first). */
 function sayHeld(boardId: string, title: string, open: () => void, locked = true) {
+  if (locked) lockFoundShut(); // an unlock elsewhere, also a quick one, is then heard of and the edits are stored
   setTimeout(async () => {
     const readable = await leftBehind(boardId).catch(() => false); // a closed tab's copy, which is part of it or waits as well
     if (!isHeld(boardId)) return;
@@ -386,7 +398,7 @@ export function useBoardSaving(board: WithView) {
   const syncRef = useRef<BoardSync>(null as unknown as BoardSync);
   if (!syncRef.current || (syncRef.current as BoardSync & { board?: string }).board !== boardId) {
     const s = new BoardSync(
-      (upserts, deletes, deleteBases, keep) => api.boardChanges(boardId, upserts, deletes, deleteBases, keep),
+      (upserts, deletes, deleteBases, keep) => api.boardChanges(boardId, upserts, deletes, deleteBases, keep, false),
       () => itemsRef.current,
       {
         status: (st) => {
@@ -438,7 +450,7 @@ export function useBoardSaving(board: WithView) {
           toast.error(`${list.length} item${list.length === 1 ? " was" : "s were"} not saved`, { description: refusedWhy(list[0]!.reason), duration: 15_000 });
         },
         failed: (e: SendError) => {
-          if (e.status === 423) return; // the unlock dialog is already open
+          if (e.status === 423) return lockedElsewhere(boardId, qc, lockedRef.current);
           if (e.status === 404) return setBoardGone(true); // deleted elsewhere: nothing to retry
           const secret = lockedRef.current; // a locked board's edits are never stored: do not say that they are
           if (e.message === RESTORED_MESSAGE) {
@@ -680,9 +692,17 @@ export function useBoardSaving(board: WithView) {
     if (lockedOut || boardGone) return;
     let stop = false;
     const check = async () => {
-      if (stop || document.visibilityState !== "visible" || sync.dirty || saveStateRef.current !== "saved" || busy.current) return;
+      if (stop || document.visibilityState !== "visible") return;
+      // while something is typed or moved here the board is not read again, but that it was locked must still be noticed
+      const inUse = sync.dirty || saveStateRef.current !== "saved" || busy.current;
+      if (inUse && lockedRef.current) return;
       try {
         const r = await api.boardRevision(boardId);
+        if (inUse) {
+          if (!stop && sync.version && r.version !== sync.version)
+            await api.board(boardId).catch((e: unknown) => void (e instanceof ApiError && e.status === 423 && lockedElsewhere(boardId, qc, lockedRef.current)));
+          return;
+        }
         // a tab that closed or crashed with unsaved edits left them in this browser: take them over
         const orphans = tabRef.current ? (await claimOutboxes(boardId, tabRef.current, { lease: false })).some((o) => o.tab !== tabRef.current) : false;
         if (!stop && ((sync.version && r.version !== sync.version) || orphans) && !sync.dirty && !busy.current) await load({ keepView: true });
