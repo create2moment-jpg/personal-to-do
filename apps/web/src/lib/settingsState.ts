@@ -61,7 +61,7 @@ export function defaultsSnapshot(current: Snapshot): Snapshot {
   };
 }
 
-export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30, default_estimate_minutes: 30, estimate_step_minutes: 15, picture_text: false, speaking: false, speaking_language: "auto", ask_ai: true };
+export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30, default_estimate_minutes: 30, estimate_step_minutes: 15, picture_text: false, speaking: false, speaking_language: "auto", speaking_engine: "auto", ask_ai: true };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 

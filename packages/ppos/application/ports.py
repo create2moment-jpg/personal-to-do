@@ -42,6 +42,28 @@ from ppos.domain.workflows import WorkflowRun
 Actor = Literal["user", "system", "ai"]
 
 
+class SpeechEngine(Protocol):
+    """Sound into words on this computer. Neither is kept or logged."""
+
+    name: str
+
+    def ready(self) -> bool: ...
+
+    def transcribe(
+        self,
+        wav: bytes,
+        language: str,
+        stop: Callable[[], bool],
+        on_part: Callable[[str], None],
+    ) -> str:
+        """The words of a 16 kHz WAV. ``on_part`` is told each finished piece; ``stop`` returning
+        true ends it at once (``ReadingStoppedError``)."""
+        ...
+
+    def close(self) -> None:
+        """End whatever stays running between two recordings."""
+
+
 @dataclass(frozen=True)
 class TaskQuery:
     statuses: tuple[TaskStatus, ...] = ()
