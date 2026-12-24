@@ -37,12 +37,14 @@ export function VoiceHost() {
       e.stopPropagation();
       if (e.repeat) return;
       held.current = e.code;
-      begin(true);
+      begin(true, () => held.current !== "");
     };
     const holding = () => sessions().find((s) => s.held && (s.phase.at === "starting" || s.phase.at === "recording"));
     const up = (e: KeyboardEvent) => {
+      if (!held.current || !endsHold(e, held.current)) return;
+      held.current = "";
       const s = holding();
-      if (s && endsHold(e, held.current)) stop(s);
+      if (s) stop(s);
     };
     const away = () => {
       const s = holding();

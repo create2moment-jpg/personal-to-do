@@ -175,9 +175,11 @@ test("the dock hidden: the microphone floats; on a phone it is in the bar; a set
   await page.goto("/#/today");
   await ready(page);
   await expect(mic(page)).toHaveCount(1);
-  await page.evaluate(() => localStorage.setItem("ppos.appearance", JSON.stringify({ ...JSON.parse(localStorage.getItem("ppos.appearance") ?? "{}"), dock: "hidden" })));
+  await request.patch("/api/settings", { data: { shortcut_changes: { "cmd.dock-hidden": "Alt+Shift+KeyH", "cmd.dock-shown": "Alt+Shift+KeyG" } } });
   await page.reload();
   await ready(page);
+  const dock = (mode: "hidden" | "shown") => page.keyboard.press(mode === "hidden" ? "Alt+Shift+H" : "Alt+Shift+G");
+  await dock("hidden");
   await expect(mic(page)).toHaveCount(1);
   await expect(mic(page)).toHaveClass(/voice-fab/);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -199,4 +201,7 @@ test("the dock hidden: the microphone floats; on a phone it is in the bar; a set
   await expect(page).toHaveURL(/settings\/notes/);
   await page.getByRole("switch", { name: "Microphone button" }).click();
   await expect(mic(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await dock("shown");
+  await request.patch("/api/settings", { data: { shortcut_changes: { "cmd.dock-hidden": null, "cmd.dock-shown": null } } });
 });

@@ -161,7 +161,7 @@
   display: grid;
 }
 @media (max-width: 860px) {
-  .shell .voice-fab {
+  .shell[data-dock] .voice-fab {
     display: none; /* the bar has it */
   }
   .voice-float {
@@ -173,7 +173,13 @@
     min-height: 44px;
     min-width: 44px;
   }
+  /* one more button than before: the bar is as wide as they are, not half the screen */
+  .shell ~ .mobile-bar {
+    width: max-content;
+    max-width: calc(100vw - 8px);
+  }
   .mobile-bar .voice-mic {
+    min-width: 44px;
     min-height: 44px;
   }
 }
