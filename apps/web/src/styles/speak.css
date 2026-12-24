@@ -5,12 +5,48 @@
   border-radius: var(--radius);
   box-shadow: var(--shadow-lg);
   padding: 8px 10px;
-  margin: 6px 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  max-width: 34rem;
   font-size: 0.9286rem;
+  text-align: left;
+}
+/* the sign: at the lower right, just above the microphone */
+.voice-float {
+  position: fixed;
+  right: 16px;
+  bottom: 4.6rem;
+  z-index: 65;
+  width: min(27rem, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+.voice-float > * {
+  pointer-events: auto;
+}
+.voice-sign.in-dialog {
+  margin: 0 10px 10px;
+}
+.speak-row {
+  flex-wrap: wrap;
+}
+/* how loud */
+.speak-level {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  max-width: 12rem;
+  border-radius: 2px;
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.speak-level i {
+  display: block;
+  height: 100%;
+  width: 40%;
+  background: var(--red);
 }
 .speak-row {
   display: flex;
@@ -18,7 +54,7 @@
   gap: 8px;
 }
 .speak-row > span {
-  flex: 1;
+  flex: 1 1 10rem;
 }
 .speak-words {
   width: 100%;
@@ -54,7 +90,7 @@
 .speak-mic.on {
   color: var(--red-text);
 }
-/* in a note: the button stays at the lower right of what is on screen, the panel at the cursor */
+/* in a note: the button stays at the lower right of what is on screen */
 .speak-dock {
   position: sticky;
   bottom: 12px;
@@ -66,22 +102,96 @@
 .speak-dock > * {
   pointer-events: auto;
 }
-.speak-at .speak-panel {
-  position: absolute;
-  left: 0;
-  right: 0;
-  z-index: 20;
-  margin: 4px 0 0;
-}
 /* in the Draw box */
 .bd-speak {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  justify-content: flex-end;
 }
-.bd-speak .speak-panel {
-  align-self: stretch;
+/* the microphone of the whole app */
+.voice-mic.on {
+  color: var(--red-text);
+  border-color: var(--red);
 }
+.rail-mic,
+.voice-fab {
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text-2);
+  box-shadow: var(--shadow);
+  place-items: center;
+  cursor: pointer;
+}
+.rail-mic:hover,
+.voice-fab:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+.rail-mic svg,
+.voice-fab svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+/* at the foot of the dock, also while it scrolls */
+.rail-mic {
+  display: grid;
+  position: sticky;
+  bottom: 0;
+  margin-top: auto;
+  align-self: flex-end;
+  flex: none;
+  z-index: 2;
+}
+.rail.slim .rail-mic {
+  align-self: center;
+}
+/* floating, where there is no dock to hold it */
+.voice-fab {
+  display: none;
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 39;
+}
+.shell[data-dock="hidden"] .voice-fab,
+.shell[data-dock="hover"]:not([data-dock-open]) .voice-fab,
+.shell[data-focus] .voice-fab {
+  display: grid;
+}
+@media (max-width: 860px) {
+  .shell .voice-fab {
+    display: none; /* the bar has it */
+  }
+  .voice-float {
+    right: 8px;
+    width: calc(100vw - 16px);
+    bottom: calc(var(--nav-bar, 3.8rem) + 1.2rem);
+  }
+  .voice-sign .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .mobile-bar .voice-mic {
+    min-height: 44px;
+  }
+}
+@media (pointer: coarse) {
+  .voice-sign .btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .voice-sign .spin {
+    animation: none;
+  }
+}
+:root[data-motion="reduced"] .voice-sign :is(.spin, .speak-dot) {
+  animation: none;
+}
+
 /* words whose note was deleted */
 .speak-left {
   display: flex;

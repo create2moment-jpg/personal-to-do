@@ -25,6 +25,7 @@ import { api } from "../../lib/api";
 import { moveNavItem, resolveNav, setNavPrefs, toggleNavHidden, useNavPrefs, DEFAULT_NAV_PREFS, loadNavPrefs } from "../../lib/navPrefs";
 import { useHealth, useSettings } from "../../lib/queries";
 import { useSpeechStatus } from "../../components/Speak";
+import { VoiceRows } from "./VoiceRows";
 import { HOLD_KEYS } from "../../lib/speaking";
 import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../../lib/settingsIO";
 import type { CategoryId } from "../../lib/settingsRegistry";
@@ -664,9 +665,10 @@ function Speaking() {
       : `Needs whisper.cpp (its whisper-cli program; macOS: brew install whisper-cpp) and a model file such as ggml-small.bin in ${speech.folder}, or name them with PPOS_SPEECH_PROGRAM and PPOS_SPEECH_MODEL in .env (only model files you trust; steps for Linux in docs/speaking.md). ${speech.program ? "The program is there, the model is not." : speech.model ? "The model is there, the program is not." : "Neither is there yet."} Nothing is downloaded by the app.`;
   return (
     <Group title="Speaking" footer="The sound goes to PersonalOS on your own computer and its speech program, never to a cloud, and is not saved.">
-      <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}. What was heard is shown first; you accept it. ${state}`}>
+      <Row id="speaking" className="switch-row" help={`A microphone button in notes, the Scratchpad and quick capture, or hold ${HOLD_KEYS}. ${state}`}>
         {(l) => <Switch checked={!!s?.speaking} labelledBy={l} disabled={!s || (!speech?.available && !s.speaking)} onChange={(speaking) => change({ speaking })} />}
       </Row>
+      <VoiceRows />
       <Row id="speaking-language">
         <select className="sx-select" aria-label="Spoken language" value={s?.speaking_language ?? "auto"} disabled={!s} onChange={(e) => change({ speaking_language: e.target.value as "auto" | "de" | "en" })}>
           <option value="auto">Recognise it</option>

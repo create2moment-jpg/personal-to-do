@@ -94,7 +94,7 @@ export function UnlockDialog() {
 
   return (
     <Dialog open={open} onClose={() => !recovery && close(false)} label={configured ? "Unlock" : "Set a lock password"} width={440}>
-      <div className="lock-dialog">
+      <div className="lock-dialog" data-no-voice="">
         {recovery ? (
           <>
             <h3>

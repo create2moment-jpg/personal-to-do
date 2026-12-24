@@ -105,6 +105,8 @@ export const ROWS: RowMeta[] = [
   r("notes", "notes-beside", "Second pane", "The note kept in the Open beside pane of Notes. Ctrl/Cmd-click a note to open it beside.", "split beside pane remembered note"),
   r("notes", "picture-text", "Words in pictures", "Search finds words in pictures of notes and boards. Read on this computer only.", "ocr tesseract screenshot search image text"),
   r("notes", "speaking", "Speaking instead of typing", "A microphone button in notes, the Scratchpad and quick capture. The words are made on your own computer.", "voice dictate speech microphone whisper audio"),
+  r("notes", "speaking-after", "After speaking", "Insert the words at once, or show them to be checked first.", "voice dictate check review insert proposal"),
+  r("notes", "speaking-button", "Microphone button", "The microphone in the gadget dock and the phone's bar.", "voice mic hide dock"),
   r("notes", "speaking-language", "Spoken language", "German, English, or recognised from what you say.", "voice speech german english deutsch"),
   r("notes", "speaking-test", "Try the speech program", "Runs the speech program once to see that it works.", "voice speech whisper test"),
   r("notes", "book-spread", "Prompt book spread", "Two pages side by side in the Prompt Book on screens 1900 px wide or more.", "pages two page spread book wide"),

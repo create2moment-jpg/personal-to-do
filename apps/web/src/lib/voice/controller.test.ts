@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const said = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), dismiss: vi.fn(), plain: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
-vi.mock("./speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
-import { api, ApiError } from "./api";
-import { sendLockSignal } from "./lockSignal";
-import { again, APART, change, claim, drop, leave, type Place, spokenFor, start } from "./spoken";
+vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
+import { api, ApiError } from "../api";
+import { sendLockSignal } from "../lockSignal";
+import { again, APART, change, claim, drop, leave, type Place, spokenFor, start } from "./controller";
 
 class Recorder {
   state = "inactive";
