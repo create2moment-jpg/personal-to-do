@@ -174,9 +174,17 @@ export function pauseNote() {
   changed();
 }
 
+/** Passwords are read out and typed there: nothing is recorded (as dictation, lib/voice/fields.ts). */
+const onVault = () => window.location.hash.startsWith("#/vault");
+if (typeof window !== "undefined")
+  window.addEventListener("hashchange", () => {
+    if (onVault()) pauseNote();
+  });
+
 export function resumeNote() {
   const n = note;
   if (n?.at !== "paused") return;
+  if (onVault()) return refusal("Nothing is recorded on the Vault page.");
   n.stream?.getTracks().forEach((t) => (t.enabled = true));
   n.recorder!.resume();
   n.since = performance.now();
@@ -265,6 +273,7 @@ export async function startVoiceNote(qc: QueryClient) {
       }
     }, 250);
     changed();
+    if (onVault()) pauseNote(); // gone there while the microphone was asked for
   } catch (e) {
     if (!live(n)) return;
     discardNote();

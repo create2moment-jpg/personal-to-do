@@ -316,6 +316,20 @@ it.each([1500, 6000])("the samples stopped %s ms before the end: that sound is s
   decoded.whole = undefined;
 });
 
+it("on the Vault page the recording pauses, and does not go on until it is left", async () => {
+  await record();
+  location.hash = "#/vault";
+  await settle();
+  expect(voiceNote()?.at).toBe("paused");
+  expect(track.enabled).toBe(false);
+  resumeNote();
+  expect(voiceNote()?.at).toBe("paused");
+  location.hash = "#/today";
+  await settle();
+  resumeNote();
+  expect(voiceNote()?.at).toBe("recording");
+});
+
 // a voice note begun over a locked note or board is as locked as it
 const openLock = () => qc.setQueryData(["lock"], { unlocked: true, asked: lockClock() });
 const over = (kind: "note" | "board", secret = true) => (document.body.innerHTML = `<article data-lock-kind="${kind}" data-lock-id="x1"${secret ? " data-secret" : ""}></article>`);
