@@ -1,4 +1,5 @@
-import type { AiApplyIn, AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardIn, BoardRevisionOut, BoardsPurgedOut, BookIn, BookMoveIn, BookPatch, CalendarImportOut, CallCreate, CaptureReadByAiOut, CaptureRequest, CareerLinkIn, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, ClaimIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DailyPlanUpdate, DailyReviewUpdate, DatesParseRequest, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, DocumentPatch, EstimatesGivenOut, EstimatesUndoneOut, EvidenceLinkedOut, ExpectationEvidenceOut, ExpectationIn, ExpectationPatch, ExplainIn, FactPatch, FactRef, FileIn, ForgottenOut, FromTemplateIn, GoalIn, GoalPatch, GoalsLinkIn, HabitIn, HabitOut, HabitRowOut, IcsImportIn, ImproveIn, LinkMentionIn, LockIdleIn, LockSetUpOut, LockUnlockIn, MarkDone, MeetingNoteOpen, MeetingUpdate, NodeIn, NodePatch, NoteCreate, NoteFileOut, NoteLinePutAwayIn, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, OwnEvidenceIn, PasswordIn, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadIn, PictureReadingOut, PointUndo, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, ProjectCreate, ProjectUpdate, PurgeIn, PutBackIn, QueuedOut, RatingIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, RunIn, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanPatch, SeriesPlanSavedOut, SeriesSavedOut, SeriesUpdate, SetupIn, SkillIn, SkillPatch, SpeechStatusOut, SprintComplete, SprintCreate, SprintTasksAdd, SprintUpdate, TaskCountOut, TaskCreate, TaskMove, TaskUpdate, TestIn, TimeboxApplyIn, TimeboxIn, TimezoneDetect, TrashEmptiedOut, UndoRecordOut, UndoTokenOut, UpdateRunIn, UseIn, VersionName, VersionsRemovedOut, WeekRolledOut, WeeklyPlanUpdate, WithoutEstimateOut, WorkflowScheduleOut, WorkflowsApplyIn, WorkflowsScheduleIn, DrawingIn, RemoveIn, NotePromptIn, NotePromptsOut } from "./api.gen";
+import type { AiApplyIn, AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardIn, BoardRevisionOut, BoardsPurgedOut, BookIn, BookMoveIn, BookPatch, CalendarImportOut, CallCreate, CaptureReadByAiOut, CaptureRequest, CareerLinkIn, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, ClaimIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DailyPlanUpdate, DailyReviewUpdate, DatesParseRequest, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, DocumentPatch, EstimatesGivenOut, EstimatesUndoneOut, EvidenceLinkedOut, ExpectationEvidenceOut, ExpectationIn, ExpectationPatch, ExplainIn, FactPatch, FactRef, FileIn, ForgottenOut, FromTemplateIn, GoalIn, GoalPatch, GoalsLinkIn, HabitIn, HabitOut, HabitRowOut, IcsImportIn, ImproveIn, LinkMentionIn, LockIdleIn, LockSetUpOut, LockUnlockIn, MarkDone, MeetingNoteOpen, MeetingUpdate, NodeIn, NodePatch, NoteCreate, NoteFileOut, NoteLinePutAwayIn, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, OwnEvidenceIn, PasswordIn, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadIn, PictureReadingOut, PointUndo, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, ProjectCreate, ProjectUpdate, PurgeIn, PutBackIn, QueuedOut, RatingIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, RunIn, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanPatch, SeriesPlanSavedOut, SeriesSavedOut, SeriesUpdate, SetupIn, SkillIn, SkillPatch, SpeechStatusOut, SprintComplete, SprintCreate, SprintTasksAdd, SprintUpdate, TaskCountOut, TaskCreate, TaskMove, TaskUpdate, TestIn, TimeboxApplyIn, TimeboxIn, TimezoneDetect, TrashEmptiedOut, UndoRecordOut, UndoTokenOut, UpdateRunIn, UseIn, VersionName, VersionsRemovedOut, WeekRolledOut, WeeklyPlanUpdate, WithoutEstimateOut, WorkflowScheduleOut, WorkflowsApplyIn, WorkflowsScheduleIn, DrawingIn, RemoveIn, NotePromptIn, NotePromptsOut, SheetOut, LinesIn, LinesOut, PutIn } from "./api.gen";
+import type { PrepareOf } from "./prepareStore";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -235,6 +236,8 @@ export interface TaskListParams {
   q?: string;
   /** Only tasks completed at or after this ISO instant. */
   completed_since?: string;
+  /** Only tasks handed to somebody. */
+  with_somebody?: boolean;
   order?: "priority" | "due" | "newest";
   limit?: number;
   offset?: number;
@@ -519,9 +522,11 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as RestoreResult;
   },
-  prepTarget: (id: string) => request<PrepTarget>("GET", `/api/people-overview/${id}/prep-note`),
-  prepNote: (id: string) => request<PreparedOut>("POST", `/api/people-overview/${id}/prep-note`),
-  undoPrep: (id: string, made: { note_id: string; rev: number; version: number }) => request<RevOut>("POST", `/api/people-overview/${id}/prep-note/undo`, made satisfies PrepUndo),
+  prepareSheet: (of: PrepareOf) => request<SheetOut>("GET", `/api/prepare?${"meetingId" in of ? `meeting=${of.meetingId}` : `person=${of.personId}`}`),
+  prepareLines: (key: string) => request<LinesOut>("GET", `/api/prepare/lines?key=${encodeURIComponent(key)}`),
+  keepPrepareLines: (body: LinesIn, keepalive = false) => request<void>("PUT", "/api/prepare/lines", body satisfies LinesIn, keepalive),
+  putPrepared: (body: PutIn) => request<PreparedOut>("POST", "/api/prepare/note", body satisfies PutIn),
+  undoPrepared: (body: PrepUndo) => request<RevOut>("POST", "/api/prepare/note/undo", body satisfies PrepUndo),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),
   addHabit: (name: string, cadence = "daily") => request<HabitOut>("POST", "/api/habits", { name, cadence } satisfies HabitIn),
   checkHabit: (id: string, done: boolean) => request<void>("POST", `/api/habits/${id}/check`, { done } satisfies CheckIn),

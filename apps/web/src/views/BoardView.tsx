@@ -13,7 +13,7 @@ import {
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { ListChecks, Search } from "lucide-react";
+import { ListChecks, Search, UserRound } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import "../styles/planning.css";
 import { errorText } from "../lib/errors";
@@ -55,6 +55,7 @@ export function BoardView() {
   const { data: settings } = useSettings();
   const [q, setQ] = useState("");
   const [project, setProject] = useState("");
+  const [somebody, setSomebody] = useState(false);
   const [doneDays, setDoneDays] = useState<number | null>(7);
   // Search, project and the completed range are applied by the server, so no column is cut off
   // at an arbitrary size; the counts in the headers are the true totals.
@@ -65,7 +66,7 @@ export function BoardView() {
     d.setHours(0, 0, 0, 0);
     return new Date(d.getTime() - doneDays * 86_400_000).toISOString();
   }, [doneDays]);
-  const base = { plannable: true, project_id: project || undefined, q: needle || undefined };
+  const base = { plannable: true, project_id: project || undefined, q: needle || undefined, with_somebody: somebody || undefined };
   const spec: Record<TaskStatus, Parameters<typeof useTasks>[0]> = {
     backlog: { ...base, status: "backlog", order: "priority", limit: LOAD },
     planned: { ...base, status: "planned", limit: LOAD },
@@ -180,6 +181,9 @@ export function BoardView() {
             <option value="">All projects</option>
             <ProjectOptions />
           </select>
+          <button className="filter-chip" aria-pressed={somebody} title="Only the tasks that are with somebody" onClick={() => setSomebody(!somebody)}>
+            <UserRound /> With somebody
+          </button>
         </div>
       </header>
 

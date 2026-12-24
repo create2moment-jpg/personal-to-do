@@ -663,6 +663,9 @@ export interface CapturePreviewOut {
   due_date: string | null;
   project_hint: string | null;
   project_name: string | null;
+  with_token: string | null;
+  with_name: string | null;
+  with_choices: string[];
   people: string[];
   start_time: string | null;
   repeat: string | null;
@@ -1664,6 +1667,18 @@ export interface LevelOut {
   rows: CareerRowOut[];
 }
 
+export interface LinesIn {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  key: string;
+  text: string;
+}
+
+export interface LinesOut {
+  text: string;
+}
+
 export interface LinkCreate {
   source_type: EntityType;
   source_id: string;
@@ -2462,6 +2477,8 @@ export interface PersonDetailOut {
   meetings: PersonMeetingOut[];
   follow_ups: PersonFollowUpOut[];
   notes: PersonNoteOut[];
+  handed: TaskOut[];
+  handed_done: TaskOut[];
 }
 
 export interface PersonFollowUpOut {
@@ -2596,10 +2613,6 @@ export interface PointUndo {
   task_id: string;
   rev: number;
   version: number;
-}
-
-export interface PrepTarget {
-  note_id: string | null;
 }
 
 export interface PrepUndo {
@@ -2759,6 +2772,14 @@ export interface PurgeIn {
 
 export interface PutBackIn {
   confirm?: boolean;
+}
+
+export interface PutIn {
+  meeting_id?: string | null;
+  person_id?: string | null;
+  keys?: string[];
+  lines?: string[];
+  deleted?: "restore" | "new" | null;
 }
 
 export interface QueuedOut {
@@ -3119,6 +3140,50 @@ export interface SheetIn {
   passphrase: string;
 }
 
+export interface SheetLineOut {
+  key: string;
+  text: string;
+  kind: "task" | "note" | "board" | "meeting" | "project" | "person";
+  id: string;
+  tag: string;
+  who: string;
+  since: string | null;
+  due: string | null;
+  done_at: string | null;
+}
+
+export interface SheetNoteOut {
+  id: string | null;
+  title: string;
+  state: "none" | "live" | "locked" | "trash";
+}
+
+export interface SheetOut {
+  title: string;
+  kind: "one" | "team";
+  meeting_id: string | null;
+  start_at: string | null;
+  day: string | null;
+  person_id: string | null;
+  people: SheetPersonOut[];
+  note: SheetNoteOut;
+  last_day: string | null;
+  sections: SheetSectionOut[];
+  draft_key: string;
+  own: string;
+}
+
+export interface SheetPersonOut {
+  id: string;
+  name: string;
+}
+
+export interface SheetSectionOut {
+  key: string;
+  title: string;
+  lines: SheetLineOut[];
+}
+
 export interface ShownBoard {
   id: string;
   deleted_at: string;
@@ -3433,6 +3498,7 @@ export interface TaskCreate {
   scheduled_date?: string | null;
   recurrence?: string | null;
   kind?: TaskKind;
+  with_person_id?: string | null;
   position?: number | null;
   outline_position?: number | null;
 }
@@ -3483,6 +3549,8 @@ export interface TaskOut {
   repeat_anchor: string | null;
   kind: TaskKind;
   parent_kind: TaskKind | null;
+  with_person_id: string | null;
+  with_since: string | null;
 }
 
 export interface TaskRefOut {
@@ -3507,6 +3575,8 @@ export interface TaskUpdate {
   estimate_minutes?: number | null;
   actual_minutes?: number | null;
   project_id?: string | null;
+  with_person_id?: string | null;
+  with_since?: string | null;
   goal_id?: string | null;
   area?: string | null;
   parent_id?: string | null;

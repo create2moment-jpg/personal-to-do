@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarClock, ClipboardList, ListTodo, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, Users } from "lucide-react";
+import { CalendarClock, ClipboardList, ListTodo, NotebookPen, Pencil, Phone, Plus, Search, Star, Trash2, UserRound, Users } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog, TextPromptDialog } from "../components/ConfirmDialog";
@@ -7,11 +7,14 @@ import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { EmptyState } from "../components/primitives";
 import { api, type PersonDetail } from "../lib/api";
-import { hasUnsavedText } from "../lib/unsavedNote";
 import { useUi } from "../lib/ui-store";
 import { useKeptField } from "../lib/useKeptField";
 import { useFieldSaver } from "../lib/useFieldSaver";
-import { cx, formatMinutes, relativeTime } from "../lib/util";
+import { invalidateTasks } from "../lib/queries";
+import type { Task } from "../lib/types";
+import "../styles/prepare.css";
+import { openPrepare } from "../lib/prepareStore";
+import { cx, formatMinutes, friendlyDate, isoDay, relativeDay, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
 import { tryUndo } from "../lib/tryUndo";
 
@@ -44,6 +47,7 @@ export function PeopleView({ personId }: { personId?: string }) {
             onSubmit={async (v) => {
               const p = await api.addPerson(v.trim());
               void qc.invalidateQueries({ queryKey: ["people-overview"] });
+              void qc.invalidateQueries({ queryKey: ["people"] });
               setAdding(false);
               ui.navigate("people", p.id);
             }}
@@ -115,26 +119,6 @@ function PersonPage({ id }: { id: string }) {
     limit: 20_000,
   });
   const role = useKeptField("person.role", id, p?.role ?? "");
-  /** Prepare 1:1: never on top of text not saved yet; what it added can be taken back. */
-  const prepare = async () => {
-    const target = (await api.prepTarget(id)).note_id;
-    if (target && hasUnsavedText(target)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was added. Try again in a moment." });
-    const made = await api.prepNote(id);
-    const fresh = () => {
-      qc.removeQueries({ queryKey: ["note", made.id] });
-      for (const k of ["notes", "open-points", "meetings", "today", "week"]) void qc.invalidateQueries({ queryKey: [k] });
-    };
-    fresh();
-    const show = { label: "Open", onClick: () => ui.navigate("notes", made.id) };
-    if (!made.added || made.undo === null) return void toast.success(made.added || !target ? `Prepared “${made.title}”` : `“${made.title}” is up to date`, { action: show });
-    const version = made.undo;
-    const undo = async () => {
-      if (hasUnsavedText(made.id)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was taken back." });
-      await api.undoPrep(id, { note_id: made.id, rev: made.rev, version });
-      fresh();
-    };
-    toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => undo()) }, cancel: show });
-  };
   if ((isError && !p) || deletedPeople.has(id))
     return (
       <div className="wg-notfound">
@@ -171,11 +155,11 @@ function PersonPage({ id }: { id: string }) {
             onClick={async () => {
               await Promise.all([points.flush(), role.flush()]); // the latest text first
               if (points.saver.dirty) return toast.error("Talking points are not saved yet — try again in a moment");
-              await prepare().catch((e: Error) => toast.error(e.message));
+              openPrepare({ personId: id });
             }}
-            title="A note with talking points, open follow-ups and what you noted last time"
+            title="What was agreed, what is open, and what you want to say"
           >
-            <ClipboardList /> Prep 1:1
+            <ClipboardList /> Prepare
           </button>
         </div>
       </header>
@@ -211,6 +195,7 @@ function PersonPage({ id }: { id: string }) {
               void qc.invalidateQueries({ queryKey: ["insights"] });
               void qc.invalidateQueries({ queryKey: ["meetings"] });
               void qc.invalidateQueries({ queryKey: ["series"] });
+              if (withPerson) invalidateTasks(qc); // their tasks are with them again
               // not right after the delete: this page is still mounted and would ask for a person who is gone (404)
               if (withPerson) void qc.invalidateQueries({ queryKey: ["person", id] });
             };
@@ -232,7 +217,10 @@ function PersonPage({ id }: { id: string }) {
             ui.navigate("people");
             // an old link must ask the server, not show the cached page. After the page has left the screen:
             // removing a query that is still on screen makes it ask for the person again (404)
-            setTimeout(() => qc.removeQueries({ queryKey: ["person", id] }), 300);
+            setTimeout(() => {
+              qc.removeQueries({ queryKey: ["person", id] });
+              invalidateTasks(qc); // their tasks are with nobody now
+            }, 300);
           } catch (e) {
             toast.error((e as Error).message);
           }
@@ -260,6 +248,7 @@ function PersonPage({ id }: { id: string }) {
             onBlur={() => void points.flush()}
           />
         </section>
+        <HandedOver person={p} />
         <section className="card person-card">
           <h3>Open follow-ups</h3>
           {p.follow_ups.length === 0 ? (
@@ -333,6 +322,50 @@ function PersonPage({ id }: { id: string }) {
         </section>
       </div>
     </div>
+  );
+}
+
+/** "With Sam" (B-180): what was handed to them. Late ones first; then what was finished in the last weeks. */
+function HandedOver({ person: p }: { person: PersonDetail }) {
+  const ui = useUi();
+  const first = p.name.split(" ")[0];
+  const today = isoDay();
+  const row = (t: Task) => (
+    <li key={t.id}>
+      <button className="link-btn" onClick={() => ui.openTask(t.id)}>
+        {t.title}
+      </button>
+      <div className="faint with-meta">
+        {(t.status === "done"
+          ? [`done ${relativeTime(t.completed_at!)}`]
+          : [
+              t.due_date && (t.due_date < today ? `late, due ${relativeDay(t.due_date, today)}` : `due ${relativeDay(t.due_date, today)}`),
+              t.with_since && `since ${friendlyDate(isoDay(new Date(t.with_since)))}`,
+              `changed ${relativeTime(t.updated_at)}`,
+            ]
+        )
+          .filter(Boolean)
+          .join(" · ")}
+      </div>
+    </li>
+  );
+  return (
+    <section className="card person-card wide" aria-label={`With ${first}`}>
+      <h3>
+        <UserRound size={15} /> With {first}
+      </h3>
+      {p.handed.length === 0 ? (
+        <p className="faint">Nothing is with {first}. Hand a task over with “With…” on its card, or with:{p.name.replace(/\s+/g, "_")} in quick capture.</p>
+      ) : (
+        <ul className="person-list">{p.handed.map(row)}</ul>
+      )}
+      {p.handed_done.length > 0 && (
+        <details className="with-done">
+          <summary>Done in the last four weeks · {p.handed_done.length}</summary>
+          <ul className="person-list">{p.handed_done.map(row)}</ul>
+        </details>
+      )}
+    </section>
   );
 }
 

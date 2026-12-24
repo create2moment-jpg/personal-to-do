@@ -26,6 +26,7 @@ import {
   Rocket,
   Target,
   Trash2,
+  UserRound,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -34,7 +35,7 @@ import { api } from "../lib/api";
 import { useKeptField } from "../lib/useKeptField";
 import { useUi } from "../lib/ui-store";
 import { askTaskLine } from "./editor/reveal";
-import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, useTask, useTasks, useTrails, useUpdateTask } from "../lib/queries";
+import { invalidateTasks, keys, useDebounced, useMoveTask, useSettings, useSprints, usePeople, useTask, useTasks, useTrails, useUpdateTask } from "../lib/queries";
 import { allowedParents, canNest, childKindOf, kindUnder, KINDS, KIND_META } from "../lib/roadmap";
 import { STATUS_LABEL, type Task, type TaskKind, type TaskStatus } from "../lib/types";
 import { friendlyDate, isoDay, relativeTime, workspaceMinutes } from "../lib/util";
@@ -289,6 +290,9 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
             <ProjectOptions only={task.project_id} />
           </select>
 
+          <Label icon={UserRound} text="With" />
+          <WithField task={task} onPick={(with_person_id) => save({ with_person_id })} />
+
           <Label icon={Target} text="Goal" />
           <select className="select" value={task.goal_id ?? ""} aria-label="Goal" onChange={(e) => save({ goal_id: e.target.value || null })}>
             <option value="">No goal</option>
@@ -398,6 +402,24 @@ function TaskSheetContent({ task, onClose, onOpenTask }: { task: Task; onClose: 
         {task.completed_at && <span>Completed {relativeTime(task.completed_at)}</span>}
       </div>
     </>
+  );
+}
+
+/** Who the task is with, and since when. It stays the owner's task. */
+function WithField({ task, onPick }: { task: Task; onPick: (id: string | null) => void }) {
+  const { data: people = [] } = usePeople();
+  return (
+    <div className="sheet-with">
+      <select className="select" aria-label="With" value={task.with_person_id ?? ""} onChange={(e) => onPick(e.target.value || null)}>
+        <option value="">Nobody</option>
+        {people.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      {task.with_person_id && task.with_since && <span className="faint">Since {friendlyDate(isoDay(new Date(task.with_since)))}</span>}
+    </div>
   );
 }
 

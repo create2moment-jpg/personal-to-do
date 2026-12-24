@@ -150,3 +150,25 @@ it.each([
   "Workshop vom 15. Januar bis 17. Januar",
   "Workshop from Monday through next Wednesday",
 ])("a span of days is no one date: %s", (said) => expect(read(said)).toEqual([]));
+
+// handing a task over is said so; "with Sam" alone is only words
+const PEOPLE = ["Sam Miller", "Ana"];
+const handed = (said: string) => compose(said, readSpoken(said, [said], new Date(), PEOPLE), new Set(), {});
+
+it.each([
+  ["Draft the plan, hand this to Sam Miller", "Draft the plan with:Sam_Miller"],
+  ["Draft the plan. Hand it to Sam tomorrow", "Draft the plan @tomorrow with:Sam"],
+  ["Draft the plan, this is with Ana", "Draft the plan with:Ana"],
+  ["Den Plan schreiben, das liegt bei Ana", "Den Plan schreiben with:Ana"],
+  ["Draft the plan, delegate to Zed", "Draft the plan with:Zed"],
+  ["Lunch with Sam", "Lunch with Sam"],
+  ["Hand it to the client", "Hand it to the client"],
+])("a person said aloud: %s", (said, sent) => expect(handed(said)).toBe(sent));
+
+// "Understand" is given the handover as its token, which the rewrite keeps; the other words stay as they were said
+it.each([
+  ["Remind me tomorrow to draft the plan, hand this to Sam", "Remind me tomorrow to draft the plan with:Sam"],
+  ["draft the plan tomorrow", "draft the plan tomorrow"],
+])("only the handover is written as a token: %s", (said, sent) =>
+  expect(compose(said, readSpoken(said, [said], new Date(), PEOPLE).filter((r) => r.kind === "with"), new Set(), {})).toBe(sent),
+);

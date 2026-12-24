@@ -112,6 +112,10 @@ class Task:
     # changes it, so the next occurrence keeps the rule's cadence and (bi)weekly phase.
     repeat_anchor: date | None = None
     kind: TaskKind = TaskKind.TASK  # roadmap level; a plain task by default
+    # Handed to somebody of the People page (B-180): it stays the owner's task. ``with_since``
+    # is when it was given to the person it is with now (only read while somebody has it).
+    with_person_id: str | None = None
+    with_since: datetime | None = None
     # Where it sits among the items under the same parent in the roadmap outline (0: not placed yet,
     # it goes last). Separate from ``position``, which orders the Today / Week / Backlog columns.
     outline_position: float = 0.0

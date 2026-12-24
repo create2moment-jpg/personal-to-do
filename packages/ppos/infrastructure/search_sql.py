@@ -75,8 +75,10 @@ def _one(f: Filter) -> tuple[str, list[Any]]:
         return (
             "search_index.rowid IN (SELECT rowid FROM search_index WHERE search_index MATCH ?)"
             " OR (entity_type = 'note' AND entity_id IN"
-            " (SELECT source_id FROM note_links WHERE target_key = ?))",
-            [f'"{name}"', title_key(f.value)],
+            " (SELECT source_id FROM note_links WHERE target_key = ?))"
+            " OR (entity_type = 'task' AND entity_id IN (SELECT id FROM tasks WHERE"
+            " with_person_id IN (SELECT id FROM people WHERE lower(name) = ?)))",
+            [f'"{name}"', title_key(f.value), f.value],
         )
     if f.value in KINDS:
         return "entity_type = ?", [KINDS[f.value]]

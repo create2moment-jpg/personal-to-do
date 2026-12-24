@@ -96,6 +96,48 @@ def _people_of_notes(uow: UnitOfWork, people: dict[str, Person]) -> dict[str, li
     return out
 
 
+def list_points(uow: UnitOfWork, person_id: str | None, only: set[str] | None) -> OpenPoints:
+    """``OpenPointsService.list`` inside a read that is open already."""
+    rows = uow.notes.open_points(only)
+    refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
+    people = {title_key(p.name): p for p in uow.people.find()}
+    of_note = _people_of_notes(uow, people)
+    out: dict[str, NotePoints] = {}
+    named: set[str] = set()
+    for row in rows:
+        ref = refs.get(row.task) if row.task else None
+        if not _is_open(row, ref):
+            continue
+        who = [people[n].id for n in row.names if n in people]  # this line's own
+        who = list(dict.fromkeys([*who, *of_note.get(row.note_id, [])]))
+        if person_id is not None and person_id not in who:
+            continue
+        note = out.get(row.note_id)
+        if note is None:
+            note = out[row.note_id] = NotePoints(
+                row.note_id,
+                row.title,
+                row.rev,
+                row.updated_at.isoformat(),
+                row.project_id,
+            )
+        if ref is not None and ref.deleted_at is not None:
+            ref = None  # a line whose task is gone is a plain line again
+        note.points.append(OpenPoint(row.position, row.digest, row.heading, row.text, ref, who))
+        named.update(who)
+    wanted = {n.project_id for n in out.values() if n.project_id}
+    projects = (
+        {p.id: p.name for p in uow.projects.find(include_archived=True) if p.id in wanted}
+        if wanted
+        else {}
+    )
+    return OpenPoints(
+        list(out.values()),
+        {p.id: p.name for p in people.values() if p.id in named},
+        projects,
+    )
+
+
 class OpenPointsService:
     def __init__(self, uow: UnitOfWorkFactory, notes: NoteService, tasks: TaskService) -> None:
         self._uow = uow
@@ -106,46 +148,7 @@ class OpenPointsService:
         """Every open point; with ``person_id`` only that person's: the line names them, or the
         note links to them. ``only``: these notes alone."""
         with self._uow.read() as uow:
-            rows = uow.notes.open_points(only)
-            refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
-            people = {title_key(p.name): p for p in uow.people.find()}
-            of_note = _people_of_notes(uow, people)
-            out: dict[str, NotePoints] = {}
-            named: set[str] = set()
-            for row in rows:
-                ref = refs.get(row.task) if row.task else None
-                if not _is_open(row, ref):
-                    continue
-                who = [people[n].id for n in row.names if n in people]  # this line's own
-                who = list(dict.fromkeys([*who, *of_note.get(row.note_id, [])]))
-                if person_id is not None and person_id not in who:
-                    continue
-                note = out.get(row.note_id)
-                if note is None:
-                    note = out[row.note_id] = NotePoints(
-                        row.note_id,
-                        row.title,
-                        row.rev,
-                        row.updated_at.isoformat(),
-                        row.project_id,
-                    )
-                if ref is not None and ref.deleted_at is not None:
-                    ref = None  # a line whose task is gone is a plain line again
-                note.points.append(
-                    OpenPoint(row.position, row.digest, row.heading, row.text, ref, who)
-                )
-                named.update(who)
-            wanted = {n.project_id for n in out.values() if n.project_id}
-            projects = (
-                {p.id: p.name for p in uow.projects.find(include_archived=True) if p.id in wanted}
-                if wanted
-                else {}
-            )
-            return OpenPoints(
-                list(out.values()),
-                {p.id: p.name for p in people.values() if p.id in named},
-                projects,
-            )
+            return list_points(uow, person_id, only)
 
     def _find(
         self, uow: UnitOfWork, note_id: str, position: int, digest: str, rev: int

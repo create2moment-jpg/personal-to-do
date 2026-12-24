@@ -4,7 +4,7 @@
  * the words as they were said; only what is sent on saving is written in the typed syntax, which the server reads as ever.
  */
 
-export type Kind = "day" | "due" | "time" | "length" | "remind";
+export type Kind = "day" | "due" | "time" | "length" | "remind" | "with";
 export interface Choice {
   label: string;
   /** In the typed syntax; empty for words that are only left out of the title. */
@@ -258,8 +258,28 @@ function lengths(text: string): Found[] {
   return found;
 }
 
-/** The phrases that were said, found in what the box holds now. */
-export function readSpoken(text: string, spoken: string[], today = new Date()): Reading[] {
+// "with Sam" alone is only words ("lunch with Sam"): a task is handed over only when it is said so
+const HANDED = "(?:(?:hand|give) (?:this|it) (?:over )?to|hand(?:ed)? (?:this |it )?over to|delegate(?: this| it)? to|(?:this|it) is with|(?:das )?liegt (?:jetzt )?bei|(?:das )?(?:geht|übergebe ich|gib das) an)";
+
+function handed(text: string, people: string[]): Found[] {
+  const found: Found[] = [];
+  // the longest name first, so that "Sam Miller" is not read as "Sam"
+  const known = [...new Set([...people, ...people.map((n) => n.split(/\s+/)[0]!)])].sort((a, b) => b.length - a.length);
+  const escape = (n: string) => n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  for (const m of all(text, re(HANDED))) {
+    const after = text.slice(m.index + m[0].length);
+    const named = known.map((n) => new RegExp(`^\\s+${escape(n)}(?![\\p{L}\\p{N}_])`, "iu").exec(after)).find(Boolean);
+    // somebody who is not known: a capitalised word, and the person is asked about
+    const other = named ?? /^\s+\p{Lu}[\p{L}'’-]*/u.exec(after);
+    if (!other) continue;
+    const name = other[0].trim();
+    found.push({ kind: "with", span: [m.index, m.index + m[0].length + other[0].length], choices: [{ label: `With ${name}`, token: `with:${name.replace(/\s+/g, "_")}` }] });
+  }
+  return found;
+}
+
+/** The phrases that were said, found in what the box holds now. ``people``: the names on the People page. */
+export function readSpoken(text: string, spoken: string[], today = new Date(), people: string[] = []): Reading[] {
   const heard = spoken.join("\n").toLowerCase();
   // notes, calls and lines for a note keep their words as they are
   if (!heard || /^\s*(idea|note|call|meeting|mtg|log)\s*:|^\s*>/i.test(text)) return [];
@@ -276,9 +296,9 @@ export function readSpoken(text: string, spoken: string[], today = new Date()): 
   const time = times(text, parts).filter(said);
   const length = lengths(text).filter(said);
   // what was typed wins over what was said
-  const typed = { day: /(^|\s)@/.test(text), due: /(^|\s)due:/i.test(text), time: /(^|\s)@/.test(text), length: /(^|\s)~\d/.test(text) };
+  const typed = { with: /(^|\s)with:/i.test(text), day: /(^|\s)@/.test(text), due: /(^|\s)due:/i.test(text), time: /(^|\s)@/.test(text), length: /(^|\s)~\d/.test(text) };
   const readings: Reading[] = [];
-  for (const [kind, found] of [["day", day.filter((f) => f.kind === "day")], ["due", day.filter((f) => f.kind === "due")], ["time", time], ["length", length]] as const) {
+  for (const [kind, found] of [["day", day.filter((f) => f.kind === "day")], ["due", day.filter((f) => f.kind === "due")], ["time", time], ["length", length], ["with", handed(text, people).filter(said)]] as const) {
     if (!found.length || typed[kind]) continue;
     // two different days (or times) said: the person picks
     const choices = [...new Map(found.flatMap((f) => f.choices).map((c) => [c.token, c])).values()];

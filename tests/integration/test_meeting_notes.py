@@ -136,19 +136,6 @@ def test_a_meeting_with_a_note_is_never_removed_with_its_series(container: Conta
     assert c.meeting_notes.noted() == {mid: nid}
 
 
-def test_prepare_adds_to_the_page(container: Container) -> None:
-    c = container
-    mid = _meeting(c, "Catch up", days=1, people=["Priya"])
-    nid = c.meeting_notes.open(mid).note_id
-    c.notes.update(nid, {"body": c.notes.get(nid).body + "\nmy own line\n"})
-    person = next(p for p in c.people.all() if p.person.name == "Priya")
-    c.people.update(person.person.id, None, "- ask about the plan")
-    made = c.people.prep_note(person.person.id)
-    assert made.id == nid
-    assert "my own line" in made.body and "ask about the plan" in made.body
-    assert c.people.prep_note(person.person.id).body == made.body
-
-
 def test_migration_0046_up_down_up_with_data(settings: Settings, clock: FixedClock) -> None:
     c = build_container(settings, clock)
     mid = _meeting(c)
@@ -182,47 +169,6 @@ def _ahead(c: Container, days: float, title: str = "Catch up", **kw: object) -> 
     fields: dict = {"people": ["Priya"], "note": "", "kind": MeetingKind.MEETING, "topic": None}
     fields.update(kw)
     return c.meetings.log_call(title=title, start_at=start, minutes=30, rating=None, **fields).id
-
-
-def test_prepare_takes_the_next_one_that_is_still_to_come(container: Container) -> None:
-    c = container
-    over = _ahead(c, -0.1, "Over")
-    skipped = _ahead(c, 1, "Skipped")
-    c.meetings.update(skipped, {"status": "skipped"})
-    group = _ahead(c, 1, "Group", people=["Priya", "Sam"])
-    coming = _ahead(c, 2, "Coming", note="box words")
-    later = _ahead(c, 9, "Later")
-    later_note = c.meeting_notes.open(later).note_id
-    pid = _person(c)
-    c.people.update(pid, None, "- ask about the plan")
-    made = c.people.prepare(pid)
-    assert not made.added
-    assert c.meeting_notes.noted() == {later: later_note, coming: made.note.id}
-    body = made.note.body
-    assert body.index("box words") < body.index("## Talking points") < body.index("## Notes")
-    assert over and group
-    # a second press: nothing new, nothing doubled
-    again = c.people.prepare(pid)
-    assert (again.note.id, again.note.body, again.added) == (made.note.id, body, False)
-
-
-def test_what_prepare_added_can_be_taken_back(container: Container) -> None:
-    from ppos.shared.errors import ConflictError
-
-    c = container
-    mid = _ahead(c, 1)
-    nid = c.meeting_notes.open(mid).note_id
-    before = c.notes.get(nid).body + "\nmine\n"
-    c.notes.update(nid, {"body": before})
-    pid = _person(c)
-    c.people.update(pid, None, "- ask about the plan")
-    assert c.people.prep_target(pid) == nid
-    out = c.people.prepare(pid)
-    assert out.added and out.undo
-    c.people.undo_prep(nid, out.note.rev, out.undo)
-    assert c.notes.get(nid).body == before
-    with pytest.raises(ConflictError):
-        c.people.undo_prep(nid, out.note.rev, out.undo)
 
 
 @pytest.mark.parametrize(

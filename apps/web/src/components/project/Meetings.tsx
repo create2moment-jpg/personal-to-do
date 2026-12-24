@@ -5,6 +5,7 @@ import type { ProjectPage } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
 import { clockTime, isoDay, relativeDay } from "../../lib/util";
 import { EditMeetingDialog } from "../MeetingDialogs";
+import { PrepareButton } from "../prepare/PrepareButton";
 
 type PageMeeting = ProjectPage["meetings_next"][number];
 
@@ -53,6 +54,7 @@ function Meeting({ m, onOpen }: { m: PageMeeting; onOpen: () => void }) {
           <span className="pp-row-title">{m.title}</span>
           <span className="pp-row-sub">{when}</span>
         </button>
+        <PrepareButton m={m} />
         {m.note_id && (
           <button type="button" className="btn icon sm ghost" aria-label={`Open note: ${m.title}`} title="Open the note" onClick={() => ui.navigate("notes", m.note_id!)}>
             <NotebookPen />

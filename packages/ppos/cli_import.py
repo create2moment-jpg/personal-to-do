@@ -85,7 +85,7 @@ def render_plan(plan: Any, ledger_path: Path, apply: bool, notes: list[str]) -> 
             deps = len(plan.dependencies)
             out.append(f"    subtasks to create: {sub}; dependencies to create: {deps}")
     if plan.people_from_meetings:
-        out.append(f"People created from meeting attendees: {len(plan.people_from_meetings)}")
+        out.append(f"People created from attendees and tasks: {len(plan.people_from_meetings)}")
         out += _more([f'CREATE  "{n}"' for n in plan.people_from_meetings])
     if plan.warnings:
         out.append(f"Warnings ({len(plan.warnings)}):")

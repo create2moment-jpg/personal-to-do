@@ -1,0 +1,42 @@
+/* Prepare me (B-180): "with somebody", and the preparation sheet */
+.t-with { min-width: 0; max-width: 100%; }
+.task-card .t-meta .t-with-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+.task-card:has(.plan-for) .t-actions { right: 5.2rem; }
+@media (hover: none) { .task-card .t-actions .with-btn { display: none; } } /* on touch: in the task's details */
+.with-dialog { display: flex; flex-direction: column; gap: 0.5714rem; padding: 1.1429rem; }
+.with-dialog h3 { margin: 0; }
+.with-task { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with-list { display: flex; flex-direction: column; gap: 2px; max-height: min(20rem, 45vh); overflow-y: auto; }
+.with-item { display: flex; align-items: center; gap: 0.5714rem; padding: 0.5rem 0.6rem; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.with-item:hover, .with-item:focus-visible { background: var(--surface-2); }
+.with-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.with-item svg { width: 1rem; height: 1rem; color: var(--text-3); }
+.sheet-with { display: flex; flex-direction: column; gap: 0.2857rem; }
+.with-meta { font-size: 0.8571rem; }
+.person-card .person-list .link-btn { text-align: left; }
+.with-done summary { cursor: pointer; margin-top: 0.5714rem; color: var(--text-2); }
+.capture-with { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; }
+
+/* the sheet */
+.prep-head { justify-content: space-between; align-items: flex-start; }
+.prep-title { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.prep-title h2 { margin: 0; font-size: 1.2857rem; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.prep-title .faint { font-size: 0.8571rem; }
+.sheet-body.prep-body { padding: 0.5714rem 1.1429rem 1.4286rem; }
+.prep-section h3 { display: flex; align-items: center; gap: 0.5714rem; margin: 1.1429rem 0 0.3571rem; font-size: 0.8571rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+.prep-section h3 .faint { font-weight: 400; text-transform: none; letter-spacing: 0; }
+.prep-section ul { list-style: none; margin: 0; padding: 0; }
+.prep-none { margin: 0; font-size: 0.9286rem; }
+.prep-line { display: flex; align-items: flex-start; gap: 0.2857rem; }
+.prep-open { display: flex; align-items: flex-start; gap: 0.6rem; flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.prep-open:hover { background: var(--surface-2); }
+.prep-open > svg { flex: none; width: 1rem; height: 1rem; margin-top: 0.2rem; color: var(--text-3); }
+.prep-open > span { display: flex; flex-direction: column; min-width: 0; }
+.prep-text { overflow-wrap: anywhere; }
+.prep-sub { font-size: 0.8214rem; }
+.prep-line.out .prep-text { text-decoration: line-through; }
+.prep-line.out .prep-open { opacity: 0.55; }
+.prep-leave { margin-top: 0.1429rem; }
+.prep-own { width: 100%; resize: vertical; field-sizing: content; min-height: 5rem; max-height: 40vh; }
+.prep-foot { flex-wrap: wrap; justify-content: flex-end; }
+.prep-where { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }

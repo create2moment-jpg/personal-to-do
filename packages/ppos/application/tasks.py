@@ -49,6 +49,7 @@ TASK_EDITABLE_FIELDS = frozenset(
         "outline_position",
         "goal_id",
         "kind",
+        "with_person_id",
     }
 )
 # status and scheduled_date go through move() so invariants are applied in one place.
@@ -188,6 +189,9 @@ class TaskService:
             _require_project(uow, fields["project_id"])
         if fields.get("goal_id") and uow.goals.get(fields["goal_id"]) is None:
             raise NotFoundError("goal", fields["goal_id"])
+        if fields.get("with_person_id"):
+            _require_person(uow, fields["with_person_id"])
+            fields.setdefault("with_since", now)
         if "recurrence" in fields:
             fields["recurrence"] = normalize_rule(fields["recurrence"])
             if fields["recurrence"] and scheduled_date is not None:
@@ -222,6 +226,10 @@ class TaskService:
     def update(
         self, task_id: str, changes: Mapping[str, Any], base: Mapping[str, Any] | None = None
     ) -> Task:
+        changes = dict(changes)
+        since = changes.pop("with_since", None)  # Undo of a handover: the date it had
+        if since is not None and not changes.get("with_person_id"):
+            raise ValidationError("with_since goes with with_person_id")
         unknown = set(changes) - TASK_EDITABLE_FIELDS
         if unknown:
             raise ValidationError(f"fields not editable here: {sorted(unknown)}")
@@ -251,6 +259,12 @@ class TaskService:
                     _require_project(uow, value)
                 elif key == "goal_id" and value and uow.goals.get(value) is None:
                     raise NotFoundError("goal", value)
+                elif key == "with_person_id":
+                    value = value or None
+                    if value != task.with_person_id:  # since when, for the one who has it now
+                        if value:
+                            _require_person(uow, value)
+                        task.with_since = self._clock.now() if value else None
                 elif key == "recurrence":
                     value = normalize_rule(value)
                     if value != task.recurrence:  # a new rule starts from where the task is planned
@@ -264,6 +278,8 @@ class TaskService:
                 if "outline_position" not in changes and task.parent_id != before["parent_id"]:
                     # filed under another parent without a place: last among its new siblings
                     task.outline_position = uow.tasks.max_outline_position(task.parent_id) + 1
+            if since is not None:
+                task.with_since = since
             task.updated_at = self._clock.now()
             uow.tasks.update(task)
             uow.audit.record("task", task.id, "update", details=_diff(before, asdict(task)))
@@ -454,6 +470,8 @@ class TaskService:
             scheduled_date=nxt if scheduled else None,
             recurrence=done.recurrence,
             goal_id=done.goal_id,
+            with_person_id=done.with_person_id,  # the routine stays with them
+            with_since=done.with_since,
             position=uow.tasks.max_position(status, nxt if scheduled else None) + 1,
             timebox_start=done.timebox_start if scheduled else None,  # same time next time
             repeat_anchor=nxt,
@@ -644,6 +662,11 @@ def _require_task(uow: UnitOfWork, task_id: str) -> Task:
     if task is None or task.deleted_at is not None:  # trashed tasks are only reachable via restore
         raise NotFoundError("task", task_id)
     return task
+
+
+def _require_person(uow: UnitOfWork, person_id: str) -> None:
+    if uow.people.get(person_id) is None:
+        raise NotFoundError("person", person_id)
 
 
 def _require_project(uow: UnitOfWork, project_id: str) -> Project:

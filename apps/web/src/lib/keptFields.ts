@@ -231,6 +231,14 @@ export const KINDS = {
       again("people-overview");
     },
   },
+  "prepare.lines": {
+    label: "Your lines for the meeting",
+    read: async (key) => (await api.prepareLines(key)).text,
+    write: async (key, v, base, keepalive, keep) => {
+      await api.keepPrepareLines({ key, text: v, base: { text: base }, ...keep }, keepalive);
+      again("prepare");
+    },
+  },
   "document.title": {
     label: "Document title",
     oneLine: true,

@@ -46,11 +46,13 @@ _TABLES: list[tuple[str, str, str]] = [
     (
         "tasks",
         "Title,Status,Priority,Project,Area,Due,Planned for,Repeats,Estimate (min),Spent (min),"
-        "Tags#,Description,Notes,Part of,Goal,Sprint,Created@,Done@,Kind,Time,In the sprint as",
+        "Tags#,Description,Notes,Part of,Goal,Sprint,Created@,Done@,Kind,Time,In the sprint as,"
+        "With,With since@",
         "SELECT t.title, t.status, t.priority, p.name, t.area, t.due_date, t.scheduled_date,"
         " t.recurrence, t.estimate_minutes, t.actual_minutes, t.tags, t.description, t.notes,"
         " up.title, g.title, s.name, t.created_at, t.completed_at, t.kind, t.timebox_start,"
-        " t.commitment FROM tasks t"
+        " t.commitment, wp.name, CASE WHEN wp.id IS NULL THEN NULL ELSE t.with_since END"
+        " FROM tasks t LEFT JOIN people wp ON wp.id = t.with_person_id"
         " LEFT JOIN projects p ON p.id = t.project_id LEFT JOIN tasks up ON up.id = t.parent_id"
         " LEFT JOIN goals g ON g.id = t.goal_id LEFT JOIN sprints s ON s.id = t.sprint_id"
         " WHERE t.deleted_at IS NULL ORDER BY t.created_at, t.rowid",

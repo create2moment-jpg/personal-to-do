@@ -1,0 +1,261 @@
+/**
+ * The preparation sheet (B-180): what matters before a one-to-one or a team meeting. Read in one call; every line opens
+ * its source, a line can be left out, and "Put into the note" writes the chosen ones into the meeting's own note.
+ */
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Calendar, FileText, LayoutDashboard, ListTodo, Lock, NotebookPen, Plus, Rocket, UserRound, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
+import { api } from "../../lib/api";
+import type { SheetOut } from "../../lib/api.gen";
+import { errorText } from "../../lib/errors";
+import { onLockSignal } from "../../lib/lockSignal";
+import { openProject } from "../../lib/projects";
+import { closePrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
+import { tryUndo } from "../../lib/tryUndo";
+import { useUi } from "../../lib/ui-store";
+import { hasUnsavedText } from "../../lib/unsavedNote";
+import { useKeptField } from "../../lib/useKeptField";
+import { cx, friendlyDate, isoDay, relativeDay } from "../../lib/util";
+import { fieldCaret, insertWords } from "../../lib/voice/fields";
+import { EditMeetingDialog } from "../MeetingDialogs";
+import { Sheet } from "../primitives";
+import { useVoiceTarget } from "../Speak";
+import "../../styles/prepare.css";
+
+type Line = SheetOut["sections"][number]["lines"][number];
+
+const ICON = { task: ListTodo, note: FileText, board: LayoutDashboard, meeting: Calendar, project: Rocket, person: UserRound };
+const OPENS = { task: "task", note: "note", board: "board", meeting: "meeting", project: "project", person: "person" };
+
+/** What was left out, per sheet: still left out when the sheet is opened again to look something up. Not kept longer. */
+const leftOut = new Map<string, Set<string>>();
+
+export function PrepareSheet() {
+  const of = usePreparing();
+  return (
+    <Sheet open={of !== null} onClose={closePrepare} label="Prepare">
+      {of && <Body key={JSON.stringify(of)} of={of} />}
+    </Sheet>
+  );
+}
+
+function Body({ of }: { of: PrepareOf }) {
+  const qc = useQueryClient();
+  const { data, error } = useQuery({ queryKey: ["prepare", of], queryFn: () => api.prepareSheet(of), staleTime: 0, refetchOnMount: "always", retry: false });
+  // a note locked meanwhile: read again, so that nothing of it stays on screen
+  useEffect(() => onLockSignal(() => void qc.invalidateQueries({ queryKey: ["prepare"] })), [qc]);
+  return (
+    <>
+      <div className="sheet-head prep-head">
+        <div className="prep-title">
+          <span className="faint">{data?.kind === "team" ? "Prepare the team meeting" : "Prepare"}</span>
+          <h2>{data?.title ?? " "}</h2>
+          {data && <span className="faint">{[data.people.map((p) => p.name).join(", "), data.day && friendlyDate(data.day)].filter(Boolean).join(" · ")}</span>}
+        </div>
+        <button className="btn icon ghost" aria-label="Close" onClick={closePrepare}>
+          <X />
+        </button>
+      </div>
+      {error ? <div className="sheet-body faint">{errorText(error)}</div> : !data ? <div className="sheet-body faint">Loading…</div> : <Content sheet={data} of={of} />}
+    </>
+  );
+}
+
+function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
+  const ui = useUi();
+  const qc = useQueryClient();
+  const [out, setOut] = useState<Set<string>>(() => leftOut.get(sheet.draft_key) ?? new Set());
+  const [meeting, setMeeting] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const working = useRef(false);
+  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own);
+  const box = useRef<HTMLTextAreaElement | null>(null);
+  const speak = useVoiceTarget({
+    owns: (el) => el === box.current,
+    caret: () => (box.current ? fieldCaret(box.current) : null),
+    place: { key: `prepare:${sheet.draft_key}` },
+    insert: (heard) => !!box.current && insertWords(box.current, heard),
+  });
+
+  const leave = (key: string) => {
+    const next = new Set(out);
+    if (!next.delete(key)) next.add(key);
+    leftOut.set(sheet.draft_key, next);
+    setOut(next);
+  };
+  const open = async (line: Line) => {
+    if (line.kind === "task") return ui.openTask(line.id); // over the sheet, which stays as it is
+    if (line.kind === "meeting") return setMeeting(line.id);
+    await own.flush();
+    closePrepare();
+    if (line.kind === "note") ui.navigate("notes", line.id);
+    else if (line.kind === "board") ui.navigate("boards", line.id);
+    else if (line.kind === "person") ui.navigate("people", line.id);
+    else openProject(line.id);
+  };
+
+  const chosen = sheet.sections.flatMap((s) => s.lines).filter((l) => !out.has(l.key));
+  const lines = own.value.split("\n").map((l) => l.trim()).filter(Boolean);
+  const count = chosen.length + lines.length;
+  const note = sheet.note;
+
+  const put = async (deleted?: "restore" | "new") => {
+    if (working.current) return; // a double click writes once
+    working.current = true;
+    setBusy(true);
+    try {
+      await own.flush();
+      if (note.id && hasUnsavedText(note.id)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was added. Try again in a moment." });
+      const made = await api.putPrepared({
+        ...("meetingId" in of ? { meeting_id: of.meetingId } : { person_id: of.personId }),
+        keys: chosen.map((l) => l.key),
+        lines,
+        deleted,
+      });
+      const fresh = () => {
+        qc.removeQueries({ queryKey: ["note", made.id] });
+        for (const k of ["notes", "note-titles", "open-points", "meetings", "today", "week", "prepare", "project-page"]) void qc.invalidateQueries({ queryKey: [k] });
+      };
+      // they are in the note now: the box is empty for the next time
+      const typed = own.value;
+      if (typed) {
+        own.change("");
+        await own.flush();
+      }
+      fresh();
+      const show = {
+        label: "Open",
+        onClick: () => {
+          closePrepare();
+          ui.navigate("notes", made.id);
+        },
+      };
+      if (!made.added || made.undo === null) return void toast.success(made.added || !note.id ? `Prepared “${made.title}”` : `“${made.title}” is up to date`, { action: show });
+      const version = made.undo;
+      const undo = async () => {
+        if (hasUnsavedText(made.id)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was taken back." });
+        await api.undoPrepared({ note_id: made.id, rev: made.rev, version });
+        if (typed) await api.keepPrepareLines({ key: sheet.draft_key, text: typed });
+        fresh();
+      };
+      toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => undo()) }, cancel: show });
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="sheet-body prep-body">
+        {sheet.sections.map((s) => {
+          if (!s.lines.length && s.key === "say") return null; // the box below is "To say"
+          return (
+            <section key={s.key} className="prep-section" aria-label={s.title}>
+              <h3>
+                {s.title}
+                {s.key === "last" && sheet.last_day && <span className="faint">{friendlyDate(sheet.last_day)}</span>}
+              </h3>
+              {s.lines.length === 0 ? (
+                <p className="faint prep-none">{s.key === "last" ? "No earlier meeting on record." : "Nothing on record."}</p>
+              ) : (
+                <ul>
+                  {s.lines.map((l) => (
+                    <SheetLine key={l.key} line={l} named={sheet.kind === "team" && s.key.startsWith("project:")} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+        <section className="prep-section" aria-label="Of your own">
+          <h3>
+            {sheet.sections.some((s) => s.key === "say" && s.lines.length) ? "And of your own" : "To say"}
+            {speak.button}
+          </h3>
+          <textarea
+            ref={(el) => {
+              box.current = el;
+              own.ref(el);
+            }}
+            className="input prep-own"
+            rows={3}
+            maxLength={20000}
+            aria-label="Your own lines"
+            placeholder="One line each. Kept here until they are in the note."
+            value={own.value}
+            onChange={(e) => own.change(e.target.value)}
+            onBlur={() => void own.flush()}
+          />
+        </section>
+      </div>
+      <div className="sheet-foot prep-foot">
+        <span className="prep-where">
+          {note.state === "locked" ? (
+            <>
+              <Lock size={14} aria-hidden /> “{note.title}” is locked: nothing can be written into it.
+            </>
+          ) : note.state === "trash" ? (
+            "The meeting’s note is in the trash."
+          ) : note.id ? (
+            `Adds to “${note.title}”`
+          ) : (
+            "Makes the note"
+          )}
+        </span>
+        {note.state === "trash" ? (
+          <>
+            <button className="btn" disabled={busy || !count} onClick={() => void put("new")}>
+              <Plus /> Make a new one
+            </button>
+            <button className="btn primary" disabled={busy || !count} onClick={() => void put("restore")}>
+              Restore it and add
+            </button>
+          </>
+        ) : (
+          <button className="btn primary" disabled={busy || !count || note.state === "locked"} onClick={() => void put()}>
+            <NotebookPen /> Put into the note
+          </button>
+        )}
+      </div>
+      <EditMeetingDialog id={meeting ?? ""} open={!!meeting} onClose={() => setMeeting(null)} />
+    </>
+  );
+}
+
+const TAG: Record<string, string> = { naming: "names them", point: "open point", agreed: "agreed", box: "meeting notes", locked: "locked", next: "next step", talking: "talking point", changed: "changed", blocked: "blocked" };
+
+/** What is known about a line, in words. A late date is said, not coloured. */
+/** `named`: in a project's part, where the line says whose it is. */
+function about(l: Line, named: boolean): string {
+  const today = isoDay();
+  const said: string[] = [];
+  if (l.tag === "handed") said.push(`with ${l.who}${l.since ? ` since ${friendlyDate(isoDay(new Date(l.since)))}` : ""}`);
+  else if (l.tag === "done") said.push(`done ${l.done_at ? friendlyDate(isoDay(new Date(l.done_at))) : ""}`.trim());
+  else if (TAG[l.tag]) said.push(TAG[l.tag]!);
+  if (l.due && !l.done_at) said.push(l.due < today ? `late, due ${relativeDay(l.due, today)}` : `due ${relativeDay(l.due, today)}`);
+  if (named && l.who && l.tag !== "handed") said.push(l.who);
+  return said.join(" · ");
+}
+
+function SheetLine({ line, named, out, onOpen, onLeave }: { line: Line; named: boolean; out: boolean; onOpen: () => void; onLeave: () => void }) {
+  const Icon = line.tag === "locked" ? Lock : ICON[line.kind];
+  const sub = about(line, named);
+  return (
+    <li className={cx("prep-line", out && "out")}>
+      <button type="button" className="prep-open" onClick={onOpen} title={`Open the ${OPENS[line.kind]}`}>
+        <Icon aria-hidden />
+        <span>
+          <span className="prep-text">{line.text}</span>
+          {sub && <span className="faint prep-sub">{sub}</span>}
+        </span>
+      </button>
+      <button type="button" className="btn icon sm ghost prep-leave" aria-pressed={out} aria-label={`${out ? "Put back" : "Leave out"}: ${line.text}`} title={out ? "Put it back" : "Leave it out of this note"} onClick={onLeave}>
+        {out ? <Plus /> : <X />}
+      </button>
+    </li>
+  );
+}
