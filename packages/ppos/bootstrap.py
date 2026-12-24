@@ -51,6 +51,7 @@ from ppos.application.picture_text import PictureTextService
 from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit, SearchWords
+from ppos.application.project_page import ProjectPageService
 from ppos.application.prompt_run import PromptRunService
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
@@ -110,6 +111,7 @@ class Container:
     uow: SqliteUnitOfWorkFactory
     tasks: TaskService
     projects: ProjectService
+    project_page: ProjectPageService
     notes: NoteService
     note_homes: NoteHomeService
     note_restructure: NoteRestructureService
@@ -446,6 +448,7 @@ def build_container(
         uow=uow,
         tasks=tasks,
         projects=ProjectService(uow, clock),
+        project_page=ProjectPageService(uow, clock),
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),

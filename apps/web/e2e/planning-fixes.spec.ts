@@ -134,18 +134,25 @@ test("#11 a project can be renamed, archived and deleted", async ({ page }) => {
   await page.locator(".project-card", { hasText: name }).click();
   const panel = page.getByRole("region", { name: `Project ${name}` });
   await expect(panel).toBeVisible();
-  const nameInput = panel.getByLabel("Project name");
+  await panel.getByRole("button", { name: "Project menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Project menu" });
+  const nameInput = menu.getByLabel("Project name");
   await nameInput.fill(renamed);
   await nameInput.blur();
   await expect.poll(async () => ((await (await page.request.get("/api/projects")).json()) as { id: string; name: string }[]).find((x) => x.id === p.id)?.name).toBe(renamed);
+  await expect(page.getByRole("region", { name: `Project ${renamed}` })).toBeVisible();
 
-  await page.getByRole("region", { name: `Project ${renamed}` }).getByRole("button", { name: "Archive" }).click();
+  await menu.getByRole("button", { name: "Archive" }).click();
   await expect.poll(async () => ((await (await page.request.get("/api/projects")).json()) as { id: string }[]).some((x) => x.id === p.id)).toBe(false);
+  await menu.getByRole("button", { name: "Done" }).click();
 
+  await open(page, "projects");
   await page.getByLabel("Show archived").check();
   await page.locator(".project-card", { hasText: renamed }).click();
-  await page.getByRole("region", { name: `Project ${renamed}` }).getByRole("button", { name: "Delete" }).click();
+  await page.getByRole("region", { name: `Project ${renamed}` }).getByRole("button", { name: "Project menu" }).click();
+  await menu.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete project" }).click();
+  await expect(page).toHaveURL(/#\/projects$/);
   await expect(page.locator(".project-card", { hasText: renamed })).toHaveCount(0);
 });
 

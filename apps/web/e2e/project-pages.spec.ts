@@ -1,0 +1,100 @@
+import { expect, type Page, test } from "@playwright/test";
+
+const uid = () => Math.random().toString(36).slice(2, 8);
+async function post<T = { id: string }>(page: Page, url: string, data: object): Promise<T> {
+  const r = await page.request.post(url, { data });
+  expect(r.ok(), await r.text()).toBe(true);
+  return (await r.json()) as T;
+}
+
+test("a project's page: next step kept, status changed in place, everything opens its item", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Atlas ${s}` });
+  await page.goto("/#/projects");
+  await page.locator(".project-card", { hasText: `Atlas ${s}` }).click();
+  await expect(page).toHaveURL(new RegExp(`#/project/${p.id}$`));
+  const here = page.getByRole("region", { name: `Project Atlas ${s}` });
+  await expect(here.getByText("Nothing here yet")).toBeVisible();
+  await expect(here.locator(".pp-card")).toHaveCount(0); // no empty boxes
+
+  const next = here.getByLabel("Next step");
+  await next.fill(`Ask Ana ${s}`);
+  await next.press("Enter");
+  await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).project.next_step).toBe(`Ask Ana ${s}`);
+  await page.reload();
+  await expect(next).toHaveValue(`Ask Ana ${s}`);
+
+  await here.getByRole("button", { name: "Add the first task" }).click();
+  const add = here.getByPlaceholder("Add a task to this project");
+  await expect(add).toBeFocused();
+  await add.fill(`Run evals ${s}`);
+  await add.press("Enter");
+  const card = here.getByRole("group", { name: "Next" }).getByRole("button", { name: `Run evals ${s}`, exact: true });
+  await expect(card).toBeVisible();
+  await card.focus();
+  await page.keyboard.press("i");
+  await expect(here.getByRole("group", { name: "In progress" }).getByRole("button", { name: `Run evals ${s}`, exact: true })).toBeVisible();
+  await here.getByRole("button", { name: `Change status of Run evals ${s}: now in progress` }).click();
+  await page.getByRole("menuitemradio", { name: "Blocked" }).click();
+  await expect(here.getByRole("group", { name: "Blocked" }).getByRole("button", { name: `Run evals ${s}`, exact: true })).toBeVisible();
+
+  await here.getByRole("region", { name: "Where I left off" }).getByRole("button", { name: new RegExp(`Run evals ${s}`) }).click();
+  await expect(page.getByRole("dialog")).toContainText(`Run evals ${s}`);
+  await page.keyboard.press("Escape");
+
+  await here.getByRole("button", { name: "New note" }).click();
+  await expect(page).toHaveURL(/#\/notes\//);
+  await page.goto(`/#/project/${p.id}`);
+  await here.getByRole("button", { name: "New board" }).click();
+  await expect(page).toHaveURL(/#\/boards\//);
+  await page.goto(`/#/project/${p.id}`);
+  await expect(here.getByRole("region", { name: "Notes" })).toContainText("Untitled");
+  await expect(here.getByRole("region", { name: "Boards" })).toContainText("Untitled board");
+});
+
+test("renamed elsewhere, typed in two windows, deleted, unknown: nothing lost without a word", async ({ page, context }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Twin ${s}`, kind: "ongoing" });
+  await page.goto(`/#/project/${p.id}`);
+  const other = await context.newPage();
+  await other.goto(`/#/project/${p.id}`);
+  await expect(other.getByLabel("Next step")).toHaveValue("");
+
+  await page.getByLabel("Next step").fill(`first window ${s}`);
+  await page.getByLabel("Next step").blur();
+  await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).project.next_step).toBe(`first window ${s}`);
+  await other.getByLabel("Next step").fill(`second window ${s}`);
+  await other.getByLabel("Next step").blur();
+  // the second is asked which of the two to keep: neither is gone without a word
+  await expect(other.locator("[data-sonner-toast]", { hasText: "Next step" }).first()).toContainText(`first window ${s}`);
+
+  await page.request.patch(`/api/projects/${p.id}`, { data: { name: `Renamed ${s}` } });
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await page.reload();
+  await expect(page.getByRole("heading", { level: 1, name: `Renamed ${s}` })).toBeVisible();
+
+  await page.request.delete(`/api/projects/${p.id}`);
+  await page.reload();
+  await expect(page.getByText("This project does not exist")).toBeVisible();
+  await page.goto("/#/project/nothing-there");
+  await expect(page.getByText("This project does not exist")).toBeVisible();
+});
+
+test("the lock closes while the page is open: no locked text in the page or the answer", async ({ page }) => {
+  const s = uid();
+  const password = "correct horse battery";
+  const status = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  if (!status.configured) await post(page, "/api/lock/setup", { password });
+  else await post(page, "/api/lock/unlock", { password });
+  const p = await post(page, "/api/projects", { name: `Sealed ${s}` });
+  await post(page, "/api/notes", { title: `Locked title ${s}`, body: `zebrawords${s}`, project_id: p.id, locked: true });
+  const answers: string[] = [];
+  page.on("response", async (r) => r.url().includes(`/projects/${p.id}/page`) && answers.push(await r.text().catch(() => "")));
+  await page.goto(`/#/project/${p.id}`);
+  await expect(page.getByRole("region", { name: "Notes" })).toContainText(`Locked title ${s}`);
+  await page.request.post("/api/lock/lock");
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Notes" })).toContainText(`Locked title ${s}`);
+  expect(await page.content()).not.toContain(`zebrawords${s}`);
+  expect(answers.join("")).not.toContain(`zebrawords${s}`);
+});

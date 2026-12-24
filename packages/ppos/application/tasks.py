@@ -12,7 +12,7 @@ from ppos.application.idempotency import Request
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
 from ppos.domain.notes import EntityType
-from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.projects import Project, ProjectStatus, clean_next_step
 from ppos.domain.repeat import next_after, normalize_rule, parse_rule, repeats_from_completion
 from ppos.domain.rollup import Crumb, Rollup, compute_rollups, compute_trails
 from ppos.domain.tasks import (
@@ -53,7 +53,9 @@ TASK_EDITABLE_FIELDS = frozenset(
 )
 # status and scheduled_date go through move() so invariants are applied in one place.
 
-PROJECT_EDITABLE_FIELDS = frozenset({"name", "description", "area", "status", "color", "emoji"})
+PROJECT_EDITABLE_FIELDS = frozenset(
+    {"name", "description", "area", "status", "color", "emoji", "kind", "next_step"}
+)
 
 
 class _Unset:
@@ -622,7 +624,8 @@ class ProjectService:
             raise ValidationError(f"fields not editable: {sorted(unknown)}")
         with self._uow() as uow:
             project = _require_project(uow, project_id)
-            refuse_stale(uow, f"project:{project_id}", base, changes, project, {"name": one_line})
+            made = {"name": one_line, "next_step": clean_next_step}
+            refuse_stale(uow, f"project:{project_id}", base, changes, project, made)
             data = asdict(project) | dict(changes)
             data["status"] = ProjectStatus(data["status"])
             data["updated_at"] = self._clock.now()

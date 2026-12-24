@@ -57,8 +57,9 @@ _TABLES: list[tuple[str, str, str]] = [
     ),
     (
         "projects",
-        "Name,Status,Area,Description,Created@",
-        "SELECT name, status, area, description, created_at FROM projects ORDER BY name",
+        "Name,Status,Area,Description,Created@,Kind,Next step",
+        "SELECT name, status, area, description, created_at, kind, next_step FROM projects"
+        " ORDER BY name",
     ),
     (
         "weeks",

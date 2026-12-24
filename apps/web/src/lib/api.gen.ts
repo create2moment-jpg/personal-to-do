@@ -352,6 +352,11 @@ export interface BeginRecoveryIn {
   questions: SecretsVaultQuestionIn[];
 }
 
+export interface BlockedTaskOut {
+  task: TaskOut;
+  waits_for: string[];
+}
+
 export interface BoardCardOut {
   id: string;
   ref_type: string;
@@ -2311,6 +2316,14 @@ export interface PadsEmptiedOut {
   skipped: number;
 }
 
+export interface PageItemOut {
+  id: string;
+  title: string;
+  updated_at: string;
+  locked: boolean;
+  emoji: string | null;
+}
+
 export interface PageOut {
   id: string;
   book_id: string;
@@ -2568,6 +2581,8 @@ export interface ProjectCreate {
   area?: string | null;
   color?: string | null;
   emoji?: string | null;
+  kind?: ProjectKind;
+  next_step?: string;
 }
 
 export interface ProjectHomeOut {
@@ -2580,8 +2595,12 @@ export interface ProjectHomeOut {
   created_at: string;
   updated_at: string;
   emoji: string | null;
+  kind: ProjectKind;
+  next_step: string;
   count: number;
 }
+
+export type ProjectKind = "ongoing" | "outcome";
 
 export interface ProjectOut {
   id: string;
@@ -2593,6 +2612,26 @@ export interface ProjectOut {
   created_at: string;
   updated_at: string;
   emoji: string | null;
+  kind: ProjectKind;
+  next_step: string;
+}
+
+export interface ProjectPageOut {
+  project: ProjectOut;
+  open: number;
+  done: number;
+  done_week: number;
+  in_progress: TaskOut[];
+  in_progress_total: number;
+  blocked: BlockedTaskOut[];
+  blocked_total: number;
+  next: TaskOut[];
+  next_total: number;
+  recent: TouchedOut[];
+  notes: PageItemOut[];
+  notes_total: number;
+  boards: PageItemOut[];
+  boards_total: number;
 }
 
 export type ProjectStatus = "active" | "paused" | "archived";
@@ -2611,6 +2650,8 @@ export interface ProjectUpdate {
   status?: ProjectStatus | null;
   color?: string | null;
   emoji?: string | null;
+  kind?: ProjectKind | null;
+  next_step?: string | null;
 }
 
 export interface PromptPageOut {
@@ -3545,6 +3586,15 @@ export interface TodayOut {
   journal: NoteOut | null;
   time: DayTimeOut | null;
   meetings: MeetingOut[];
+}
+
+export interface TouchedOut {
+  kind: "task" | "note" | "board";
+  id: string;
+  title: string;
+  at: string;
+  what: "added" | "edited" | "done";
+  locked: boolean;
 }
 
 export interface TrashEmptiedOut {

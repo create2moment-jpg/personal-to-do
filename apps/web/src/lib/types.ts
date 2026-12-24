@@ -73,6 +73,8 @@ export type Note = Api.NoteOut;
 export type NoteVersion = Api.NoteVersionOut;
 
 export type Project = Api.ProjectOut;
+export type ProjectKind = Project["kind"];
+export type ProjectPage = Api.ProjectPageOut;
 
 export type DailyReview = Api.DailyReviewOut;
 

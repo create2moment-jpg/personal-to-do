@@ -57,7 +57,7 @@ export function StateGlyph({ state, size = 14 }: { state: CardState | "new"; siz
 }
 
 /** Small menu on a card that sets Planned / In progress / Blocked / Done. Positioned fixed so no scroll container clips it. */
-function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void }) {
+export function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void }) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btn = useRef<HTMLButtonElement>(null);
@@ -68,7 +68,7 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
     const r = btn.current.getBoundingClientRect();
     const w = 168;
     setPos({ top: Math.min(r.bottom + 4, window.innerHeight - 170), left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
-    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+    menu.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -76,6 +76,9 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
+  // a task still in the backlog is not "planned": none is checked, and "Planned" plans it
+  const current = task.status === "backlog" ? null : state;
+  const now = task.status === "backlog" ? "backlog" : STATE_LABEL[state].toLowerCase();
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
@@ -99,7 +102,7 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        aria-label={`Change status of ${task.title}: now ${STATE_LABEL[state].toLowerCase()}`}
+        aria-label={`Change status of ${task.title}: now ${now}`}
         title="Change status"
         {...stop}
         onClick={(e) => {
@@ -117,12 +120,12 @@ function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSe
               key={s}
               type="button"
               role="menuitemradio"
-              aria-checked={state === s}
-              tabIndex={state === s ? 0 : -1}
+              aria-checked={current === s}
+              tabIndex={(current ?? "planned") === s ? 0 : -1}
               className={cx("wk-status-item", `st-${s}`)}
               onClick={() => {
                 setOpen(false);
-                if (state !== s) onSet(task, s);
+                if (current !== s) onSet(task, s);
                 btn.current?.focus();
               }}
             >

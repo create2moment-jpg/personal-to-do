@@ -8,8 +8,8 @@ const homes: Homes = {
     { home: "area", name: "Life topics", standard_name: "Areas", count: 3 },
   ],
   projects: [
-    { id: "p1", name: "Website", status: "active", count: 2, description: "", area: null, color: null, emoji: null, created_at: "", updated_at: "" },
-    { id: "p2", name: "Old", status: "archived", count: 1, description: "", area: null, color: null, emoji: null, created_at: "", updated_at: "" },
+    { id: "p1", name: "Website", status: "active", count: 2, description: "", area: null, color: null, emoji: null, kind: "outcome", next_step: "", created_at: "", updated_at: "" },
+    { id: "p2", name: "Old", status: "archived", count: 1, description: "", area: null, color: null, emoji: null, kind: "outcome", next_step: "", created_at: "", updated_at: "" },
   ],
   areas: [area("a", "Career", null, 1, 1), area("b", "Team", null, 2), area("c", "Feedback", "a", 1, 2)],
   views: [{ id: "v", name: "Work", filter: { tags: ["work"], text: "plan" }, position: 1 }],

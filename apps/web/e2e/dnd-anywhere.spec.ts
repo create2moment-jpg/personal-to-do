@@ -26,18 +26,18 @@ test("backlog task dropped on sidebar Today is planned for today", async ({ page
   expect(today.tasks.map((t: { title: string }) => t.title)).toContain("Read: 'Lost in the Middle' (long-context retrieval)");
 });
 
-test("task dropped on a project card moves into that project", async ({ page, request }) => {
+test("task dropped on a project moves into that project", async ({ page, request }) => {
   await open(page, "projects");
   await page.locator(".project-card", { hasText: "Model Evaluation" }).click();
-  // wait until the list shows that project's tasks before picking a card
+  // wait until the page shows that project's tasks before picking a card
   await expect(page.getByRole("region", { name: "Project Model Evaluation" })).toBeVisible();
   await expect(page.locator(".list .task-card", { hasText: "Run regression evals" })).toBeVisible();
-  await page.waitForLoadState("networkidle"); // project cards settle (counts refresh) before the drag
+  await page.waitForLoadState("networkidle"); // the page and its row of projects settle before the drag
   const card = page.locator(".list .task-card").first();
   const title = (await card.locator(".t-title").innerText()).trim();
   // a stepwise gesture, like a real pointer (one-step dragTo is unreliable for HTML5 drag)
   const from = (await card.locator(".t-title").boundingBox())!;
-  const to = (await page.locator(".project-card", { hasText: "Deep Learning Reading Group" }).boundingBox())!;
+  const to = (await page.locator(".pp-tab", { hasText: "Deep Learning Reading Group" }).boundingBox())!;
   await page.mouse.move(from.x + 10, from.y + from.height / 2);
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) {

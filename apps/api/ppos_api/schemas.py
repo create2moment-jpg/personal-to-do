@@ -13,7 +13,7 @@ from ppos.domain.meetings import Attendance, MeetingKind
 from ppos.domain.note_homes import NoteHome
 from ppos.domain.notes import EntityType, NoteKind
 from ppos.domain.planning import SprintStatus
-from ppos.domain.projects import ProjectStatus
+from ppos.domain.projects import NEXT_STEP_MAX, ProjectKind, ProjectStatus
 from ppos.domain.tasks import TaskKind, TaskStatus
 
 
@@ -182,6 +182,50 @@ class ProjectOut(Out):
     created_at: datetime
     updated_at: datetime
     emoji: str | None = None
+    kind: ProjectKind
+    next_step: str
+
+
+class BlockedTaskOut(Out):
+    task: TaskOut
+    waits_for: list[str]  # titles of the unfinished tasks it depends on
+
+
+class TouchedOut(Out):
+    kind: Literal["task", "note", "board"]
+    id: str
+    title: str
+    at: datetime
+    what: Literal["added", "edited", "done"]
+    locked: bool
+
+
+class PageItemOut(Out):
+    id: str
+    title: str
+    updated_at: datetime
+    locked: bool
+    emoji: str | None = None
+
+
+class ProjectPageOut(Out):
+    """A project's page. Notes and boards come with their titles only, never their text."""
+
+    project: ProjectOut
+    open: int
+    done: int
+    done_week: int
+    in_progress: list[TaskOut]
+    in_progress_total: int
+    blocked: list[BlockedTaskOut]
+    blocked_total: int
+    next: list[TaskOut]
+    next_total: int
+    recent: list[TouchedOut]
+    notes: list[PageItemOut]
+    notes_total: int
+    boards: list[PageItemOut]
+    boards_total: int
 
 
 class ProjectCreate(BaseModel):
@@ -190,6 +234,8 @@ class ProjectCreate(BaseModel):
     area: str | None = None
     color: str | None = None
     emoji: str | None = Field(default=None, max_length=16)
+    kind: ProjectKind = ProjectKind.OUTCOME
+    next_step: str = Field(default="", max_length=NEXT_STEP_MAX)
 
 
 class ProjectUpdate(BasedOn):
@@ -199,6 +245,8 @@ class ProjectUpdate(BasedOn):
     status: ProjectStatus | None = None
     color: str | None = None
     emoji: str | None = Field(default=None, max_length=16)
+    kind: ProjectKind | None = None
+    next_step: str | None = Field(default=None, max_length=NEXT_STEP_MAX)
 
 
 class NoteOut(Out):

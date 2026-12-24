@@ -32,7 +32,7 @@ from ppos.domain.note_homes import (
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.pictures import Picture
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
-from ppos.domain.projects import Project
+from ppos.domain.projects import PageItem, Project, Touched
 from ppos.domain.reviews import Review
 from ppos.domain.scratch import ScratchPad
 from ppos.domain.skills import Rating, Skill
@@ -74,6 +74,8 @@ class TaskQuery:
     unscheduled_only: bool = False
     project_id: str | None = None
     parent_id: str | None = None
+    # True: blocked, or waiting for an unfinished task; False: neither
+    stuck: bool | None = None
     top_level_only: bool = False  # not a step of another task (containers included)
     # what can be planned: top level, and a container only when it is scheduled directly
     plannable_only: bool = False
@@ -88,7 +90,7 @@ class TaskQuery:
     due_to: date | None = None
     completed_from: datetime | None = None
     completed_to: datetime | None = None
-    order: str | None = None  # priority | due | newest (default: by state and position)
+    order: str | None = None  # priority | due | newest | next (default: state and position)
     text: str | None = None  # case-insensitive match on title or tag (a leading # means tag)
     limit: int = 200
     offset: int = 0
@@ -203,6 +205,7 @@ class TaskRepository(Protocol):
     def unestimated_ids(self) -> list[str]: ...
     def open_texts(self) -> list[TaskText]: ...  # every open task, in the default order
     def project_stats(self) -> dict[str, tuple[int, int]]: ...
+    def waiting_on(self, task_ids: list[str]) -> dict[str, list[str]]: ...
     def spawned_followup(self, task_id: str) -> str | None: ...
     def repeat_followups(self) -> dict[str, str]: ...  # completed task -> the next occurrence
     def dependencies(self) -> dict[str, set[str]]: ...
@@ -223,6 +226,17 @@ class ProjectRepository(Protocol):
     def update(self, project: Project) -> None: ...
     def delete(self, project_id: str) -> None: ...
     def find(self, include_archived: bool = False) -> list[Project]: ...
+
+
+class ProjectPageRepository(Protocol):
+    """What a project's page shows of notes and boards: titles, never a text."""
+
+    def done_since(self, project_id: str, since: datetime) -> int: ...
+    def touched(self, project_id: str, limit: int) -> list[Touched]: ...  # newest first
+    def notes(self, project_id: str, limit: int) -> list[PageItem]: ...
+    def boards(self, project_id: str, limit: int) -> list[PageItem]: ...
+    def note_count(self, project_id: str) -> int: ...
+    def board_count(self, project_id: str) -> int: ...
 
 
 class NoteRepository(Protocol):
@@ -867,6 +881,8 @@ class UnitOfWork(Protocol):
     def tasks(self) -> TaskRepository: ...
     @property
     def projects(self) -> ProjectRepository: ...
+    @property
+    def project_pages(self) -> ProjectPageRepository: ...
     @property
     def notes(self) -> NoteRepository: ...
     @property

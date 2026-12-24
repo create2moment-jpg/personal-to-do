@@ -71,6 +71,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { api } from "./lib/api";
 import { queryClient, useSettings } from "./lib/queries";
 import { cachedTimeZone, getWorkspaceTimeZone, setWorkspaceTimeZone } from "./lib/util";
+import { ProjectPage } from "./views/ProjectPage";
 import { ProjectsView } from "./views/ProjectsView";
 import { ScratchView } from "./views/ScratchView";
 import { SettingsView } from "./views/SettingsView";
@@ -80,7 +81,8 @@ import { TodayView } from "./views/TodayView";
 const NotesView = lazy(() => import("./views/NotesView").then((m) => ({ default: m.NotesView })));
 
 function routeFromHash(): { view: ViewId; arg?: string } {
-  const [view, raw] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const [first, raw] = window.location.hash.replace(/^#\/?/, "").split("/");
+  const view = first === "project" ? "projects" : first; // #/project/<id>: one project's page, under Projects
   const found = ALL_NAV.find((n) => n.id === view);
   let arg = raw || undefined;
   try {
@@ -340,7 +342,7 @@ export function App() {
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
-  else if (view === "projects") page = <ProjectsView />;
+  else if (view === "projects") page = arg ? <ProjectPage key={arg} id={arg} /> : <ProjectsView />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
   else if (view === "scratch") page = <ScratchView />;
   else page = <SettingsView section={arg} />;

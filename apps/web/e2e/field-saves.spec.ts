@@ -95,12 +95,24 @@ const FIELDS: Field[] = [
       const made = await post(p.request, "/api/projects", { name: `Project ${Date.now()}` });
       await p.goto("/#/projects");
       await p.getByText(made.name, { exact: true }).first().click();
+      await p.getByRole("button", { name: "Project menu" }).click();
       return {
         box: p.getByLabel(`Project ${key}`, { exact: true }),
         server: async () => (await get(p.request, "/api/projects")).find((x: { id: string }) => x.id === made.id)[key] as string,
       };
     },
   })),
+  {
+    name: "project next step",
+    open: async (p: Page) => {
+      const made = await post(p.request, "/api/projects", { name: `Project ${Date.now()}` });
+      await p.goto(`/#/project/${made.id}`);
+      return {
+        box: p.getByLabel("Next step"),
+        server: async () => (await get(p.request, "/api/projects")).find((x: { id: string }) => x.id === made.id).next_step as string,
+      };
+    },
+  },
   {
     name: "sprint name",
     open: async (p) => {

@@ -40,7 +40,7 @@ from ppos.domain.notes import (
     without_mark_words,
 )
 from ppos.domain.pictures import Picture, pictures_in
-from ppos.domain.projects import Project, ProjectStatus
+from ppos.domain.projects import Project, ProjectKind, ProjectStatus
 from ppos.domain.search_query import SearchQuery
 from ppos.domain.task_links import without_links
 from ppos.domain.tasks import Priority, Task, TaskKind, TaskStatus, TreeRow
@@ -79,6 +79,7 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteTopicRepository,
     SqliteWeeklyPlanRepository,
 )
+from ppos.infrastructure.sqlite_project_pages import SqliteProjectPages
 from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
@@ -226,6 +227,13 @@ class SqliteTaskRepository:
         if query.project_id is not None:
             where.append("project_id = ?")
             args.append(query.project_id)
+        if query.stuck is not None:
+            waits = (
+                "(status = 'blocked' OR EXISTS (SELECT 1 FROM task_dependencies d"
+                " JOIN tasks dep ON dep.id = d.depends_on WHERE d.task_id = tasks.id"
+                " AND dep.status <> 'done' AND dep.deleted_at IS NULL))"
+            )
+            where.append(waits if query.stuck else f"NOT {waits}")
         if query.kinds:
             where.append(f"kind IN ({','.join('?' * len(query.kinds))})")
             args.extend(k.value for k in query.kinds)
@@ -284,6 +292,10 @@ class SqliteTaskRepository:
         "priority": "priority, position, created_at",
         "due": "due_date IS NULL, due_date, priority, position",
         "newest": "created_at DESC",
+        # what comes next: the planned ones (by their day), then the backlog by priority
+        "next": (
+            "status <> 'planned', scheduled_date IS NULL, scheduled_date, priority, created_at DESC"
+        ),
     }
 
     _DEFAULT_ORDER = (
@@ -411,6 +423,22 @@ class SqliteTaskRepository:
         )
         return {r[0]: (int(r[1]), int(r[2])) for r in rows}
 
+    def waiting_on(self, task_ids: list[str]) -> dict[str, list[str]]:
+        """For each of these tasks, the titles of the unfinished tasks it waits for."""
+        out: dict[str, list[str]] = {}
+        if not task_ids:
+            return out
+        rows = self._c.execute(
+            "SELECT d.task_id, dep.title FROM task_dependencies d"
+            " JOIN tasks dep ON dep.id = d.depends_on"
+            f" WHERE d.task_id IN ({','.join('?' * len(task_ids))})"
+            " AND dep.status <> 'done' AND dep.deleted_at IS NULL ORDER BY dep.created_at",
+            task_ids,
+        )
+        for task_id, title in rows:
+            out.setdefault(task_id, []).append(title)
+        return out
+
     def spawned_followup(self, task_id: str) -> str | None:
         row = self._c.execute(
             "SELECT entity_id FROM audit_log WHERE entity_type = 'task' AND action = 'repeat'"
@@ -495,14 +523,16 @@ class SqliteProjectRepository:
             id=row["id"], name=row["name"], description=row["description"], area=row["area"],
             status=ProjectStatus(row["status"]), color=row["color"],
             created_at=created, updated_at=updated, emoji=row["emoji"],
+            kind=ProjectKind(row["kind"]), next_step=row["next_step"],
         )  # fmt: skip
 
     def add(self, project: Project) -> None:
         self._c.execute(
             "INSERT INTO projects (id, name, description, area, status, color, created_at,"
-            " updated_at, emoji) VALUES (?,?,?,?,?,?,?,?,?)",
+            " updated_at, emoji, kind, next_step) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (project.id, project.name, project.description, project.area, project.status.value,
-             project.color, _ts(project.created_at), _ts(project.updated_at), project.emoji),
+             project.color, _ts(project.created_at), _ts(project.updated_at), project.emoji,
+             project.kind.value, project.next_step),
         )  # fmt: skip
 
     def get(self, project_id: str) -> Project | None:
@@ -518,9 +548,10 @@ class SqliteProjectRepository:
     def update(self, project: Project) -> None:
         self._c.execute(
             "UPDATE projects SET name=?, description=?, area=?, status=?, color=?, updated_at=?,"
-            " emoji=? WHERE id=?",
+            " emoji=?, kind=?, next_step=? WHERE id=?",
             (project.name, project.description, project.area, project.status.value,
-             project.color, _ts(project.updated_at), project.emoji, project.id),
+             project.color, _ts(project.updated_at), project.emoji, project.kind.value,
+             project.next_step, project.id),
         )  # fmt: skip
 
     def delete(self, project_id: str) -> None:
@@ -1436,6 +1467,7 @@ class SqliteUnitOfWork:
         self.pictures_moved: tuple[set[Picture], set[Picture]] = (set(), set())  # committed
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
+        self.project_pages = SqliteProjectPages(conn)
         self.notes = SqliteNoteRepository(conn, self.pictures.opened)
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)

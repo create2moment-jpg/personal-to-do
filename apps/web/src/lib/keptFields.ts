@@ -14,7 +14,7 @@ import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
-import type { Task, WeeklyObjective } from "./types";
+import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 interface Kind {
@@ -38,7 +38,12 @@ function found<T>(x: T | undefined): T {
 
 const again = (...queryKey: string[]) => void queryClient.invalidateQueries({ queryKey });
 
-function againProjects(): void {
+/** Archived ones too: their page can be open. */
+const projectNow = async (id: string) => found((await api.allProjects()).find((p) => p.id === id));
+
+function againProjects(saved: Project): void {
+  // a page kept from before must not show the older text again when it is opened next
+  queryClient.setQueriesData<ProjectPage>({ queryKey: ["project-page", saved.id] }, (old) => old && { ...old, project: saved });
   void queryClient.invalidateQueries({ queryKey: keys.projects });
   again("project-stats");
   invalidateTasks(queryClient);
@@ -154,20 +159,27 @@ export const KINDS = {
   "project.name": {
     label: "Project name",
     oneLine: true,
-    read: async (id) => found((await api.projects()).find((p) => p.id === id)).name,
+    read: async (id) => (await projectNow(id)).name,
     write: async (id, v, base, keepalive, keep) => {
-      await api.updateProject(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive);
-      againProjects();
+      againProjects(await api.updateProject(id, { name: v.trim(), base: { name: base.trim() }, ...keep }, keepalive));
     },
   },
   "project.area": {
     label: "Project area",
     oneLine: true,
-    read: async (id) => found((await api.projects()).find((p) => p.id === id)).area ?? "",
+    read: async (id) => (await projectNow(id)).area ?? "",
     write: async (id, v, base, keepalive, keep) => {
-      await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null }, ...keep }, keepalive);
-      againProjects();
+      againProjects(await api.updateProject(id, { area: v.trim() || null, base: { area: base.trim() || null }, ...keep }, keepalive));
     },
+  },
+  "project.next_step": {
+    label: "Next step",
+    oneLine: true,
+    read: async (id) => (await projectNow(id)).next_step,
+    write: async (id, v, base, keepalive, keep) => {
+      againProjects(await api.updateProject(id, { next_step: v, base: { next_step: base }, ...keep }, keepalive));
+    },
+    same: (v) => v.replace(/[\r\n]+/g, " ").trim(),
   },
   "series.topic": {
     label: "Topic",
