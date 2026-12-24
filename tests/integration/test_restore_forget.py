@@ -7,11 +7,13 @@ import ast
 import asyncio
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -19,10 +21,12 @@ from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container, build_container
 from ppos.domain.pictures import Picture
-from ppos.infrastructure import backup
+from ppos.infrastructure import backup, document_store
 from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import close_connections
+from ppos.infrastructure.document_store import DocumentStore
+from ppos.infrastructure.restore_count import set_restore_epoch
 from ppos.shared.errors import LockedError
 from ppos_api import maintenance as maintenance_mod
 from ppos_api.main import create_app
@@ -286,3 +290,123 @@ def test_nothing_encrypts_around_the_lock() -> None:
                 if node.name == "AesGcmLockCrypto" and path.name != "bootstrap.py":
                     wrong.append(where)
     assert not wrong
+
+
+def test_a_write_never_makes_the_data_folder(tmp_path: Path) -> None:
+    """Between the two renames of a restore there is none; a new one would make the restore fail."""
+    root = tmp_path / "data"
+    store = DocumentStore(root, "note-files")
+    rel = f"note-files/{_name(_png())[:2]}/{_name(_png())}"
+    with pytest.raises(OSError):
+        store.write_checked(rel, _png())
+    with pytest.raises(OSError):
+        store.save(hashlib.sha256(_png()).hexdigest(), ".png", _png())
+    set_restore_epoch(root, 3)
+    assert not root.exists()
+    root.mkdir()  # folders below one that is there are made
+    store.write_checked(rel, _png())
+    assert store.read(rel) == _png()
+    assert store.save(hashlib.sha256(b"x").hexdigest(), ".png", b"x")
+
+
+@pytest.mark.parametrize("when", ["before the write", "during the write"])
+def test_no_readable_copy_is_put_into_restored_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    """A lock is removed, and the restore comes as the picture is written back in the open."""
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    elsewhere = Settings(local_data_dir=tmp_path / "elsewhere", auth=False)
+    build_container(elsewhere)
+    archive = create_backup(elsewhere, label="empty").path
+    c = build_container(settings)
+    c.notes.save_attachment(_png())
+    note = c.notes.create(title="N", body=f"![p](/api/notes/files/{_name(_png())})").id
+    c.locks.setup(PW)
+    c.notes.lock(note)
+    _finish()
+    original = settings.local_data_dir / "note-files" / _name(_png())[:2] / _name(_png())
+    assert not original.exists()
+    done: list[bool] = []
+
+    def swap() -> None:
+        if not done:
+            done.append(True)
+            _outside(settings, archive)
+
+    write, flush = DocumentStore.write_checked, os.fsync
+
+    def late_write(store: DocumentStore, rel: str, *args: Any) -> Any:
+        swap()
+        return write(store, rel, *args)
+
+    def late_flush(fd: int) -> None:
+        swap()
+        flush(fd)
+
+    if when == "before the write":
+        monkeypatch.setattr(DocumentStore, "write_checked", late_write)
+    else:
+        monkeypatch.setattr(document_store.os, "fsync", late_flush)
+    c.notes.remove_lock(note)
+    _finish()
+    assert done and not original.exists()
+    assert not list(settings.local_data_dir.rglob("*.part"))
+
+
+def test_forgetting_drops_the_key_before_anything_can_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = _client(tmp_path)
+    c = _container(client)
+    _, archive = _data(c, "no lock")
+    client.post("/api/lock/setup", json={"password": PW})
+    _outside(settings, archive)
+
+    def broken() -> None:
+        raise OSError("no")
+
+    monkeypatch.setattr(c.assistant, "index_held", broken)
+    assert client.get("/api/tasks").status_code == 503
+    assert not c.locks.is_unlocked()
+
+
+def test_reading_the_lock_again_drops_the_key_first(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    container.locks.setup(PW)
+
+    def broken() -> None:
+        raise OSError("no")
+
+    monkeypatch.setattr(container.locks, "_keys", broken)
+    with pytest.raises(OSError):
+        container.locks.reload()
+    assert not container.locks.is_unlocked()
+
+
+@pytest.mark.parametrize("state", ["forgetting failed", "a swap runs", "a page from before"])
+def test_lock_now_always_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    client, settings = _client(tmp_path)
+    c = _container(client)
+    client.post("/api/lock/setup", json={"password": PW})
+    headers = {}
+    other = None
+    if state == "forgetting failed":
+        client.app.state.workspace.maintenance._failed = True  # type: ignore[attr-defined]
+        monkeypatch.setattr(c, "data_replaced", lambda: 1 / 0)
+    elif state == "a swap runs":
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        journal = {"phase": "staged", "pid": other.pid, "tag": backup._process_tag(other.pid)}
+        name = f".{settings.local_data_dir.name}.restore-journal.json"
+        (tmp_path / name).write_text(json.dumps(journal))
+    else:
+        headers = {"X-PPOS-Build": "old", "X-PPOS-Data": "0"}
+    try:
+        assert c.locks.is_unlocked()
+        r = client.post("/api/lock/lock", headers=headers)
+        assert r.status_code == 204, r.text
+        assert not c.locks.is_unlocked()
+    finally:
+        if other:
+            other.kill()
+            other.wait()
