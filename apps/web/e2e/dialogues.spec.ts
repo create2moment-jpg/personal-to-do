@@ -397,3 +397,17 @@ test("of the page nothing is made for the model or a board; an agreed line becom
   await small.getByRole("textbox").selectText();
   await expect(small.getByRole("button", { name: "Turn into" })).toHaveCount(0);
 });
+
+test("the page dragged onto the Prompt Book is refused, and no prompt page holds its words", async ({ page }) => {
+  const stamp = Date.now();
+  await unlock(page);
+  const { note } = await withPage(page, `Dragged ${stamp}`);
+  let made = 0;
+  page.on("request", (r) => void (r.method() === "POST" && new URL(r.url()).pathname === "/api/book-nodes" && made++));
+  await page.goto(`/#/notes/${note}`);
+  const row = page.locator("[draggable=true]").filter({ hasText: `Dragged ${stamp}` }).first();
+  const book = page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Prompt Book" });
+  await row.dragTo(book);
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "can’t be turned into a prompt page" })).toBeVisible();
+  expect(made).toBe(0);
+});

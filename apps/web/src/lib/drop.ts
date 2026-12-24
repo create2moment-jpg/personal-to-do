@@ -101,6 +101,11 @@ export async function dropNoteOnBook(noteId: string): Promise<string | null> {
       toast.error("A locked note can’t be turned into a prompt page", { description: "Its text stays encrypted. Remove the lock first, or copy what you need by hand." });
       return null;
     }
+    if (note.dialogue_page) {
+      // a prompt page is read by the model, and the page of a review or dialogue is about one person
+      toast.error("The page of a review or dialogue can’t be turned into a prompt page", { description: "It is about one person. Copy by hand what you need." });
+      return null;
+    }
     let books = await api.books();
     if (books.length === 0) books = [await api.createBook({ title: "My prompts", emoji: "📘" })];
     const page = await api.createNode({ book_id: books[0]!.id, kind: "page", title: note.title, body: withoutFormats(note.body) });

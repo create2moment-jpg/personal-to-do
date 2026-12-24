@@ -169,6 +169,9 @@ As built:
   | "Turn into" in the small window (task, prompt), also with words selected | not offered | a prompt is for the model, and a task is read by it |
   | A task from a line, a selection or a checklist line | only a line under "Agreed", with its words alone (no title of the page, no link) | an agreement is the owner's to act on |
   | A task from an open point in the list | only an open point under "Agreed", with its words alone | the same |
+  | The page dragged onto the Prompt Book | refused, like a locked note | a prompt page is for the model, and it is in search |
+  | A template insert, when the page is made a template | allowed; a new note made from it is a page too | putting it into a note that is there is the owner's own choice |
+  | A card of the page on a board | **not covered**: the card shows the first words of the page, also when presented | the card is the note itself, not a copy |
   | A mind map on a board | refused, and not offered on the note | what is on a board is read by the model and can be presented |
   | Writing help, prompts on the note, "ask", minutes' summary, brainstorm cards, tidy | refused (below) | a model would read it |
   | Scratchpad, workflow, evidence, decision, meeting | nothing needed: the app makes none of these from a note | |
