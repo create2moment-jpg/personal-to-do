@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { crc32 } from "node:zlib";
 
 /** 400×300 white, with a red patch ("the secret") at 40..140 × 40..90 and a green one near the right edge,
@@ -330,9 +330,15 @@ async function markedElsewhere(page: Page, request: APIRequestContext, mark: num
   expect((await request.patch(`/api/notes/${made.id}`, { data: { body: opts.body(url), base_rev: made.rev } })).ok()).toBe(true);
   const body = async () => ((await (await request.get(`/api/notes/${made.id}`)).json()) as { body: string }).body;
   await page.goto(`/#/notes/${made.id}`);
+  // The page looks at the note by itself every few seconds. It must not do so between the other window's save and this one,
+  // or it takes over the newer text and there is no conflict to test (seen on a loaded machine).
+  const reads = new RegExp(`/api/notes/${made.id}$`);
+  const unread = (route: Route) => (route.request().method() === "GET" ? route.abort() : route.fallback());
   await markPicture(page, opts.nth ?? 0, async () => {
+    await page.route(reads, unread);
     expect((await request.patch(`/api/notes/${made.id}`, { data: { body: `${opts.body(url)}\n\nFrom another window` } })).ok()).toBe(true);
   });
+  await page.unroute(reads, unread);
   return { id: made.id, url, name, body };
 }
 /** Black out in the note's picture and try to save it, which the note cannot just now. */
@@ -446,6 +452,7 @@ async function lockedAway(page: Page, request: APIRequestContext, mark: number) 
 const keptInBrowser = (page: Page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("ppos.marked-away.")).map(([k, v]) => k + v).join(" "));
 
 test("B-131: the lock closes with the conflict open: it stays said that only the copy has the marked picture", async ({ page, request }) => {
+  test.slow(); // over 15 s of this test are waits of its own
   const n = await lockedAway(page, request, 51);
   await expect(page.getByText(ONLY_IN)).toHaveCount(0); // no title while locked
   expect(await keptInBrowser(page)).not.toMatch(/api\/notes|Elsewhere|Before/);
