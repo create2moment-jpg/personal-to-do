@@ -12,6 +12,11 @@ pasted) was not seen when locking: it stayed readable with the lock closed, and 
 opens the file now counts, for open notes too (so what they show stays open). At the next unlock, what was locked before is
 encrypted, after a backup. Until then it stays readable, and older backups and that one keep it so.
 
+### Fixed: a row of stars in a note could stop the app
+
+- A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
+  the notes list, a save or the open points read it. Such a line is now read at once.
+
 ### Fixed: Stop now stops the model
 
 - **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two
