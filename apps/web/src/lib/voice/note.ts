@@ -12,16 +12,15 @@ import { fileMarkdown } from "../noteFiles";
 import { randomId } from "../noteSaver";
 import { toWav } from "../speaking";
 import { askBeforeLosing, registerUnsaved } from "../unsaved";
+import { Cutter, type Part } from "./cuts";
 import { mayStartHere } from "./fields";
+import { type Tap, tapSound } from "./pcm";
 import { announce, microphoneRefusal, onRecordingAsked, refusal, sessions } from "./controller";
 
 export const NOTE_SECONDS = 600;
 const GAP = "[not understood]";
 
-export interface Part {
-  words: string;
-  missed: boolean;
-}
+export type { Part };
 export interface VoiceNote {
   at: "starting" | "recording" | "paused" | "working" | "saving" | "failed";
   seconds: number;
@@ -35,6 +34,11 @@ export interface VoiceNote {
   made: Date;
   stream?: MediaStream;
   recorder?: MediaRecorder;
+  /** Words while the recording goes on: the sound's samples, cut at pauses. */
+  tap?: Tap;
+  cutter?: Cutter;
+  /** The gaps of cuts that failed are already marked in the words. */
+  marked?: boolean;
   abort: AbortController;
   qc: QueryClient;
   /** The recording once it is kept with the files, and the key of the note last sent. */
@@ -98,6 +102,7 @@ const elapsed = (n: VoiceNote) => n.before + (n.at === "recording" ? performance
 
 const release = (n: VoiceNote) => {
   clearInterval(n.timer);
+  n.tap?.close();
   n.stream?.getTracks().forEach((t) => t.stop());
 };
 
@@ -106,6 +111,7 @@ export function discardNote() {
   if (!n) return;
   note = undefined;
   n.abort.abort();
+  n.cutter?.cancel();
   if (n.recorder && n.recorder.state !== "inactive") n.recorder.stop();
   release(n);
   changed();
@@ -169,14 +175,36 @@ export async function startVoiceNote(qc: QueryClient) {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     if (!live(n)) return stream.getTracks().forEach((t) => t.stop());
     n.stream = stream;
+    const tap = await tapSound(stream, (samples) => {
+      if (live(n) && n.at === "recording") n.cutter?.feed(samples);
+    });
+    if (!live(n)) {
+      tap?.close();
+      return stream.getTracks().forEach((t) => t.stop());
+    }
+    if (tap) {
+      n.tap = tap;
+      n.cutter = new Cutter(tap.rate, api.speechVoiceNote, () => {
+        if (!live(n)) return;
+        n.parts = n.cutter!.parts();
+        changed();
+      });
+    }
     const chunks: Blob[] = [];
     const recorder = (n.recorder = new MediaRecorder(stream));
     recorder.ondataavailable = (e) => void chunks.push(e.data);
-    recorder.onstop = () => {
+    recorder.onstop = async () => {
+      const recorded = elapsed(n) / 1000;
+      clearInterval(n.timer);
+      await n.tap?.flush();
       release(n);
       if (!live(n)) return;
-      n.seconds = Math.floor(n.seconds);
       n.sound = new Blob(chunks, { type: recorder.mimeType });
+      const cutter = n.cutter;
+      // the cuts are used only when they heard all of it; a short recording is sent whole, as it always was
+      if (cutter?.sent && cutter.heard / cutter.rate >= recorded - 2) return void hearRest(n, cutter);
+      cutter?.cancel();
+      n.parts = [];
       void hear(n);
     };
     recorder.onerror = () => stopNote(); // what was recorded until then is kept
@@ -199,11 +227,29 @@ export async function startVoiceNote(qc: QueryClient) {
   }
 }
 
+/** Most of it is words already: only the rest is left to send. */
+async function hearRest(n: VoiceNote, cutter: Cutter) {
+  n.at = "working";
+  changed();
+  await cutter.finish();
+  if (!live(n)) return;
+  n.parts = cutter.parts();
+  if (cutter.failed) {
+    n.marked = true;
+    return fail(n, `The words are not complete: ${cutter.failed}`);
+  }
+  if (!n.parts.length) return void hear(n);
+  n.heard = true;
+  await save(n);
+}
+
 /** From the sound to the words, then to the note; also "Try again". */
 async function hear(n: VoiceNote) {
   n.at = "working";
   n.why = "";
   n.heard = false;
+  const marked = n.marked;
+  n.marked = false;
   n.abort = new AbortController();
   const had = n.parts;
   n.parts = [];
@@ -225,7 +271,10 @@ async function hear(n: VoiceNote) {
     await save(n);
   } catch (e) {
     if (!live(n)) return;
-    if (wordsOf(had).length > wordsOf(n.parts).length) n.parts = had; // the longer of two tries stays
+    if (wordsOf(had).length > wordsOf(n.parts).length) {
+      n.parts = had; // the longer of two tries stays
+      n.marked = marked;
+    }
     fail(n, `The words are not complete: ${errorText(e)}`);
   }
 }
@@ -279,7 +328,7 @@ export function retryNote() {
 export function takeWhatThereIs() {
   const n = note;
   if (n?.at !== "failed" || !wordsOf(n.parts)) return;
-  if (!n.heard) n.parts = [...n.parts, { words: "", missed: true }];
+  if (!n.heard && !n.marked) n.parts = [...n.parts, { words: "", missed: true }];
   n.heard = true;
   void save(n);
 }
