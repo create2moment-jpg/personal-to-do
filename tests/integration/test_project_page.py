@@ -114,10 +114,15 @@ def test_where_i_left_off_is_read_from_the_data(client: TestClient, clock: Fixed
     assert (got["notes_total"], got["boards_total"]) == (1, 1)
     clock.advance(hours=1)
     client.patch(f"/api/notes/{note['id']}", json={"body": "more", "base_rev": note["rev"]})
+    assert page(client, pid)["recent"][0] | {"at": ""} == {
+        "kind": "note", "id": note["id"], "title": "A note", "at": "", "what": "edited",
+        "locked": False,
+    }  # fmt: skip
+    clock.advance(hours=1)
     for i in range(5):
         task(client, pid, f"New {i}")
     got = page(client, pid)
-    assert len(got["recent"]) == 5 and got["recent"][-1]["what"] == "added"
+    assert [r["what"] for r in got["recent"]] == ["added"] * 5
 
 
 def test_locked_notes_and_boards_show_their_title_and_nothing_else(
