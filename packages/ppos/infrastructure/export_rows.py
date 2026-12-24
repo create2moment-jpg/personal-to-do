@@ -117,7 +117,10 @@ _TABLES: list[tuple[str, str, str]] = [
     (
         "dialogue lines",
         "Dialogue,Date,Line,What it changed,What I learned,What I want next",
-        "SELECT d.title, d.day, coalesce(n.title, json_extract(i.value, '$.text')),"
+        # a chosen note is called as the lists call it now; one in the trash is not named
+        "SELECT d.title, d.day, CASE WHEN json_extract(i.value, '$.kind') <> 'note'"
+        " THEN json_extract(i.value, '$.text')"
+        " ELSE coalesce(n.title, 'a note that is no longer here') END,"
         " json_extract(i.value, '$.changed'), json_extract(i.value, '$.learned'),"
         " json_extract(i.value, '$.next') FROM dialogues d,"
         " json_each(CASE WHEN d.sealed THEN '{}' ELSE d.content END, '$.items') i"

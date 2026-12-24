@@ -52,7 +52,7 @@ function CannotKnow({ dialogue, holds }: { dialogue: DialogueOut; holds: HoldsOu
   return (
     <p className="dlg-cannot faint">
       Only what is recorded in Personal OS from {friendlyDate(dialogue.period_from)} to {friendlyDate(dialogue.period_to)}: work done outside it is not here.
-      {since ? ` The first entry of all is from ${friendlyDate(since)}; before that there is nothing.` : " Nothing is recorded yet."} A task counts on the day it was marked done, evidence on the day it was recorded or last changed, and who a task is with is known as it is now, not who had it before.
+      {since ? ` The first entry of all is from ${friendlyDate(since)}; before that there is nothing.` : " Nothing is recorded yet."} A task counts on the day it was marked done, evidence on the day it was recorded or last changed, and who a task is with is known as it is now, not who had it before. Handed over lists what was handed over, changed or finished in these days.
     </p>
   );
 }
@@ -107,13 +107,7 @@ function Body({ id, holds, by, choosing }: { id: string; holds: HoldsOut; by: "p
         <Part title="Handed over">
           {holds.handed.map((p) => (
             <div key={p.person_id} className="dlg-handed">
-              <h4>
-                {p.name}
-                <span className="faint">
-                  {p.total} {p.total === 1 ? "task" : "tasks"}
-                  {p.open ? `, ${p.open} still open` : ""}
-                </span>
-              </h4>
+              <h4>{p.name}</h4>
               <WithAll id={id} of="person" which={p.person_id} lines={p.lines} total={p.total} choosing={choosing} />
             </div>
           ))}
@@ -159,7 +153,7 @@ function WithAll({ id, of, which, lines, total, choosing }: { id: string; of: "p
       <Lines lines={all && q.data ? q.data.lines : lines} choosing={choosing} />
       {total > lines.length && (
         <button type="button" className="btn sm ghost dlg-all" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${total}`}
+          {all ? "Show fewer" : of === "person" ? "Show all" : `Show all ${total}`}
         </button>
       )}
       {all && q.data && q.data.total > q.data.lines.length && <p className="faint">The first {q.data.lines.length} are listed.</p>}
@@ -190,7 +184,8 @@ function Line({ line, choosing }: { line: HoldsLineOut; choosing: Choosing }) {
     else if (line.kind === "note") ui.navigate("notes", line.target);
     else ui.navigate("reviews", line.target);
   };
-  const sub = [TAG[line.tag], line.detail, line.at && friendlyDate(line.at)].filter(Boolean).join(" · ");
+  // handed over: since when, and nothing else
+  const sub = line.tag === "handed" ? line.at && `since ${friendlyDate(line.at)}` : [TAG[line.tag], line.detail, line.at && friendlyDate(line.at)].filter(Boolean).join(" · ");
   return (
     <li className="dlg-line">
       <button type="button" className="dlg-open" onClick={open} title={`Open the ${OPENS[line.kind]}`}>

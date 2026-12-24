@@ -8,7 +8,7 @@ import hashlib
 import html
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 
@@ -174,10 +174,18 @@ class Wanted:
     scope: str  # "before" | "<item>:head" | "<item>:<field>" | "ask" | "agree"
     text: str  # as written, without the bullet's indent
     line: str  # as it is compared
+    # a line with a source is known by where it is from: its words may change (a note renamed)
+    by_scope: bool = False
 
     @property
     def id(self) -> str:
-        return hashlib.sha256(f"{self.scope}|{self.line}".encode()).hexdigest()[:12]
+        said = self.scope if self.by_scope else f"{self.scope}|{self.line}"
+        return hashlib.sha256(said.encode()).hexdigest()[:12]
+
+    def known(self, written: set[tuple[str, str]]) -> bool:
+        if self.by_scope:
+            return any(s == self.scope for s, _x in written)
+        return (self.scope, self.line) in written
 
     @property
     def item(self) -> str | None:
@@ -189,7 +197,15 @@ def _want(scope: str, said: str) -> Wanted:
 
 
 def _head(item: Item) -> Wanted:
-    return _want(f"{item.id}:head", item.text)
+    want = _want(f"{item.id}:head", item.text)
+    return replace(want, by_scope=item.kind != "own")
+
+
+def _head_line(body: str, head: Wanted, written: set[tuple[str, str]]) -> int | None:
+    """Where the item's line is, under its present words or those it was written with."""
+    lines = body.split("\n")
+    said = [head.line] + [x for s, x in written if head.by_scope and s == head.scope]
+    return next((at for x in said if (at := _find(lines, x)) is not None), None)
 
 
 def _subs(item: Item) -> list[Wanted]:
@@ -209,12 +225,14 @@ def _find(lines: list[str], line: str) -> int | None:
     return next((i for i, x in enumerate(lines) if same_line(x) == line), None)
 
 
-def _present(body: str, want: Wanted, head: Wanted | None = None) -> bool:
+def _present(body: str, want: Wanted, head: Wanted | None, written: set[tuple[str, str]]) -> bool:
     lines = body.split("\n")
     if want.scope == "before":
         said = [same_line(x) for x in (_section(body, BEFORE) or "").split("\n")]
         return any(x == want.line or x.startswith(f"{want.line} (") for x in said)
-    if head is not None and (at := _find(lines, head.line)) is not None:
+    if want.by_scope:
+        return _head_line(body, want, written) is not None
+    if head is not None and (at := _head_line(body, head, written)) is not None:
         lines = lines[at + 1 : _under_head(lines, at)]
     return _find(lines, want.line) is not None
 
@@ -238,13 +256,18 @@ def taken_out(body: str, content: Content, before: list[Agreement]) -> list[Want
     out = {
         w.id: w
         for w, head in _wanted(content, before)
-        if (w.scope, w.line) in written and not _present(body, w, head)
+        if w.known(written) and not _present(body, w, head, written)
     }
     return list(out.values())
 
 
 def _may(content: Content) -> list[list[str]]:
-    return [[s, x] for s, x in content.written if Wanted(s, "", x).id not in content.again]
+    again = set(content.again)
+    return [
+        [s, x]
+        for s, x in content.written
+        if Wanted(s, "", x).id not in again and Wanted(s, "", x, True).id not in again
+    ]
 
 
 def _put_under(body: str, heading: str, text: str) -> str:
@@ -262,7 +285,7 @@ def _put_under(body: str, heading: str, text: str) -> str:
 
 
 def _flat(body: str, heading: str, wants: list[Wanted]) -> str:
-    missing = list(dict.fromkeys(w.text for w in wants if not _present(body, w)))
+    missing = list(dict.fromkeys(w.text for w in wants if not _present(body, w, None, set())))
     if not missing:
         return body
     return _put_under(body, heading, "\n".join(missing))
@@ -275,11 +298,11 @@ def _bring(body: str, items: list[Item], written: set[tuple[str, str]]) -> str:
     fresh: list[str] = []
     for item in items:
         head = _head(item)
-        new = [x for x in _subs(item) if (x.scope, x.line) not in written]
+        new = [x for x in _subs(item) if not x.known(written)]
         lines = body.split("\n")
-        at = _find(lines, head.line)
+        at = _head_line(body, head, written)
         if at is None:
-            if (head.scope, head.line) not in written:
+            if not head.known(written):
                 fresh += [head.text, *(f"  {x.text}" for x in _subs(item))]
             else:
                 fresh += [x.text for x in new]
@@ -302,7 +325,7 @@ def add_to_page(body: str, content: Content, before: list[Agreement]) -> str:
     written = {(s, x) for s, x in _may(content)}
 
     def free(wants: list[Wanted]) -> list[Wanted]:
-        return [w for w in wants if (w.scope, w.line) not in written]
+        return [w for w in wants if not w.known(written)]
 
     body = _flat(body, BEFORE, free([_before_want(a) for a in before]))
     if content.items:
@@ -316,8 +339,9 @@ def add_to_page(body: str, content: Content, before: list[Agreement]) -> str:
 def now_written(body: str, content: Content, before: list[Agreement]) -> list[list[str]]:
     """What the page has been given, once ``body`` is stored."""
     out = dict.fromkeys((s, x) for s, x in _may(content))
+    had = set(out)
     out |= dict.fromkeys(
-        (w.scope, w.line) for w, head in _wanted(content, before) if _present(body, w, head)
+        (w.scope, w.line) for w, head in _wanted(content, before) if _present(body, w, head, had)
     )
     return [list(x) for x in out]
 

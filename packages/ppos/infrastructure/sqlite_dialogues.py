@@ -81,7 +81,10 @@ class SqliteDialogueRepository:
 
     def earlier(self, of: Dialogue) -> Dialogue | None:
         """The occasion before ``of`` of the same kind and with the same person (or, as ``of``,
-        with nobody): what is kept for one person is taken up for no other."""
+        with nobody): what is kept for one person is taken up for no other. A conversation of
+        no kind with nobody named ("other") follows none."""
+        if of.person_id is None and of.kind == "other":
+            return None
         r = self._c.execute(
             f"SELECT {_COLUMNS} FROM dialogues WHERE kind = ? AND person_id IS ? AND id <> ?"
             " AND (day < ? OR (day = ? AND created_at < ?))"
@@ -200,20 +203,21 @@ class SqliteDialogueRepository:
         return out
 
     def handed(self, a: str, b: str, most: int, only: str | None = None) -> list[sqlite3.Row]:
-        """Tasks that are with somebody and were open or finished in the period, at most ``most``
-        for each person, the open ones first. ``n``: how many, ``still``: how many are open."""
+        """Tasks that are with somebody and were handed over, changed or finished in the period,
+        at most ``most`` for each person, the open ones first. ``n``: how many."""
         where = "" if only is None else " AND t.with_person_id = :only"
         return self._c.execute(
             "SELECT * FROM (SELECT t.id, t.title, t.status, t.project_id, t.goal_id,"
             " t.with_since, t.completed_at, t.with_person_id AS grp, p.name,"
             " count(*) OVER (PARTITION BY t.with_person_id) AS n,"
-            " sum(t.status <> 'done') OVER (PARTITION BY t.with_person_id) AS still,"
             " row_number() OVER (PARTITION BY t.with_person_id ORDER BY t.status = 'done',"
             " coalesce(t.completed_at, t.with_since) DESC, t.id) AS r"
             " FROM tasks t JOIN people p ON p.id = t.with_person_id"
             " WHERE t.with_person_id IS NOT NULL AND t.deleted_at IS NULL AND t.kind = 'task'"
             " AND coalesce(t.with_since, t.created_at) < :b"
-            f" AND (t.status <> 'done' OR t.completed_at >= :a){where})"
+            " AND (coalesce(t.with_since, t.created_at) >= :a"
+            "  OR (t.completed_at >= :a AND t.completed_at < :b)"
+            f"  OR (t.updated_at >= :a AND t.updated_at < :b)){where})"
             " WHERE r <= :most ORDER BY lower(name), grp, r",
             {"a": a, "b": b, "most": most, "only": only},
         ).fetchall()

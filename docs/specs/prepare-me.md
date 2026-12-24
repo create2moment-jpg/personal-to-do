@@ -76,8 +76,14 @@ As built:
   and a review. It is reached there, from the preparation sheet ("This is a review or dialogue"), from `Ctrl+K`, and
   Today shows its title and date during the two weeks before it, nothing else.
 - **For one person.** What was typed, what was agreed and what is carried over show only on an occasion of the same kind
-  with exactly the same person (with nobody: on one with nobody). Deleting the person does not hand their occasions to
+  with exactly the same person. With nobody named, a review or development dialogue follows the last one with nobody
+  named (most people have one lead); the kind "other" follows none. Deleting the person does not hand their occasions to
   anyone. The page of an occasion is on no preparation sheet, and its opening line names the person without linking them.
+- **Two parts.** Where the two columns do not fit, a switch shows "The period" or "What I bring" (with its count), each
+  keeping its place. The page's buttons stay at the bottom of the screen.
+- **Handed over** gives the title and since when, no counts and no state. It lists what was handed over, changed or
+  finished in the period; a task handed over before it and not touched since is not in it. ("Changed" is the last
+  change: an edit made after the period hides an earlier one.)
 - **The page** holds, in this order: what was agreed last time, what I bring, what I want to ask, what I want to agree
   on, and "Agreed" for the conversation. It is added to, never written over. A line that was written into it and is gone
   now (removed or reworded there) is not written again; it is listed as "was in the note", not chosen. What is typed
@@ -89,9 +95,12 @@ As built:
   into a locked page, and the copy a browser keeps of unsent text is removed. The price: text that had not reached the
   server is then only on the open window, and is lost if that window is closed before the lock is opened. Backups made
   before the page was locked hold the text as it was. The title of the occasion stays readable, as a note's title does.
-  If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
+  Text that was refused stays in a field on that window, marked "Not saved: this page is locked", with Copy, and
+  leaving the page asks first. If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
-  any model. The page is an ordinary note.
+  any model. The page is an ordinary note. "Export everything" has the
+  occasions and their lines; of a locked occasion nothing but its title and facts, and a chosen note is named only as the
+  lists name it (one in the trash not at all).
 - **What the records cannot say.** Work outside the app; anything before the first entry; who had a task before the person
   who has it now; a finished task counts on the day it was marked done; evidence on the day it was recorded or last
   changed; a skill shows only if it was rated in the period. "One page" holds for a few short lines: a long text prints

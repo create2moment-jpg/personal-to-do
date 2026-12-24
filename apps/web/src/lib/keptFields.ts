@@ -257,7 +257,10 @@ export const KINDS = {
         await api.keepDialogueField(id, { name, item: item || null, text: v, base: { text: base }, ...keep }, keepalive);
       } catch (e) {
         // locked with its page meanwhile: nothing of it stays readable in this browser (the field keeps it)
-        if (errorStatus(e) === 423) forgetDialogue(id);
+        if (errorStatus(e) === 423) {
+          forgetDialogue(id);
+          again("dialogue", id); // locked elsewhere: the screen shows it
+        }
         throw e;
       }
       again("dialogue", id);
@@ -385,6 +388,7 @@ export class Kept {
         keepBoth: !k.oneLine,
         ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
+          changed();
           if (e.kind === "error" && e.status === 404) {
             sayDeleted(label(), toastId, show(this.saver.value), () => this.saver.discard());
             return;
@@ -411,8 +415,12 @@ export class Kept {
   }
 
   keepSecret(secret: boolean): void {
-    if (secret && !this.secret) browserStore()?.removeItem(this.key);
+    const hide = secret && !this.secret;
     this.secret = secret;
+    if (!hide) return;
+    browserStore()?.removeItem(this.key);
+    this.saver.persistAgain(); // unsent text is now on the page only: closing it asks first
+    changed();
   }
 
   /** The data was read again. */
@@ -445,7 +453,42 @@ function listen(): void {
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
   registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));
-  askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk));
+  askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk) || [...heldLines].some(([id]) => !browserStore()?.getItem(lineKey(id))));
+}
+
+const watching = new Set<() => void>();
+const changed = () => watching.forEach((l) => l());
+/** Told whenever a save went through or did not. */
+export const onKeptChange = (l: () => void): (() => void) => {
+  watching.add(l);
+  return () => void watching.delete(l);
+};
+
+/** A line of one's own for a dialogue, typed and not added yet: it stays while this page is open. */
+const heldLines = new Map<string, string>();
+const lineKey = (id: string) => `ppos:dialogue-line:${id}`;
+export const heldLine = (id: string): string => heldLines.get(id) ?? browserStore()?.getItem(lineKey(id)) ?? "";
+export function holdLine(id: string, text: string, keep: boolean): void {
+  listen();
+  if (text) heldLines.set(id, text);
+  else heldLines.delete(id);
+  try {
+    if (text && keep) window.localStorage.setItem(lineKey(id), text);
+    else window.localStorage.removeItem(lineKey(id));
+  } catch {
+    /* kept on the page only */
+  }
+  changed();
+}
+
+/** What is typed for this dialogue and not saved: the field's name, and the text. */
+export function unsentFor(id: string): { at: string; name: string; text: string }[] {
+  return [...all.values()].flatMap((k) => (k.kind === "dialogue.field" && k.id.startsWith(`${id}:`) && k.saver.dirty ? [{ at: k.id, name: k.id.split(":")[1]!, text: k.saver.value }] : []));
+}
+
+/** The lock is open again: what was refused is sent. */
+export function sendDialogue(id: string): void {
+  all.forEach((k) => k.kind === "dialogue.field" && k.id.startsWith(`${id}:`) && k.saver.dirty && void (k.saver.failing ? k.saver.retry() : k.saver.flush()));
 }
 
 /**
@@ -459,7 +502,7 @@ export function forgetDialogue(id: string): void {
     Object.keys(window.localStorage)
       .filter((key) => key.startsWith(PREFIX + mine))
       .forEach((key) => window.localStorage.removeItem(key));
-    window.localStorage.removeItem(`ppos:dialogue-line:${id}`);
+    window.localStorage.removeItem(lineKey(id));
   } catch {
     /* there is no storage */
   }

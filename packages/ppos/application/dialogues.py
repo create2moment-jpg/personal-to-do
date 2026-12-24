@@ -84,6 +84,7 @@ class Opened:
     content: Content | None  # None: sealed, and the lock is closed
     before: Before | None
     gone: list[Gone]
+    sources: dict[str, str]  # chosen line -> where it is from, as it is now
 
 
 @dataclass
@@ -140,7 +141,27 @@ class DialogueService:
                     )
                     for w in taken_out(page.body, content, before.agreements if before else [])
                 ]
-            return Opened(d, names.get(d.person_id or "", ""), note, content, before, gone)
+            return Opened(
+                d,
+                names.get(d.person_id or "", ""),
+                note,
+                content,
+                before,
+                gone,
+                self._sources(uow, content, names) if content else {},
+            )
+
+    @staticmethod
+    def _sources(uow: UnitOfWork, content: Content, names: dict[str, str]) -> dict[str, str]:
+        """A chosen task: finished, or with whom it is."""
+        out = {}
+        for item in content.items:
+            task = uow.tasks.get(item.ref) if item.kind == "task" else None
+            if task and task.status != TaskStatus.DONE and task.with_person_id in names:
+                out[item.id] = f"with {names[task.with_person_id]}"
+            elif task:
+                out[item.id] = "finished task" if task.status == TaskStatus.DONE else "task"
+        return out
 
     def field(self, ident: str, name: str, item: str | None = None) -> str:
         with self._uow.read() as uow:
@@ -432,6 +453,10 @@ class DialogueService:
             before = opened.before.agreements if opened.before else []
             if not (content.items or content.ask.strip() or content.agree.strip()):
                 raise ValidationError("nothing is chosen or typed yet")
+            with self._uow.read() as uow:  # a note that is gone is not written by a stand-in
+                content.items = [
+                    x for x in content.items if x.kind != "note" or uow.notes.get(x.ref)
+                ]
             if note.state == "live" and note.id:
                 return self._add(ident, note.id, content, before)
             # the person's name in plain words: a link would put the page's lines on their sheets
@@ -463,7 +488,9 @@ class DialogueService:
             if fresh:
                 content.written, content.again = [], []
             content.prior = content.written
-            content.written = now_written(body, content, before)
+            named = Content.load(content.dump())
+            self._present_titles(uow, named)
+            content.written = now_written(body, named, before)
             content.again = []
 
         self._edit(ident, act)

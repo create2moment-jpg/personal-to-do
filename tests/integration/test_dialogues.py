@@ -276,7 +276,7 @@ def test_what_the_period_holds_is_grouped_and_nothing_is_chosen(container: Conta
     found = holds.projects[0]
     assert found.done == 41 and len(found.lines) == 5 and found.lines[0].ref == big
     assert holds.goals[0].done == 41 and holds.goals[0].goal.tag == "open"
-    assert [(p.name, p.total, p.open) for p in holds.handed] == [("Sam", 1, 1)]
+    assert [(p.name, p.total) for p in holds.handed] == [("Sam", 1)]
     assert holds.skills[0].text == "Python: not rated → Practitioner (3)"
     lines, total = c.periods.all_of(ident, project=project.id)
     assert total == 41 and len(lines) == 41
@@ -488,3 +488,86 @@ def test_a_lock_that_falls_while_the_page_is_being_written(
     with pytest.raises(LockedError):
         c.dialogues._add(ident, note.id, stale, [])
     assert "Zqx late" not in c.notes.get(note.id).body
+
+
+def test_without_a_person_only_reviews_and_dialogues_carry_on(container: Container) -> None:
+    c = container
+    for kind, follows in (("development", True), ("review", True), ("other", False)):
+        first = occasion(c, date(2026, 6, 1), kind=kind)
+        then = occasion(c, date(2026, 12, 1), kind=kind)
+        before = c.dialogues.get(then).before
+        assert (before is not None and before.id == first) is follows, kind
+
+
+def test_handed_over_long_ago_and_untouched_is_not_of_the_period(
+    container: Container, settings: Settings
+) -> None:
+    c = container
+    ana = person(c, "Ana")
+    ids = {t: c.tasks.create(t, with_person_id=ana).id for t in ("old", "old and changed", "new")}
+    conn = sqlite3.connect(settings.db_path)
+    for title in ("old", "old and changed"):
+        conn.execute(
+            "UPDATE tasks SET with_since = '2026-01-10T10:00:00+00:00',"
+            " created_at = '2026-01-10T10:00:00+00:00', updated_at = ? WHERE id = ?",
+            (
+                "2026-01-10T10:00:00+00:00" if title == "old" else "2026-11-20T10:00:00+00:00",
+                ids[title],
+            ),
+        )
+    conn.commit()
+    conn.close()
+    ident = occasion(c, period_from=date(2026, 11, 1), period_to=date(2026, 11, 30))
+    handed = c.periods.holds(ident).handed
+    assert [sorted(x.text for x in p.lines) for p in handed] == [["new", "old and changed"]]
+    assert {x.tag for p in handed for x in p.lines} == {"handed"}
+
+
+def test_a_chosen_task_says_whether_it_is_finished_or_with_whom(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    finished, with_sam = (
+        done(c, "Done one"),
+        c.tasks.create("With Sam", with_person_id=person(c, "Sam")).id,
+    )
+    a, b = new_id(), new_id()
+    c.dialogues.add_item(ident, a, "task", finished)
+    c.dialogues.add_item(ident, b, "task", with_sam)
+    assert c.dialogues.get(ident).sources == {a: "finished task", b: "with Sam"}
+
+
+def test_a_chosen_note_is_named_only_as_the_lists_name_it(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    kept = c.notes.create(title="Zqx trashed", tags=["feedback"])
+    locked = c.notes.create(title="Secret before")
+    for note in (kept, locked):
+        c.dialogues.add_item(ident, new_id(), "note", note.id)
+    c.locks.setup(PASSWORD)
+    c.notes.lock(locked.id)
+    c.notes.update(locked.id, {"title": "Shown now"})
+    c.notes.delete(kept.id)
+    tables = c.export_all._rows.read(timezone.utc, include_locked=True).tables
+    rows = str(next(t for t in tables if t.name == "dialogue lines").rows)
+    assert "Zqx" not in rows and "Secret before" not in rows
+    assert "Shown now" in rows and "no longer here" in rows
+    # and the page is not written with a stand-in for the one that is gone
+    body = c.dialogues.make_page(ident).note.body
+    assert "Shown now" in body and "no longer here" not in body
+
+
+def test_a_note_line_taken_out_of_the_page_stays_out(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    said = c.notes.create(title="What Priya said")
+    c.dialogues.add_item(ident, new_id(), "note", said.id)
+    bring(c, ident, "Mine")
+    page = c.dialogues.make_page(ident).note
+    c.notes.update(page.id, {"body": page.body.replace("- What Priya said\n", "")})
+    assert "Priya" not in c.dialogues.make_page(ident).note.body
+    gone = c.dialogues.get(ident).gone
+    assert [g.text for g in gone] == ["What Priya said"]
+    c.notes.update(said.id, {"title": "What Priya told me"})  # renamed: still the line taken out
+    assert "Priya" not in c.dialogues.make_page(ident).note.body
+    c.dialogues.choose_again(ident, c.dialogues.get(ident).gone[0].id, True)
+    assert c.dialogues.make_page(ident).note.body.count("What Priya told me") == 1
