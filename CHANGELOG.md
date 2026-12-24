@@ -6,6 +6,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: meetings, people and the weeks of a project (B-179)
+
+- A **meeting or a series can belong to a project**: chosen in its form, or with `+project` in quick capture (`meeting:`
+  and `call:`). One changed day of a series can have its own; the others follow the series. Export and import carry it.
+  Deleting a project clears it and deletes nothing.
+- The project's page shows the **next and the last meetings** with the open checklist lines of their notes, and the
+  **people** met in them.
+- **Activity by week:** the last twelve weeks as small bars (tasks done, notes and boards worked on, meetings held, time
+  logged on tasks). A click on a week lists what happened; "Copy as text" for that week or all twelve.
+- What the bars can and cannot say: notes count every week they were made or changed; **changes to boards are recorded only
+  from this version on** (before it: the week a board was made and last changed); time is what you entered on a task, in
+  the week you entered it (the focus timer is not saved); a meeting counts unless it is marked skipped.
+- Dropping a task on a project says where it went and can be undone; "New board" on a project's page cannot leave an
+  unfiled board behind.
+- **Database**: migration 0052 (`ppos migrate up`; a backup is taken first).
+
 ### Added: a page for each project (B-179)
 
 - A click on a project opens **its own page**: the line **Next step** in your own words, **Where I left off** (the last five
