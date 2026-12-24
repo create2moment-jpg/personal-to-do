@@ -308,3 +308,36 @@ test("a new note from a template asks its questions first; Cancel makes none", a
   await expect(editorOf(page)).toContainText("With Ada, about the plan.");
   await expect(editorOf(page)).toContainText("Left: {{next_step}}");
 });
+
+test("new note from a template: two presses make one note; after a failure the form works again", async ({ page, request }) => {
+  const n = uid();
+  const tpl = await makeNote(request, `Once ${n}`, "With {{who}}.");
+  expect((await request.patch(`/api/notes/${tpl}`, { data: { kind: "template" } })).ok()).toBe(true);
+  let fail = true;
+  let posts = 0;
+  await page.route("**/api/notes/from-template", async (route) => {
+    posts++;
+    await new Promise((r) => setTimeout(r, 700)); // a slow answer
+    if (fail) return route.fulfill({ status: 500, json: { detail: "no room" } });
+    return route.continue();
+  });
+  await page.goto("/#/notes");
+  page.on("dialog", (d) => void d.accept(`Once made ${n}`));
+  await page.getByRole("button", { name: "New note from a template" }).click();
+  await page.getByRole("menuitem", { name: `Once ${n}` }).click();
+  const form = page.getByRole("dialog", { name: "New note from a template" });
+  const who = form.getByLabel("Who", { exact: true });
+  await who.fill("Ada");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("no room")).toBeVisible();
+  expect(posts).toBe(1);
+  await expect(who).toHaveValue("Ada");
+  fail = false;
+  await form.getByRole("button", { name: "Create note" }).dblclick();
+  await expect(editorOf(page)).toHaveText("With Ada.");
+  await page.waitForTimeout(900);
+  expect(posts).toBe(2);
+  const made = ((await (await request.get("/api/notes")).json()) as { title: string }[]).filter((x) => x.title.startsWith(`Once made ${n}`));
+  expect(made).toHaveLength(1);
+});

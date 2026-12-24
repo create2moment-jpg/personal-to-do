@@ -28,8 +28,10 @@ export function TemplateMenu() {
       const n = await api.noteFromTemplate(id, name, blanks);
       void qc.invalidateQueries({ queryKey: ["notes"] });
       ui.navigate("notes", n.id);
+      return true;
     } catch (e) {
       toast.error(errorText(e));
+      return false;
     }
   };
   /** A template with blanks of its own asks for them first: until then there is no note. */
@@ -79,9 +81,10 @@ export function TemplateMenu() {
             title={asking.title}
             locked={asking.locked}
             act={{ label: "Create note", icon: <Plus />, cancel: () => setAsking(null), hint: "A blank left empty stays as written.", shown: (values) => fillOutsideCode(asking.text, values) }}
-            onCopy={(_, values) => {
+            onCopy={async (_, values) => {
+              // the form stays until the note is there: after a failure what was typed is still in it
+              if (!(await make(asking.id, asking.name, values))) return false;
               setAsking(null);
-              void make(asking.id, asking.name, values);
             }}
           />
         )}

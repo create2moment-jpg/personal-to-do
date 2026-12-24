@@ -1,6 +1,6 @@
 /** One field per blank, the text as it will be copied, and Copy (Enter). Nothing is run. */
 import { Clipboard } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useMemo, useRef, useState } from "react";
 import { fillBlanks, hasLineEnd, lastValues, parseBlanks, rememberValues } from "../../lib/blanks";
 
 const MASK = "••••••";
@@ -8,8 +8,11 @@ const MASK = "••••••";
 /** "who_else" as a person reads it: "Who else". */
 const words = (name: string) => name.replace(/_+/g, " ").trim().replace(/^./, (c) => c.toUpperCase()) || name;
 
-/** `act`: the form's button does something else than copying, and `onCopy` then gets every value. */
-export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string; cancel?: () => void }; onCopy: (filled: string, values: Record<string, string>) => void }) {
+/**
+ * `act`: the form's button does something else than copying, and `onCopy` then gets every value. The form is sent once:
+ * it takes another press only when `onCopy` answers false (it failed; what was typed stays).
+ */
+export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string; cancel?: () => void }; onCopy: (filled: string, values: Record<string, string>) => void | false | Promise<void | false> }) {
   const blanks = useMemo(() => parseBlanks(text), [text]);
   const [values, setValues] = useState<Record<string, string>>(() => {
     const last = locked ? {} : lastValues(text);
@@ -26,15 +29,24 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
   const shown = act?.shown ? act.shown(seen) : fillBlanks(text, seen);
   const set = (name: string, value: string) => setValues((v) => ({ ...v, [name]: value }));
 
-  const submit = (e?: FormEvent) => {
+  const sent = useRef(false);
+  const [waiting, setWaiting] = useState(false);
+  const submit = async (e?: FormEvent) => {
     e?.preventDefault();
+    if (sent.current) return;
+    sent.current = true;
     if (!locked) rememberValues(text, values);
-    onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => act || !b.secret).map((b) => [b.name, values[b.name]!])));
+    // called at once, not after a wait: a copy must happen in the key press or click itself
+    const done = onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => act || !b.secret).map((b) => [b.name, values[b.name]!])));
+    if (done instanceof Promise) setWaiting(true);
+    if ((done instanceof Promise ? await done : done) !== false) return;
+    sent.current = false;
+    setWaiting(false);
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.target instanceof HTMLButtonElement) return;
     e.preventDefault();
-    if (!e.repeat) submit(); // Enter held down from the list must not copy unseen
+    if (!e.repeat) void submit(); // Enter held down from the list must not copy unseen
   };
 
   return (
@@ -89,11 +101,11 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
           {blanks.some((b) => b.secret) ? ` Hidden values are ${act ? "used" : "copied"} in full and not remembered.` : ""}
         </span>
         {act?.cancel && (
-          <button type="button" className="btn ghost" onClick={act.cancel}>
+          <button type="button" className="btn ghost" disabled={waiting} onClick={act.cancel}>
             Cancel
           </button>
         )}
-        <button type="submit" className="btn primary" autoFocus={blanks.length === 0}>
+        <button type="submit" className="btn primary" autoFocus={blanks.length === 0} aria-disabled={waiting || undefined}>
           {act ? act.icon : <Clipboard />} {act?.label ?? "Copy"}
         </button>
       </div>

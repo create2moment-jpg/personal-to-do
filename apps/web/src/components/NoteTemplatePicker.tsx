@@ -47,7 +47,10 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
 
   /** At the cursor, a selection is left as it is; a step of its own in Undo. */
   const put = (text: string) => {
-    if (editor.isDestroyed || !editor.isEditable) return void toast("This note can’t be changed right now");
+    if (editor.isDestroyed || !editor.isEditable) {
+      toast("This note can’t be changed right now");
+      return false;
+    }
     editor
       .chain()
       .command(({ tr }) => (closeHistory(tr), true))
