@@ -97,13 +97,13 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
             </button>
           </>
         )}
+        {(n.at === "working" || n.at === "failed") && n.sound && (
+          <button type="button" className="btn sm ghost vn-more" onClick={download}>
+            Save recording
+          </button>
+        )}
         {n.at === "failed" && (
           <>
-            {n.sound && (
-              <button type="button" className="btn sm ghost vn-more" onClick={download}>
-                Save recording
-              </button>
-            )}
             {words && (
               <button type="button" className="btn sm ghost vn-more" onClick={() => void navigator.clipboard.writeText(words).then(() => toast("Copied"), () => toast.error("Could not copy"))}>
                 Copy words

@@ -221,3 +221,23 @@ test("while a board is presented the sign is over the slide with the time, Pause
   await sign(page).getByRole("button", { name: "Discard" }).click();
   await sign(page).getByRole("button", { name: "Really discard?" }).click();
 });
+
+test("the recording can be saved while it is turned into words", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/speech/text*", async (route) => {
+    await held;
+    await route.fulfill(lines({ text: "slow words" })).catch(() => undefined);
+  });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await page.waitForTimeout(900);
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sign(page)).toContainText("turning it into words");
+  const got = page.waitForEvent("download", { timeout: 5000 });
+  await sign(page).getByRole("button", { name: "Save recording" }).click();
+  expect((await got).suggestedFilename()).toBe("voice-note.wav");
+  answer();
+  await expect(saved(page)).toBeVisible();
+});
