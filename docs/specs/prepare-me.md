@@ -46,7 +46,9 @@ comes back by itself. What "Undo" took back was not removed by the owner: after 
 
 A team sheet may be on a shared screen, and what is written from it may be read by others.
 
-- "Everybody there" below means that everybody on the sheet was at that meeting.
+- "Everybody there" below means that everybody on the sheet was at that meeting. A sheet with nobody listed takes a last
+  time, and changed notes, only from a meeting with nobody listed in the same series or the same project under the same
+  title: an emptied one-to-one (its person deleted) is not that.
 - A one-to-one is a meeting with one listed person. "Prepare" on a person is always a one-to-one (their next, or none).
 
 | Line on a team sheet | Why it is fit for a shared screen |
@@ -92,6 +94,10 @@ whatever the note held before. One typed line is one line in the note, and stays
 | On the page only | typed for a meeting whose note was locked meanwhile | "This note is locked now. Not saved." The server refuses it, and the browser keeps no copy |
 | Kept with the person | from the person's page, while the meeting's note is locked | in the box; the sheet says it goes into a separate, open note |
 | In the note | after "Put into the note" | in the note |
+
+Somebody added while a line is being typed: the box changes only when it is left, and the line is kept for the people it
+was begun for. A meeting whose locked note is in the trash is still locked. A copy in the browser that the server refuses
+because of the lock is dropped.
 
 The only ways a line leaves where it is kept: it is in the note and the server has confirmed it; or the owner deletes it
 (in the box, with Remove, on lines that stand apart with Delete, or by deleting the person, which Undo brings back). Undo of "Put into the note" adds the lines

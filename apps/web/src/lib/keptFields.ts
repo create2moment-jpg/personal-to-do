@@ -363,6 +363,7 @@ export class Kept {
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again
           if (e.kind === "error" && e.status === 423 && kind === "prepare.lines") {
+            this.keepSecret(true); // locked meanwhile: no copy of it stays in this browser
             toast.error("This note is locked now", { id: toastId, duration: 12_000, closeButton: true, description: "What you typed stays on this page. It is not saved." });
             return;
           }

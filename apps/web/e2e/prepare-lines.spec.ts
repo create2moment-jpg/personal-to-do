@@ -285,3 +285,40 @@ test("lines typed on a one-to-one stand apart once somebody is added: words on r
   await expect(sheet.getByLabel("Your own lines")).toHaveValue("about her pay");
   await expect(apart).toHaveCount(0);
 });
+
+test("somebody is added while a line is being typed: the box changes only once it is left", async ({ page, request }) => {
+  const title = `Midline ${Date.now()}`;
+  const ana = `Ada ${title}`;
+  const { id } = await meeting(request, title, 2, [ana]);
+  const sheet = await sheetOf(page, title);
+  const box = sheet.getByLabel("Your own lines");
+  await box.click();
+  await page.keyboard.type("her pay is ");
+  expect((await request.patch(`/api/meetings/${id}`, { data: { people: [ana, `Bea ${title}`] } })).ok()).toBe(true);
+  // the pause saves, and the sheet is read again
+  await expect(sheet).toContainText(`Bea ${title}`);
+  await page.keyboard.type("too low");
+  await expect(box).toHaveValue("her pay is too low");
+  await box.blur();
+  await expect(box).toHaveValue("");
+  const apart = sheet.getByRole("region", { name: `Noted when this was only with ${ana}` });
+  await apart.getByRole("button", { name: "Show the line" }).click();
+  await expect(apart).toContainText("her pay is too low");
+});
+
+test("locked while the sheet was closed: the refused copy does not stay in the browser", async ({ page, request }) => {
+  await lockOpen(request);
+  const title = `Away ${Date.now()}`;
+  const { id } = await meeting(request, title, 2, [`Cal ${title}`]);
+  const made = (await (await request.post(`/api/meetings/${id}/note`, { data: {} })).json()) as { note_id: string };
+  const sheet = await sheetOf(page, title);
+  await page.route("**/api/prepare/lines", (r) => (r.request().method() === "PUT" ? r.abort() : r.continue()));
+  await sheet.getByLabel("Your own lines").fill("kept only here");
+  const kept = () => page.evaluate(() => Object.entries(localStorage).filter(([k, v]) => k.startsWith("ppos:keep:prepare.lines") && v.includes("kept only here")).length);
+  await expect.poll(kept).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  expect((await request.post(`/api/notes/${made.note_id}/lock`)).ok()).toBe(true);
+  await page.unroute("**/api/prepare/lines");
+  await page.reload();
+  await expect.poll(kept).toBe(0);
+});

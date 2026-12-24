@@ -114,21 +114,23 @@ def _same_series(m: Meeting, onto: Meeting | None) -> bool:
     return bool(onto and onto.series_key and m.series_key == onto.series_key)
 
 
+def _same_work(m: Meeting, onto: Meeting | None) -> bool:
+    """The same series, or the same project under the same title."""
+    return _same_series(m, onto) or bool(
+        onto
+        and onto.project_id
+        and m.project_id == onto.project_id
+        and title_key(m.title) == title_key(onto.title)
+    )
+
+
 def _carries(m: Meeting, theirs: frozenset[str], onto: Meeting | None, people: set[str]) -> bool:
     """Whether what was noted on ``m``, when it had ``theirs``, may stand on a sheet for
     ``people``: what was for one person only on a sheet with that person alone; what was for a
     group never on a one-to-one, and on a group's sheet only for exactly the same people, or the
     same series with nobody new."""
     if not theirs:
-        return not people and (
-            _same_series(m, onto)
-            or bool(
-                onto
-                and onto.project_id
-                and m.project_id == onto.project_id
-                and title_key(m.title) == title_key(onto.title)
-            )
-        )
+        return not people and _same_work(m, onto)
     if len(theirs) < TEAM:
         return people == theirs
     return len(people) >= TEAM and (
@@ -136,12 +138,13 @@ def _carries(m: Meeting, theirs: frozenset[str], onto: Meeting | None, people: s
     )
 
 
-def _was_there(m: Meeting, people: set[str]) -> bool:
+def _was_there(m: Meeting, people: set[str], onto: Meeting | None) -> bool:
     """Whether everybody on a sheet for ``people`` was at ``m``, so that its words and its note's
     may stand there."""
     theirs = set(m.people_ids)
     if not people:
-        return not theirs
+        # nobody on record may be a one-to-one whose person was deleted: only the same work
+        return not theirs and _same_work(m, onto)
     if not theirs:
         return len(people) < TEAM
     return people <= theirs
@@ -485,8 +488,14 @@ class PreparationService:
         can be removed, and one removed can be brought back."""
         column, ident, _people = _draft_at(key)
         found = uow.meetings.note_of(ident) if column == "meeting_id" else None
-        page = uow.notes.get(found[0]) if found else None
-        if not page or not page.locked:
+        if not found:
+            return
+        if found[1] == "trash":  # a locked note stays locked there
+            locked = any(x[3] for x in uow.notes.trashed(ids=[found[0]]))
+        else:
+            page = uow.notes.get(found[0])
+            locked = bool(page and page.locked)
+        if not locked:
             return
         had = {_raw(x) for x in _typed(before)}
         has = {_raw(x) for x in _typed(after)}
@@ -595,7 +604,7 @@ class PreparationService:
                 m
                 for m in found
                 if (meeting is None or m.id != meeting.id)
-                and _was_there(m, ids)
+                and _was_there(m, ids, meeting)
                 and m.effective_status(series.get(m.series_key or "")) != Attendance.SKIPPED
             ]
 
@@ -674,7 +683,7 @@ class PreparationService:
             """A note of a meeting not everybody here was at, or prepared for somebody else."""
             found = uow.meetings.meeting_of_note(note_id)
             if found and (m := uow.meetings.get(found)):
-                return not _was_there(m, set(names))
+                return not _was_there(m, set(names), meeting)
             page = uow.notes.get(note_id)
             if page is None or "one-on-one" not in page.tags:
                 return False
@@ -684,7 +693,7 @@ class PreparationService:
             """The note of a meeting everybody here was at."""
             found = uow.meetings.meeting_of_note(note_id)
             m = uow.meetings.get(found) if found else None
-            return bool(m and m.people_ids and _was_there(m, set(names)))
+            return bool(m and m.people_ids and _was_there(m, set(names), meeting))
 
         names_of = [p.name for p in people]
         open_tasks = _FollowUps(uow.tasks.open_texts(names_of) if people else [])
