@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { requestUnlock } from "../../lib/lock";
+import { onLockSignal } from "../../lib/lockSignal";
 import { contentApi, freeTitle, leavesLink, type NoteOutline, rankNotes, rememberLink, type TextTarget } from "../../lib/noteContent";
 import { Dialog } from "../primitives";
 import { aboutPiece, type TextAsk } from "./moveText";
@@ -39,6 +40,20 @@ function Body({ label, ask, note, onPick, onClose }: Props & { ask: TextAsk; lab
   useEffect(() => {
     if (sure) yes.current?.focus();
   }, [sure]);
+  // the headings of a locked note leave the screen with the lock, also those that were asked for before it closed
+  const signals = useRef(0);
+  const shown = useRef("");
+  shown.current = chosen?.id ?? "";
+  useEffect(
+    () =>
+      onLockSignal((s) => {
+        signals.current++;
+        if (s.type === "item-locked" && (s.kind !== "note" || s.id !== shown.current)) return;
+        setChosen(null);
+        setSure(null);
+      }),
+    [],
+  );
   const move = ask.op === "move";
   const name = q.trim().replace(/\s+/g, " ");
   const about = aboutPiece(ask.doc, ask.unit);
@@ -56,12 +71,15 @@ function Body({ label, ask, note, onPick, onClose }: Props & { ask: TextAsk; lab
     if (busy.current) return;
     busy.current = true;
     try {
+      let asked = signals.current;
       let n = await contentApi.outline(id);
       if (n.sealed) {
         if (!(await requestUnlock(`Unlock to put text into “${n.title}”.`))) return;
+        asked = signals.current;
         n = await contentApi.outline(id);
         if (n.sealed) return;
       }
+      if (asked !== signals.current) return; // something was locked meanwhile: choose again
       setQ("");
       setChosen(n);
       if (!n.headings.length) into(n, null);
