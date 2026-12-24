@@ -152,6 +152,16 @@ class SqliteBookRepository:
         )
         return [(r[0], r[1], r[2], r[3] is not None) for r in rows]
 
+    def prompt_pages(self) -> list[tuple[str, str, str, bool]]:
+        """Pages with text, to pick one to run: (id, title, book title, rated), rated ones
+        first, then last used or changed."""
+        rows = self._c.execute(
+            "SELECT n.id, n.title, b.title, n.rating IS NOT NULL AS rated FROM book_nodes n"
+            " JOIN books b ON b.id = n.book_id WHERE n.kind = 'page' AND n.body <> ''"
+            " ORDER BY rated DESC, coalesce(n.last_used_at, n.updated_at) DESC, n.id"
+        )
+        return [(r[0], r[1], r[2], bool(r[3])) for r in rows]
+
     def nodes(self, book_id: str) -> list[BookNode]:
         rows = self._c.execute(
             "SELECT * FROM book_nodes WHERE book_id = ? ORDER BY position, created_at", (book_id,)

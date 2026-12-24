@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { NOTE_DRAWING_EVENT } from "./drawing/NoteDrawing";
+import { PROMPT_EVENT } from "../lib/promptRuns";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Table from "@tiptap/extension-table";
@@ -29,7 +30,7 @@ import { Flag,
   Heading2,
   Heading3,
   Info,
-  LayoutDashboard, PenTool, LayoutTemplate,
+  LayoutDashboard, PenTool, LayoutTemplate, Sparkles,
   Lightbulb,
   Link2,
   List,
@@ -236,6 +237,7 @@ export const SLASH_COMMANDS: SlashCommand[] = [
   { id: "embed", label: "Embed a note", hint: "![[Note]] shows it here", keywords: "embed transclude include note", icon: FileInput, run: (e) => e.chain().focus().insertContent("![[").run() },
   { id: "drawing", label: "Drawing", hint: "a new board, here", keywords: "drawing draw sketch whiteboard excalidraw diagram", icon: PenTool, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(NOTE_DRAWING_EVENT)) },
   { id: "board", label: "Embed a board", hint: "[[board:Name]]", keywords: "board whiteboard miro embed", icon: LayoutDashboard, run: (e) => e.chain().focus().insertContent("[[board:").run() },
+  { id: "prompt", label: "Run a prompt", hint: "from the Prompt Book", keywords: "prompt ai run ask summarise model", icon: Sparkles, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(PROMPT_EVENT)) },
   { id: "template", label: "Template", hint: "Insert one here", keywords: "template snippet insert meeting daily", icon: LayoutTemplate, run: (e) => void e.view.dom.dispatchEvent(new CustomEvent(TEMPLATE_EVENT)) },
   {
     id: "date",
