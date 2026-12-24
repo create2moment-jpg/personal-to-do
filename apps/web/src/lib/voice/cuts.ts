@@ -92,12 +92,13 @@ export class Cutter {
     this.enqueue(all.slice(0, at));
   }
 
-  /** The rest, and then the end of all of them. */
-  finish(): Promise<void> {
+  /** The rest, any sound the samples missed at the end, and then the end of all of them. */
+  finish(missed?: { samples: Float32Array; rate: number }): Promise<void> {
     const rest = this.joined();
     this.blocks = [];
     this.waiting = 0;
     if (rest.length > this.rate * 0.2) this.enqueue(rest);
+    if (missed) this.enqueue(missed.samples, missed.rate);
     return this.queue;
   }
 
@@ -116,18 +117,18 @@ export class Cutter {
     return all;
   }
 
-  private enqueue(samples: Float32Array) {
-    this.queue = this.queue.then(() => this.turn(samples));
+  private enqueue(samples: Float32Array, rate = this.rate) {
+    this.queue = this.queue.then(() => this.turn(samples, rate));
   }
 
-  private async turn(samples: Float32Array) {
+  private async turn(samples: Float32Array, rate: number) {
     const signal = this.abort.signal;
     let tries = 0;
     let busy = 0;
     while (!signal.aborted) {
       this.current = [];
       try {
-        const wav = await toWav(encodeWav(samples, this.rate), LATEST * 2);
+        const wav = await toWav(encodeWav(samples, rate), samples.length / rate + 1);
         const whole = await this.send(wav, signal, (words, missed) => {
           if (signal.aborted) return;
           this.current.push({ words, missed });

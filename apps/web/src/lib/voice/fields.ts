@@ -82,3 +82,34 @@ export function insertWords(el: HTMLElement, heard: string): boolean {
   const [from] = offsets(el) ?? [0];
   return document.execCommand("insertText", false, spaced((el.textContent ?? "").slice(0, from), heard));
 }
+
+/** The last thing that had the focus before a microphone was tabbed to. */
+let lastFocus: Element | null = null;
+if (typeof document !== "undefined")
+  document.addEventListener("focusin", (e) => {
+    if (e.target instanceof Element && !e.target.closest("[data-voice-control]")) lastFocus = e.target;
+  });
+
+/** Where the person is: the focus, or what had it before a microphone was pressed. */
+export function focusedNow(): Element {
+  const el = document.activeElement;
+  if (el?.closest("[data-voice-control]")) return lastFocus?.isConnected ? lastFocus : document.body;
+  return el ?? document.body;
+}
+
+/** The note or board a field belongs to. A field outside them (a dialog, menu or toolbar drawn over the page) belongs to
+ *  what is open beneath it, a locked one first: better one password too many than words of a locked board in the open. */
+export function itemOf(el: Element) {
+  const own = el.closest<HTMLElement>("[data-lock-id]");
+  const open = own ? [own] : [...document.querySelectorAll<HTMLElement>("[data-lock-id]")];
+  const item = open.find((o) => o.matches("[data-secret]")) ?? open[0];
+  const { lockKind, lockId } = item?.dataset ?? {};
+  return {
+    /** All of them, the one the words are for first. */
+    items: (item ? [item, ...open.filter((o) => o !== item)] : []).map((o) => ({ kind: o.dataset.lockKind === "board" ? ("board" as const) : ("note" as const), id: o.dataset.lockId! })),
+    noteId: lockKind === "note" ? lockId : undefined,
+    boardId: lockKind === "board" ? lockId : undefined,
+    others: open.filter((o) => o !== item).map((o) => o.dataset.lockId!),
+    locked: !!el.closest("[data-secret]") || !!item?.matches("[data-secret]"),
+  };
+}

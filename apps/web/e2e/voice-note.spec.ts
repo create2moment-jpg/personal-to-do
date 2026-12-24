@@ -171,3 +171,73 @@ test("words come while still talking: cut at a pause, one request at a time", as
   const file = /\(\/api\/notes\/files\/([0-9a-f]{64}\.wav)/.exec(body)![1];
   expect((await (await page.request.get(`/api/notes/files/${file}`)).body()).subarray(0, 4).toString()).toBe("RIFF");
 });
+
+test("the answer to the save is lost, then Keep is ticked: one note, with the recording", async ({ page, request }) => {
+  const word = `herons ${Date.now().toString(36)}`;
+  await page.route("**/api/speech/text*", (route) => route.fulfill(lines({ part: word }, { text: word })));
+  let tries = 0;
+  await page.route("**/api/notes", async (route) => {
+    if (route.request().method() !== "POST" || ++tries > 1) return route.fallback();
+    await route.fetch(); // it arrives
+    await route.abort(); // and the answer does not
+  });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await page.waitForTimeout(900);
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sign(page).getByRole("alert")).toBeVisible();
+  await sign(page).getByRole("checkbox").check();
+  await sign(page).getByRole("button", { name: "Try again" }).click();
+  const id = await openNote(page);
+  const all = (await (await request.get("/api/notes?limit=500")).json()) as { title: string }[];
+  expect(all.filter((n) => n.title === word)).toHaveLength(1);
+  expect(((await (await request.get(`/api/notes/${id}`)).json()) as { body: string }).body).toMatch(/\/api\/notes\/files\/[0-9a-f]{64}\.wav/);
+});
+
+test("while a board is presented the sign is over the slide with the time, Pause and Stop, and never words", async ({ page, request }) => {
+  await page.route("**/api/speech/text*", (route) => route.fulfill(lines({ part: "secret numbers" }, { error: "SpeechError", detail: "it stopped." })));
+  const b = (await (await request.post("/api/boards", { data: { title: `Shown ${Date.now().toString(36)}` } })).json()) as { id: string };
+  await request.post(`/api/boards/${b.id}/changes`, { data: { upserts: [{ id: "f", kind: "frame", x: 0, y: 0, w: 600, h: 400, text: "One" }] } });
+  await page.goto(`/#/boards/${b.id}`);
+  await expect(page.locator('.board-stage [data-item="f"]')).toBeAttached();
+  await fromMenu(page);
+  await page.waitForTimeout(900);
+  await page.getByRole("button", { name: "Present", exact: true }).click();
+  await expect(page.locator(".board-shell.presenting")).toBeVisible();
+  // nothing lies over it: the press reaches the button
+  await expect(sign(page).getByRole("button")).toHaveText(["Pause", "Stop"]);
+  await expect(sign(page).getByRole("checkbox")).toBeHidden();
+  await expect(sign(page)).toContainText("0:0");
+  await sign(page).getByRole("button", { name: "Pause" }).click();
+  await expect(sign(page)).toContainText("paused");
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sign(page)).toContainText("not saved");
+  await expect(sign(page).getByText("secret numbers")).toBeHidden();
+  await expect(sign(page).getByRole("button")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".board-shell.presenting")).toHaveCount(0);
+  await expect(sign(page).getByText("secret numbers")).toBeVisible();
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+  await sign(page).getByRole("button", { name: "Really discard?" }).click();
+});
+
+test("the recording can be saved while it is turned into words", async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>((done) => (answer = done));
+  await page.route("**/api/speech/text*", async (route) => {
+    await held;
+    await route.fulfill(lines({ text: "slow words" })).catch(() => undefined);
+  });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await page.waitForTimeout(900);
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sign(page)).toContainText("turning it into words");
+  const got = page.waitForEvent("download", { timeout: 5000 });
+  await sign(page).getByRole("button", { name: "Save recording" }).click();
+  expect((await got).suggestedFilename()).toBe("voice-note.wav");
+  answer();
+  await expect(saved(page)).toBeVisible();
+});

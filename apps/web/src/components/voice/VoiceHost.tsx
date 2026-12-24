@@ -30,6 +30,7 @@ const NOTE_SAID = {
   paused: "The voice note is paused.",
   working: "Turning the voice note into words.",
   saving: "Saving the voice note.",
+  waiting: "A voice note is waiting for the lock to be opened.",
 };
 
 export function VoiceHost() {
