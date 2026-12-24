@@ -306,3 +306,20 @@ Notes about people that the owner did not write, performance scores, sharing the
   (`PPOS_NIGHT=1`, `e2e/night-prepare.spec.ts`).
 - The sheet answers in under 100 ms with 5,000 notes, 10,000 tasks and three years of meetings.
 - Two people with the same first name; a person renamed, merged, deleted; a meeting without people; a first meeting ever.
+
+## Step 4: open before release (independent review, 2026-12-24)
+
+Not released until 1 to 5 are fixed, each with a test seen failing first.
+
+1. The permission key uses the configured model name, empty by default: another model at the same address is not noticed
+   (`bootstrap.py`, about line 558). Use the detected name; ask again when it is unknown.
+2. `suggest.py` `_as_line` cuts the text before locked titles are hidden, so part of a title can be sent. Hide first, then cut.
+3. Own lines of a meeting whose note is locked are sent when that note is in the trash, or when they come back as
+   "Noted earlier" (`suggest.py`, about line 264 checks only `state != "locked"`).
+4. `Suggestions.tsx` (about lines 81 and 136) moves the focus while the owner types: a space can press "Allow", and typed
+   text is lost. Move it only when it is still on the button that asked, or nowhere.
+5. `SheetSuggest.tsx` (about line 36) ignores the result of `flush()`: a deleted own line whose deletion did not arrive is sent.
+
+Lower: feedback titles about somebody else in "What is missing?"; no activity record when an answer is thrown away; read the
+permission again right before sending; `strip_think` is slow on very long nonsense; say here that an older backup also brings
+back a permission taken back since.
