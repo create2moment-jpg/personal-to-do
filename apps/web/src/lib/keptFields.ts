@@ -45,16 +45,16 @@ const projectNow = async (id: string) => found((await api.allProjects()).find((p
 
 function againProjects(saved: Project): void {
   // a page kept from before must not show the older text again when it is opened next
-  queryClient.setQueriesData<ProjectPage>({ queryKey: ["project-page", saved.id] }, (old) => old && { ...old, project: saved });
+  queryClient.setQueriesData<ProjectPage>({ queryKey: ["project-page", saved.id] }, (old) => (old && "project" in old ? { ...old, project: saved } : old));
   void queryClient.invalidateQueries({ queryKey: keys.projects });
   again("project-stats");
   invalidateTasks(queryClient);
 }
 
 /** The name as the pages read before have it. */
-const projectName = (id: string): string | undefined =>
+export const projectName = (id: string): string | undefined =>
   queryClient.getQueryData<Project[]>([...keys.projects, "all"])?.find((p) => p.id === id)?.name ??
-  queryClient.getQueriesData<ProjectPage>({ queryKey: ["project-page", id] }).find(([, page]) => page)?.[1]?.project.name;
+  queryClient.getQueriesData<Partial<ProjectPage>>({ queryKey: ["project-page", id] }).find(([, page]) => page?.project)?.[1]?.project?.name; // an opened week is kept under the same key
 
 export const tagList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
 
