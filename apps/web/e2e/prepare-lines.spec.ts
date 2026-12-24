@@ -147,3 +147,111 @@ test("a restore with own lines in the box: none is lost", async ({ page, request
   const again = await sheetOf(page, title);
   await expect(again.getByLabel("Your own lines")).toHaveValue("saved before the backup\nnot saved yet");
 });
+
+test("locked from elsewhere while typing: it is said, the line stays on the page and is stored nowhere", async ({ page, request }) => {
+  await lockOpen(request);
+  const title = `Later ${Date.now()}`;
+  const coming = await meeting(request, title, 2, [`Wia ${title}`]);
+  const note = (await (await request.post(`/api/meetings/${coming.id}/note`, { data: {} })).json()) as { note_id: string };
+  const sheet = await sheetOf(page, title);
+  const box = sheet.getByLabel("Your own lines");
+  await expect(box).toBeVisible();
+  expect((await request.post(`/api/notes/${note.note_id}/lock`)).ok()).toBe(true); // another window
+  await box.fill("SECRETLINE");
+  await expect(toast(page, "This note is locked now")).toBeVisible();
+  await expect(sheet.getByText("This note is locked now. Not saved.")).toBeVisible();
+  await expect(sheet).toContainText("SECRETLINE");
+  await expect(page.getByRole("dialog", { name: /password|Unlock/i })).toHaveCount(0);
+  const stored = () => page.evaluate(() => Object.values(localStorage).some((v) => String(v).includes("SECRETLINE")));
+  await expect.poll(stored).toBe(false);
+  const key = encodeURIComponent(`meeting:${coming.id}`);
+  expect(((await (await request.get(`/api/prepare/lines?key=${key}`)).json()) as { text: string }).text).toBe("");
+  await sheet.getByRole("button", { name: "Remove: SECRETLINE" }).click();
+  await expect(sheet).not.toContainText("SECRETLINE");
+});
+
+test("from the person, locked from elsewhere while typing: the line goes on to the separate note", async ({ page, request }) => {
+  await lockOpen(request);
+  const stamp = Date.now();
+  const coming = await meeting(request, `Move ${stamp}`, 2, [`Qia ${stamp}`]);
+  const note = (await (await request.post(`/api/meetings/${coming.id}/note`, { data: {} })).json()) as { note_id: string };
+  const person = ((await (await request.get("/api/people")).json()) as { id: string; name: string }[]).find((p) => p.name === `Qia ${stamp}`)!;
+  await page.goto(`/#/people/${person.id}`);
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Prepare" });
+  const box = sheet.getByLabel("Your own lines");
+  await expect(box).toBeVisible();
+  expect((await request.post(`/api/notes/${note.note_id}/lock`)).ok()).toBe(true); // another window
+  await box.fill("typed around the lock");
+  await expect(sheet.getByText("this goes into a separate, open note")).toBeVisible();
+  await expect(box).toHaveValue("typed around the lock");
+  await sheet.getByRole("button", { name: "Put into the note" }).click();
+  await expect(box).toHaveValue("");
+  expect((await noteOf(request, `1:1 Qia ${stamp}`)).body).toContain("- typed around the lock");
+});
+
+test("from the person, with the meeting's note locked: it says that this goes into a separate, open note", async ({ page, request }) => {
+  await lockOpen(request);
+  const stamp = Date.now();
+  const coming = await meeting(request, `Apart ${stamp}`, 2, [`Xia ${stamp}`]);
+  const note = (await (await request.post(`/api/meetings/${coming.id}/note`, { data: {} })).json()) as { note_id: string };
+  expect((await request.post(`/api/notes/${note.note_id}/lock`)).ok()).toBe(true);
+  const person = ((await (await request.get("/api/people")).json()) as { id: string; name: string }[]).find((p) => p.name === `Xia ${stamp}`)!;
+  await page.goto(`/#/people/${person.id}`);
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  const sheet = page.getByRole("dialog", { name: "Prepare" });
+  await expect(sheet.getByText("This meeting’s note is locked: this goes into a separate, open note.")).toBeVisible();
+  await sheet.getByLabel("Your own lines").fill("for the open one");
+  await sheet.getByRole("button", { name: "Put into the note" }).click();
+  await expect(sheet.getByLabel("Your own lines")).toHaveValue("");
+  expect((await noteOf(request, `1:1 Xia ${stamp}`)).body).toContain("- for the open one");
+});
+
+test("a line taken out of the note is added again only by hand", async ({ page, request }) => {
+  const title = `Gone ${Date.now()}`;
+  await meeting(request, title, 2, [`Yia ${title}`]);
+  await request.post("/api/tasks", { data: { title: `Slides for Yia ${title}` } });
+  const sheet = await sheetOf(page, title);
+  const put = sheet.getByRole("button", { name: "Put into the note" });
+  await put.click();
+  await expect(sheet.getByText("Adds to")).toBeVisible();
+  const note = await noteOf(request, title);
+  await request.patch(`/api/notes/${note.id}`, { data: { body: note.body.replace("Slides for", "Deck for") } });
+  await page.reload();
+  const again = await sheetOf(page, title);
+  const line = again.locator(".prep-line", { hasText: `Slides for Yia ${title}` });
+  await expect(line).toContainText("was in the note");
+  await expect(line).toHaveClass(/out/);
+  await again.getByLabel("Your own lines").fill("something else");
+  await again.getByRole("button", { name: "Put into the note" }).click();
+  await expect(again.getByLabel("Your own lines")).toHaveValue("");
+  expect((await noteOf(request, title)).body).not.toContain("- Slides for");
+  await line.getByRole("button", { name: `Put back: Slides for Yia ${title}` }).click();
+  await again.getByRole("button", { name: "Put into the note" }).click();
+  await expect.poll(async () => (await noteOf(request, title)).body).toContain("- Slides for");
+});
+
+test("lines of a series somebody has joined are only counted, with a way to that meeting", async ({ page, request }) => {
+  const title = `Joined ${Date.now()}`;
+  const day = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+  const people = [`Zed ${title}`, `Abe ${title}`];
+  const made = await request.post("/api/meetings/schedule", { data: { title, day, start_time: "12:00", minutes: 30, people, recurrence: { freq: "daily", count: 2 } } });
+  expect(made.ok()).toBe(true);
+  const to = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const all = ((await (await request.get(`/api/meetings?start=${day}&end=${to}`)).json()) as { id: string; title: string; start_at: string }[]).filter((m) => m.title === title).sort((a, b) => a.start_at.localeCompare(b.start_at));
+  const [first, next] = [all[0]!, all[1]!];
+  await request.put("/api/prepare/lines", { data: { key: `meeting:${first.id}`, text: "SECRET one\nSECRET two" } });
+  expect((await request.patch(`/api/meetings/${first.id}`, { data: { status: "skipped" } })).ok()).toBe(true);
+  expect((await request.patch(`/api/meetings/${next.id}`, { data: { people: [...people, `New ${title}`] } })).ok()).toBe(true);
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: /Search or jump to/ }).click();
+  await expect(page.getByPlaceholder(/^Search, or do/)).toBeFocused();
+  await page.keyboard.type(`prepare meeting ${next.id}`);
+  await page.getByRole("option", { name: new RegExp(title) }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Prepare" });
+  await expect(sheet).toContainText("2 lines from");
+  await expect(sheet).toContainText("are kept with that meeting.");
+  await expect(sheet).not.toContainText("SECRET");
+  await sheet.getByRole("button", { name: "Open it" }).click();
+  await expect(sheet.getByLabel("Your own lines")).toHaveValue("SECRET one\nSECRET two");
+});

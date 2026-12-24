@@ -2788,6 +2788,7 @@ export interface PutIn {
   keys?: string[];
   lines?: string[];
   deleted?: "restore" | "new" | null;
+  again?: string[];
 }
 
 export interface QueuedOut {
@@ -3144,6 +3145,12 @@ export interface SetupIn {
   password: string;
 }
 
+export interface SheetElsewhereOut {
+  meeting_id: string;
+  day: string;
+  lines: number;
+}
+
 export interface SheetIn {
   passphrase: string;
 }
@@ -3154,6 +3161,7 @@ export interface SheetLineOut {
   kind: "task" | "note" | "board" | "meeting" | "project" | "person";
   id: string;
   tag: string;
+  gone: boolean;
   who: string;
   since: string | null;
   due: string | null;
@@ -3164,6 +3172,7 @@ export interface SheetNoteOut {
   id: string | null;
   title: string;
   state: "none" | "live" | "locked" | "trash";
+  apart: boolean;
 }
 
 export interface SheetOut {
@@ -3179,6 +3188,7 @@ export interface SheetOut {
   sections: SheetSectionOut[];
   draft_key: string;
   own: string;
+  elsewhere: SheetElsewhereOut[];
 }
 
 export interface SheetPersonOut {

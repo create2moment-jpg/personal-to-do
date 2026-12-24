@@ -10,11 +10,11 @@ import { api } from "../../lib/api";
 import type { SheetOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
 import { errorStatus } from "../../lib/fieldSaver";
-import { changeKept } from "../../lib/keptFields";
+import { changeKept, takeUnsaved } from "../../lib/keptFields";
 import { onLockSignal } from "../../lib/lockSignal";
 import { boxLines, typedCount, withBack, without } from "../../lib/ownLines";
 import { openProject } from "../../lib/projects";
-import { closePrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
+import { closePrepare, openPrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
 import { tryUndo } from "../../lib/tryUndo";
 import { useUi } from "../../lib/ui-store";
 import { hasUnsavedText } from "../../lib/unsavedNote";
@@ -75,7 +75,8 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const [meeting, setMeeting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
-  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own);
+  // a meeting whose note is locked: what is typed for it is kept nowhere in the open, this browser included
+  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own, { secret: sheet.note.state === "locked" });
   const box = useRef<HTMLTextAreaElement | null>(null);
   const speak = useVoiceTarget({
     owns: (el) => el === box.current,
@@ -84,9 +85,11 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
     insert: (heard) => !!box.current && insertWords(box.current, heard),
   });
 
-  const isOut = (l: Line) => choice.get(l.key) ?? l.tag === "locked";
+  // a choice holds for the line as it was then: one since taken out of the note starts left out again
+  const at = (l: Line) => (l.gone ? `gone:${l.key}` : l.key);
+  const isOut = (l: Line) => choice.get(at(l)) ?? (l.gone || l.tag === "locked");
   const leave = (l: Line) => {
-    const next = new Map(choice).set(l.key, !isOut(l));
+    const next = new Map(choice).set(at(l), !isOut(l));
     chosenBefore.set(sheet.draft_key, next);
     setChoice(next);
   };
@@ -105,6 +108,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const noBox = note.state === "locked"; // the meeting's note is locked: nothing to type into here
   const chosen = sheet.sections.flatMap((s) => s.lines).filter((l) => !isOut(l));
   const lines = boxLines(own.value);
+  const saved = boxLines(sheet.own);
   const count = chosen.length + typedCount(own.value);
   const change = (next: (now: string) => string) => changeKept("prepare.lines", sheet.draft_key, sheet.own, next);
   const again = () => void qc.invalidateQueries({ queryKey: ["prepare"] });
@@ -124,6 +128,17 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
     }
   };
 
+  // opened from the person, and the meeting's note was locked meanwhile: what was typed and could not be kept with the
+  // meeting goes into the box kept with the person, which leads into the separate note
+  const keptAt = useRef(sheet.draft_key);
+  useEffect(() => {
+    const from = keptAt.current;
+    keptAt.current = sheet.draft_key;
+    if (from === sheet.draft_key || !sheet.note.apart) return;
+    const lines = takeUnsaved("prepare.lines", from);
+    if (lines.length) changeKept("prepare.lines", sheet.draft_key, sheet.own, (now) => withBack(now, lines));
+  }, [sheet.draft_key, sheet.note.apart, sheet.own]);
+
   const put = async (deleted?: "restore" | "new") => {
     if (working.current) return; // a double click writes once
     working.current = true;
@@ -135,8 +150,13 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
         ...("meetingId" in of ? { meeting_id: of.meetingId } : { person_id: of.personId }),
         keys: chosen.map((l) => l.key),
         lines,
+        again: chosen.filter((l) => l.gone).map((l) => l.key),
         deleted,
       });
+      // added back by hand this once: taken out again, it does not come back by itself
+      const kept = new Map([...choice].filter(([k]) => !k.startsWith("gone:")));
+      chosenBefore.set(sheet.draft_key, kept);
+      setChoice(kept);
       const fresh = () => {
         qc.removeQueries({ queryKey: ["note", made.id] });
         for (const k of ["notes", "note-titles", "open-points", "meetings", "today", "week", "prepare", "project-page"]) void qc.invalidateQueries({ queryKey: [k] });
@@ -198,6 +218,21 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </section>
           );
         })}
+        {sheet.elsewhere.map((e) => (
+          <p key={e.meeting_id} className="prep-none prep-elsewhere">
+            {e.lines === 1 ? "1 line" : `${e.lines} lines`} from {friendlyDate(e.day)} {e.lines === 1 ? "is" : "are"} kept with that meeting.{" "}
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                void own.flush();
+                openPrepare({ meetingId: e.meeting_id });
+              }}
+            >
+              Open it
+            </button>
+          </p>
+        ))}
         {noBox ? (
           <section className="prep-section" aria-label="Of your own">
             <h3>To say</h3>
@@ -218,7 +253,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
                   <li key={`${i}:${l}`} className="prep-line prep-kept">
                     <span>
                       <span className="prep-text">{l}</span>
-                      <span className="faint prep-sub">Not locked</span>
+                      <span className="faint prep-sub">{saved.includes(l) ? "Not locked" : "This note is locked now. Not saved."}</span>
                     </span>
                     <button type="button" className="btn icon sm ghost" aria-label={`Copy: ${l}`} title="Copy" onClick={() => void navigator.clipboard.writeText(l).then(() => toast.success("Copied"), () => toast.error("Could not copy"))}>
                       <Copy />
@@ -256,7 +291,11 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
       </div>
       <div className="sheet-foot prep-foot">
         <span className="prep-where">
-          {note.state === "locked" ? (
+          {note.apart ? (
+            <>
+              <Lock size={14} aria-hidden /> This meeting’s note is locked: this goes into a separate, open note.
+            </>
+          ) : note.state === "locked" ? (
             <>
               <Lock size={14} aria-hidden /> “{note.title}” is locked: nothing can be written into it.
             </>
@@ -299,6 +338,7 @@ function about(l: Line, named: boolean): string {
   else if (l.tag === "handed") said.push(`with ${l.who}${l.since ? ` since ${friendlyDate(isoDay(new Date(l.since)))}` : ""}`);
   else if (l.tag === "done") said.push(`done ${l.done_at ? friendlyDate(isoDay(new Date(l.done_at))) : ""}`.trim());
   else if (TAG[l.tag]) said.push(TAG[l.tag]!);
+  if (l.gone) said.push("was in the note");
   if (l.due && !l.done_at) said.push(l.due < today ? `late, due ${relativeDay(l.due, today)}` : `due ${relativeDay(l.due, today)}`);
   if (named && l.who && l.tag !== "handed") said.push(l.who);
   return said.join(" · ");
@@ -316,7 +356,7 @@ function SheetLine({ line, named, out, onOpen, onLeave, onRemove }: { line: Line
           {sub && <span className="faint prep-sub">{sub}</span>}
         </span>
       </button>
-      <button type="button" className="btn icon sm ghost prep-leave" aria-pressed={out} aria-label={`${out ? "Put back" : "Leave out"}: ${line.text}`} title={out ? "Put it back" : "Leave it out of this note"} onClick={onLeave}>
+      <button type="button" className="btn icon sm ghost prep-leave" aria-pressed={out} aria-label={`${out ? "Put back" : "Leave out"}: ${line.text}`} title={out ? (line.gone ? "Add it to the note" : "Put it back") : "Leave it out of this note"} onClick={onLeave}>
         {out ? <Plus /> : <X />}
       </button>
       {onRemove && (

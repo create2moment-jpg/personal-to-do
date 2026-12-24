@@ -524,8 +524,8 @@ export const api = {
   },
   prepareSheet: (of: PrepareOf) => request<SheetOut>("GET", `/api/prepare?${"meetingId" in of ? `meeting=${of.meetingId}` : `person=${of.personId}`}`),
   prepareLines: (key: string) => request<LinesOut>("GET", `/api/prepare/lines?key=${encodeURIComponent(key)}`),
-  keepPrepareLines: (body: LinesIn, keepalive = false) => request<void>("PUT", "/api/prepare/lines", body satisfies LinesIn, keepalive),
-  changePrepareLine: (body: LineChange) => request<void>("POST", "/api/prepare/lines/change", body satisfies LineChange),
+  keepPrepareLines: (body: LinesIn, keepalive = false) => request<void>("PUT", "/api/prepare/lines", body satisfies LinesIn, keepalive, false), // a locked note: no password helps
+  changePrepareLine: (body: LineChange) => request<void>("POST", "/api/prepare/lines/change", body satisfies LineChange, false, false),
   putPrepared: (body: PutIn) => request<PreparedOut>("POST", "/api/prepare/note", body satisfies PutIn),
   undoPrepared: (body: PrepUndo) => request<RevOut>("POST", "/api/prepare/note/undo", body satisfies PrepUndo),
   habits: () => request<HabitRow[]>("GET", "/api/habits"),

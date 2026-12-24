@@ -27,7 +27,7 @@ _BLOCK = re.compile(
 )
 
 
-def _plain(line: str) -> str:
+def plain(line: str) -> str:
     """A line as it is compared: without its bullet, tick, emphasis and tags."""
     text = _MARK.sub("", _TAG.sub("", line))
     text = html.unescape(re.sub(r"\\([^\w\s])", r"\1", text))
@@ -72,14 +72,14 @@ def _items(text: str) -> list[list[str]]:
 
 def _news(text: str, known: str) -> str:
     """What of ``text`` is not in ``known`` yet."""
-    have = {_plain(line) for line in known.splitlines()} | {""}
+    have = {plain(line) for line in known.splitlines()} | {""}
     if _ONE_THING.search(_BLOCK.sub("", text)):  # headings, formulas, HTML, code never closed
-        return "" if all(_plain(x) in have for x in text.splitlines()) else text.strip("\n")
+        return "" if all(plain(x) in have for x in text.splitlines()) else text.strip("\n")
     out: list[str] = []
     at = 0
     for block in _BLOCK.finditer(text):
         out += _new_lines(text[at : block.start()], have)
-        if any(_plain(x) not in have for x in block[0].splitlines()):
+        if any(plain(x) not in have for x in block[0].splitlines()):
             out += [*([""] if out else []), block[0], ""]
         at = block.end()
     out += _new_lines(text[at:], have)
@@ -89,9 +89,9 @@ def _news(text: str, known: str) -> str:
 def _new_lines(text: str, have: set[str]) -> list[str]:
     out: list[str] = []
     for head, *below in _items(text):
-        if _plain(head) not in have:
+        if plain(head) not in have:
             out += [head, *below]
-        elif fresh := [x for x in below if _plain(x) not in have]:
+        elif fresh := [x for x in below if plain(x) not in have]:
             out += [head, *fresh]
     return out
 
