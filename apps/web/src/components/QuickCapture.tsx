@@ -21,10 +21,9 @@ import { isNoteLine, whereText } from "../lib/noteLine";
 import { ARRIVED_TEXT, openNoteAction, handedTo, hidden, holdRefused, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
-import { useSpeak } from "./Speak";
-import { spaced } from "../lib/speaking";
-import { drop, spokenFor } from "../lib/spoken";
-import { replaceRange } from "../lib/scratchEdit";
+import { useVoiceTarget } from "./Speak";
+import { fieldCaret, insertWords } from "../lib/voice/fields";
+import { drop, spokenFor } from "../lib/voice/controller";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
@@ -66,18 +65,12 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
   const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const speak = useSpeak({
-    scope: bodyRef,
-    for: { key: "capture", show: () => ui.openCapture() },
-    insert: (heard) => {
-      const el = ref.current;
-      if (!el) return false;
-      const from = el.selectionStart ?? el.value.length;
-      const words = spaced(el.value.slice(0, from), heard);
-      replaceRange(el, from, el.selectionEnd ?? from, words);
-      el.setSelectionRange(from + words.length, from + words.length);
-      return true;
-    },
+  const speak = useVoiceTarget({
+    scope: () => bodyRef.current,
+    owns: (el) => el === ref.current,
+    caret: () => (ref.current ? fieldCaret(ref.current) : null),
+    place: { key: "capture", show: () => ui.openCapture() },
+    insert: (heard) => !!ref.current && insertWords(ref.current, heard),
   });
   const speaking = useRef(false);
   speaking.current = speak.busy; // said, and not in the box yet: it stays open
@@ -368,7 +361,6 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           Save
         </button>
       </div>
-      {speak.panel}
       {before !== null && (
         <div className="ai-line-note">
           <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.

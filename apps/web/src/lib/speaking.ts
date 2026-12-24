@@ -6,10 +6,10 @@ export const MAX_SECONDS = 120;
 export const MIN_SECONDS = 0.4; // shorter is a key pressed by the way
 const RATE = 16_000;
 
-/** What the key and the button say. */
+/** The key it comes with, as text (the one in use: keyLabel("app.speak")). */
 export const HOLD_KEYS = "Ctrl+Shift+Space";
-export const isHoldKey = (e: KeyboardEvent) => e.code === "Space" && e.shiftKey && (e.ctrlKey || e.metaKey);
-export const endsHold = (e: KeyboardEvent) => e.code === "Space" || e.key === "Shift" || e.key === "Control" || e.key === "Meta";
+/** Letting go of the held key, or of one of its modifiers, ends a recording. */
+export const endsHold = (e: KeyboardEvent, code: string) => e.code === code || e.key === "Shift" || e.key === "Control" || e.key === "Meta" || e.key === "Alt";
 
 /** One channel of samples as a 16-bit WAV. */
 export function encodeWav(samples: Float32Array, rate = RATE): Blob {

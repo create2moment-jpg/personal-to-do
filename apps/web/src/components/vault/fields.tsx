@@ -7,6 +7,7 @@ import { cx } from "../../lib/util";
  * type="password": the browser would offer to save that in its own password store.
  */
 export const PRIVATE = {
+  "data-no-voice": "",
   autoComplete: "off",
   autoCorrect: "off",
   autoCapitalize: "none",

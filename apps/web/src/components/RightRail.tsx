@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, ArrowRight, GripVertical, CalendarPlus, ChevronLeft
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { VoiceButton } from "./voice/VoiceButton";
 import { DEFAULT_HIDDEN, GADGETS, type GadgetId, useGadgetPrefs } from "../lib/gadgets";
 import { useEditing } from "../lib/layoutStore";
 import { SortableList, useSortableRow } from "./SortableEdit";
@@ -114,7 +115,8 @@ export function RightRail({ view }: { view: ViewId }) {
             </button>
           );
         })}
-        <button className="btn icon ghost slim-btn" style={{ marginTop: "auto" }} aria-label="Expand gadgets" title="Expand gadgets" onClick={() => setCollapsed(false)}>
+        <VoiceButton className="rail-mic" />
+        <button className="btn icon ghost slim-btn" aria-label="Expand gadgets" title="Expand gadgets" onClick={() => setCollapsed(false)}>
           <ChevronsLeft />
         </button>
       </aside>
@@ -153,6 +155,7 @@ export function RightRail({ view }: { view: ViewId }) {
         </div>
       ))}
       {visible.length === 0 && <div className="faint" style={{ fontSize: "0.86rem" }}>All gadgets are hidden — choose some in Settings → Gadgets.</div>}
+      <VoiceButton className="rail-mic" />
     </aside>
   );
 }
