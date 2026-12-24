@@ -47,7 +47,7 @@ function parts(state: EditorState) {
     let a = Math.max(from - start, 0);
     let b = Math.min(to - start, s.length);
     // never cut into code, maths or a [[link]]: take all of it
-    for (const m of s.matchAll(/￼+|\[\[[^\]\n]*\]\]/g)) {
+    for (const m of s.matchAll(/￼+|\[\[[^[\]\n]*\]\]/g)) {
       const end = m.index! + m[0].length;
       if (a > m.index! && a < end) a = m.index!;
       if (b > m.index! && b < end) b = end;

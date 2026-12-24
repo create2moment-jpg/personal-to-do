@@ -22,10 +22,17 @@ import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useSpeak } from "./Speak";
 import { spaced } from "../lib/speaking";
+import { drop, spokenFor } from "../lib/spoken";
 import { replaceRange } from "../lib/scratchEdit";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
+
+/** "Discard" is for what was said too. */
+const discardSpoken = () => {
+  const said = spokenFor("capture");
+  if (said) drop(said);
+};
 
 export function QuickCapture({ open, initial, onClose }: { open: boolean; initial?: string; onClose: () => void }) {
   // Escape or a click outside must not throw typed text away: ask first (a second Escape or click discards).
@@ -38,8 +45,9 @@ export function QuickCapture({ open, initial, onClose }: { open: boolean; initia
     }
   }, [open]);
   const guardedClose = () => {
-    if (draft.current.trim() && !asking) setAsking(true);
-    else onClose();
+    if (draft.current.trim() && !asking) return setAsking(true);
+    if (asking) discardSpoken();
+    onClose();
   };
   return (
     <Dialog open={open} onClose={guardedClose} label="Quick capture" width={680}>
@@ -52,12 +60,14 @@ export function QuickCapture({ open, initial, onClose }: { open: boolean; initia
 
 function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open: boolean; initial?: string; onClose: () => void; onDraft: (text: string) => void; asking: boolean; onKeep: () => void }) {
   const qc = useQueryClient();
+  const ui = useUi();
   const [text, setText] = useState(initial ?? "");
   // The syntax help starts open on a desktop and folded on a phone, where it would fill the dialog.
   const [syntaxOpen, setSyntaxOpen] = useState(() => !window.matchMedia?.("(max-width: 480px)")?.matches);
   const bodyRef = useRef<HTMLDivElement>(null);
   const speak = useSpeak({
     scope: bodyRef,
+    for: { key: "capture", show: () => ui.openCapture() },
     insert: (heard) => {
       const el = ref.current;
       if (!el) return false;
@@ -68,6 +78,8 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       return true;
     },
   });
+  const speaking = useRef(false);
+  speaking.current = speak.busy; // said, and not in the box yet: it stays open
   useEffect(() => {
     onDraft(text || (speak.busy ? "…" : "")); // words not yet accepted are not thrown away unasked
   }, [text, speak.busy]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -120,7 +132,6 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const giveBack = useGiveBack(text, setText);
   const boxNow = useRef(text);
   boxNow.current = text;
-  const ui = useUi();
   const mounted = useRef(true);
   const openNow = useRef(open);
   openNow.current = open;
@@ -224,7 +235,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         const buttons = added.repeated ? { action: openNoteAction(added.note.id), cancel: undo } : { action: undo };
         toast.success(head, { description: where, duration: 8000, ...buttons });
         // the box stays while another line is on its way, so that a refused one has a place to come back to
-        if (!keepOpen && !boxNow.current && !linesWaiting() && openNow.current) onClose();
+        if (!keepOpen && !boxNow.current && !speaking.current && !linesWaiting() && openNow.current) onClose();
       },
     });
   };
@@ -277,7 +288,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         if (keepOpen) setLog((l) => [{ id: Date.now() + Math.random(), text: label }, ...l].slice(0, 4));
         else {
           toast.success(r.task ? "Task captured" : r.series || r.kind === "meeting" ? "Meeting added 📅" : "Captured", { description: label });
-          if (!boxNow.current) onClose(); // something new is being typed: the box stays
+          if (!boxNow.current && !speaking.current) onClose(); // something new is being typed: the box stays
         }
       },
     });
@@ -383,7 +394,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           <button ref={keepBtn} className="btn sm primary" onClick={onKeep}>
             Keep editing
           </button>
-          <button className="btn sm danger" onClick={onClose}>
+          <button className="btn sm danger" onClick={() => (discardSpoken(), onClose())}>
             Discard
           </button>
         </div>

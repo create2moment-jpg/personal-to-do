@@ -38,11 +38,11 @@ import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from
 import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
-import { lineGone, openNoteAction } from "../lib/lineQueue";
+import { lineGone, openNoteAction, tellGone } from "../lib/lineQueue";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, type LineCopy, noteOfLine } from "../lib/lockedCopy";
 import { keepMarked } from "../components/markup/marked";
 import { followLinks } from "../components/editor/followLinks";
 import { linkRename } from "../lib/linkRename";
-import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
 import { insertImages, isPicture, wordsWithPicture } from "../lib/noteImages";
@@ -1051,9 +1051,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
               locking.current = !note.locked;
-              let copies: string[] | null = []; // kept lines that became locked copies
-              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (copies = await keptLinesGone(noteId)) !== null && (await saver.flush()))) {
+              let copies: LineCopy[] = []; // kept lines that became locked copies
+              const sayCopies = () => copies.forEach((c) => tellGone(c.key, "kept", c.id)); // each with its own Open, whatever became of the lock
+              const linesGone = async () => {
+                const put = await keptLinesGone(noteId);
+                copies = put.copies;
+                return put.ok;
+              };
+              if (!note.locked && !((await readableCopiesGone(noteId, () => recoverRef.current())) && (await linesGone()) && (await saver.flush()))) {
                 locking.current = false;
+                sayCopies();
                 const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
                 const lines: ReturnType<typeof keptLines> = [];
                 for (const l of keptLines()) if ((await noteOfLine(l).catch(() => null)) === noteId) lines.push(l);
@@ -1075,8 +1082,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies?.length ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies?.length ? { action: openNoteAction(copies.at(-1)!), duration: 15_000 } : {}) });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies.length === 1 ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies.length === 1 ? { action: openNoteAction(copies[0]!.id), duration: 15_000 } : {}) });
+                if (copies.length > 1) sayCopies();
               } catch (e) {
+                sayCopies();
                 toast.error((e as Error).message);
               } finally {
                 locking.current = false;

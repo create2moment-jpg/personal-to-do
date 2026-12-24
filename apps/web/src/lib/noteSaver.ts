@@ -11,6 +11,7 @@
 
 import { applyRenames, linkRename, type Renames } from "./linkRename";
 import { keepUntilStored } from "./recoveryCopy";
+import { RESTORED_MESSAGE } from "./restoreGuard";
 
 export type SaveState = "saved" | "saving" | "dirty" | "error" | "conflict" | "deleted";
 
@@ -48,13 +49,17 @@ export interface SaverDeps<N extends { rev: number }> {
 }
 
 /** What a person should read when a save fails. */
-export function describeSaveError(e: unknown, noun: "note" | "page" = "note"): { message: string; retry: boolean; conflict: boolean; locked: boolean; deleted?: boolean } {
+export function describeSaveError(e: unknown, noun: "note" | "page" | "board" = "note", secret = false): { message: string; retry: boolean; conflict: boolean; locked: boolean; deleted?: boolean } {
   const status = (e as { status?: number } | null)?.status;
   const text = e instanceof Error ? e.message : "";
-  const This = noun === "page" ? "This page" : "This note";
+  const This = `This ${noun}`;
   if (status === 409) return { message: `${This} was changed somewhere else (another tab${noun === "page" ? "" : ", pane or a link rename"}).`, retry: false, conflict: true, locked: false };
   if (status === 404) return { message: `${This} was deleted elsewhere. Your text is kept here.`, retry: false, conflict: false, locked: false, deleted: true };
   if (status === 423) return { message: `${This} is locked — unlock it and your text will be saved.`, retry: false, conflict: false, locked: true };
+  if (text === RESTORED_MESSAGE) {
+    const kept = secret ? `Copy your latest edits before you reload: the text of a locked ${noun} is not kept in this browser.` : `Your text is kept: reload, and it is put back, or kept as a copy if the ${noun} is a different one now.`;
+    return { message: `Data was restored in another window, so this page can’t save any more. ${kept}`, retry: false, conflict: false, locked: false };
+  }
   if (status === undefined) return { message: "Couldn’t reach Personal OS — your text is kept here and will be saved as soon as it is back.", retry: true, conflict: false, locked: false };
   if (status >= 500) return { message: "Personal OS had a problem saving — your text is kept and the save will be retried.", retry: true, conflict: false, locked: false };
   if (/too large/i.test(text)) return { message: `${This} is over the 2 MB limit, so it can’t be saved. Your text is kept here — cut something out.`, retry: false, conflict: false, locked: false };
@@ -358,7 +363,7 @@ export class NoteSaver<N extends { rev: number }> {
       this.pending = { ...changes, ...this.pending }; // what was typed meanwhile is newer
       this.sendingChanges = {};
       this.mirror();
-      const why = describeSaveError(e, this.noteId.startsWith("book:") ? "page" : "note");
+      const why = describeSaveError(e, this.noteId.startsWith("book:") ? "page" : "note", isSecretNote(this.noteId));
       this.failures++;
       if (why.conflict && (await this.alreadyStored())) {
         this.set(this.hasPending ? "dirty" : "saved");

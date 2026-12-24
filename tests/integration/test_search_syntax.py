@@ -74,3 +74,17 @@ def test_a_task_is_searched_the_same_way(c: Container) -> None:
     c.tasks.create("Order the venue chairs")
     c.tasks.create("Order chairs for the venue")
     assert titles(c, '"venue chairs"') == ["Order the venue chairs"]
+
+
+def test_a_times_sign_between_numbers_is_found_however_it_is_written(c: Container) -> None:
+    # typing "1920x1080" in a note was stored as "1920×1080" for a while
+    c.notes.create(title="Sign", body="Screen of 1920×1080, part AB12×34, a box of 20 × 30 cm")
+    c.notes.create(title="Letter", body="Screen of 1920x1080, part AB12x34, a box of 20 x 30 cm")
+    for q in ("1920x1080", "1920×1080", "1920X1080", '"1920x1080"', '"1920×1080"', "AB12x34",
+              "ab12×34", "screen 1920x10", "part AB12x34 screen", "20 x 30", "20 × 30",
+              '"20 x 30 cm"', '"20 × 30 cm"'):  # fmt: skip
+        assert titles(c, q) == ["Letter", "Sign"], q
+    assert titles(c, "screen -1920x1080") == titles(c, 'screen -"1920×1080"') == []
+    assert titles(c, "20x31") == titles(c, "x 1080") == []
+    c.tasks.create("Order 10x20x30 boxes")
+    assert titles(c, "10×20×30") == ["Order 10x20x30 boxes"]

@@ -296,7 +296,7 @@ export const ATTACHMENT = /\.(png|jpe?g|gif|webp|svg|bmp|avif|pdf|mp3|mp4|m4a|wa
 /** Names of the files embedded with `![[name.png]]`. */
 export function findAttachments(body: string): string[] {
   const plain = body.replace(/\\([[\]|!#])/g, "$1");
-  const names = [...plain.matchAll(/!\[\[([^[\]\n|#]+?)(?:[|#][^\]\n]*)?\]\]/g)].map((m) => m[1]!.trim()).filter((n) => ATTACHMENT.test(n));
+  const names = [...plain.matchAll(/!\[\[([^[\]\n|#]+?)(?:[|#][^[\]\n]*)?\]\]/g)].map((m) => m[1]!.trim()).filter((n) => ATTACHMENT.test(n));
   return [...new Set(names)];
 }
 
@@ -305,7 +305,7 @@ export function findEmbeds(body: string): EmbedRef[] {
   const plain = body.replace(/\\([[\]|!#])/g, "$1");
   const seen = new Set<string>();
   const out: EmbedRef[] = [];
-  for (const m of plain.matchAll(/!\[\[([^[\]\n|]+?)(?:\|[^\]\n]*)?\]\]/g)) {
+  for (const m of plain.matchAll(/!\[\[([^[\]\n|]+?)(?:\|[^[\]\n]*)?\]\]/g)) {
     const [t, h] = m[1]!.split("#", 2);
     const title = t!.trim();
     if (!title || title.toLowerCase().startsWith("board:") || ATTACHMENT.test(title)) continue;

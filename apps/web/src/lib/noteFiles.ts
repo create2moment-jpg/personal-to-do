@@ -3,6 +3,7 @@
  * person's, in the note only; the server holds the content under its hash and hands it out to be saved, never to be
  * shown. Nothing is opened or saved by itself: a click on the file asks which.
  */
+import { mdLinks } from "./mdLinks";
 import { toast } from "sonner";
 import { apiError } from "./api";
 import { apiFetch } from "./bind";
@@ -57,14 +58,14 @@ export interface KeptFile {
   label: string;
   size: string;
 }
-// a link's words may hold brackets two deep (a name with "[[x]]" in it)
-const PLAIN = /(?:\\.|[^[\]\\])/.source;
-const WORDS = `(?:${PLAIN}|\\[(?:${PLAIN}|\\[${PLAIN}*\\])*\\])*`;
-const LINK = new RegExp(String.raw`(!?)\[(${WORDS})\]\((\/api\/notes\/files\/[0-9a-f]{64}\.[a-z0-9]{1,10})(?:\s+"((?:\\.|[^"\\])*)")?\)`, "g");
+const ONE = /^\/api\/notes\/files\/[0-9a-f]{64}\.[a-z0-9]{1,10}$/;
+const SIZE = /^\s+"((?:\\.|[^"\\])*)"\s*$/;
 
 /** The files a note's Markdown text links to, in their order: for where the text is shown as it is written. */
 export const filesIn = (text: string): KeptFile[] =>
-  [...text.matchAll(LINK)].filter((m) => !m[1]).map((m) => ({ href: m[3]!, label: fileLabel(m[2]!.replace(/\\([\\`*_{}[\]()#+\-.!|<>~&])/g, "$1")), size: m[4] ?? "" }));
+  mdLinks(text)
+    .filter((l) => !l.picture && ONE.test(l.address))
+    .map((l) => ({ href: l.address, label: fileLabel(text.slice(l.first, l.last).replace(/\\([\\`*_{}[\]()#+\-.!|<>~&])/g, "$1")), size: SIZE.exec(l.rest)?.[1] ?? "" }));
 
 /** Copies handed to the browser; let go after a while, and when the lock closes. */
 const handed = new Set<string>();

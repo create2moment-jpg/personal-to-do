@@ -8,6 +8,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from ppos.domain.boards import BoardItem, frame_around, reading_order
+from ppos.domain.md_links import unwrap, without_pictures
 
 # --------------------------------------------------------------------- a frame -> Markdown
 
@@ -215,14 +216,13 @@ _TIE = re.compile(r"\[task\]\(#/task/[^)]*\)")
 def _words(md: str) -> str:
     """Markdown inline text as plain words."""
     s = _TIE.sub("", _CHECK.sub("", md))
-    s = re.sub(r"!\[\[[^\]]*\]\]", "", s)  # an embedded picture or file
-    s = re.sub(r"!\[(?:\\.|[^\]\\])*\]\([^)]*\)", "", s)
+    s = re.sub(r"!\[\[[^\[\]]*\]\]", "", s)  # an embedded picture or file
+    s = unwrap(without_pictures(s))
     s = re.sub(r"\\([\[\]|])", r"\1", s)
-    s = re.sub(r"!?\[\[([^\]|]*)\|([^\]]*)\]\]", r"\2", s)
-    s = re.sub(r"!?\[\[([^\]]*)\]\]", r"\1", s)
-    s = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", s)
-    s = re.sub(r"\*\*|__|~~|`|==", "", s)
-    s = re.sub(r"(?<!\w)[*_](?=\S)|(?<=\S)[*_](?!\w)", "", s)
+    s = re.sub(r"!?\[\[([^\[\]|]*)\|([^\[\]]*)\]\]", r"\2", s)
+    s = re.sub(r"!?\[\[([^\[\]]*)\]\]", r"\1", s)
+    s = re.sub(r"(?<!\\)(?:\*\*|__|~~|`|==)", "", s)
+    s = re.sub(r"(?<![\w\\])[*_](?=\S)|(?<=[^\s\\])[*_](?!\w)", "", s)
     s = re.sub(r"\\([\\`*_{}()#+\-.!<>~$])", r"\1", s)
     return " ".join(s.split())
 

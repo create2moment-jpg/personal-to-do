@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from enum import Enum
 
+from ppos.domain.md_links import WIKI, unwrap
+from ppos.domain.md_links import Link as MdLink
 from ppos.domain.tasks import blank_title, normalize_tags
 from ppos.domain.text_format import words_of_start
 from ppos.shared.errors import ValidationError
@@ -16,7 +18,8 @@ MAX_NOTE_BYTES = 2_000_000
 _FRONT_BLOCK = re.compile(r"\A---\r?\n.*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|\Z)", re.DOTALL)
 _CODE = re.compile(r"^[ \t]*(```|~~~).*?^[ \t]*\1|`[^`\n]+`", re.MULTILINE | re.DOTALL)
 _LINKISH = re.compile(
-    r"\[\[.*?\]\]|\]\([^)\n]*\)|<?(?:https?|ftp)://[^\s<>)]+|\$\$.*?\$\$", re.DOTALL
+    r"\[\[[^\[\]\n]*\]\]|\]\((?:[^()\n]|\([^()\n]*\))*\)|<?(?:https?|ftp)://[^\s<>)]+|\$\$.*?\$\$",
+    re.DOTALL,
 )
 _INLINE_TAG = re.compile(r"(?<![\w/#&\]\)\[(])#([\w][\w/-]{0,60})")
 
@@ -36,16 +39,9 @@ _MD_NOISE = re.compile(
     r"|(?:```|~~~).*$|\|?[-:| ]{3,}$)",
     re.MULTILINE,
 )
-# a width behind the caption (`![caption|400](…)`) is not words
-_MD_IMAGE_LINK = re.compile(
-    r"!\[((?:\\.|[^\]\\])*?)(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\]\([^)]*\)"
-)
-# a kept file, read before the escapes are taken out: its name may hold a bracket of its own
-_MD_FILE_LINK = re.compile(
-    r"(?<![!\\])\[((?:\\.|[^\[\]\\]|\[(?:\\.|[^\[\]\\])*\])*)\]\(/api/notes/files/[^)]*\)"
-)
-_MD_LINK = re.compile(r"\[((?:[^\[\]]|\[[^\[\]]*\])+)\]\([^)]*\)")  # words may hold [brackets]
-_MD_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
+# a width behind the caption (`![caption|400](…)`) is not words; marked where the picture ended
+_PICTURE_END = "\x00"
+_MD_IMAGE_WIDTH = re.compile(r"(?:\\?\|(?:[4-9]\d|[1-9]\d\d|1\d{3}|2000))?\x00")
 _MD_EMPHASIS = re.compile(r"(\*\*|__|~~|==|`|(?<!\w)[*_]|[*_](?!\w))")
 _MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$&])")
 PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
@@ -99,6 +95,12 @@ def without_mark_words(text: str, lit: tuple[str, str]) -> str:
     return "\n".join(lines)
 
 
+def _said_after(link: MdLink) -> str:
+    if link.picture:
+        return _PICTURE_END
+    return link.address if link.first == link.last and not link.stored else ""
+
+
 def preview(text: str, title: str = "", limit: int = 240) -> str:
     """The first words of a note as plain text (``text`` may be only its beginning)."""
     text = text.removeprefix("\ufeff")
@@ -110,9 +112,9 @@ def preview(text: str, title: str = "", limit: int = 240) -> str:
     # nor are the marks at the start of a line (B-155), also inside a format tag
     text = _MD_MARKS.sub(r"\1", words_of_start(text))
     # pictures first: an escaped bracket in a caption must still be escaped to be read as part of it
-    text = _MD_ESCAPED.sub(r"\1", _MD_IMAGE_LINK.sub(r"\1", _MD_FILE_LINK.sub(r"\1", text)))
-    text = _MD_WIKI.sub(lambda m: m.group(2) or m.group(1), text)
-    text = _MD_LINK.sub(r"\1", text)
+    text = _MD_IMAGE_WIDTH.sub("", unwrap(text, after=_said_after))
+    text = _MD_ESCAPED.sub(r"\1", text)
+    text = WIKI.sub(lambda m: m.group(2) or m.group(1), text)
     lines = [
         " ".join(_MD_EMPHASIS.sub("", ln).split()) for ln in _MD_NOISE.sub("", text).split("\n")
     ]

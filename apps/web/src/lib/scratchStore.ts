@@ -17,6 +17,7 @@
  *   on this computer, and leaving the page asks first.
  */
 
+import { isRestored } from "./restoreGuard";
 import { type PadWhere, type ScratchApi, ScratchHttpError, type ServerPad } from "./scratchApi";
 import { padLabel } from "./scratchClean";
 
@@ -276,6 +277,7 @@ export class ScratchStore {
     if (err) return { status: "error", message: err.error! };
     const pending = all.some((p) => this.needsWork(p) || p.id === this.inflight);
     if (!pending) return { status: "saved", message: "" };
+    if (this.offline && isRestored()) return { status: "error", message: "Data was restored in another window, so this page can’t save any more. Your text is kept: reload." };
     if (this.offline) return { status: "offline", message: "Offline: your text is kept and will be saved when Personal OS is back." };
     if (all.some((p) => p.retryAt !== undefined && this.needsWork(p))) return { status: "offline", message: "One pad could not be saved yet. Its text is kept, and Personal OS tries again." };
     return { status: "saving", message: "" };

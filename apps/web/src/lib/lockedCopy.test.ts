@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from "vitest";
-import { discardSeen, firstLines, keptEntries } from "./lockedCopy";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "./api";
+import { keep } from "./captureKept";
+import { discardSeen, firstLines, keptEntries, keptLinesGone } from "./lockedCopy";
 
 const KEY = "ppos.note-outbox.n1.deadtab";
 const put = (pending: object) => localStorage.setItem(KEY, JSON.stringify({ at: 1, pending }));
@@ -37,5 +39,24 @@ describe("kept text shown before it is discarded", () => {
     put({ title: "only a title" });
     discardSeen(keptEntries([KEY]));
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+});
+
+describe("kept lines before a note is locked", () => {
+  const line = (key: string) => ({ key, text: `Note: ${key}`, note: true, note_id: "n1" });
+  beforeEach(() => vi.restoreAllMocks());
+  it("names every locked copy made, also when a later line could not be put away", async () => {
+    for (const k of ["a", "b", "c"]) keep(line(k));
+    const made: string[] = [];
+    vi.spyOn(api, "noteLinePutAway").mockImplementation(async ({ key, note_id }) => {
+      if (!note_id) return { state: "waiting", note_id: null } as never;
+      if (made.length === 2) throw new Error("no answer");
+      made.push(key);
+      return { state: "kept", note_id: `copy-${key}` } as never;
+    });
+    const put = await keptLinesGone("n1");
+    expect(put.ok).toBe(false);
+    expect(put.copies).toEqual(made.map((key) => ({ key, id: `copy-${key}` })));
+    expect(put.copies).toHaveLength(2);
   });
 });

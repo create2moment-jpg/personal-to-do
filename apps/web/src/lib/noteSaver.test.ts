@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Changes, describeSaveError, followServer, NoteSaver, type SendOptions } from "./noteSaver";
+import { RESTORED_MESSAGE } from "./restoreGuard";
 
 class Err extends Error {
   constructor(
@@ -250,5 +251,21 @@ describe("a sealed note (locked, the lock closed) comes without its text", () =>
     saver.queue({ body: "" }); // all of it deleted: not stored just because the sealed note looks empty
     expect(await saver.flush()).toBe(false);
     expect([saver.state, saver.unsaved.body, followed.mock.calls.length]).toEqual(["conflict", "", 0]);
+  });
+});
+
+describe("after the data was restored elsewhere", () => {
+  it("says so, does not try again by itself, and keeps what was typed", async () => {
+    const why = describeSaveError(new Error(RESTORED_MESSAGE));
+    expect(why.message).toMatch(/restored/i);
+    expect(why.message).toMatch(/reload/i);
+    expect(why.message).not.toMatch(/reach/);
+    expect(why.retry).toBe(false);
+    const { saver, calls } = setup([() => new Error(RESTORED_MESSAGE) as never]);
+    saver.queue({ body: "typed" });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls).toHaveLength(1);
+    expect(saver.state).toBe("error");
+    expect(saver.unsaved.body).toBe("typed");
   });
 });

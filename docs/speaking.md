@@ -63,5 +63,12 @@ from a phone over plain http.
 ## What happens to the sound
 
 It goes from the browser to the app on your computer and to the program's standard input. It is not saved and not logged.
-The program gets no setting and no key of the app, and it is stopped when you cancel, leave the page, lock the note or
+The program gets no setting and no key of the app, and it is stopped when you cancel, close the page, lock the note or
 close the app.
+
+Leaving a note, pad or board ends the recording, and the words wait for you there: a message says so (without the words),
+and the browser asks before the page is closed. Until you insert or discard them, the words, or the recording when it could
+not be turned into words, are only in the memory of that page: never in the browser's storage. After a crash they are gone.
+If the note, pad or board was deleted meanwhile, Show opens them in a box to copy or make a note of (a locked one, with the
+lock open, for a locked note).
+For a locked note they are not shown while the lock is closed.

@@ -10,12 +10,14 @@ import TaskItem from "@tiptap/extension-task-item";
 import TaskList from "@tiptap/extension-task-list";
 import Typography from "@tiptap/extension-typography";
 import { Fragment, type Mark as PMMark, type Node as PMNode } from "@tiptap/pm/model";
+import { TextSelection } from "@tiptap/pm/state";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
 import { Callouts, EmbedSlots } from "../components/noteBlocks";
 import { CodeCopy } from "../components/noteCodeCopy";
 import { pictureView } from "../components/editor/pictureView";
 import { escapeAlt, escapeTitle, joinAlt, splitAlt } from "./pictureText";
+import { isFileAddress } from "./noteFiles";
 import { NoteFormats, writeInline } from "./noteFormats";
 import { Diagrams } from "../components/noteDiagram";
 import { Maths } from "../components/noteMath";
@@ -25,8 +27,12 @@ import { RawHtmlBlock, RawHtmlInline } from "../components/noteRawHtml";
 import { AfterRawBlock, RawMarkdownBlock } from "../components/noteRawMarkdown";
 import { WikiLink } from "../components/wikilink";
 
-/** Smart typography (quotes, dashes, ½, ²…) everywhere except inside maths, where it would corrupt the TeX. */
+/** Smart typography (quotes, dashes, ½, ²…) everywhere except inside maths, where it would corrupt the TeX. No "×" for
+ *  an x between digits: `1920x1080` and a part number like `AB12x34` are to stay as they are typed. */
 export const SafeTypography = Typography.extend({
+  addOptions() {
+    return { ...this.parent?.(), multiplication: false as const };
+  },
   addInputRules() {
     return (this.parent?.() ?? []).map(
       (rule) =>
@@ -53,6 +59,20 @@ export const NoteLink = Link.extend({
   addOptions() {
     // typing or pasting `config.py` must not make a link: only an address that says what it is
     return { ...this.parent?.(), validate: (url: string) => EXPLICIT_LINK.test(url), shouldAutoLink: (url: string) => EXPLICIT_LINK.test(url) };
+  },
+  addKeyboardShortcuts() {
+    // Enter in the name of a kept file would make two files of it: the new line comes after it
+    const leaveFile = () => {
+      const { state, view } = this.editor;
+      const { $from, $to } = state.selection;
+      const link = $from.nodeAfter?.marks.find((m) => m.type === this.type && isFileAddress(m.attrs.href as string));
+      if (!link || !$to.nodeBefore || !link.isInSet($to.nodeBefore.marks) || !link.isInSet($from.nodeBefore?.marks ?? [])) return false;
+      let end = $to.pos;
+      for (let next = $to.nodeAfter; next && link.isInSet(next.marks); next = state.doc.resolve(end).nodeAfter) end += next.nodeSize;
+      view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, end)));
+      return false; // and then what the key does anyway
+    };
+    return { Enter: leaveFile, "Shift-Enter": leaveFile, "Mod-Enter": leaveFile };
   },
   addAttributes() {
     return {

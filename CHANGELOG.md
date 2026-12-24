@@ -79,6 +79,25 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 ### Fixed
 
 - On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
+
+- **What you said is no longer lost without a word.** Words you did not insert yet wait for their note, pad, capture box
+  or board: click another note, or leave while it records or while the words are being made, and a message says so, with
+  Show and Discard. Closing or reloading the page asks first. When turning speech into words fails, the recording is kept
+  to try again. Words for a locked note are not readable while the lock is closed, and are there again after. All of this
+  is kept only until the page is closed, never stored.
+- What you said for a note, board or pad that was deleted meanwhile: Show opens it in a box to read, copy or make a note
+  of. If the note was locked, the box needs the lock open and the new note is locked.
+- A board left open while a backup is restored in another window no longer writes into the restored data. It says so, and
+  what you drew or typed is put back after the reload, or into a new board if the restored data does not have this one.
+- A long pasted log full of brackets no longer makes the app stand still when backlinks, people or lists show parts of it.
+- Search right after typing: a new word is found as soon as its note is saved, without typing it again.
+- A file with brackets in its name (`Budget [q3].xlsx`) shows as its name in minutes, note lists, mind maps, search
+  results and backlinks, not as an internal address.
+- `1920x1080` and `AB12x34` stay as you type them (the x became a ×). Older text with a × is found with an x too.
+- Enter with the cursor inside the name of a file in a note starts the new line after it; it made two files of one.
+- After a backup was restored in another window, an open note says so and that your text is kept, not that Personal OS
+  could not be reached.
+- Locking a note names every line that was kept as a locked copy, also when there are several or the lock then failed.
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
 

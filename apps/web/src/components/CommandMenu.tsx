@@ -9,7 +9,7 @@ import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/c
 import { invalidateTasks } from "../lib/queries";
 import { askToMoveNote } from "./notes/moves";
 import { ask, askStore } from "../lib/ask";
-import { api } from "../lib/api";
+import { api, WROTE_EVENT } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
 import { tableCommands } from "../lib/tableCommands";
@@ -94,6 +94,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const { data: words } = useQuery({ queryKey: ["search-words"], queryFn: api.searchWords, staleTime: 60_000 });
   const complete = suggestions(q, words);
 
+  // what was typed a moment before is still on its way to the server: once it is there, look again
+  const [stored, setStored] = useState(0);
+  useEffect(() => {
+    const again = () => setStored((n) => n + 1);
+    window.addEventListener(WROTE_EVENT, again);
+    return () => window.removeEventListener(WROTE_EVENT, again);
+  }, []);
+
   useEffect(() => {
     if (q.trim().length < 2) return setFound(NOTHING);
     let late = false; // an earlier answer must not replace a later one
@@ -104,7 +112,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
       late = true;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, stored]);
 
   const qc = useQueryClient();
   const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, status: OPEN, order: "newest", limit: TASK_CAP }), staleTime: 15_000 });

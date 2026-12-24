@@ -278,3 +278,53 @@ describe("highlights while typing", () => {
     }
   });
 });
+
+describe("Enter in the name of a kept file", () => {
+  const href = `/api/notes/files/${"a".repeat(64)}.pdf`;
+  const chip = `[The plan.pdf](${href} "2 KB")`;
+  const press = (e: Editor, mods: object = {}) => key(e, "Enter", mods, 13);
+  it.each([["Enter", {}], ["Shift+Enter", { shiftKey: true }]])("%s goes on after the file, which stays one", (_n, mods) => {
+    const e = open(`See ${chip} now`);
+    select(e, "plan");
+    e.commands.setTextSelection(e.state.selection.from + 2);
+    press(e, mods);
+    e.commands.insertContent("x");
+    expect(md(e).split(chip)).toHaveLength(2);
+    expect(md(e).split("/api/")).toHaveLength(2);
+    expect(md(e)).toMatch(/^See \[The plan\.pdf\]\(\S+ "2 KB"\)\s*\\?\n+x/);
+  });
+  it("in a list too; with letters of the name selected nothing of it is lost", () => {
+    const e = open(`- ${chip}`);
+    select(e, "plan");
+    press(e);
+    expect(md(e)).toContain(`- ${chip}`);
+    expect(e.state.doc.firstChild!.childCount).toBe(2);
+  });
+  it("before the name and in an ordinary link it is as always", () => {
+    const e = open(`See ${chip}`);
+    select(e, "The");
+    e.commands.setTextSelection(e.state.selection.from);
+    press(e);
+    expect(e.state.doc.childCount).toBe(2);
+    expect(e.state.doc.child(1).textContent).toBe("The plan.pdf");
+    const f = open("[two words](https://e.org)");
+    select(f, "words");
+    f.commands.setTextSelection(f.state.selection.from);
+    press(f);
+    expect(f.state.doc.childCount).toBe(2);
+  });
+});
+
+describe("signs while typing", () => {
+  const type = (e: Editor, text: string) => {
+    for (const c of text) {
+      const { from, to } = e.state.selection;
+      if (!e.view.someProp("handleTextInput", (f) => f(e.view, from, to, c, () => e.state.tr.insertText(c, from, to)))) e.view.dispatch(e.state.tr.insertText(c, from, to));
+    }
+  };
+  it("a size or a part number stays as typed; quotes still curl", () => {
+    const e = open("");
+    type(e, 'Screen 1920x1080, AB12x34, 3 * 4, "so"');
+    expect(e.state.doc.textContent).toBe("Screen 1920x1080, AB12x34, 3 * 4, “so”");
+  });
+});

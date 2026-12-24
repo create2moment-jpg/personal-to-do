@@ -12,6 +12,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.domain.md_links import stored_ranges, without_stored
 from ppos.domain.text_format import tag_ranges, words_of_start, words_only
 
 # [[ ... ]] with optionally escaped brackets; the inner part may not span lines.
@@ -205,14 +206,22 @@ def link_first_mention(body: str, title: str) -> str | None:
     return body[:a] + link + body[b:]
 
 
+# how far around an excerpt links to files are looked for: longer than such a link is
+_AROUND = 1500
+
+
 def snippet(body: str, start: int, end: int, width: int = 70) -> str:
     """A short, single-line excerpt around a match, for backlink lists."""
     a, b = max(0, start - width), min(len(body), end + width)
     first, last = a, b
-    for x, y in tag_ranges(body):  # never half a tag
+    begin = max(0, a - _AROUND)
+    begin -= begin > 0 and body[begin - 1] == "\\"  # not between a backslash and its bracket
+    near = body[begin : b + _AROUND]
+    stored = [(begin + x, begin + y) for x, y in stored_ranges(near)]
+    for x, y in [*tag_ranges(body), *stored]:  # never half a tag or half of a file's address
         first = y if x < a < y else first
         last = x if x < b < y else last
-    text = " ".join(words_of_start(body[first:last]).split())
+    text = " ".join(words_of_start(without_stored(body[first:last])).split())
     return ("…" if a > 0 else "") + text + ("…" if b < len(body) else "")
 
 

@@ -9,6 +9,7 @@ import { DrawingOverlay } from "./components/drawing/DrawingOverlay";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { ShotHost } from "./components/ShotHost";
+import { SpokenLeft } from "./components/SpokenLeft";
 import { RightRail } from "./components/RightRail";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ScratchPanel } from "./components/scratch/ScratchPanel";
@@ -489,6 +490,7 @@ export function App() {
       <QuickCapture open={capture.open} initial={capture.initial} onClose={() => setCapture({ open: false })} />
       <ShotHost view={view} />
       <DrawingOverlay />
+      <SpokenLeft />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <LogCallDialog open={callDraft !== null} draft={callDraft ?? undefined} onClose={() => setCallDraft(null)} />

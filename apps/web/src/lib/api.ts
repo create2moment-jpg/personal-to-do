@@ -217,8 +217,12 @@ export async function request<T>(method: string, path: string, body?: unknown, k
     if (res.status === 423 && asksToUnlock) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
     throw err;
   }
+  if (method !== "GET" && SEARCHED.test(path)) window.dispatchEvent(new Event(WROTE_EVENT));
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
+/** Something that search can find was stored from this page: an open search asks again. */
+export const WROTE_EVENT = "ppos:wrote";
+const SEARCHED = /^\/api\/(?:notes|note-lines|tasks|boards|book|meetings|capture)\b(?!\/preview)/;
 
 export interface TaskListParams {
   status?: TaskStatus | TaskStatus[];
@@ -541,6 +545,7 @@ export const api = {
     return out;
   },
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}, keep?: Keep) => {
+    if (isRestored()) throw new Error(RESTORED_MESSAGE); // what this page shows is older than what was restored
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases, keep }) });
     if (res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
@@ -551,6 +556,7 @@ export const api = {
       if (res.status === 423) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
       throw err;
     }
+    window.dispatchEvent(new Event(WROTE_EVENT));
     return (await res.json()) as ChangesResult;
   },
   boardVersions: (id: string) => request<BoardVersion[]>("GET", `/api/boards/${id}/versions`),

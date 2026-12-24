@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
 
 // Speaking instead of typing (B-141). The microphone is the browser's test tone and the speech program a
 // stand-in (e2e/fixtures/fake-whisper.sh): what is tried here is everything around them.
@@ -161,4 +161,222 @@ test("the Draw box of a board: spoken words are corrected there and placing stay
     await expect(box).toBeVisible();
   }
   await expect(speakButton(page)).toHaveCount(0);
+});
+
+test("words not yet inserted wait for their note: another note, leaving while it records, and closing the page asks", async ({ page, request }) => {
+  const make = async (title: string) => ((await (await request.post("/api/notes", { data: { title, body: `Text of ${title}.` } })).json()) as { id: string }).id;
+  const a = await make("Quay A");
+  const b = await make("Quay B");
+  const editor = page.locator(".ProseMirror");
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  const kept = page.locator("[data-sonner-toast]").filter({ hasText: "What you said is not in the text yet" });
+  await page.goto(`/#/notes/${a}`);
+  await editor.getByText("Text of Quay A.").click();
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await words.fill("Pelicans at one.");
+  await page.evaluate((id) => (location.hash = `#/notes/${id}`), b);
+  await expect(editor).toContainText("Text of Quay B.");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(kept).toBeVisible();
+  await expect(kept).not.toContainText("Pelicans");
+  await page.screenshot({ path: test.info().outputPath("kept.png") });
+  await kept.getByRole("button", { name: "Show" }).click();
+  await expect(words).toHaveValue("Pelicans at one.");
+  await expect(kept).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("back.png") });
+  await editor.getByText("Text of Quay A.").click();
+  await page.keyboard.press("End");
+  await page.getByRole("button", { name: "Insert" }).click();
+  await expect(editor).toContainText("Text of Quay A. Pelicans at one.");
+
+  // leaving while it records
+  await record(page);
+  await page.evaluate((id) => (location.hash = `#/notes/${id}`), b);
+  await expect(kept).toBeVisible();
+  await expect(editor).toContainText("Text of Quay B.");
+  await expect(page).not.toHaveTitle(/\u{1F534}/u);
+  // the browser asks before a reload
+  const asked = page.waitForEvent("dialog");
+  const reload = page.evaluate(() => location.reload()).catch(() => undefined);
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await reload;
+  await page.evaluate((id) => (location.hash = `#/notes/${id}`), a);
+  await expect(words).toHaveValue(HEARD);
+  await expect(kept).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Discard" }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.goto(`/#/notes/${b}`);
+  await page.reload(); // nothing is asked any more
+  await expect(editor).toContainText("Text of Quay B.");
+});
+
+test("a pad left while the words are being made; capture keeps its box open for words not yet in it", async ({ page }) => {
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  const kept = page.locator("[data-sonner-toast]").filter({ hasText: "What you said is not in the text yet" });
+  await page.route("**/api/speech/text*", async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.goto("/#/scratch");
+  await expect(page.getByRole("textbox", { name: /Scratchpad text/ })).toBeVisible();
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect(kept).toContainText("being turned into words");
+  await expect(kept).not.toContainText("being turned into words");
+  await kept.getByRole("button", { name: "Show" }).click();
+  await expect(words).toHaveValue(HEARD);
+  await words.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await page.keyboard.press("c");
+  const input = page.getByRole("textbox", { name: "Capture text" });
+  await input.fill(`Spoken task ${Date.now()}`);
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(words).toHaveValue(HEARD);
+  await input.press("Enter");
+  await expect(page.getByText("Task captured")).toBeVisible();
+  await expect(words).toHaveValue(HEARD); // the box did not close over them
+  await input.press("Escape");
+  await page.getByRole("button", { name: "Discard" }).last().click();
+  await expect(input).toHaveCount(0);
+  await expect(kept).toHaveCount(0);
+});
+
+test("words for a locked note are not readable while its lock is closed, and are there after", async ({ page, request }) => {
+  const PASSWORD = "office secret 42"; // the same as lock.spec.ts
+  const lock = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(lock.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  const { id } = (await (await request.post("/api/notes", { data: { title: "Sealed quay", body: "Behind the lock.", locked: true } })).json()) as { id: string };
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror").getByText("Behind the lock.").click();
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await words.fill("Zqheron at dusk");
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill("lock now");
+  await page.getByRole("option", { name: "Lock now" }).click();
+  await expect(page.locator(".ProseMirror")).toHaveCount(0);
+  await expect(words).toHaveCount(0);
+  const seen = await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
+  expect(seen).not.toContain("Zqheron");
+  await page.getByRole("button", { name: /^Unlock/ }).first().click();
+  await page.getByLabel(/password/i).first().fill(PASSWORD);
+  await page.keyboard.press("Enter");
+  await expect(words).toHaveValue("Zqheron at dusk");
+  await panel(page).getByRole("button", { name: "Discard" }).click();
+  await request.post("/api/lock/lock");
+});
+
+const PASSWORD = "office secret 42"; // the same as lock.spec.ts
+const lockOpen = async (request: APIRequestContext) => {
+  const lock = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  await request.post(lock.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+};
+const keptWords = (page: Page) => page.locator("[data-sonner-toast]").filter({ hasText: "What you said is not in the text yet" });
+
+for (const locked of [false, true])
+  test(`the ${locked ? "locked " : ""}note was deleted meanwhile: its words are read apart and go into a new ${locked ? "locked " : ""}note`, async ({ page, request }) => {
+    await lockOpen(request);
+    const { id } = (await (await request.post("/api/notes", { data: { title: "Short lived", body: "Soon gone.", locked } })).json()) as { id: string };
+    await page.goto(`/#/notes/${id}`);
+    await page.locator(".ProseMirror").getByText("Soon gone.").click();
+    await record(page);
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await page.getByRole("textbox", { name: /What was heard/ }).fill("Zqgull at dawn");
+    await page.evaluate(() => (location.hash = "#/today"));
+    await expect(keptWords(page)).toBeVisible();
+    await request.delete(`/api/notes/${id}`);
+    await keptWords(page).getByRole("button", { name: "Show" }).click();
+    const box = page.getByRole("dialog", { name: "What you said" });
+    const words = box.getByRole("textbox", { name: "What you said" });
+    await expect(words).toHaveValue("Zqgull at dawn");
+    await page.screenshot({ path: test.info().outputPath("apart.png") });
+    await page.keyboard.press("Escape"); // no choice made: still kept
+    await expect(box).toHaveCount(0);
+    await keptWords(page).getByRole("button", { name: "Show" }).click();
+    await expect(words).toHaveValue("Zqgull at dawn");
+    if (locked) {
+      await request.post("/api/lock/lock");
+      await expect(box).toHaveCount(0, { timeout: 20_000 });
+      expect(await page.evaluate(() => document.documentElement.outerHTML + JSON.stringify({ ...localStorage }))).not.toContain("Zqgull");
+      await keptWords(page).getByRole("button", { name: "Show" }).click();
+      await page.getByLabel(/password/i).first().fill(PASSWORD);
+      await page.keyboard.press("Enter");
+    }
+    await expect(words).toHaveValue("Zqgull at dawn");
+    await box.getByRole("button", { name: locked ? "Make a locked note" : "Make a note" }).click();
+    await page.locator("[data-sonner-toast]").filter({ hasText: /note made/i }).getByRole("button", { name: "Open" }).click();
+    await expect(page.locator(".ProseMirror")).toContainText("Zqgull at dawn");
+    const made = (await (await request.get(`/api/notes/${page.url().split("/").pop()}`)).json()) as { locked: boolean };
+    expect(made.locked).toBe(locked);
+    await expect(keptWords(page)).toHaveCount(0);
+    await request.post("/api/lock/lock");
+  });
+
+test("the lock closes during a recording: the microphone stops, and after unlocking it is turned into words", async ({ page, request }) => {
+  await lockOpen(request);
+  const { id } = (await (await request.post("/api/notes", { data: { title: "Sealed pier", body: "Behind the lock.", locked: true } })).json()) as { id: string };
+  let sent = 0;
+  page.on("request", (r) => void (r.url().includes("/api/speech/text") && sent++));
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror").getByText("Behind the lock.").click();
+  await record(page);
+  await request.post("/api/lock/lock"); // somewhere else
+  await expect(page.locator(".ProseMirror")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page).not.toHaveTitle(/\u{1F534}/u);
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Unlock/ }).first().click();
+  await page.getByLabel(/password/i).first().fill(PASSWORD);
+  await page.keyboard.press("Enter");
+  await expect(panel(page)).toContainText("the lock was closed");
+  expect(sent).toBe(0);
+  await panel(page).getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("textbox", { name: /What was heard/ })).toHaveValue(HEARD);
+  await panel(page).getByRole("button", { name: "Discard" }).click();
+  await request.post("/api/lock/lock");
+});
+
+test("the Draw box closed, or its board left, while it records: the words wait there", async ({ page, request }) => {
+  await page.addInitScript(() => localStorage.setItem("ppos-board-smart", "1"));
+  const board = (await (await request.post("/api/boards", { data: { title: "Left board" } })).json()) as { id: string };
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await page.goto(`/#/boards/${board.id}`);
+  await page.getByRole("button", { name: "Draw", exact: true }).click();
+  await record(page);
+  await page.evaluate(() => (location.hash = "#/today"));
+  await expect(keptWords(page)).toBeVisible();
+  await keptWords(page).getByRole("button", { name: "Show" }).click();
+  await expect(words).toHaveValue(HEARD);
+  await expect(keptWords(page)).toHaveCount(0);
+  await panel(page).getByRole("button", { name: "Insert" }).click();
+  await expect(page.getByLabel("What to draw", { exact: true })).toHaveValue(HEARD);
+});
+
+test("Lock now in another window takes the words off this one at once", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const { id } = (await (await request.post("/api/notes", { data: { title: "Two windows", body: "Behind the lock.", locked: true } })).json()) as { id: string };
+  const other = await context.newPage();
+  await other.goto("/#/today");
+  await expect(other.locator("main h1").first()).toBeVisible();
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror").getByText("Behind the lock.").click();
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await words.fill("Zqtern at noon");
+  await page.route("**/api/lock", () => undefined); // this window gets no answer about the lock: only the signal can tell it
+  await other.keyboard.press("Control+k");
+  await other.getByPlaceholder(/^Search, or do/).fill("lock now");
+  await other.getByRole("option", { name: "Lock now" }).click();
+  await expect(words).toHaveCount(0, { timeout: 2000 });
+  await page.unroute("**/api/lock");
+  await request.post("/api/lock/lock");
 });
