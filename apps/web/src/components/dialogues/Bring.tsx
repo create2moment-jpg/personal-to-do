@@ -141,7 +141,7 @@ function Items({ dialogue, items, flushes, refresh }: { dialogue: DialogueOut; i
     }
   };
 
-  if (!items.length) return <p className="dlg-none faint">Nothing chosen yet. Take a line over from the left, or write your own.</p>;
+  if (!items.length) return <p className="dlg-none faint">Nothing chosen yet. Take a line over from what the period holds, or write your own.</p>;
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={end}>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
