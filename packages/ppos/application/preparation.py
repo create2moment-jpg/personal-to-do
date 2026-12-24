@@ -143,11 +143,11 @@ def _was_there(m: Meeting, people: set[str], onto: Meeting | None) -> bool:
     """Whether everybody on a sheet for ``people`` was at ``m``, so that its words and its note's
     may stand there."""
     theirs = set(m.people_ids)
-    if not people:
-        # nobody on record may be a one-to-one whose person was deleted: only the same work
-        return not theirs and _same_work(m, onto)
     if not theirs:
-        return len(people) < TEAM
+        # nobody on record may be a one-to-one whose person was deleted: only the same work
+        return len(people) < TEAM and _same_work(m, onto)
+    if not people:
+        return False
     return people <= theirs
 
 

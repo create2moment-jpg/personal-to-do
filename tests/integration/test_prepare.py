@@ -806,3 +806,23 @@ def test_no_new_line_while_the_locked_note_is_in_the_trash(container: Container)
     with pytest.raises(LockedError):
         c.preparation.change_lines(key, add="in the open")
     assert c.preparation.own_lines(key) == ""
+
+
+def test_a_deleted_persons_one_to_one_never_stands_on_another_persons(container: Container) -> None:
+    c = container
+    harbour = c.projects.create("Harbour")
+    hers = meet(c, -6, "Pay talk")
+    c.meetings.update(hers, {"project_id": harbour.id})
+    nid = c.meeting_notes.open(hers).note_id
+    c.notes.update(
+        nid,
+        {
+            "body": "## Decisions\n- a raise in May\n\n- [ ] tell payroll\n",
+            "project_id": harbour.id,
+        },
+    )
+    his = meet(c, 2, "Ben / me", people=("Ben Cole",))
+    c.meetings.update(his, {"project_id": harbour.id})
+    c.meetings.forget_person(pid(c))
+    said = all_said(c.preparation.sheet(meeting_id=his))
+    assert "Pay talk" not in said and "raise" not in said and "payroll" not in said
