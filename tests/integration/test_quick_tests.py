@@ -41,6 +41,9 @@ def test_a_copied_database_is_the_same_as_a_migrated_one(tmp_path: Path) -> None
         ran = conftest.prepare_database(copied, DEFAULT_MIGRATIONS_DIR, False)
         assert ran == conftest.real_prepare_database(migrated, DEFAULT_MIGRATIONS_DIR, False)
         assert ran == [m.version for m in migrations.discover(DEFAULT_MIGRATIONS_DIR)]
+        for made in (copied, migrated):  # the one value that is the moment the database was made
+            assert made.execute("SELECT count(at) FROM recorded_since").fetchone()[0] == 1
+            made.execute("UPDATE recorded_since SET at = 'then'")
         assert _dump(copied) == _dump(migrated)
         for pragma in ("journal_mode", "page_size", "auto_vacuum", "encoding", "user_version"):
             ask = f"PRAGMA {pragma}"
