@@ -1995,7 +1995,7 @@ def only_there(folder: Path, root: Path) -> list[str]:
     """For Settings and the question before deleting: the files noted when the folder was kept
     (those still there), and what a backup never carries."""
     noted: list[str] = []
-    with suppress(OSError, ValueError, KeyError, TypeError):
+    with suppress(OSError, ValueError, KeyError, TypeError, RecursionError):  # a damaged marker
         data = json.loads((folder / PREVIOUS_MARKER).read_text(encoding="utf-8"))
         noted = [n for n in data["kept_for"] if isinstance(n, str) and os.path.lexists(folder / n)]
     return list(dict.fromkeys([*noted, *only_in(folder, root)]))
@@ -2014,7 +2014,7 @@ def checked_backup_for(settings: Settings, name: str) -> str | None:
     try:
         want = json.loads((match / PREVIOUS_MARKER).read_text(encoding="utf-8"))["safety_backup"]
         path = backup_path(settings, str(want))
-    except (OSError, ValueError, KeyError, TypeError, BackupError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, BackupError):
         return None
     if is_encrypted(path) or not _safety_is_good(path, settings):
         return None
