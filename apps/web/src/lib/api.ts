@@ -217,7 +217,7 @@ export async function request<T>(method: string, path: string, body?: unknown, k
     if (res.status === 423 && asksToUnlock) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
     throw err;
   }
-  if (method !== "GET" && SEARCHED.test(path)) window.dispatchEvent(new Event(WROTE_EVENT));
+  if (method !== "GET" && SEARCHED.test(path) && typeof window !== "undefined") window.dispatchEvent(new Event(WROTE_EVENT));
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 /** Something that search can find was stored from this page: an open search asks again. */

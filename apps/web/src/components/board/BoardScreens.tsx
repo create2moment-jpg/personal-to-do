@@ -1,18 +1,20 @@
 import { ArrowLeft, Lock, LockOpen, RotateCcw, Trash2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { inShareView, SHARE } from "../../lib/shareView";
 import { LeaveShare } from "../share/ShareBar";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
-import { mendArrow } from "../../lib/boardArrows";
-import { CHUNK, patchOf, saveOutbox } from "../../lib/boardSync";
+import { fillNewBoard } from "../../lib/boardRescue";
 import { ensureUnlocked, requestUnlock } from "../../lib/lock";
+import { ConfirmDialog } from "../ConfirmDialog";
 import type { Board } from "./types";
 
 /** The board was deleted, here or elsewhere: bring it back, or save what is on screen as a new board. */
 export function DeletedBoardScreen({ board }: { board: Board }) {
-  const { boardId, ui, qc, meta, flushDraftsRef, itemsRef, goneForGood, pendingBox, lockedRef, goneCopy, sync, leaveToBoards, bringBack } = board;
+  const { ui, qc, meta, flushDraftsRef, itemsRef, goneForGood, pendingBox, lockedRef, goneCopy, sync, leaveToBoards, forgetUnsaved, bringBack } = board;
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
   if (inShareView)
     return (
       <div className="locked-panel" role="alert" aria-label="Board deleted">
@@ -21,6 +23,38 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
         <LeaveShare />
       </div>
     );
+  const whole = itemsRef.current.length ? itemsRef.current : goneCopy.current;
+  const unsaved = () => [...(pendingBox.current?.up ?? []), ...(pendingBox.current?.del ?? []), ...sync.up, ...sync.del].length > 0;
+  const onlyEdited = !whole.length && !!pendingBox.current?.up.length;
+  const saveAsNew = async () => {
+    setBusy(true);
+    let made = "";
+    try {
+      flushDraftsRef.current(); // a text box that was open when the board went
+      if (lockedRef.current && !(await ensureUnlocked())) return;
+      const items = itemsRef.current.length ? itemsRef.current : goneCopy.current.length ? goneCopy.current : (pendingBox.current?.up ?? []).map((u) => u.item);
+      const edited = new Set([...sync.up, ...(pendingBox.current?.up ?? []).map((u) => u.item.id)]);
+      const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
+      if (lockedRef.current) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
+      made = nb.title;
+      const { onStickies, lost } = await fillNewBoard(items, (upserts) => api.boardChanges(nb.id, upserts, []));
+      const missing = lost.filter((i) => edited.has(i.id)).length;
+      if (!missing) forgetUnsaved(); // the new board has it all
+      if (onStickies.length)
+        toast(onStickies.length === 1 ? "One text is on a sticky" : `${onStickies.length} texts are on stickies`, { description: "They were on an arrow, a comment or another item that could not be put on the new board as it was.", duration: 20_000 });
+      if (missing)
+        toast.warning(missing === 1 ? "One change is not on the new board" : `${missing} changes are not on the new board`, {
+          description: `The item could not be put there, for example an arrow between items that are gone. Your changes are still kept in this ${lockedRef.current ? "page" : "browser"}: go back to the deleted board to see them.`,
+          duration: Infinity,
+        });
+      void qc.invalidateQueries({ queryKey: ["boards"] });
+      ui.navigate("boards", nb.id);
+    } catch (e) {
+      toast.error("Could not restore the board", { description: `${(e as Error).message}${made ? ` The new board “${made}” may hold only a part.` : ""} Your changes are still kept here.` });
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="locked-panel" role="alert" aria-label="Board deleted">
       <Trash2 size={28} />
@@ -32,14 +66,9 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
             ? "It was deleted in another tab or on another device. Your changes here are kept in this page only, not in the browser, because the board is locked. Bring the board back to save them."
             : "It was deleted in another tab or on another device. Your changes here are kept; bring the board back to save them."}
       </p>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
-          className="btn ghost"
-          onClick={() => {
-            if (!lockedRef.current) saveOutbox(boardId, null);
-            leaveToBoards();
-          }}
-        >
+      {onlyEdited && <p className="faint">A new board gets only what you changed since the last save, not the whole board: the rest is not in this browser.</p>}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+        <button className="btn ghost" onClick={leaveToBoards}>
           <ArrowLeft /> All boards
         </button>
         {!goneForGood && (
@@ -47,35 +76,30 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
             <RotateCcw /> Restore this board
           </button>
         )}
-        {(itemsRef.current.length > 0 || goneCopy.current.length > 0 || !!pendingBox.current?.up.length) && (
-          <button
-            className="btn"
-            onClick={async () => {
-              try {
-                flushDraftsRef.current(); // a text box that was open when the board went
-                if (lockedRef.current && !(await ensureUnlocked())) return;
-                const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
-                if (lockedRef.current) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
-                const whole = [...(itemsRef.current.length ? itemsRef.current : goneCopy.current.length ? goneCopy.current : (pendingBox.current?.up ?? []).map((u) => u.item))].sort((a, b) => (a.kind === "connector" ? 1 : 0) - (b.kind === "connector" ? 1 : 0)).map((i, _n, all) => patchOf({ ...mendArrow(i, new Map(i.kind === "connector" ? all.map((x) => [x.id, x]) : [])), updated_at: undefined }, undefined));
-                for (let n = 0; n < whole.length; n += CHUNK) await api.boardChanges(nb.id, whole.slice(n, n + CHUNK), []);
-                saveOutbox(boardId, null);
-                if (lockedRef.current) {
-                  // the new board has it all: nothing of the old one waits in this page any more
-                  pendingBox.current = null;
-                  sync.up = new Set();
-                  sync.del = new Set();
-                }
-                void qc.invalidateQueries({ queryKey: ["boards"] });
-                ui.navigate("boards", nb.id);
-              } catch (e) {
-                toast.error("Could not restore the board", { description: (e as Error).message });
-              }
-            }}
-          >
+        {(whole.length > 0 || onlyEdited) && (
+          <button className="btn" disabled={busy} onClick={() => void saveAsNew()}>
             Restore as a new board
           </button>
         )}
+        {unsaved() && (
+          <button className="btn ghost" disabled={busy} onClick={() => setAsking(true)}>
+            Discard my changes
+          </button>
+        )}
       </div>
+      <ConfirmDialog
+        open={asking}
+        title="Discard your changes to this board?"
+        confirmLabel="Discard"
+        danger
+        onClose={() => setAsking(false)}
+        onConfirm={() => {
+          forgetUnsaved();
+          leaveToBoards();
+        }}
+      >
+        They were not saved before the board was deleted, and they may be nowhere else. This cannot be undone.
+      </ConfirmDialog>
     </div>
   );
 }

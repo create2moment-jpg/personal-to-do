@@ -200,7 +200,16 @@ export function useBoardSaving(board: WithView) {
           if (e instanceof ApiError && e.status === 404) {
             if (left?.meta) setMeta(left.meta); // its title, and that it is locked
             // what was typed before this page was loaded can be put into a new board
-            else if (!onScreen) pendingBox.current ??= listOutboxes(boardId).find((o) => o.tab === tabId())?.box ?? null;
+            else if (!onScreen && !pendingBox.current) {
+              if (!tabRef.current) tabRef.current = await claimTabId();
+              // this tab's own copy, else the newest one of a closed tab; another one stays and is found at the next visit
+              const found = await claimOutboxes(boardId, tabRef.current, { lease: false });
+              const c = found.find((o) => o.tab === tabRef.current) ?? found.sort((a, b) => b.box.at - a.box.at)[0];
+              if (c && (c.tab === tabRef.current || takeLease(boardId, c.tab, tabRef.current, Date.now()))) {
+                pendingBox.current = c.box;
+                if (c.tab !== tabRef.current) adopted.current = [c];
+              }
+            }
             return void setBoardGone(true), false;
           }
           if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
@@ -412,6 +421,17 @@ export function useBoardSaving(board: WithView) {
   /** Going to the list of boards. Like every other way to leave (sidebar, Back, a link): what is unsaved on a locked board is
    *  kept by the page (see the clean-up below), so there is nothing to ask. */
   const leaveToBoards = () => ui.navigate("boards");
+  /** What was typed here is somewhere else now, or was thrown away: neither this screen nor the browser keeps it any more. */
+  const forgetUnsaved = () => {
+    flushDraftsRef.current(); // an open text box would count as unsaved again when this screen closes
+    pendingBox.current = null;
+    sync.up = new Set();
+    sync.del = new Set();
+    releaseOutboxes(boardId, tabRef.current, adopted.current);
+    adopted.current = [];
+    saveOutbox(boardId, null);
+    readableGone(boardId);
+  };
   const restoring = useRef(false);
   const bringBack = async () => {
     if (restoring.current) return; // a second click while the first is still working
@@ -688,7 +708,7 @@ export function useBoardSaving(board: WithView) {
   };
   return {
     lockedOut, boardGone, goneForGood, loadError, setLoadError, announceRef, persistRef, pendingBox, lockedRef, goneCopy, load, sync, flush, settle,
-    leaveToBoards, bringBack, commit, update,
+    leaveToBoards, forgetUnsaved, bringBack, commit, update,
   };
 }
 export type WithSaving = WithView & ReturnType<typeof useBoardSaving>;
