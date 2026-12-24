@@ -108,6 +108,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 - **Reviews → Dialogues** prepares a performance review or development dialogue: the period's
   goals, finished work, skills, feedback and handovers with their sources; you choose the few
   things to bring, write what they changed, and **Make the page**: one note to copy or print.
+- **Suggest** (only with a local model switched on): questions and forgotten points on the sheet,
+  and on a dialogue a shorter wording, questions back and what is missing. You take what you want;
+  a dialogue is read only after you allow it.
 - **Meetings & time**: import your Outlook calendar (read-only `.ics`), skip a
   recurring meeting with one click, **add your own meetings** (once, or
   daily / weekdays / weekly on chosen days / monthly, any duration), log calls (`call: Priya / ADR review ~30m

@@ -199,15 +199,16 @@ As built:
   kept as before. A half-typed own line is kept for each window by itself; what a closed window left fills an empty
   box or is offered ("Add as a line", "Remove"). If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
-  any model. The page is an ordinary note, with the two limits below.
+  any model (step 4 reads them only after the owner allows it for that occasion). The page is an ordinary note, with the
+  two limits below.
 - **The page is in nobody's and no project's collection.** A page is known by the record of the occasion
   (`dialogue_pages`), which stays when the occasion is deleted or the tag is removed. It is left out of: a person's page;
   backlinks and "mentioned in"; the note graph (no lines from it); open points by person or project (they stay in the
   list of all open points); the people a note is marked with; a project's notes, last activity and weeks; the weekly tidy
   proposals; team and one-to-one sheets. The owner's own search and the list of notes show it as any note.
 - **No model sees the page**, locked or not: the assistant's sources and answers, writing help, "ask" (search, open,
-  marked and chosen notes, prepare), prompts, minutes, brainstorm cards, and the tidy proposals. Letting the owner
-  include it by choice belongs to step 4. "Export everything" has the
+  marked and chosen notes, prepare), prompts, minutes, brainstorm cards, and the tidy proposals; step 4 does not send
+  it either. "Export everything" has the
   occasions and their lines; of a locked occasion nothing but its title and facts, and a chosen note is named only as the
   lists name it (one in the trash not at all).
 - **Text kept in the browser** (unsent copies and half-typed lines) of something that is then locked or deleted. One
@@ -237,8 +238,52 @@ As built:
 
 ## Step 4: the local model, if there is one
 
-"Suggest questions and points" on the sheet: a few open questions, points easily forgotten, a shorter wording of a chosen line. The model
-gets only the lines on the sheet. Each proposal names its lines and is added one by one.
+As built. One button, **Suggest**, on the sheet and on a dialogue, only when a local model is set up and switched on.
+Nothing starts by itself. While it works it is **Stop** (the request is cut, and so is the model's connection); the page
+stays usable. The answer is not streamed: all of it or nothing is shown. The requests are the versioned prompts in
+`prompts/16_prepare/`.
+
+**On the sheet.** "Questions to ask" (up to five) and "Easily forgotten". The server builds the sheet itself and sends
+only the lines that still stand on it, and the owner's own lines from the store (the page saves them first); no text of
+the request body reaches the model. At most 80 lines or 9,000 characters. "Easily forgotten" must name a line that was
+not touched for 14 days or more. "What is sent?" says the number of lines and the model. **+** puts a proposal into the
+owner's own lines, **×** dismisses it; never into the note directly.
+
+**On a dialogue.** For one chosen line:
+
+- **Say it shorter**: only what the owner typed for that line. A wording is offered when it is shorter, stands beside the
+  field, and replaces it only with **Use** (refused if the words changed meanwhile), with Undo. Numbers and dates that it
+  no longer says, or newly says, are marked. A locked name is held back and put into the answer again.
+- **What did it change?**: the line's name and fields go; only questions come back (up to three), to be answered in the
+  owner's words.
+
+For the whole, **What is missing?**: the app reads from the records which projects with finished work, goals and feedback
+of the period no chosen line is filed under. The model gets the chosen lines and that list, and may only take a part off
+it by naming a line of the owner's that speaks of it; those are named under the list. It cannot add one. With nothing
+typed, or nothing uncovered, no model is asked. **Use** chooses the goal or feedback as a line; for a project it starts a
+line of the owner's own with its name.
+
+**Permission.** Nothing of a dialogue is sent until the owner has pressed "Allow for this dialogue" under one sentence
+that says how many lines go to which model. The server refuses otherwise, whatever the page does. It holds for that one
+occasion and that model (address and name), is kept with the typed text (encrypted with it), is not exported, and
+"Take back" ends it. No setting grants it. A locked dialogue gives nothing, also while the lock is open. The page of an
+occasion is never sent, and the assistant, "ask" and search by meaning still get no dialogue page.
+
+**Never sent:** locked titles (also old ones) or text, set-aside lines, talking points or lines about another person,
+the person chosen for a dialogue, "handed over". A name the owner typed into a line is part of the line.
+
+**What is done with an answer.** A proposal that names no line it was given is dropped; one with a number, name or date
+that is not in its lines is marked. One that reads as judging or comparing a person, guessing at feelings or reasons, or
+advising on a staff decision is dropped (the instruction forbids it too). That check is a short list of English and
+German words and patterns: it is no guarantee, and it may drop a harmless line. Text in a line is data: the answer is
+only ever text, shown to the owner; it can start no action. An empty or broken answer is said in one message, and
+nothing changes. If the lock closed, something was locked, or the permission was taken back while the model worked, the
+answer is thrown away.
+
+**Not kept.** Proposals live in the page's memory: gone on lock, on leaving and on another occasion; in no table, export,
+log or browser storage. The activity record says that the model was asked, which one and how many lines, without text.
+
+**Not built:** a shorter wording of a line on the sheet (the lines there are the records' own titles).
 
 ## Not in these steps
 
