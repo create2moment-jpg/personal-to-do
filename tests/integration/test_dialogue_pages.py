@@ -21,6 +21,7 @@ from ppos.bootstrap import Container, build_container
 from ppos.domain.ask import Look
 from ppos.domain.book import NodeKind
 from ppos.domain.note_homes import NoteHome, Placement
+from ppos.domain.note_points import points
 from ppos.domain.notes import NoteKind
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.jobs import InlineJobRunner
@@ -253,3 +254,26 @@ def test_a_note_made_from_a_page_is_a_page_too(c: Container, sent: Sent) -> None
     assert [h.id for h in model if h.id in pages] == []
     assert plain in [h.id for h in model]
     assert sent == ["zqxbody"]  # the words searched for, nothing of any page
+
+
+def test_of_a_page_only_an_agreed_point_becomes_a_task_and_no_mind_map(c: Container) -> None:
+    _pid, _ident, note = made_page(c)
+    body = c.notes.get(note).body + "\n## Decisions\n\n- [ ] zqxother\n"
+    body = body.replace("## Agreed\n", "## Agreed\n\n- [ ] Send the zqxplan\n")
+    c.notes.update(note, {"body": body})
+    assert c.notes.get(note).dialogue_page
+    rows = {p.text: p for p in points(c.notes.get(note).body)}
+
+    def make(text: str) -> str:
+        p = rows[text]
+        return c.open_points.make_task(note, p.position, p.digest, c.notes.get(note).rev).task_id
+
+    with pytest.raises(ValidationError):
+        make("zqxother")
+    board = c.boards.create("Plans").id
+    with pytest.raises(ValidationError):
+        c.board_outcomes.mindmap_plan(note)
+    with pytest.raises(ValidationError):
+        c.board_outcomes.to_mindmap(board, "k" * 12, note)
+    task = c.tasks.get(make("Send the zqxplan"))
+    assert (task.title, task.description) == ("Send the zqxplan", "")

@@ -37,7 +37,10 @@ test("minutes are made from a meeting's note, a proposed line is taken, and they
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Save as a file" }).click();
   expect((await download).suggestedFilename()).toContain(`Release ${stamp}`);
+  const saved = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/notes");
   await dialog.getByRole("button", { name: "Save as a new note" }).click();
+  // it says which note it comes from, so that what holds for that one holds for these minutes
+  expect(((await saved).postDataJSON() as { copy_of?: string }).copy_of).toBe(note.note_id);
   await page.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page.locator(".ProseMirror").first()).toContainText("Priya: send numbers by Friday");
 });

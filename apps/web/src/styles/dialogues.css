@@ -52,9 +52,11 @@
 .dlg-field { display: flex; flex-direction: column; gap: 0.1429rem; min-width: 0; font-size: 0.8214rem; color: var(--text-3); }
 .dlg-field textarea.input { width: 100%; height: auto; min-height: 2.1429rem; padding-top: 0.4286rem; padding-bottom: 0.4286rem; resize: vertical; field-sizing: content; max-height: 40vh; font-size: 1rem; line-height: 1.4; color: var(--text); }
 .dlg-read { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1rem; color: var(--text); }
-.dlg-own { display: flex; gap: 0.4286rem; padding: 0.5714rem 0; border-top: 1px solid var(--border); }
+.dlg-own { display: flex; flex-wrap: wrap; gap: 0.4286rem; padding: 0.5714rem 0; border-top: 1px solid var(--border); }
 .dlg-own .input { flex: 1; min-width: 0; }
 .dlg-own .btn { align-self: center; }
+.dlg-left { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4286rem; width: 100%; overflow-wrap: anywhere; }
+.dlg-left span { flex: 1; min-width: 12rem; }
 .dlg-wishes { display: flex; flex-direction: column; gap: 0.7143rem; margin-top: 0.7143rem; }
 .dlg-wishes .dlg-field > span { font-size: 0.9643rem; font-weight: 600; color: var(--text); }
 .dlg-locked { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5714rem; }

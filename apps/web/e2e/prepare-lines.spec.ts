@@ -280,7 +280,7 @@ test("lines typed on a one-to-one stand apart once somebody is added: words on r
   await apart.getByRole("button", { name: "Show the line" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await apart.scrollIntoViewIfNeeded();
-  await page.screenshot({ path: "/tmp/claude-0/s/656993772988/scratchpad/prep-shots/sheet-stood-390.png" });
+  await page.screenshot({ path: test.info().outputPath("stood-apart.png") });
   await apart.getByRole("button", { name: "Use here" }).click();
   await expect(sheet.getByLabel("Your own lines")).toHaveValue("about her pay");
   await expect(apart).toHaveCount(0);

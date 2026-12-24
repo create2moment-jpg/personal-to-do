@@ -288,9 +288,12 @@ test("a picture on its way into a deleted note goes into a new note or is droppe
     await typeAt(page, note.id);
     await paste(page, "kept.png");
     await page.getByRole("button", { name: "Delete note" }).click();
+    const sent: { copy_of?: string }[] = [];
+    page.on("request", (r) => void (r.method() === "POST" && new URL(r.url()).pathname === "/api/notes" && sent.push(r.postDataJSON() as { copy_of?: string })));
     await page.getByRole("button", { name: choice }).click();
     if (choice === "Drop it") continue;
     await expect(page.getByText("Note “Pictures from a deleted note” made")).toBeVisible();
+    expect(sent.map((s) => s.copy_of)).toEqual([note.id]); // what holds for the deleted note holds for this one
     const found = (await (await request.get("/api/notes?q=Pictures from a deleted note")).json()) as { id: string }[];
     expect(await body(request, found[0]!.id)).toMatch(/^!\[kept\]\(\/api\/notes\/files\//);
   }

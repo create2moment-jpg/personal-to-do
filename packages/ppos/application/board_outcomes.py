@@ -147,6 +147,12 @@ class MindMapPlan:
     limit: int
 
 
+def _not_a_page(note: Note) -> None:
+    """What stands on a board is read by the model: nothing of a dialogue's page goes there."""
+    if note.dialogue_page:
+        raise ValidationError("the page of a review or dialogue does not become a mind map")
+
+
 def _outline_of(note: Note, levels: int, headings_only: bool) -> tuple[Outline, set[int]]:
     """The note as a tree, long points shortened; the second value says which (by ``id``)."""
     outline = parse_outline(note.title, words_only(note.body), levels, headings_only)
@@ -590,6 +596,7 @@ class BoardOutcomeService:
         """The branches, to look at before anything is made. Changes nothing."""
         with self._uow() as uow:
             note = self._notes.readable(uow, note_id)
+        _not_a_page(note)
         outline, short = _outline_of(note, levels, headings_only)
         points: list[BranchPoint] = []
 
@@ -631,6 +638,7 @@ class BoardOutcomeService:
             uow: UnitOfWork, board: Board, items: list[BoardItem], made_id: Callable[[str], str]
         ) -> _Op:
             note = self._notes.readable(uow, note_id)
+            _not_a_page(note)
             if note.locked and not board.locked and not allow_locked:
                 raise ValidationError(
                     "this note is locked and the board is not. "

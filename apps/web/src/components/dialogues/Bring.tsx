@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { DialogueItemOut, DialogueOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
-import { heldLine, holdLine } from "../../lib/keptFields";
+import { heldLine, holdLine, dropLine, leftLines } from "../../lib/keptFields";
 import { ensureUnlocked } from "../../lib/lock";
 import { randomId } from "../../lib/noteSaver";
 import { tryUndo } from "../../lib/tryUndo";
@@ -197,6 +197,38 @@ function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => 
   const keep = !dialogue.sealed && dialogue.note.state !== "locked";
   const [text, setText] = useState(() => heldLine(dialogue.id));
   const sending = useRef<{ text: string; id: string } | null>(null);
+  // lines typed in windows that are closed now: the first fills an empty box, the others are offered
+  const [left, setLeft] = useState<{ at: string; text: string }[]>([]);
+  const offered = useRef(new Map<string, string>()); // a key -> the id its line is added under
+  useEffect(() => {
+    let gone = false;
+    void leftLines(dialogue.id).then((found) => {
+      if (gone) return;
+      const first = found[0];
+      if (first && !heldLine(dialogue.id) && keep) {
+        dropLine(first.at);
+        holdLine(dialogue.id, first.text, keep);
+        setText(first.text);
+        found = found.slice(1);
+      }
+      setLeft(found);
+    });
+    return () => void (gone = true);
+  }, [dialogue.id, keep]);
+  const done = (at: string) => {
+    dropLine(at);
+    setLeft((l) => l.filter((x) => x.at !== at));
+  };
+  const addLeft = async (at: string, said: string) => {
+    if (!offered.current.has(at)) offered.current.set(at, randomId());
+    try {
+      await api.addDialogueItem(dialogue.id, { id: offered.current.get(at)!, kind: "own", text: said.trim() });
+      done(at);
+      await refresh();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
   const change = (v: string) => {
     setText(v);
     holdLine(dialogue.id, v, keep);
@@ -229,6 +261,19 @@ function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => 
       <button type="submit" className="btn sm" disabled={!text.trim()}>
         <Plus /> Add
       </button>
+      {left.map((l) => (
+        <div key={l.at} className="dlg-left">
+          <span>
+            Typed in a window that is closed now: <q>{l.text}</q>
+          </span>
+          <button type="button" className="btn sm" onClick={() => void addLeft(l.at, l.text)}>
+            Add as a line
+          </button>
+          <button type="button" className="btn sm ghost" onClick={() => done(l.at)}>
+            Remove
+          </button>
+        </div>
+      ))}
     </form>
   );
 }

@@ -7,6 +7,7 @@ the lock open. Nothing here is indexed for search or offered to a model.
 
 from __future__ import annotations
 
+import secrets
 import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
@@ -243,7 +244,7 @@ class DialogueService:
             d = Dialogue(
                 ident, title, kind, day, day, day, now, now,
                 person_id=person_id, review_id=review_id, meeting_id=meeting_id,
-                content=Content().dump(),
+                content=Content(salt=secrets.token_hex(16)).dump(),
             )  # fmt: skip
             self._check_links(uow, d, {"person_id", "review_id", "meeting_id"})
             if review_id and (period_from is None or period_to is None):
@@ -478,20 +479,22 @@ class DialogueService:
                 f" {d.period_from.isoformat()} to {d.period_to.isoformat()}."
             )
             content.written, content.again = [], []  # a page of its own: nothing was taken out
-            body = new_page(intro, content, before)
+            change = new_page(intro, content, before)
             skipped = tuple(left_out(content))
+
+            def mark(uow: UnitOfWork, note: Note) -> None:
+                d = self._require(uow, ident)
+                d.note_id = note.id
+                uow.dialogues.put(d)
+
             made = self._notes.create(
                 title=f"{d.title} {d.day.isoformat()}",
-                body=body,
+                body=change.body,
                 tags=["dialogue"],
                 reason=PREPARED,
+                also=mark,  # one transaction: there is never a page nobody knows as one
             )
-            with self._uow() as uow:
-                d = self._require(uow, ident)
-                d.note_id = made.id
-                uow.dialogues.put(d)
-                uow.commit()
-            self._record(ident, Change(body, set(), []), before, fresh=True)
+            self._record(ident, change, before, fresh=True)
             return Written(made, left_out=skipped)
 
     def _record(

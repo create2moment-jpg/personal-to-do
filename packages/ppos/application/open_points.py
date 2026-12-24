@@ -14,13 +14,14 @@ from ppos.application.notes import NoteService
 from ppos.application.ports import PointRow, UnitOfWork, UnitOfWorkFactory
 from ppos.application.task_links import TaskRef, refs_in
 from ppos.application.tasks import TaskService
+from ppos.domain.dialogues import AGREED
 from ppos.domain.meetings import Person
 from ppos.domain.note_points import Point, points, ticked
 from ppos.domain.notes import EntityType, Note
 from ppos.domain.task_links import LINK, box_done, item_links, without_link
 from ppos.domain.tasks import TaskStatus
-from ppos.domain.wikilinks import title_key
-from ppos.shared.errors import ConflictError, LockedError
+from ppos.domain.wikilinks import heading_key, title_key
+from ppos.shared.errors import ConflictError, LockedError, ValidationError
 
 CHANGED = "this note has changed since the list was read: nothing was written"
 _TITLE = 200  # a task's title, as "Make a task" in the editor cuts it
@@ -182,6 +183,13 @@ class OpenPointsService:
         second one."""
         with self._uow() as uow:
             note, point = self._find(uow, note_id, position, digest, rev)
+            # of the page of a review or dialogue only what was agreed becomes a task, by this
+            # click, with its own words and nothing else of the page
+            agreed = heading_key(point.heading) == heading_key(AGREED) and not point.done
+            if note.dialogue_page and not agreed:
+                raise ValidationError(
+                    "of the page of a dialogue only an open point under “Agreed” becomes a task"
+                )
             body = note.body
             links = item_links(body, point.box_at)
             refs = refs_in(uow, [m[1] for m in links])
@@ -202,8 +210,11 @@ class OpenPointsService:
                 task = self._tasks.create_in(
                     uow,
                     words[: _TITLE - 1].rstrip() + "…" if long else words,
-                    description=(f"{words}\n\n" if long else "")
-                    + f"From the note [[{note.title}]]",
+                    description=words
+                    if long and note.dialogue_page
+                    else ""
+                    if note.dialogue_page
+                    else (f"{words}\n\n" if long else "") + f"From the note [[{note.title}]]",
                 )
                 link = f"[task](#/task/{task.id})"
                 if links:  # in the place of the first dead one

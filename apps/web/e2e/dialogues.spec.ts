@@ -323,3 +323,77 @@ test("two versions in a field and an older wording on the page are said", async 
   await page.getByRole("button", { name: "Add to the page" }).click();
   await expect(page.getByText("1 older wording is still on the page.")).toBeVisible();
 });
+
+test("the lock removed again: the message goes and the text is back where it was typed, kept as before", async ({ page }) => {
+  const stamp = Date.now();
+  await unlock(page);
+  const { id } = await withPage(page, `Back ${stamp}`);
+  await page.goto(`/#/reviews/d-${id}`);
+  await page.getByLabel("A line of your own").fill(`half again ${stamp}`);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this dialogue is locked" });
+  await expect(toast).toBeVisible();
+  expect(await stored(page)).not.toContain(`half again ${stamp}`);
+  await unlock(page);
+  await page.getByRole("button", { name: "Remove lock" }).click();
+  await expect(toast).toHaveCount(0);
+  await expect.poll(() => stored(page)).toContain(`half again ${stamp}`);
+  await page.goto(`/#/reviews/d-${id}`);
+  await expect(page.getByLabel("A line of your own")).toHaveValue(`half again ${stamp}`);
+  await page.reload();
+  await expect(page.getByLabel("A line of your own")).toHaveValue(`half again ${stamp}`);
+});
+
+test("a half-typed line in each of two windows: neither writes over the other, and what a closed one left is offered", async ({ page, context }) => {
+  const stamp = Date.now();
+  const id = await occasion(page, `Two windows ${stamp}`);
+  await page.goto(`/#/reviews/d-${id}`);
+  await page.getByLabel("A line of your own").fill(`first window ${stamp}`);
+  const other = await context.newPage();
+  await other.goto(`/#/reviews/d-${id}`);
+  await expect(other.getByLabel("A line of your own")).toHaveValue(""); // the first is open: its line is its own
+  await other.getByLabel("A line of your own").fill(`second window ${stamp}`);
+  expect(await stored(page)).toContain(`first window ${stamp}`);
+  expect(await stored(page)).toContain(`second window ${stamp}`);
+  await page.reload();
+  await expect(page.getByLabel("A line of your own")).toHaveValue(`first window ${stamp}`);
+  await other.close();
+  await page.reload();
+  await expect(page.getByLabel("A line of your own")).toHaveValue(`first window ${stamp}`);
+  await expect(page.getByText(`second window ${stamp}`)).toBeVisible();
+  await page.getByRole("button", { name: "Add as a line" }).dblclick();
+  await expect(page.getByRole("button", { name: "Add as a line" })).toHaveCount(0);
+  await expect.poll(async () => (await read(page, id)).content!.items.map((i) => i.text)).toEqual([`second window ${stamp}`]);
+  expect(await stored(page)).not.toContain(`second window ${stamp}`);
+});
+
+test("of the page nothing is made for the model or a board; an agreed line becomes a task by one's own click", async ({ page, context }) => {
+  const stamp = Date.now();
+  const { note } = await withPage(page, `Sealed off ${stamp}`);
+  const { body, rev } = (await (await page.request.get(`/api/notes/${note}`)).json()) as { body: string; rev: number };
+  await page.request.patch(`/api/notes/${note}`, { data: { body: body.replace("## Agreed", `- other line ${stamp}\n\n## Agreed\n\n- agreed line ${stamp}`), base_rev: rev } });
+  await page.goto(`/#/notes/${note}`);
+  const editor = page.locator(".ProseMirror").first();
+  await expect(editor).toContainText(`agreed line ${stamp}`);
+  await expect(page.getByRole("button", { name: "Make a mind map" })).toHaveCount(0);
+  const tasks = async () => JSON.stringify(await (await page.request.get("/api/tasks")).json());
+  const make = async (words: string) => {
+    await editor.getByText(words).click();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Shift+Home");
+    await page.getByRole("toolbar", { name: "Selected text" }).getByRole("button", { name: "Make a task", exact: true }).click();
+  };
+  await make(`other line ${stamp}`);
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Only a line under “Agreed”" })).toBeVisible();
+  await make(`agreed line ${stamp}`);
+  await expect.poll(tasks).toContain(`agreed line ${stamp}`);
+  expect(await tasks()).not.toContain(`Sealed off ${stamp}`);
+
+  const next = context.waitForEvent("page");
+  await page.getByRole("button", { name: "Open in a small window" }).click();
+  const small = await next;
+  await expect(small.getByRole("textbox")).toBeVisible();
+  await small.getByRole("textbox").selectText();
+  await expect(small.getByRole("button", { name: "Turn into" })).toHaveCount(0);
+});

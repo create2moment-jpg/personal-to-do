@@ -495,6 +495,7 @@ function listen(): void {
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
   registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));
+  window.addEventListener("ppos-lock-removed", () => void resumeKept());
   askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk) || [...heldLines].some(([at]) => !browserStore()?.getItem(at)));
 }
 
@@ -508,8 +509,60 @@ export const onKeptChange = (l: () => void): (() => void) => {
 
 /** A line of one's own for a dialogue, typed and not added yet: it stays while this page is open. */
 const heldLines = new Map<string, string>(); // by the storage key
-const lineKey = (id: string) => `ppos:dialogue-line:${id}`;
-export const heldLine = (id: string): string => heldLines.get(lineKey(id)) ?? browserStore()?.getItem(lineKey(id)) ?? "";
+const LINES = "ppos:dialogue-line:";
+/** The page this tab showed before (a reload): its line is the first to come back. */
+const BEFORE_ME = (() => {
+  try {
+    const before = sessionStorage.getItem("ppos-kept-page");
+    sessionStorage.setItem("ppos-kept-page", PAGE);
+    return before;
+  } catch {
+    return null;
+  }
+})();
+/** One for each window, so that two of them never write over each other's. */
+const lineKey = (id: string) => `${LINES}${id}@${PAGE}`;
+const lineText = (at: string): string => heldLines.get(at) ?? browserStore()?.getItem(at) ?? "";
+export const heldLine = (id: string): string => lineText(lineKey(id));
+
+/** Every half-typed line this page knows of: its own, and what the browser keeps. */
+function lineKeys(): string[] {
+  let stored: string[] = [];
+  try {
+    stored = Object.keys(window.localStorage).filter((key) => key.startsWith(LINES));
+  } catch {
+    /* there is no storage */
+  }
+  return [...new Set([...heldLines.keys(), ...stored])];
+}
+
+/** Typed in another window that is still open: that window's own affair. */
+async function otherWindows(at: string): Promise<boolean> {
+  const tab = at.split("@")[1];
+  return !!tab && tab !== PAGE && (await tabAlive(tab));
+}
+
+/** Lines of this dialogue left by windows that were closed (or by this one before a reload). */
+export async function leftLines(id: string): Promise<{ at: string; text: string }[]> {
+  const out: { at: string; text: string }[] = [];
+  for (const at of lineKeys()) {
+    if (at === lineKey(id) || dialogueOwner.of(at) !== id || (await otherWindows(at))) continue;
+    const text = lineText(at); // read after the wait: another window may have taken it
+    if (text) out.push({ at, text });
+  }
+  const own = (l: { at: string }) => Number(l.at.endsWith(`@${BEFORE_ME}`));
+  return out.sort((a, b) => own(b) - own(a));
+}
+
+export function dropLine(at: string): void {
+  heldLines.delete(at);
+  try {
+    window.localStorage.removeItem(at);
+  } catch {
+    /* there is no storage */
+  }
+  changed();
+}
 export function holdLine(id: string, text: string, keep: boolean): void {
   listen();
   if (text) heldLines.set(lineKey(id), text);
@@ -583,8 +636,7 @@ function shutOwner(owner: KeptOwner, id: string): Kept[] {
   const mine = [...all].filter(([key]) => owner.of(key) === id).map(([, k]) => k);
   mine.forEach((k) => k.shut(true));
   try {
-    const keys = new Set([...heldLines.keys(), ...Object.keys(window.localStorage).filter((key) => key.startsWith("ppos:dialogue-line:"))]);
-    for (const key of keys) {
+    for (const key of lineKeys()) {
       if (owner.of(key) !== id) continue;
       const text = heldLines.get(key) ?? window.localStorage.getItem(key);
       if (text) heldLines.set(key, text);
@@ -617,6 +669,23 @@ function sayUnsent(owner: KeptOwner, id: string, state: OwnerState, texts: strin
   });
 }
 
+/** The lock that was said is gone: the message goes, and what was typed is in its place again, kept and sent. */
+async function unlockedAgain(owner: KeptOwner, id: string): Promise<void> {
+  toast.dismiss(`unsent-${owner.name}:${id}`);
+  for (const [key, text] of heldLines) {
+    if (owner.of(key) !== id) continue;
+    try {
+      window.localStorage.setItem(key, text);
+    } catch {
+      /* kept on the page only */
+    }
+  }
+  const mine = [...all].filter(([key, k]) => owner.of(key) === id && k.saver.dirty).map(([, k]) => k);
+  mine.forEach((k) => k.saver.persistAgain());
+  changed();
+  await Promise.all(mine.map((k) => (k.saver.failing ? k.saver.retry() : k.saver.flush())));
+}
+
 /**
  * Every kept text of a note, board or occasion is checked against the server (locked or deleted here, in another window
  * or on another device). What did not reach the server is sent if it still can be, and otherwise said.
@@ -630,7 +699,9 @@ async function checkKept(): Promise<void> {
   }
   for (const owner of owners) {
     const unsaved = [...all].filter(([, k]) => k.saver.dirty).map(([key]) => key);
-    const ids = new Set([...stored.filter((k) => k.startsWith("ppos:dialogue-line:")), ...heldLines.keys(), ...unsaved].flatMap((key) => owner.of(key) ?? []));
+    const prefix = `unsent-${owner.name}:`;
+    const ids = new Set([...stored.filter((k) => k.startsWith(LINES)), ...heldLines.keys(), ...unsaved].flatMap((key) => owner.of(key) ?? []));
+    said.forEach((_text, at) => at.startsWith(prefix) && ids.add(at.slice(prefix.length)));
     for (const id of ids) {
       let state: OwnerState;
       try {
@@ -641,12 +712,14 @@ async function checkKept(): Promise<void> {
       }
       if (state === "open") {
         all.forEach((k, key) => owner.of(key) === id && k.shut(false));
+        if (said.delete(`${prefix}${id}`)) await unlockedAgain(owner, id);
         continue;
       }
       const mine = shutOwner(owner, id);
       // (with the lock closed a try would only bring up the password question, unasked)
       if (state === "locked") await Promise.all(mine.filter((k) => k.saver.dirty).map((k) => (k.saver.failing ? k.saver.retry() : k.saver.flush())));
       if (state !== "locked") mine.filter((k) => k.saver.dirty).forEach((k) => k.hush());
+      for (const key of [...heldLines.keys()]) if (owner.of(key) === id && (await otherWindows(key))) heldLines.delete(key);
       const lines = [...heldLines].filter(([key]) => owner.of(key) === id).map(([, text]) => text);
       sayUnsent(owner, id, state, [...mine.filter((k) => k.saver.dirty).map((k) => k.saver.value), ...lines]);
       mine.forEach((k) => k.savedListeners.add(() => void toast.dismiss(`unsent-${owner.name}:${id}`)));

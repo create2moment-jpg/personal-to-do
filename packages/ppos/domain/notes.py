@@ -159,6 +159,9 @@ class Note:
     locked: bool = False  # body (and history) encrypted with the lock password
     sealed: bool = False  # locked and not unlocked right now: body is hidden (not stored)
     starred: bool = False  # shown at the top of the notes list (B-041)
+    # the page of a review or dialogue, or made from one (B-180): nothing is made of it for the
+    # model or for others to read
+    dialogue_page: bool = False
     rev: int = 0  # bumped by every save; saves based on an older revision are refused
     inline_tags: list[str] = field(
         default_factory=list

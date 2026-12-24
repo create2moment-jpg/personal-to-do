@@ -290,6 +290,8 @@ class NoteService:
             if also:
                 also(uow, note)
             came_from(uow, copy_of, note.id)
+            if also or copy_of:
+                note.dialogue_page = note.id in uow.dialogues.pages()
             uow.commit()
             return note
 

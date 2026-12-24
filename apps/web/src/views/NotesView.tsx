@@ -1048,19 +1048,21 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           <button className="btn icon sm ghost" disabled={held} aria-label="Open in a small window" title={`Small window, beside other programs${keyHint("app.small")}`} onClick={() => openSmallWindow({ kind: "note", id: noteId })}>
             <PictureInPicture2 />
           </button>
-          <button
-            className="btn icon sm ghost"
-            disabled={held}
-            aria-label="Make a mind map"
-            title="Make a mind map on a board from this note's headings and lists"
-            onClick={async () => {
-              await commitRef.current();
-              if (!(await saver.flush())) return void toast.error(whyNotYet(saver));
-              setMindMap(true);
-            }}
-          >
-            <GitFork />
-          </button>
+          {!note.dialogue_page && (
+            <button
+              className="btn icon sm ghost"
+              disabled={held}
+              aria-label="Make a mind map"
+              title="Make a mind map on a board from this note's headings and lists"
+              onClick={async () => {
+                await commitRef.current();
+                if (!(await saver.flush())) return void toast.error(whyNotYet(saver));
+                setMindMap(true);
+              }}
+            >
+              <GitFork />
+            </button>
+          )}
           <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
             <History /> History
           </button>
