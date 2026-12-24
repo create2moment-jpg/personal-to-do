@@ -6,6 +6,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: dates said aloud in quick capture (B-178)
+
+- Say "tomorrow at three thirty for 30 minutes" or "morgen um halb vier" and quick capture shows what it read as chips,
+  English and German ("tomorrow", "next Monday", "next week", "in 3 days", "December 15", "on the 5th"), each removable. Which half of the day is asked, never guessed. The box keeps your words until you
+  save, and they stay with the task as its description. Typed text is read exactly as before.
+- On a phone the capture line has a row of its own; the voice sign no longer covers an open gadget dock.
+
+### Added: voice notes (B-178)
+
+- Talk for up to **10 minutes**, with Pause: from Ctrl+K (**Voice note**), from quick capture, or by holding the microphone.
+  Words appear **while you are still talking** (the sound is cut at your pauses), so a long note is ready seconds after
+  Stop, then one note lands in the Inbox, titled from its first words. A part that was not
+  understood shows as **[not understood]**.
+- The recording is kept with the note only when you tick it (off at first).
+- Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
+  the engine or the save fails the sound stays with **Try again**, **Save recording** and **Copy words**.
+
 ### Fixed: a restore cut short by a kill or a full disk
 
 - When writing fails after the folders were already swapped, the restore is finished and says that the restored data is in

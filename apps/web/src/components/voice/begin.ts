@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { useUi } from "../../lib/ui-store";
 import { PENDING, refusal, register, sessions, start, targetAt, type VoiceTarget } from "../../lib/voice/controller";
 import { fieldCaret, insertWords, mayStartHere, mayTakeWords, takesText } from "../../lib/voice/fields";
+import { noteRecords } from "../../lib/voice/note";
 import { useSpeechOn } from "../Speak";
 
 /** The last thing that had the focus before a microphone was tabbed to. */
@@ -68,7 +69,7 @@ export function useBegin(): (held: boolean, stillHeld?: () => boolean) => void {
     }
     if (!on) return refusal("Speaking is not set up yet. Settings, Notes has the one step it needs.");
     if (document.querySelector(".board-shell.presenting")) return;
-    if (sessions().some((s) => s.phase.at === "starting" || s.phase.at === "recording")) {
+    if (noteRecords() || sessions().some((s) => s.phase.at === "starting" || s.phase.at === "recording")) {
       toast("A recording is running already", { id: "spoken-first" });
       return;
     }

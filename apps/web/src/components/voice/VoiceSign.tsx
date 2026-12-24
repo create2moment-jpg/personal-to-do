@@ -5,11 +5,11 @@ import { toast } from "sonner";
 import { MAX_SECONDS } from "../../lib/speaking";
 import { again, change, drop, type Spoken, stop, targetOf } from "../../lib/voice/controller";
 
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+export const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const stillness = () => document.documentElement.dataset.motion === "reduced" || (document.documentElement.dataset.motion !== "full" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
 /** How loud it is: the sign that the microphone hears something. It stands still where motion is reduced. */
-function Level({ stream }: { stream?: MediaStream }) {
+export function Level({ stream }: { stream?: MediaStream }) {
   const bar = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!stream || typeof AudioContext === "undefined" || stillness()) return;

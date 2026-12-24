@@ -1,0 +1,214 @@
+// @vitest-environment jsdom
+// A voice note loses nothing: a gap is said, a failure keeps the sound, the note is made once.
+import { QueryClient } from "@tanstack/react-query";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const said = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), plain: vi.fn() }));
+vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
+vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
+// the samples are given by hand; without a tap (jsdom has none) the whole sound is sent
+const heard = vi.hoisted(() => ({ block: undefined as undefined | ((s: Float32Array) => void), on: false }));
+vi.mock("./pcm", () => ({ tapSound: async (_s: unknown, block: (s: Float32Array) => void) => (heard.on ? ((heard.block = block), { rate: 100, flush: async () => {}, close: () => {} }) : null) }));
+import { api } from "../api";
+import { sendLockSignal } from "../lockSignal";
+import { markRestored } from "../restoreGuard";
+import { bodyOf, discardNote, pauseNote, resumeNote, retryNote, setKeep, startVoiceNote, stopNote, takeWhatThereIs, titleOf, voiceNote, wordsOf } from "./note";
+
+class Recorder {
+  state = "inactive";
+  mimeType = "audio/webm";
+  ondataavailable?: (e: { data: Blob }) => void;
+  onstop?: () => void;
+  start() {
+    this.state = "recording";
+  }
+  pause() {
+    this.state = "paused";
+  }
+  resume() {
+    this.state = "recording";
+  }
+  stop() {
+    this.state = "inactive";
+    this.ondataavailable?.({ data: new Blob(["x"]) });
+    this.onstop?.();
+  }
+}
+const track = { stop: vi.fn(), enabled: true };
+const qc = new QueryClient();
+const settle = () => vi.advanceTimersByTimeAsync(50);
+const words = vi.spyOn(api, "speechVoiceNote");
+const create = vi.spyOn(api, "addSpokenNote");
+const upload = vi.spyOn(api, "uploadNoteFile");
+const asks = () => {
+  const e = new Event("beforeunload", { cancelable: true });
+  window.dispatchEvent(e);
+  return e.defaultPrevented;
+};
+const record = async () => {
+  await startVoiceNote(qc);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(voiceNote()?.at).toBe("recording");
+};
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
+  vi.clearAllMocks();
+  vi.spyOn(api, "speechStatus").mockResolvedValue({ enabled: true, available: true } as never);
+  words.mockImplementation(async (_w, _s, onPart) => (onPart("pelicans land", false), onPart("at noon", false), { text: "pelicans land at noon", missed: false }));
+  create.mockResolvedValue({ id: "n1" } as never);
+  upload.mockResolvedValue({ name: "a.wav", url: `/api/notes/files/${"a".repeat(64)}.wav` } as never);
+  vi.stubGlobal("MediaRecorder", Recorder);
+  Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
+});
+afterEach(() => {
+  discardNote();
+  qc.clear();
+  vi.useRealTimers();
+});
+
+it("title from the first words, the date, and a gap that can be seen", () => {
+  expect(titleOf("Ideas for the radar model, part two: fuse the point clouds early.")).toBe("Ideas for the radar model, part two");
+  expect(titleOf("[not understood]")).toBe("Voice note");
+  expect(wordsOf([{ words: "one", missed: false }, { words: "two", missed: true }, { words: "", missed: true }])).toBe("one two [not understood] [not understood]");
+  expect(bodyOf(new Date(2026, 11, 24, 10, 5), "# not a heading")).toBe("Voice note, 24 Dec 2026, 10:05\n\n\\# not a heading");
+});
+
+it("paused time does not count; the note is made once, without the recording unless ticked", async () => {
+  await record();
+  pauseNote();
+  expect(track.enabled).toBe(false);
+  await vi.advanceTimersByTimeAsync(5000);
+  resumeNote();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(voiceNote()?.seconds).toBe(3);
+  stopNote();
+  await settle();
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0]![0]).toMatchObject({ title: "pelicans land at noon" });
+  expect(upload).not.toHaveBeenCalled();
+  expect(voiceNote()).toBeUndefined();
+  expect(asks()).toBe(false);
+});
+
+it("ticked: the recording is kept with the note", async () => {
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  expect(upload).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0]![0].body).toContain(".wav");
+});
+
+it("ten minutes is the end of it, and the words come", async () => {
+  await record();
+  await vi.advanceTimersByTimeAsync(600_000);
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("the engine fails half-way: what came stays, the sound too; Try again, then the note", async () => {
+  words.mockImplementationOnce(async (_w, _s, onPart) => {
+    onPart("pelicans land", false);
+    throw new Error("the speech engine stopped.");
+  });
+  await record();
+  stopNote();
+  await settle();
+  expect(voiceNote()).toMatchObject({ at: "failed", heard: false, parts: [{ words: "pelicans land" }] });
+  expect(voiceNote()!.sound).toBeDefined();
+  expect(asks()).toBe(true);
+  expect(create).not.toHaveBeenCalled();
+  retryNote();
+  await settle();
+  expect(create).toHaveBeenCalledOnce();
+});
+
+it("a note of what there is says that it is not all", async () => {
+  words.mockImplementationOnce(async (_w, _s, onPart) => {
+    onPart("pelicans land", false);
+    throw new Error("broke off");
+  });
+  await record();
+  stopNote();
+  await settle();
+  takeWhatThereIs();
+  await settle();
+  expect(create.mock.calls[0]![0].body).toContain("pelicans land [not understood]");
+});
+
+it("no note can be made: the words stay, the same key again", async () => {
+  create.mockRejectedValueOnce(new Error("the server does not answer"));
+  await record();
+  stopNote();
+  await settle();
+  expect(voiceNote()).toMatchObject({ at: "failed", heard: true });
+  retryNote();
+  await settle();
+  expect(words).toHaveBeenCalledOnce();
+  expect(create.mock.calls[1]![0].client_key).toBe(create.mock.calls[0]![0].client_key);
+});
+
+it("Lock now ends the recording and keeps it", async () => {
+  await record();
+  sendLockSignal({ type: "lock-closed" });
+  await settle();
+  expect(track.stop).toHaveBeenCalled();
+  expect(create).toHaveBeenCalledOnce();
+});
+
+/** Loud, a pause at 17 s, loud again: fed as the recording goes. */
+async function talk(seconds: number) {
+  for (let s = 0; s < seconds; s++) {
+    heard.block!(Float32Array.from({ length: 100 }, (_, i) => (s === 17 ? 0 : i % 2 ? 0.3 : -0.3)));
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+}
+
+it("words come while still talking; after Stop only the rest is sent", async () => {
+  heard.on = true;
+  let n = 0;
+  words.mockImplementation(async () => ({ text: `cut ${++n}`, missed: false }));
+  await startVoiceNote(qc);
+  await talk(24);
+  expect(voiceNote()).toMatchObject({ at: "recording", parts: [{ words: "cut 1" }] });
+  setKeep(true);
+  stopNote();
+  await settle();
+  expect(words).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0]![0].body).toContain("cut 1 cut 2");
+  // the recording kept with it is a WAV, not what the browser recorded
+  expect((upload.mock.calls[0]![0] as File).size).toBe("wav".length);
+});
+
+it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it all", async () => {
+  words.mockReset();
+  words.mockRejectedValueOnce(new Error("broke")).mockRejectedValueOnce(new Error("broke")).mockResolvedValueOnce({ text: "the rest", missed: false });
+  await startVoiceNote(qc);
+  await talk(24);
+  await vi.advanceTimersByTimeAsync(2000);
+  stopNote();
+  await settle();
+  expect(voiceNote()).toMatchObject({ at: "failed", heard: false });
+  expect(wordsOf(voiceNote()!.parts)).toBe("[not understood] the rest");
+  expect(create).not.toHaveBeenCalled();
+  words.mockResolvedValueOnce({ text: "all of it", missed: false });
+  retryNote();
+  await settle();
+  expect(create.mock.calls[0]![0].body).toContain("all of it");
+  heard.on = false;
+});
+
+// last: a restore lasts as long as the page
+it("after a restore the note is still added: the calls only add", async () => {
+  markRestored();
+  create.mockRestore();
+  words.mockRestore();
+  const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).startsWith("/api/speech") ? Response.json({ text: "kept after a restore" }) : Response.json({ id: "n2" }, { status: 201 }),
+  );
+  await record();
+  stopNote();
+  await settle();
+  expect(voiceNote()).toBeUndefined();
+  expect(sent.mock.calls.map((c) => String(c[0]))).toEqual(["/api/speech/text?stream=true&kind=voice-note", "/api/notes"]);
+});

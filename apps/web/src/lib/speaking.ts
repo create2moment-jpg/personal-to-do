@@ -33,11 +33,11 @@ export function encodeWav(samples: Float32Array, rate = RATE): Blob {
 }
 
 /** Whatever the browser recorded, as 16 kHz mono WAV: the one kind the speech program is given. */
-export async function toWav(recorded: Blob): Promise<Blob> {
+export async function toWav(recorded: Blob, most = MAX_SECONDS): Promise<Blob> {
   const context = new AudioContext();
   try {
     const audio = await context.decodeAudioData(await recorded.arrayBuffer());
-    const seconds = Math.min(audio.duration, MAX_SECONDS);
+    const seconds = Math.min(audio.duration, most);
     const off = new OfflineAudioContext(1, Math.max(1, Math.floor(seconds * RATE)), RATE);
     const source = off.createBufferSource();
     source.buffer = audio;
