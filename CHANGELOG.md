@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: `ppos restore` shows what it replaces, asks, and can be undone
+
+- It prints the data folder and the backup with their numbers of notes, boards and tasks and the last change of each, and asks
+  you to type `yes`. `--force` prints the same and does not ask.
+- It refuses while the app is running with that data folder. The mark left by a crashed app does not block it.
+- New: `ppos restore --undo` swaps back to the data from before by renaming folders; nothing is deleted.
+
 ### Fixed: a restore in the app could end the program while work ran in the background
 
 - A restore or Put back now waits for reading a document, extracting facts and updating the search index to finish with the

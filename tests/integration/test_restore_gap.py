@@ -346,7 +346,7 @@ def test_the_number_goes_back_when_the_swap_is_undone(
     assert r.status_code == (412 if done else 201)
 
 
-def test_the_command_line_says_that_the_app_is_running(tmp_path: Path) -> None:
+def test_the_command_line_refuses_while_the_app_is_running(tmp_path: Path) -> None:
     settings = Settings(local_data_dir=tmp_path / "data", auth=False)
     create_app(settings)
     archive = create_backup(settings, label="base").path
@@ -357,5 +357,6 @@ def test_the_command_line_says_that_the_app_is_running(tmp_path: Path) -> None:
         info = {"pid": os.getpid(), "host": "127.0.0.1", "port": port.getsockname()[1]}
         path = settings.local_data_dir / "config" / "server.json"
         path.write_text(json.dumps(info), encoding="utf-8")
-        said = _cli_restore(settings, archive).stdout
-    assert "Personal OS is running" in said and "loaded again" in said and "restored into" in said
+        with pytest.raises(subprocess.CalledProcessError) as refused:
+            _cli_restore(settings, archive)
+    assert "Personal OS is running" in refused.value.stderr
