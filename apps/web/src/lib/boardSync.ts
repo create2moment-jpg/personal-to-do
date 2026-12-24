@@ -743,26 +743,28 @@ export async function restoreMirror(boardId: string, store: Store = localStorage
   return n;
 }
 
-/** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind). */
-export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()) {
+/** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind).
+ *  False: there is something unsaved, and the browser did not take it. */
+export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()): boolean {
   const key = outboxKey(boardId, tab);
   const mirrored = store === globalThis.localStorage;
   try {
     if (!box || (!box.up.length && !box.del.length)) {
       store.removeItem(key);
       if (mirrored) mirrorDelete(key);
-      return;
+      return true;
     }
     const raw = JSON.stringify(box);
     if (raw.length > OUTBOX_MAX) {
       store.removeItem(key);
       if (mirrored) mirrorDelete(key);
-    } else {
-      store.setItem(key, raw);
-      if (mirrored) mirrorPut(key, raw);
+      return false;
     }
+    store.setItem(key, raw);
+    if (mirrored) mirrorPut(key, raw);
+    return true;
   } catch {
-    /* storage unavailable or full: the network save is still tried */
+    return !box || (!box.up.length && !box.del.length); // storage unavailable or full: the network save is still tried
   }
 }
 

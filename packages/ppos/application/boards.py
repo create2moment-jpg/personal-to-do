@@ -678,16 +678,28 @@ class BoardService:
         self.on_change(board.id)
         return board
 
-    def create(self, title: str = "", template: str = "blank", emoji: str | None = None) -> Board:
+    def create(
+        self,
+        title: str = "",
+        template: str = "blank",
+        emoji: str | None = None,
+        *,
+        locked: bool = False,
+    ) -> Board:
+        """``locked``: locked from the start, in one step (the lock must be open)."""
         if template not in TEMPLATES:
             raise ValidationError(f"template must be one of {', '.join(TEMPLATES)}")
         name, items = TEMPLATES[template]
+        if locked:
+            self._lock_service().key()  # must be set up and open, before anything is written
         now = self._clock.now()
-        board = Board(new_id(), title or name, now, now, emoji)
+        board = Board(new_id(), title or name, now, now, emoji, locked=locked)
         with self._uow() as uow:
             uow.boards.add(board)
             for z, (kind, x, y, w, h, text, color, style) in enumerate(items):
-                uow.boards.upsert_item(
+                self._store(
+                    uow,
+                    board,
                     BoardItem(
                         new_id(),
                         board.id,
@@ -702,7 +714,7 @@ class BoardService:
                         text,
                         color,
                         dict(style),
-                    )
+                    ),
                 )
             uow.boards.reindex(board.id)
             uow.audit.record("board", board.id, "create", details={"template": template})

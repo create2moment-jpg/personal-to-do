@@ -228,6 +228,7 @@ with a reason).
 | B-164 | Small ends of the small window and of text kept after a crash: an unlocked locked note in the small window does not follow changes made elsewhere; two crashed pages with the same text leave one copy too many; the locked panel does not say that text is waiting; the caret lands in the wrong place when text is added above and below at once | 2026-12-23 | done — all four; from the review of B-156 | Notes |
 | B-165 | With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy or backup is not removed at the next start (several installations may share that folder, so the clean-up must know which are its own) | 2026-12-23 | idea, priority 3 — found while finishing B-139; without that setting the clean-up works | Backup |
 | B-166 | The server log shows an error (`No response returned`) when a page goes away before its answer: say nothing, or one short line (cause to be confirmed) | 2026-12-23 | done 2026-12-23 | Server |
+| B-169 | Boards: when "Restore as a new board" stops half-way, a second try makes a second new board; go on with the first one instead | 2026-12-24 | idea, priority 4 | Boards |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

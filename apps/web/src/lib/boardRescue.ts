@@ -1,3 +1,4 @@
+import { apiFetch } from "./bind";
 import { type BoardItem, bounds, clampPlace, DEFAULT_SIZE, MAX_TEXT, newId } from "./board";
 import { mendArrow } from "./boardArrows";
 import { CHUNK, type ChangesResult, kindRank, patchOf } from "./boardSync";
@@ -48,4 +49,15 @@ async function sendAll(items: BoardItem[], send: (upserts: Record<string, unknow
     left.push(...part.filter((i) => !(i.id in revisions)));
   }
   return left;
+}
+
+/** How many of these pictures have no file any more (it goes when the last board with it is deleted for good). */
+export async function missingPictures(items: BoardItem[]): Promise<number> {
+  let n = 0;
+  for (const name of new Set(items.filter((i) => i.kind === "image").map((i) => i.text))) {
+    const res = await apiFetch(`/api/boards/files/${name}`).catch(() => null);
+    void res?.body?.cancel().catch(() => undefined); // only whether it is there
+    if (res?.status === 404) n++;
+  }
+  return n;
 }
