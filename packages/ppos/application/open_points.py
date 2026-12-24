@@ -102,6 +102,8 @@ def list_points(uow: UnitOfWork, person_id: str | None, only: set[str] | None) -
     refs = refs_in(uow, list(dict.fromkeys(r.task for r in rows if r.task)))
     people = {title_key(p.name): p for p in uow.people.find()}
     of_note = _people_of_notes(uow, people)
+    # the page of a review or dialogue: its lines are open points, but of no person or project
+    pages = uow.dialogues.pages()
     out: dict[str, NotePoints] = {}
     named: set[str] = set()
     for row in rows:
@@ -110,6 +112,8 @@ def list_points(uow: UnitOfWork, person_id: str | None, only: set[str] | None) -
             continue
         who = [people[n].id for n in row.names if n in people]  # this line's own
         who = list(dict.fromkeys([*who, *of_note.get(row.note_id, [])]))
+        if row.note_id in pages:
+            who = []
         if person_id is not None and person_id not in who:
             continue
         note = out.get(row.note_id)
@@ -119,7 +123,7 @@ def list_points(uow: UnitOfWork, person_id: str | None, only: set[str] | None) -
                 row.title,
                 row.rev,
                 row.updated_at.isoformat(),
-                row.project_id,
+                None if row.note_id in pages else row.project_id,
             )
         if ref is not None and ref.deleted_at is not None:
             ref = None  # a line whose task is gone is a plain line again

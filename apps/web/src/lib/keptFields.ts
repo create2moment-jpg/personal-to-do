@@ -7,13 +7,16 @@
  * another window changed it meanwhile, the server refuses it, and both texts are kept or the person is asked.
  *
  * Text of a locked thing must never be given to this module: a locked note or board has its own savers, and the
- * fields of a dialogue whose note is locked are only shown, not edited.
+ * fields of a dialogue whose note is locked are only shown, not edited. Text typed before the thing was locked is
+ * another matter: whatever belongs to a note, board or occasion says so below (`registerKeptOwner`), and no copy of it
+ * stays in this browser once that is locked or gone, whichever view is open.
  */
 import { toast } from "sonner";
 import { api, type SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
+import { onLockSignal } from "./lockSignal";
 import { afterComposition, replaceFocusedText } from "./takeover";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { DialogueFieldIn } from "./api.gen";
@@ -334,6 +337,8 @@ export class Kept {
   private same: (v: string) => string;
   /** A locked board's: typed text stays on the page, none of it in this browser's storage. */
   private secret = false;
+  /** What it belongs to is locked or gone (`checkKept`): the same, however the field on screen is set. */
+  private closed = false;
   private readonly key: string;
   /** What the last save replaced: a list read before that save may still hold it for a moment. */
   private replaced: { text: string; until: number } | null = null;
@@ -351,7 +356,7 @@ export class Kept {
       getItem: (at) => browser.getItem(at),
       removeItem: (at) => browser.removeItem(at),
       setItem: (at, v) => {
-        if (this.secret) throw new Error("not kept"); // the saver then asks before the page is closed
+        if (this.secret || this.closed) throw new Error("not kept"); // the saver then asks before the page is closed
         browser.setItem(at, v);
       },
     };
@@ -406,7 +411,7 @@ export class Kept {
               id: toastId,
               duration: Infinity,
               closeButton: true,
-              description: !e.kept && this.secret ? "The name of a locked board is not kept in this browser: leave this page open, unlock, and it is saved (or choose Retry)." : !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
+              description: !e.kept && (this.secret || this.closed) ? (kind === "board.title" ? "The name of a locked board is not kept in this browser: leave this page open, unlock, and it is saved (or choose Retry)." : "It is locked, so this is not kept in this browser: leave this window open, unlock, and it is saved (or choose Retry).") : !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
               action: { label: "Retry", onClick: e.retry },
             });
             return;
@@ -424,7 +429,15 @@ export class Kept {
   keepSecret(secret: boolean): void {
     const hide = secret && !this.secret;
     this.secret = secret;
-    if (!hide) return;
+    if (hide) this.unstore();
+  }
+
+  shut(closed: boolean): void {
+    this.closed = closed;
+    if (closed) this.unstore();
+  }
+
+  private unstore(): void {
     browserStore()?.removeItem(this.key);
     this.saver.persistAgain(); // unsent text is now on the page only: closing it asks first
     changed();
@@ -452,6 +465,7 @@ function listen(): void {
   holdTab(PAGE);
   // a window that was closed leaves its copies: taken over when one comes back to the front
   window.addEventListener("focus", () => void resumeKept());
+  onLockSignal(() => void resumeKept()); // locked here or in another window, whichever view is open
   window.addEventListener("pagehide", each((s) => !s.failing && s.dirty && s.flush(true)));
   window.addEventListener("online", each((s) => s.resume()));
   document.addEventListener("visibilitychange", () => {
@@ -460,7 +474,7 @@ function listen(): void {
   });
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
   registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));
-  askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk) || [...heldLines].some(([id]) => !browserStore()?.getItem(lineKey(id))));
+  askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk) || [...heldLines].some(([at]) => !browserStore()?.getItem(at)));
 }
 
 const watching = new Set<() => void>();
@@ -472,13 +486,16 @@ export const onKeptChange = (l: () => void): (() => void) => {
 };
 
 /** A line of one's own for a dialogue, typed and not added yet: it stays while this page is open. */
-const heldLines = new Map<string, string>();
+const heldLines = new Map<string, string>(); // by the storage key
 const lineKey = (id: string) => `ppos:dialogue-line:${id}`;
-export const heldLine = (id: string): string => heldLines.get(id) ?? browserStore()?.getItem(lineKey(id)) ?? "";
+export const heldLine = (id: string): string => heldLines.get(lineKey(id)) ?? browserStore()?.getItem(lineKey(id)) ?? "";
 export function holdLine(id: string, text: string, keep: boolean): void {
   listen();
-  if (text) heldLines.set(id, text);
-  else heldLines.delete(id);
+  if (text) heldLines.set(lineKey(id), text);
+  else {
+    heldLines.delete(lineKey(id));
+    toast.dismiss(`unsent-dialogue:${id}`);
+  }
   try {
     if (text && keep) window.localStorage.setItem(lineKey(id), text);
     else window.localStorage.removeItem(lineKey(id));
@@ -498,21 +515,122 @@ export function sendDialogue(id: string): void {
   all.forEach((k) => k.kind === "dialogue.field" && k.id.startsWith(`${id}:`) && k.saver.dirty && void (k.saver.failing ? k.saver.retry() : k.saver.flush()));
 }
 
-/**
- * The typed text of a review or dialogue is locked with its page: no copy of it stays in this browser's storage.
- * What a field on this page holds and has not sent yet stays on the page, and is sent once the lock is open.
- */
-export function forgetDialogue(id: string): void {
-  const mine = `dialogue.field|${id}:`;
-  all.forEach((k) => k.kind === "dialogue.field" && k.id.startsWith(`${id}:`) && k.keepSecret(true));
+/** "locked": the server still takes what was typed. "closed": locked, and nothing can be sent until the lock is open. */
+type OwnerState = "open" | "locked" | "closed" | "gone";
+
+/** Text this browser keeps for a note, board or occasion that can be locked or deleted. */
+export interface KeptOwner {
+  /** What it is, for the message. */
+  name: string;
+  /** The storage key of a kept text: whom it belongs to; null: not of this kind. */
+  of: (key: string) => string | null;
+  state: (owner: string) => Promise<OwnerState>;
+}
+
+const owners: KeptOwner[] = [];
+export function registerKeptOwner(owner: KeptOwner): void {
+  owners.push(owner);
+}
+
+const dialogueOwner: KeptOwner = {
+  name: "dialogue",
+  of: (key) => /^ppos:(?:keep:dialogue\.field\||dialogue-line:)([^:@]+)/.exec(key)?.[1] ?? null,
+  state: async (id) => {
+    const d = await api.dialogue(id);
+    return !d.content ? "closed" : d.sealed || d.note.state === "locked" ? "locked" : "open";
+  },
+};
+registerKeptOwner(dialogueOwner);
+// the lines of a preparation sheet go into the meeting's note (a person's own lines belong to no note)
+registerKeptOwner({
+  name: "meeting",
+  of: (key) => /^ppos:keep:prepare\.lines\|meeting:([^@]+)@/.exec(key)?.[1] ?? null,
+  state: async (id) => ((await api.prepareSheet({ meetingId: id })).note.state === "locked" ? "locked" : "open"),
+});
+registerKeptOwner({
+  name: "board",
+  of: (key) => /^ppos:keep:board\.title\|([^@]+)@/.exec(key)?.[1] ?? null,
+  state: async (id) => (found((await api.boards()).find((b) => b.id === id)).locked ? "locked" : "open"),
+});
+
+/** No copy of this owner's text stays in the browser; what a field holds stays on the page. */
+function shutOwner(owner: KeptOwner, id: string): Kept[] {
+  const mine = [...all].filter(([key]) => owner.of(key) === id).map(([, k]) => k);
+  mine.forEach((k) => k.shut(true));
   try {
-    Object.keys(window.localStorage)
-      .filter((key) => key.startsWith(PREFIX + mine))
-      .forEach((key) => window.localStorage.removeItem(key));
-    window.localStorage.removeItem(lineKey(id));
+    const keys = new Set([...heldLines.keys(), ...Object.keys(window.localStorage).filter((key) => key.startsWith("ppos:dialogue-line:"))]);
+    for (const key of keys) {
+      if (owner.of(key) !== id) continue;
+      const text = heldLines.get(key) ?? window.localStorage.getItem(key);
+      if (text) heldLines.set(key, text);
+      window.localStorage.removeItem(key);
+    }
   } catch {
     /* there is no storage */
   }
+  return mine;
+}
+
+const said = new Map<string, string>(); // message -> the text it was said for
+
+/** Text the server never had, of something locked or gone: said once, with a way to copy it. */
+function sayUnsent(owner: KeptOwner, id: string, state: OwnerState, texts: string[]): void {
+  const at = `unsent-${owner.name}:${id}`;
+  const all_ = texts.join("\n\n");
+  if (!all_) {
+    said.delete(at);
+    return void toast.dismiss(at);
+  }
+  if (said.get(at) === all_) return;
+  said.set(at, all_);
+  toast.warning(`Not saved: this ${owner.name} is ${state === "gone" ? "deleted" : "locked"}`, {
+    id: at,
+    duration: Infinity,
+    closeButton: true,
+    description: all_.length > 120 ? `${all_.slice(0, 120)}…` : all_,
+    action: { label: "Copy", onClick: () => void navigator.clipboard.writeText(all_).then(() => toast.success("Copied"), () => toast.error("Could not copy")) },
+  });
+}
+
+/**
+ * Every kept text of a note, board or occasion is checked against the server (locked or deleted here, in another window
+ * or on another device). What did not reach the server is sent if it still can be, and otherwise said.
+ */
+async function checkKept(): Promise<void> {
+  let stored: string[] = [];
+  try {
+    stored = Object.keys(window.localStorage);
+  } catch {
+    /* there is no storage */
+  }
+  for (const owner of owners) {
+    const unsaved = [...all].filter(([, k]) => k.saver.dirty).map(([key]) => key);
+    const ids = new Set([...stored.filter((k) => k.startsWith("ppos:dialogue-line:")), ...heldLines.keys(), ...unsaved].flatMap((key) => owner.of(key) ?? []));
+    for (const id of ids) {
+      let state: OwnerState;
+      try {
+        state = await owner.state(id);
+      } catch (e) {
+        if (errorStatus(e) !== 404) continue; // not knowing is not "locked": looked at again later
+        state = "gone";
+      }
+      if (state === "open") {
+        all.forEach((k, key) => owner.of(key) === id && k.shut(false));
+        continue;
+      }
+      const mine = shutOwner(owner, id);
+      // (with the lock closed a try would only bring up the password question, unasked)
+      if (state === "locked") await Promise.all(mine.filter((k) => k.saver.dirty).map((k) => (k.saver.failing ? k.saver.retry() : k.saver.flush())));
+      const lines = [...heldLines].filter(([key]) => owner.of(key) === id).map(([, text]) => text);
+      sayUnsent(owner, id, state, [...mine.filter((k) => k.saver.dirty).map((k) => k.saver.value), ...lines]);
+      mine.forEach((k) => k.savedListeners.add(() => void toast.dismiss(`unsent-${owner.name}:${id}`)));
+    }
+  }
+}
+
+/** A save of a dialogue's field was refused as locked. */
+export function forgetDialogue(id: string): void {
+  shutOwner(dialogueOwner, id);
 }
 
 export function keptField(kind: KindName, id: string, server: string): Kept {
@@ -615,4 +733,5 @@ export async function resumeKept(): Promise<void> {
       other.saver.recover(pending.base);
     }
   }
+  await checkKept();
 }

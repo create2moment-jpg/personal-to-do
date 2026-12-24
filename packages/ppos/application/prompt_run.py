@@ -15,6 +15,7 @@ from ppos.application.ports import UnitOfWorkFactory
 from ppos.domain import hidden
 from ppos.domain.blanks import fill_blanks
 from ppos.domain.book import NodeKind
+from ppos.domain.dialogues import NOT_FOR_MODEL
 from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.errors import NotFoundError, ValidationError
 
@@ -69,10 +70,13 @@ class PromptRunService:
     def _open(self, note_id: str) -> None:
         with self._uow.read() as uow:
             note = uow.notes.get(note_id)
+            page = note_id in uow.dialogues.pages()
         if note is None:
             raise NotFoundError("note", note_id)
         if note.locked:
             raise ValidationError("this note is locked: its text is never given to the model")
+        if page:
+            raise ValidationError(NOT_FOR_MODEL)
 
     def _prompt(self, prompt_id: str) -> str:
         with self._uow.read() as uow:

@@ -19,6 +19,9 @@ migrations (`ppos migrate up`); a backup is taken first.
   removed from the page is not written again unless you tick it. The next dialogue of the same kind with the same person
   starts with what was agreed and what became of it.
 - Locking the page encrypts everything typed for that dialogue with it.
+  Nothing typed for it, or for the lines of a meeting's preparation sheet, stays in the browser once locked.
+- The page is not listed on a person's or a project's page, in backlinks, mentions or the tidy proposals, and is not
+  given to the local model. Your own search finds it.
 - Database migration 0055 (`ppos migrate up`).
 
 ### Added: prepare for a one-to-one or a team meeting; tasks that are with somebody (B-180)

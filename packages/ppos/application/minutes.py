@@ -15,6 +15,7 @@ from ppos.application.ask_veil import veil_now
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain import hidden
+from ppos.domain.dialogues import NOT_FOR_MODEL
 from ppos.domain.meetings import Meeting
 from ppos.domain.minutes import (
     Line,
@@ -115,6 +116,7 @@ class MinutesService:
                 open_lines.append(
                     OpenLine(line.text, tuple(dict.fromkeys(who)), due or until(line.text))
                 )
+            model = self._model_on() and note_id not in uow.dialogues.pages()
         start = meeting.start_at.astimezone(self._tz())
         day = f"{start:%A}, {start.day} {start:%B %Y}"
         if not meeting.all_day:
@@ -122,7 +124,7 @@ class MinutesService:
         return Draft(
             f"Minutes: {meeting.title}, {start.date().isoformat()}",
             render(f"Minutes: {meeting.title}", day, present, decisions, open_lines),
-            self._model_on(),
+            model,
             left_out + list(code_lines(note.body)),
         )
 
@@ -135,6 +137,8 @@ class MinutesService:
             if found is None:
                 raise NotFoundError("meeting of the note", note_id)
             note, meeting, people = found
+            if note_id in uow.dialogues.pages():
+                raise ValidationError(NOT_FOR_MODEL)
         veil = veil_now(self._uow)  # locked names do not go along
         head = {
             "title": veil.scrub(meeting.title),

@@ -295,7 +295,9 @@ class PeopleService:
         found |= {t.id: t for t in uow.notes.mention_candidates(name)}
         own = [i for i, title, _k, _u in uow.notes.titles() if title_key(title) == key]
         found |= {t.id: t for t in uow.notes.texts([i for i in own if i not in found])}
-        return list(found.values())
+        # the page of a review or dialogue is for that conversation, not for this list
+        pages = uow.dialogues.pages()
+        return [t for t in found.values() if t.id not in pages]
 
     @staticmethod
     def _note_mentions(notes: list[NoteText], name: str) -> list[dict[str, Any]]:

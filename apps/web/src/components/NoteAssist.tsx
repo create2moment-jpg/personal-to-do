@@ -72,7 +72,7 @@ export function droppedUrls(original: string, rewritten: string): string[] {
  * local model, shows a word-level diff, and applies it only when you accept.
  * Accepting first saves a version, so the previous text is always in History.
  */
-export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; enabled: boolean; saveVersion: (reason?: string) => Promise<boolean> }) {
+export function NoteAssist({ editor, noteId, enabled, saveVersion }: { editor: Editor; noteId: string; enabled: boolean; saveVersion: (reason?: string) => Promise<boolean> }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
@@ -102,7 +102,7 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
     anchor.current = range;
     setBusy(style);
     try {
-      const r = await api.rewriteNote(text, style);
+      const r = await api.rewriteNote(text, style, noteId);
       if (r.text.trim() === text.trim()) toast("Nothing to change — it already reads well");
       else setResult({ ...r, original, range, inline, code });
     } catch (e) {

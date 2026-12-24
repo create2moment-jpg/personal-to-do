@@ -682,7 +682,7 @@ export const api = {
   captureAi: (text: string) => request<CaptureReadByAiOut>("POST", "/api/capture/ai", { text } satisfies CaptureRequest),
   notePrompts: () => request<NotePromptsOut>("GET", "/api/assistant/note-prompt"),
   notePromptStream: (body: NotePromptIn, onEvent: (e: NotePromptEvent) => void, signal: AbortSignal) => streamEvents<NotePromptEvent>("/api/assistant/note-prompt/stream", body, onEvent, signal),
-  rewriteNote: (text: string, style: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[]; changes?: string[] }>("POST", "/api/assistant/rewrite", { text, style }),
+  rewriteNote: (text: string, style: string, note_id?: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[]; changes?: string[] }>("POST", "/api/assistant/rewrite", { text, style, note_id }),
   ask: (question: string) => request<AssistantAnswer>("POST", "/api/assistant/ask", { question }),
   planDay: (day?: string) => request<DayPlanProposal>("POST", "/api/assistant/plan-day", { day: day ?? null }),
   applyDayPlan: (day: string, top: string[]) => request<{ top: string[] }>("POST", "/api/assistant/plan-day/apply", { day, top }),

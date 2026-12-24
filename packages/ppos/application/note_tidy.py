@@ -120,7 +120,9 @@ def _for(tidier: Tidier, n: Note) -> Suggestion:
 
 
 def _read(uow: UnitOfWork) -> tuple[list[Note], Tidier]:
-    notes = uow.notes.find(NoteQuery(limit=100_000))
+    # pages of reviews and dialogues are not offered for filing, nor read to file others
+    pages = uow.dialogues.pages()
+    notes = [n for n in uow.notes.find(NoteQuery(limit=100_000)) if n.id not in pages]
     by_title: dict[str, str] = {title_key(n.title): n.id for n in notes}
     links: dict[str, set[str]] = {n.id: set() for n in notes}
     for n in notes:

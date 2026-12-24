@@ -137,9 +137,11 @@ class SqliteProjectActivity:
 
         notes = self._c.execute(
             "SELECT id, title, locked, created_at FROM notes"
-            " WHERE home = 'project' AND project_id = :project UNION "
+            " WHERE home = 'project' AND project_id = :project"
+            " AND id NOT IN (SELECT note_id FROM dialogue_pages) UNION "
             f"SELECT * FROM ({_MINE} SELECT n.id, n.title, n.locked, n.created_at FROM mine"
-            " JOIN meeting_notes mn ON mn.meeting_id = mine.id JOIN notes n ON n.id = mn.note_id)",
+            " JOIN meeting_notes mn ON mn.meeting_id = mine.id JOIN notes n ON n.id = mn.note_id"
+            " WHERE n.id NOT IN (SELECT note_id FROM dialogue_pages))",
             args,
         ).fetchall()
         boards = self._c.execute(

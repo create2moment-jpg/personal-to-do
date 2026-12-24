@@ -104,3 +104,32 @@ test("the Week view: prepare from a meeting that is still to come", async ({ pag
   await button.click();
   await expect(page.getByRole("dialog", { name: "Prepare" }).getByRole("heading", { name: `Weekly ${stamp}` })).toBeVisible();
 });
+
+test("the meeting's note locked from Notes after the sheet could not save: no copy of the typed lines stays in the browser", async ({ page }) => {
+  const stamp = Date.now();
+  const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  const soon = await meeting(page, `Kept ${stamp}`, 2, [`Quin ${stamp}`, `Rae ${stamp}`]);
+  const made = (await (await page.request.post(`/api/meetings/${soon.id}/note`, { data: {} })).json()) as { note_id: string };
+  const stored = () => page.evaluate(() => JSON.stringify(localStorage));
+  await page.route("**/api/prepare/lines", (r) => (r.request().method() === "PUT" ? r.abort() : r.continue()));
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: /Search or jump to/ }).click();
+  await expect(page.getByPlaceholder(/^Search, or do/)).toBeFocused();
+  await page.keyboard.type(`prepare Kept ${stamp}`);
+  await page.getByRole("option", { name: new RegExp(`Kept ${stamp}`) }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Prepare" });
+  await sheet.getByLabel("Your own lines").fill(`salary question ${stamp}`);
+  await expect.poll(stored).toContain(`salary question ${stamp}`);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await page.goto(`/#/notes/${made.note_id}`);
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect.poll(stored).not.toContain(`salary question ${stamp}`);
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this meeting is locked" });
+  await expect(toast).toContainText(`salary question ${stamp}`);
+  // it can be sent again: then it is on the server, and the message goes
+  await page.unroute("**/api/prepare/lines");
+  await expect(toast).toHaveCount(0, { timeout: 30_000 });
+  expect(await stored()).not.toContain(`salary question ${stamp}`);
+});

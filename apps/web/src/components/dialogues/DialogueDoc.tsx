@@ -7,7 +7,7 @@ import { api } from "../../lib/api";
 import type { DialogueOut, DialoguePatch, HoldsLineOut } from "../../lib/api.gen";
 import { KIND_NAME, type DialogueKind } from "../../lib/dialogues";
 import { errorText } from "../../lib/errors";
-import { forgetDialogue, heldLine, onKeptChange, resumeKept, sendDialogue, unsentFor } from "../../lib/keptFields";
+import { heldLine, onKeptChange, resumeKept, sendDialogue, unsentFor } from "../../lib/keptFields";
 import { onLockSignal } from "../../lib/lockSignal";
 import { randomId } from "../../lib/noteSaver";
 import { tryUndo } from "../../lib/tryUndo";
@@ -31,9 +31,8 @@ export function DialogueDoc({ id }: { id: string }) {
   const open = !!data?.content;
   useEffect(() => {
     if (open) sendDialogue(id); // what was refused while the lock was closed
-    if (!locked) return;
-    // with the lock open, what another window could not send is sent first (and stored encrypted)
-    void (open ? resumeKept() : Promise.resolve()).then(() => forgetDialogue(id));
+    // locked: with the lock open, what another window could not send is sent (and stored encrypted), and no copy stays
+    if (locked) void resumeKept();
   }, [id, locked, open]);
   if (error && !data)
     return (
@@ -197,6 +196,9 @@ function Doc({ dialogue, flushes }: { dialogue: DialogueOut; flushes: Flushes })
           <Holds dialogue={dialogue} choosing={{ chosen, add: locked ? null : (l) => void add(l) }} />
           <div className="dlg-right">
             <Bring dialogue={dialogue} flushes={flushes} refresh={refresh} />
+            {dialogue.older > 0 && (
+              <p className="dlg-older faint">{dialogue.older === 1 ? "1 older wording is" : `${dialogue.older} older wordings are`} still on the page.</p>
+            )}
             <TakenOut dialogue={dialogue} refresh={refresh} />
           </div>
         </div>
