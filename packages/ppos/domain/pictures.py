@@ -14,8 +14,14 @@ SEALED_PICTURE = "sealed_picture"  # in a board item's style: the encrypted name
 PICTURES_DONE = "encrypt_pictures"
 _NAME = r"[0-9a-f]{64}\.[a-z0-9]{1,10}"
 FILE_NAME = re.compile(_NAME)  # <sha-256 of the content>.<ending>; use fullmatch
+NAMES = FILE_NAME  # to find the names in any text, address or not
+# A name as somebody may have typed it and the address still works: `\.` for the dot, capitals.
+# Looked for from the dot, which is several times faster: every text of the app goes through this.
+_DOT = re.compile(r"\.([a-zA-Z0-9]{1,10})")
+_STEM = re.compile("[0-9a-fA-F]{64}")
 _ADDRESS = re.compile(rf"/api/(notes|boards)/files/({_NAME})(?![0-9a-z])")
 MAX_FILE_BYTES = 50 * 1024 * 1024  # a file kept with a note
+MIME_PICTURE_ENDINGS = ("png", "jpg", "gif", "webp")
 # endings the data folder uses itself: unfinished writes and encrypted files
 _OWN_ENDINGS = ("part", "enc", "tmp")
 _BLOCK = 64 * 1024
@@ -30,10 +36,35 @@ class Picture(NamedTuple):
         return f"{self.folder}/{self.name[:2]}/{self.name}"
 
 
+class Seen(NamedTuple):
+    """When a look first found a file unused (B-093)."""
+
+    since: float  # by the computer's clock
+    run: str  # which run of the app looked
+    mono: float  # that run's own count of seconds, which no setting of the clock moves
+
+
 def pictures_in(text: str) -> set[Picture]:
     if IN_TEXT not in text:
         return set()
     return {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
+
+
+def names_in(text: str) -> set[str]:
+    """Every stored name that stands in ``text``, however it is written."""
+    found: set[str] = set()
+    for dot in _DOT.finditer(text):
+        end = dot.start()
+        if text[end - 1 : end] == "\\":
+            end -= 1
+        if end >= 64 and _STEM.fullmatch(text, end - 64, end):
+            found.add(f"{text[end - 64 : end]}.{dot[1]}".lower())
+    return found
+
+
+def is_stored_name(name: str) -> bool:
+    """A name the app itself gives a file in the data folder."""
+    return bool(FILE_NAME.fullmatch(name)) and name.rpartition(".")[2] not in _OWN_ENDINGS
 
 
 def file_ext(filename: str) -> str:

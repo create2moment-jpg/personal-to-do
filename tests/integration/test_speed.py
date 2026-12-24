@@ -148,6 +148,8 @@ def test_the_work_of_a_read_stays_small(counted: tuple[TestClient, Counter], pat
 
 # what: (thousands of steps). None may read the whole search index for one row (B-094).
 WRITE_LIMITS = {"note": 40, "task": 40, "rename": 1500}
+# statements: what a save runs today. Nothing may come into the path of a save on the side (B-093)
+WRITE_STATEMENTS = {"note": 20, "task": 17, "rename": 3607}
 
 
 @pytest.mark.parametrize("what", WRITE_LIMITS)
@@ -162,5 +164,5 @@ def test_the_work_of_a_save_stays_small(counted: tuple[TestClient, Counter], wha
     }[what]
     counter.work = Work()
     assert client.patch(path, json=body).status_code == 200
-    assert counter.work.statements > 0
+    assert 0 < counter.work.statements <= WRITE_STATEMENTS[what], counter.work
     assert counter.work.ksteps <= WRITE_LIMITS[what], counter.work

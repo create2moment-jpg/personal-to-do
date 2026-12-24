@@ -10,7 +10,7 @@ import hashlib
 import logging
 import threading
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -20,6 +20,7 @@ from ppos.domain.pictures import (
     FOLDERS,
     PICTURES_DONE,
     Picture,
+    names_in,
     pack,
     pictures_in,
     unpack,
@@ -50,7 +51,9 @@ class PictureStore(Protocol):
     def read(self, rel: str) -> bytes: ...
     def exists(self, rel: str) -> bool: ...
     def any_in(self, rel: str) -> bool: ...
-    def delete(self, rel: str) -> None: ...
+    def delete(self, rel: str) -> bool: ...
+    def size(self, rel: str) -> tuple[int, float] | None: ...
+    def listing(self) -> Iterator[tuple[str, int, float]]: ...
     def save(self, sha: str, ext: str, data: bytes) -> str: ...
     def modified(self, rel: str) -> float | None: ...
     def set_modified(self, rel: str, when: float) -> None: ...
@@ -60,6 +63,7 @@ class BoardPictures(Protocol):
     def pictures(self, uow: UnitOfWork, board_id: str) -> set[Picture]: ...
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool: ...
     def store_pictures_again(self, uow: UnitOfWork, board_id: str) -> None: ...
+    def texts(self, uow: UnitOfWork, key: bytes | None) -> Iterator[tuple[str, str]]: ...
 
 
 def _checkpoint(step: str) -> None:
@@ -316,6 +320,59 @@ class LockedPictures:
                 except (FileNotFoundError, LockedError):
                     log.warning("a picture could not be put back in the open", exc_info=True)
 
+    # --------------------------------------------------------------- for "Free up space"
+    @property
+    def moving(self) -> threading.Lock:
+        """Whoever removes a file holds this, taken before the database."""
+        return self._moving
+
+    def mentioned(self, uow: UnitOfWork, key: bytes | None) -> set[str]:
+        """Every stored name that stands anywhere: in any table, in a locked note (needs the lock
+        open), and in a board's words or earlier versions, which the tables hold packed."""
+        found = uow.pictures.mentioned()
+        if key is not None:
+            # a text that cannot be read raises: then it is not known, so nothing goes
+            for label, sealed in uow.pictures.sealed_notes():
+                found |= names_in(self._locks.crypto.open(key, label, sealed))
+        for _board, text in self.boards.texts(uow, key):
+            found |= names_in(text)
+        return found
+
+    def hidden(self, key: bytes, p: Picture) -> str:
+        return self._hidden(key, p)
+
+    def listing(self, folder: str) -> Iterator[tuple[str, int, float]]:
+        return self._stores[folder].listing()
+
+    def is_recent(self, when: float) -> bool:
+        return time.time() - when < ARRIVING_FOR
+
+    def _forms(self, key: bytes | None, folder: str, name: str, sealed: bool) -> list[str]:
+        """Where one file can lie; for an encrypted one ``name`` is its hidden name."""
+        if sealed:
+            return [self._sealed_path(folder, name)]
+        p = Picture(folder, name)
+        twin = [] if key is None else [self._sealed_path(folder, self._hidden(key, p))]
+        return [*twin, p.path]
+
+    def stored(
+        self, key: bytes | None, folder: str, name: str, sealed: bool
+    ) -> tuple[int, float] | None:
+        """(bytes of all its forms, when last added or taken out); None when it is not there."""
+        store = self._stores[folder]
+        found = [f for r in self._forms(key, folder, name, sealed) if (f := store.size(r))]
+        return (sum(f[0] for f in found), max(f[1] for f in found)) if found else None
+
+    def delete_forms(self, key: bytes | None, folder: str, name: str, sealed: bool) -> bool:
+        """Remove a file that was just looked at; whether anything went. Needs ``moving``."""
+        assert self._moving.locked()
+        store = self._stores[folder]
+        went = [store.delete(r) for r in self._forms(key, folder, name, sealed) if store.size(r)]
+        if not sealed:
+            with self._state:
+                self._arriving.pop(Picture(folder, name), None)
+        return any(went)
+
     # ------------------------------------------------------------------------ for good
     def remove(self, p: Picture, owner: str) -> list[str]:
         """Delete a picture for good, when nothing uses it but the history of ``owner``, the note or
@@ -328,6 +385,13 @@ class LockedPictures:
                 raise LockedError("unlock first: a locked note or board may be using this picture")
             hidden = None if key is None else self._hidden(key, p)
             names = [p.name, *([f"{hidden}.png"] if hidden else [])]
+            # as somebody may have typed it: the address still works
+            stem, _, ending = p.name.partition(".")
+            names += [
+                f"{stem}\\.{ending}",
+                f"{stem.upper()}.{ending}",
+                f"{stem.upper()}.{ending.upper()}",
+            ]
             locked_text: set[str] = set()  # labels of locked texts that show it
             if key is not None:
                 for label, sealed in uow.pictures.sealed_notes():
@@ -347,6 +411,9 @@ class LockedPictures:
                 if label.startswith(f"note:{owner}@"):
                     continue
                 used.add("this note" if label == f"note:{owner}" else "a locked note")
+            for board_id, text in self.boards.texts(uow, key):
+                if board_id != owner and any(n in text for n in names):
+                    used.add("a board (its words or an earlier version)")
             if self._just_added(p, key, owner):
                 used.add(JUST_ADDED)
             if used:

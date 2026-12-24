@@ -9,7 +9,7 @@ PersonalProductivityData/
 ├── db/ppos.sqlite3      canonical database (+ -wal/-shm while running)
 ├── notes/               reserved (currently empty): notes live in the database
 ├── documents/           original documents, content-hashed (ab/abcdef….pdf), 0600
-├── boards/              board images, content-hashed; removed with their board
+├── boards/              board images, content-hashed; removed only when you ask (Free up space)
 ├── indexes/  cache/     derived, rebuildable (indexes/ is reserved)
 ├── ai/                  reserved (currently empty)
 ├── config/              private configuration
@@ -221,6 +221,29 @@ next use of the app.
   own: what was made from a board you lock stays readable. The lock question names them and opens them; lock or delete them there.
 - **Not covered:** the present title, `[[links]]` and tasks elsewhere that repeat the words of a locked note, pictures your browser showed before you locked them (the app asks it to forget them), exports you made, and what a disk or its snapshots keep of
   overwritten files. Disk encryption helps against that.
+
+## Free up space
+
+Settings → Backup & Data → **Free up space** shows where the space goes and, when asked, lists the pictures and files
+that nothing uses any more. Nothing is removed by time or by itself. A file counts as used when its name stands anywhere
+in the app's data (also earlier versions, the trash, locked notes and boards), and for an hour after it was added.
+An editor that is still open can bring a link back, so a file is offered and removed only when two looks at least 24 hours
+apart both found it unused. The app looks by itself once a day while it is open and nothing is being saved, after the
+daily backup; with something locked and the lock closed it does not look. What the looks found is kept in
+`config/unused-since.json` (file names, which are hashes, and times). A clock that is set ahead does not count as a day:
+the second look must also be at least four hours of running after the first, or in another run of the app. Looks more than two days apart (the app was off, the lock stayed closed) do not count
+together: every file waits anew. While something locked cannot be read, nothing is listed. After any
+restore (in the app, from the terminal, or Put back) there is no record, so the day starts again. A record that is damaged
+is started again.
+Files not named as the app names them are never listed or touched.
+
+Known gap: a file that was unused at both looks, was put back into a text in between and taken out again just before the
+removal, is still removed, although an editor open since then could bring the link back. The same holds for a use
+between two looks that nobody saw, up to two days apart, and for a clock that is set a day or two ahead followed by a
+restart of the app: the next look then counts the file as a day old.
+A clock set back after a long time without a look, together with a restart, can hide a use in the same way.
+With something locked, the lock has to be open. Removing is for good; backups made before still hold the files, and
+backups themselves are not removed there.
 
 ## Restore
 

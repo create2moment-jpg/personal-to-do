@@ -96,6 +96,26 @@ class BoardVersions:
         content = v.content and lock.crypto.open_bytes(lock.key(), label, v.content)
         return replace(v, sealed=False, content=content, **self._turned(v, lock.open))
 
+    def content(self, uow: UnitOfWork, board_id: str, number: int, key: bytes | None) -> str | None:
+        """What a version holds, as text; None when it cannot be brought back (damaged, gone)."""
+        v = uow.board_versions.get(board_id, number)
+        if v is None:
+            return None
+        data = v.content
+        try:
+            if v.sealed:
+                if key is None:
+                    raise LockedError("unlock first: an earlier version of a board is encrypted")
+                data = self._lock().crypto.open_bytes(key, self._label(v), data)
+            return zlib.decompress(data).decode("utf-8", "replace")
+        except LockedError:
+            if key is None:
+                raise
+        except (ValueError, zlib.error):
+            pass
+        log.warning("an earlier version of a board could not be read")
+        return None
+
     def _sealed(self, v: BoardVersion) -> BoardVersion:
         lock, label = self._lock(), self._label(v)
         content = lock.crypto.seal_bytes(lock.key(), label, v.content)

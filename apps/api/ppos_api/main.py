@@ -40,7 +40,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import ending, picture_reader, security
+from ppos_api import ending, picture_reader, security, unused_look
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
@@ -78,6 +78,7 @@ from ppos_api.routes import (
     snippets,
     speech,
     sprints,
+    storage,
     tasks,
     timebox,
     update,
@@ -185,6 +186,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
     sweep_parts(settings.local_data_dir)  # of an upload the app was killed in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
+    unused_look.start(workspace.container.free_space, workspace.maintenance, workspace.auto_backup)
     workspace.container.speech.should_stop = lambda: workspace.maintenance.restoring
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
@@ -386,6 +388,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(lock.router)
     app.include_router(note_lines.router)
     app.include_router(markup.router)
+    app.include_router(storage.router)
     app.include_router(drawings.router)
     app.include_router(minutes.router)
     app.include_router(note_tidy.router)  # before notes: /api/notes/tidy is not a note id

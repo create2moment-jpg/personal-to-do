@@ -146,6 +146,10 @@ and the ink: they are readable in both themes.
 **Drawing in a note.** "/" → Drawing opens the board over the whole page, with the same tools and no second frame around it; the back
 arrow reads "Back to the note". Beside the board's name, quietly: the note it was drawn in and its home.
 
+**Free up space.** Plain lines of sizes, one button to look, a grid of small previews with nothing ticked, and a red button that is off
+until something is ticked; the question after it says "for good" and that older backups still have the files. The line
+above the grid says that only files found unused by two looks at least a day apart are listed, and how many more can be removed from tomorrow.
+
 **Mark up.** A selected picture has "Mark up": a dialog with one row of tools, the picture, and one plain sentence on what saving does.
 After saving, the same dialog says that the original is still stored and offers to remove it (a red button, asked once). One strong red
 for marks, solid black for black-out.

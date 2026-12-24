@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, replace
 from datetime import date, timedelta
 
@@ -29,6 +29,7 @@ from ppos.application.documents import DocumentService, Extractor, JobRunner
 from ppos.application.drawings import DrawingService
 from ppos.application.export_all import ExportAllService
 from ppos.application.facts import FactService
+from ppos.application.free_space import FreeSpace
 from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
 from ppos.application.insights import InsightsService
@@ -87,7 +88,9 @@ from ppos.infrastructure.lock_crypto import AesGcmLockCrypto
 from ppos.infrastructure.migrations import is_empty_database, prepare_database
 from ppos.infrastructure.ocr import ocr_image, ocr_pdf, ocr_tools, ocr_version
 from ppos.infrastructure.process_guard import protect_memory
+from ppos.infrastructure.space import measure
 from ppos.infrastructure.sqlite_repos import SqliteUnitOfWorkFactory
+from ppos.infrastructure.unused_record import UnusedRecord
 from ppos.infrastructure.vault_attempts import AttemptFile
 from ppos.infrastructure.vault_git import SyncNotesFile, VaultGit
 from ppos.infrastructure.vault_recovery import SealedBox
@@ -111,6 +114,8 @@ class Container:
     note_restructure: NoteRestructureService
     note_content: NoteContentService
     note_lines: NoteLineService
+    free_space: FreeSpace
+    measure_space: Callable[[], dict[str, int]]
     drawings: DrawingService
     note_tidy: NoteTidyService
     minutes: MinutesService
@@ -422,6 +427,8 @@ def build_container(
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
         drawings=DrawingService(uow, clock, locks),
+        free_space=FreeSpace(uow, locks, pictures, UnusedRecord(settings.local_data_dir)),
+        measure_space=lambda: measure(settings),
         minutes=MinutesService(
             uow,
             workspace.tz,

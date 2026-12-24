@@ -82,6 +82,30 @@ migrations (`ppos migrate up`); a backup is taken first.
   sight. With the same picture twice in a note, the one you marked is replaced, not the first.
 - “Lock now” in one window takes a locked note that is open in another window off the screen at once.
   It could stay readable there for up to 15 seconds.
+
+### Added: free up space
+
+- **Settings → Backup & Data → Free up space**: where the space goes, and on request the pictures and files that nothing
+  uses, with previews. Nothing is ticked and nothing is removed by itself; what you tick is removed after a second
+  question, and whatever is used again by then stays and is named. A file is offered only when nothing has used it at two
+  looks at least a day apart and at most two days apart; the app looks by itself once a day when idle, after the daily backup. A long removal goes in
+  portions, so saving goes on meanwhile, and a file that cannot be deleted is named and does not stop the others.
+
+### Fixed
+
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
+### Fixed
+
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
   “the passphrase of the other computer” again and again. The new one is now sent. Nothing was lost.
 - Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
@@ -125,6 +149,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   renamed board keeps its links in notes, however the drawing was left; a selection made while the
   board is being created is not replaced; a save that never answers no longer keeps the drawing
   open; Escape closes it after drawing too; a lost answer makes no second empty board.
+
 
 ### Fixed: what goes to the local model never passes a proxy
 

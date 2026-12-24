@@ -1511,6 +1511,18 @@ class SqliteUnitOfWork:
         if self.conn.in_transaction:
             self.conn.execute("ROLLBACK")
 
+    # for work in portions on one connection: the write lock is let go between them
+    def pause(self) -> None:
+        """Let go of the write lock, keeping the connection."""
+        self.rollback()
+
+    def resume(self) -> None:
+        self.conn.execute("BEGIN IMMEDIATE")
+
+    def data_version(self) -> int:
+        """Changes when another connection, of this program or another, has committed."""
+        return int(self.conn.execute("PRAGMA data_version").fetchone()[0])
+
 
 MAX_WAIT_FOR_CLEANING = 600.0  # seconds
 
