@@ -29,6 +29,17 @@ from ppos.shared.errors import ValidationError
 REQUIREMENTS = REPO_ROOT / "requirements-voice.lock"
 TIMEOUT_S = 900.0
 _NOT_FOR_PIP = re.compile(r"^PPOS_|KEY|TOKEN|SECRET|PASSWORD|PASSPHRASE", re.IGNORECASE)
+# what the two packages put into site-packages, by exact name; "~": pip's name while it replaces one
+_OURS = (
+    "sherpa_onnx",
+    "sherpa_onnx.libs",
+    "sherpa_onnx-*.dist-info",
+    "sherpa_onnx_core.libs",
+    "sherpa_onnx_core-*.dist-info",
+    "~herpa_onnx",
+    "~herpa_onnx-*",
+    "~herpa_onnx_core-*",
+)
 NO_PACKAGE = (
     "there is no ready-made package of the speech engine for this computer; "
     "whisper.cpp works here (docs/speaking.md)"
@@ -40,7 +51,7 @@ def _whole(name: str, version: str) -> bool:
     try:
         dist = importlib.metadata.distribution(name)
         # RECORD read by hand: ``dist.files`` leaves out what is missing. pip writes it last.
-        files = [row[0] for row in csv.reader((dist.read_text("RECORD") or "").splitlines())]
+        files = [row[0] for row in csv.reader((dist.read_text("RECORD") or "").splitlines()) if row]
         return (
             dist.metadata.get_all("Version") == [version]
             and bool(files)
@@ -50,7 +61,8 @@ def _whole(name: str, version: str) -> bool:
                 if not f.endswith(".pyc") and not f.startswith("..")
             )
         )
-    except (importlib.metadata.PackageNotFoundError, KeyError, OSError, AttributeError):
+    # ValueError: bytes that are no text. A damaged list means "not whole", so: install again.
+    except (ImportError, KeyError, OSError, AttributeError, ValueError, csv.Error):
         return False
 
 
@@ -71,7 +83,7 @@ def _clear() -> None:
     """Both packages off the app's environment, whatever half of them is there. By hand: pip
     cannot remove what it has not finished writing, and calls a half package installed."""
     for site in {sysconfig.get_path("purelib"), sysconfig.get_path("platlib")}:
-        for pattern in ("sherpa_onnx", "sherpa_onnx*.dist-info", "sherpa_onnx*.libs", "~herpa*"):
+        for pattern in _OURS:
             for path in Path(site).glob(pattern):
                 shutil.rmtree(path, ignore_errors=True)
     importlib.invalidate_caches()
