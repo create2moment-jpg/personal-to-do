@@ -233,6 +233,7 @@ with a reason).
 | B-169 | Boards: when "Restore as a new board" stops half-way, a second try makes a second new board; go on with the first one instead | 2026-12-24 | idea, priority 4 | Boards |
 | B-170 | A scratch pad open in several windows during a restore ends as the pad and up to four copies "(other window)", some with the same text: one copy per different text | 2026-12-24 | idea, priority 4 — nothing is lost | Scratchpad |
 | B-171 | Rare texts: thousands of `[` in one line take about 2 s to read; a stored picture's name broken by a line break in raw HTML is not seen in an earlier version of a board; a picture address in capitals is not shown in the editor | 2026-12-24 | idea, priority 5 — the app never writes such text itself | Notes, Boards |
+| B-172 | When a note is locked elsewhere while it is typed into, the password box opens by itself and takes the next letters: do not take the keyboard while somebody types | 2026-12-24 | idea, priority 3 — a few letters are missing from the note | Lock |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 
