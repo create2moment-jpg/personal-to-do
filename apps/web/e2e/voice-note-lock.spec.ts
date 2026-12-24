@@ -6,7 +6,8 @@ test.use({ serviceWorkers: "block", permissions: ["microphone"], launchOptions: 
 test.describe.configure({ mode: "serial" });
 
 const PASSWORD = "office secret 42"; // the same as lock.spec.ts
-const HEARD = "pelicans land at noon";
+// words of this spec's own: other specs leave notes with the stand-in engine's sentence, which the list of notes shows
+const HEARD = `secret egrets ${Date.now().toString(36)}`;
 const sign = (page: Page) => page.getByRole("group", { name: "Voice note" });
 
 test.beforeAll(async ({ request }) => void (await request.patch("/api/settings", { data: { speaking: true } })));
@@ -18,6 +19,7 @@ async function open(request: APIRequestContext) {
   await request.post(s.configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
 }
 async function overLocked(page: Page, request: APIRequestContext, kind: "note" | "board") {
+  await page.route("**/api/speech/text*", (route) => route.fulfill({ json: { text: HEARD } }));
   await open(request);
   const made = (await (await request.post(`/api/${kind}s`, { data: { title: `Spoken over ${Date.now().toString(36)}` } })).json()) as { id: string };
   expect((await request.post(`/api/${kind}s/${made.id}/lock`)).status()).toBe(200);
