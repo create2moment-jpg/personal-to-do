@@ -98,6 +98,10 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 - After a backup was restored in another window, an open note says so and that your text is kept, not that Personal OS
   could not be reached.
 - Locking a note names every line that was kept as a locked copy, also when there are several or the lock then failed.
+
+- A marked-up picture that did not get into its note (the lock closed, or you kept your text as a
+  copy) is now said in a message that stays until you close it, with Open: the note still shows the
+  unmarked one. It is said again after a reload; for a locked note, once it is unlocked.
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
 
