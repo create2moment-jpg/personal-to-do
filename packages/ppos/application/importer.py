@@ -487,7 +487,8 @@ class ImportService:
     def _run(self, plan: Plan, ids: dict[Key, str], result: ImportResult) -> None:
         for e in plan.with_action("projects", "create"):
             d = e.data
-            fields: dict[str, Any] = {k: d[k] for k in ("emoji", "area") if d.get(k)}
+            keys = ("emoji", "area", "kind", "next_step")
+            fields: dict[str, Any] = {k: d[k] for k in keys if d.get(k)}
             if d.get("notes"):
                 fields["description"] = d["notes"]
             self._remember(e, self._projects.create(d["name"], **fields).id, ids, result)

@@ -448,3 +448,10 @@ def test_prompts_have_front_matter_and_the_agent_prompt_names_the_schema() -> No
         assert (PROMPTS / folder / out["$ref"]).resolve() == (
             REPO_ROOT / "schemas" / "import.v1.json"
         )
+
+
+def test_a_project_can_come_with_its_kind_and_next_step(tmp_path: Path, data: Path) -> None:
+    fields = {"ref": "p9", "name": "Model", "kind": "ongoing", "next_step": "Read the log"}
+    assert run(data, write(tmp_path, "k.json", doc(projects=[fields])), "--apply") == 0
+    (made,) = container(data).projects.find()
+    assert (made.kind.value, made.next_step) == ("ongoing", "Read the log")
