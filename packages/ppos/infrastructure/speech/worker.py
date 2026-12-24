@@ -22,7 +22,10 @@ from pathlib import Path
 from typing import Any
 
 RATE = 16_000
-PIECE = 20 * RATE  # a longer recording is cut at pauses into pieces of at most this
+# A recording is cut at its pauses: the model hears one language at a time and drops what was said
+# in another one (tried: a German and an English sentence in one piece). Words also show sooner.
+PIECE = 20 * RATE  # at most
+LEAST = 2 * RATE  # shorter ones give it too little to go by
 _WINDOW = 512  # samples the pause finder takes at a time
 
 
@@ -31,26 +34,32 @@ def cuts(
     speech: Iterable[tuple[int, int]],
     quietest: Callable[[int, int], int],
     piece: int = PIECE,
+    least: int = LEAST,
 ) -> Iterator[tuple[int, int]]:
-    """Cut ``total`` samples into pieces of at most ``piece``, without leaving anything out: in the
-    middle of the last pause that fits (``speech``: where somebody speaks, in order), else at the
-    quietest place near the end. A piece is given as soon as it is known."""
+    """Cut ``total`` samples into pieces without leaving anything out: in the middle of each pause
+    once a piece is ``least`` long (``speech``: where somebody speaks, in order), and never longer
+    than ``piece``: without a pause, at the quietest place near the end. A piece is given as soon
+    as it is known."""
     start = 0
-    pause: int | None = None
+    pause: int | None = None  # one that came too soon to be cut at
     spoken_to: int | None = None
     for first, last in speech:
-        middle = None if spoken_to is None else (spoken_to + first) // 2
+        if spoken_to is not None:
+            middle = (spoken_to + first) // 2
+            if least <= middle - start <= piece:
+                yield start, middle
+                start, pause = middle, None
+            elif middle > start:
+                pause = middle
         spoken_to = last
-        while True:
-            if middle is not None and start < middle <= start + piece:
-                pause, middle = middle, None
-            if last - start <= piece:
-                break
-            cut = pause or quietest(start + piece * 3 // 4, start + piece)
+        while last - start > piece:
+            cut = pause if pause and start < pause <= start + piece else None
+            cut = cut or quietest(start + piece * 3 // 4, start + piece)
             yield start, cut
             start, pause = cut, None
     while total - start > piece:
-        cut = pause or quietest(start + piece * 3 // 4, start + piece)
+        cut = pause if pause and start < pause <= start + piece else None
+        cut = cut or quietest(start + piece * 3 // 4, start + piece)
         yield start, cut
         start, pause = cut, None
     yield start, total
@@ -107,12 +116,7 @@ class Recogniser:
             samples = array.array("h", w.readframes(w.getnframes()))
         if sys.byteorder == "big":
             samples.byteswap()
-        if len(samples) <= PIECE:  # short enough as it is: nothing is cut off a word
-            parts: Iterable[tuple[int, int]] = [(0, len(samples))]
-        else:
-            parts = cuts(
-                len(samples), self._speech(samples), lambda lo, hi: _quietest(samples, lo, hi)
-            )
+        parts = cuts(len(samples), self._speech(samples), lambda lo, hi: _quietest(samples, lo, hi))
         for first, last in parts:
             stream = self._model.create_stream()
             stream.accept_waveform(RATE, _floats(samples[first:last]))

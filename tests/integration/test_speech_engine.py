@@ -3,6 +3,7 @@ no model and no sound. ``test_speech_real.py`` runs the real one."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import logging
 import os
@@ -27,7 +28,10 @@ from .speech_kit import alive, model_files, real_worker, stand_in
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="signals and /proc")
 
 WAV = speech.silence(0.5)
-NOTHING: Callable[[str], None] = lambda _: None
+
+
+def NOTHING(_: str) -> None:  # noqa: N802
+    pass
 
 
 def never() -> bool:
@@ -148,9 +152,9 @@ def test_the_real_worker_cuts_a_long_recording_and_keeps_its_frames(
     ],
 )
 def test_pieces_cover_all_and_are_never_too_long(total: int, heard: list[tuple[int, int]]) -> None:
-    pieces = list(worker.cuts(total, heard, lambda lo, hi: hi - 1, piece=200))
+    pieces = list(worker.cuts(total, heard, lambda lo, hi: hi - 1, piece=200, least=40))
     assert pieces[0][0] == 0 and pieces[-1][1] == total
-    assert all(a[1] == b[0] for a, b in zip(pieces, pieces[1:], strict=False))
+    assert all(a[1] == b[0] for a, b in itertools.pairwise(pieces))
     assert all(0 < last - first <= 200 for first, last in pieces)
 
 

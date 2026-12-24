@@ -255,7 +255,8 @@ class Installer:
         if have:
             request.add_header("Range", f"bytes={have}-")
         try:
-            answer = urllib.request.urlopen(request, timeout=_TIMEOUT_S)  # noqa: S310
+            opener = urllib.request.build_opener()  # reads the proxy settings of now
+            answer = opener.open(request, timeout=_TIMEOUT_S)
         except urllib.error.HTTPError as exc:
             if exc.code == 416:  # what is kept does not fit any more: from the start next time
                 part.unlink(missing_ok=True)
