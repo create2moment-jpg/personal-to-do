@@ -75,3 +75,21 @@ test("board card dragged onto sidebar Backlog is unscheduled", async ({ page, re
   const backlog = (await (await request.get("/api/tasks?status=backlog")).json()) as { title: string }[];
   expect(backlog.map((t) => t.title)).toContain(title);
 });
+
+// The list itself shows no tasks, so the drag comes from another window of the app: what arrives is this drop.
+test("task dropped on a project card moves into that project", async ({ page, request }) => {
+  const task = (await (await request.post("/api/tasks", { data: { title: "Onto a card" } })).json()) as { id: string };
+  await open(page, "projects");
+  const data = await page.evaluateHandle((id) => {
+    const d = new DataTransfer();
+    d.setData("application/x-ppos-task", id);
+    return d;
+  }, task.id);
+  const card = page.locator(".project-card", { hasText: "Promotion Readiness" });
+  await card.dispatchEvent("dragover", { dataTransfer: data });
+  await expect(card).toHaveClass(/drop-over-zone/);
+  await card.dispatchEvent("drop", { dataTransfer: data });
+  const projects = (await (await request.get("/api/projects")).json()) as { id: string; name: string }[];
+  const target = projects.find((p) => p.name === "Promotion Readiness")!;
+  await expect.poll(async () => ((await (await request.get(`/api/tasks/${task.id}`)).json()) as { project_id: string }).project_id).toBe(target.id);
+});

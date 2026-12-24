@@ -845,7 +845,8 @@ class BoardService:
             old_title = b.title
             for k, v in changes.items():
                 setattr(b, k, v)
-            b.updated_at = self._clock.now()
+            if set(changes) - {"viewport"}:  # where one looked last is not a change of the board
+                b.updated_at = self._clock.now()
             Board.__post_init__(b)
             uow.boards.update(b)
             uow.boards.reindex(b.id)

@@ -105,7 +105,7 @@ you of, when reminders are on.
 ## Voice notes
 
 **Ctrl+K → Voice note**, the sound-wave button in quick capture, or hold the microphone. Up to 10 minutes; **Stop** makes
-one note in the Inbox. While you talk, the sound is cut at a pause every 15 to 30 seconds (at 40 at the latest, then at
+one note in the Inbox (started on a project's page, it is filed in that project). While you talk, the sound is cut at a pause every 15 to 30 seconds (at 40 at the latest, then at
 the quietest moment) and each cut is turned into words at once, one at a time; Stop sends only the rest. A cut that fails
 is tried again; if it still fails, the gap is marked and nothing is saved until you choose: **Try again** sends the whole
 sound. Escape does not end or discard it. The sound stays in the page's memory until the note is made, and

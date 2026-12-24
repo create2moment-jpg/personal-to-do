@@ -7,13 +7,15 @@ import { toast } from "sonner";
 import { EmojiPicker } from "../components/EmojiPicker";
 import { EmptyState } from "../components/primitives";
 import { ProjectIcon } from "../components/project/ProjectIcon";
+import { SideBySide } from "../components/project/SideBySide";
 import { api } from "../lib/api";
 import { dropProps } from "../lib/drop";
-import { openProject, PROJECT_COLORS } from "../lib/projects";
+import { openProject, PROJECT_COLORS, PROJECT_KINDS } from "../lib/projects";
 import { keys } from "../lib/queries";
+import type { ProjectKind } from "../lib/types";
 import "../styles/planning.css";
 
-export function ProjectsView() {
+export function ProjectsView({ side = false }: { side?: boolean }) {
   const qc = useQueryClient();
   const [showArchived, setShowArchived] = useState(false);
   // Archived projects only load when asked for; the key is under "projects", so every edit refreshes both.
@@ -26,20 +28,31 @@ export function ProjectsView() {
   const [area, setArea] = useState("");
   const [color, setColor] = useState(PROJECT_COLORS[0]!);
   const [emoji, setEmoji] = useState<string | null>(null);
+  const [kind, setKind] = useState<ProjectKind>("ongoing");
   const [overProject, setOverProject] = useState<string | null>(null);
   const areas = [...new Set(projects.map((p) => p.area ?? "Unsorted"))].sort();
 
   return (
-    <div className="page">
-      <header className="page-head">
+    <div className={side ? "page pp-sbs-page" : "page"}>
+      <header className="page-head projects-head">
         <div>
           <h1 className="page-title">Projects</h1>
-          <div className="page-sub">Outcomes you’re driving, grouped by area of responsibility.</div>
+          <div className="page-sub">Your streams of work, grouped by area.</div>
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <label className="check-label">
-            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
-          </label>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <div className="segmented" role="group" aria-label="View">
+            <button type="button" aria-pressed={!side} onClick={() => (window.location.hash = "#/projects")}>
+              Cards
+            </button>
+            <button type="button" aria-pressed={side} onClick={() => (window.location.hash = "#/projects/side-by-side")}>
+              Side by side
+            </button>
+          </div>
+          {!side && (
+            <label className="check-label">
+              <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} /> Show archived
+            </label>
+          )}
           <button className="btn primary" onClick={() => setCreating((c) => !c)}>
             <Plus /> New project
           </button>
@@ -56,11 +69,12 @@ export function ProjectsView() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await api.createProject({ name, area: area || undefined, color, emoji });
+              await api.createProject({ name, area: area || undefined, color, emoji, kind });
               void qc.invalidateQueries({ queryKey: keys.projects });
               toast.success(`Project “${name}” created`);
               setName("");
               setEmoji(null);
+              setKind("ongoing");
               setCreating(false);
             });
           }}
@@ -79,6 +93,13 @@ export function ProjectsView() {
                 <button type="button" key={c} className="swatch" style={{ background: c }} aria-pressed={c === color} aria-label={c} onClick={() => setColor(c)} />
               ))}
             </div>
+            <div className="segmented" role="group" aria-label="Kind of project">
+              {PROJECT_KINDS.map(([id, label, what]) => (
+                <button type="button" key={id} title={what} aria-pressed={kind === id} onClick={() => setKind(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
             <button className="btn primary" type="submit">
               {saving ? "Saving…" : "Create"}
             </button>
@@ -86,7 +107,9 @@ export function ProjectsView() {
         </motion.form>
       )}
 
-        {projects.length === 0 ? (
+        {side ? (
+          <SideBySide />
+        ) : projects.length === 0 ? (
           <EmptyState icon={FolderKanban} title="No projects yet">
             Projects group related tasks and notes. Create one, then use <code>+project-name</code> in quick capture.
           </EmptyState>

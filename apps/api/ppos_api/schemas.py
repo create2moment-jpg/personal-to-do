@@ -208,12 +208,29 @@ class PageItemOut(Out):
     emoji: str | None = None
 
 
+class ColumnTaskOut(Out):
+    id: str
+    title: str
+    priority: int
+    waits_for: list[str]
+
+
+class ProjectColumnOut(Out):
+    project: ProjectOut
+    in_progress: list[ColumnTaskOut]
+    in_progress_total: int
+    blocked: list[ColumnTaskOut]
+    blocked_total: int
+    last_activity: datetime | None
+
+
 class ProjectPageOut(Out):
     """A project's page. Notes and boards come with their titles only, never their text."""
 
     project: ProjectOut
     open: int
     done: int
+    done_latest: list[TaskOut]
     done_week: int
     in_progress: list[TaskOut]
     in_progress_total: int

@@ -174,3 +174,7 @@
 .from-notes .btn { max-width: 100%; height: auto; text-align: left; white-space: normal; }
 .from-notes .btn > span { min-width: 0; overflow-wrap: anywhere; }
 .offered-text { max-height: 30vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Projects: the view switch and the buttons go under the title where there is no room beside it */
+.projects-head { flex-wrap: wrap; }
+@media (max-width: 640px) { .page-head.projects-head { flex-direction: column; align-items: flex-start; } }

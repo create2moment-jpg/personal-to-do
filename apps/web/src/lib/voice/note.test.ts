@@ -408,6 +408,43 @@ it.each(["signal", "elsewhere"])("an open note that gets locked before the save 
   expect(create.mock.calls[0]![0]).toMatchObject({ locked: true });
 });
 
+// B-179: started on a project's page, the note is filed there; with its lock and its one key
+it.each([
+  ["open", false],
+  ["locked", true],
+])("started on a project's page: the %s note is filed in the project", async (_what, secret) => {
+  window.location.hash = "#/project/p1";
+  if (secret) {
+    openLock();
+    over("note");
+  }
+  await record();
+  window.location.hash = "#/today"; // gone elsewhere while speaking: the note stays the project's
+  stopNote();
+  await settle();
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0]![0]).toMatchObject({ project_id: "p1" });
+  expect(create.mock.calls[0]![0].locked).toBe(secret ? true : undefined);
+  document.body.innerHTML = "";
+  window.location.hash = "";
+});
+
+it("the project is gone by then: the locked note goes to the Inbox, still locked, under the same key", async () => {
+  window.location.hash = "#/project/gone";
+  openLock();
+  over("note");
+  create.mockRejectedValueOnce(Object.assign(new Error("no such project"), { status: 404 }));
+  await record();
+  stopNote();
+  await settle();
+  expect(create).toHaveBeenCalledTimes(2);
+  const [first, second] = create.mock.calls.map((c) => c[0]);
+  expect(second).toMatchObject({ locked: true, client_key: first!.client_key });
+  expect(second!.project_id).toBeUndefined();
+  document.body.innerHTML = "";
+  window.location.hash = "";
+});
+
 // last: a restore lasts as long as the page
 it("after a restore the note is still added: the calls only add", async () => {
   markRestored();

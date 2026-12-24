@@ -32,7 +32,7 @@ from ppos.domain.note_homes import (
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.pictures import Picture
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
-from ppos.domain.projects import PageItem, Project, Touched
+from ppos.domain.projects import ColumnTask, PageItem, Project, Touched
 from ppos.domain.reviews import Review
 from ppos.domain.scratch import ScratchPad
 from ppos.domain.skills import Rating, Skill
@@ -237,6 +237,10 @@ class ProjectPageRepository(Protocol):
     def boards(self, project_id: str, limit: int) -> list[PageItem]: ...
     def note_count(self, project_id: str) -> int: ...
     def board_count(self, project_id: str) -> int: ...
+    # for every project at once: (the first ``limit`` tasks, how many there are) by project id
+    def running(self, limit: int) -> dict[str, tuple[list[ColumnTask], int]]: ...
+    def stuck(self, limit: int) -> dict[str, tuple[list[ColumnTask], int]]: ...
+    def last_activity(self) -> dict[str, datetime]: ...
 
 
 class NoteRepository(Protocol):

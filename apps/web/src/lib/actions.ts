@@ -8,7 +8,7 @@ import { MOD } from "./platform";
 import { DARK_PALETTES } from "./theme";
 
 /** Where a key works. "app" works over the others; present, board, vault ... each only in their own place. */
-export type Scope = "app" | "editor" | "capture" | "task" | "notes-list" | "board" | "present" | "vault" | "settings";
+export type Scope = "app" | "editor" | "capture" | "task" | "notes-list" | "board" | "present" | "vault" | "settings" | "project";
 
 export interface Action {
   id: string;
@@ -77,6 +77,10 @@ export const ACTIONS: Action[] = [
     ["cmd.theme-dark", "Dark theme"],
     ["cmd.theme-system", "System theme"],
     ...Object.entries(DARK_PALETTES).map(([key, p]): [string, string] => [`cmd.palette-${key}`, `Dark palette: ${p.label}`]),
+  ]),
+  ...make("Project page", "project", [
+    ["project.previous", "Project page: previous project", ","],
+    ["project.next", "Project page: next project", "."],
   ]),
   ...make("Tasks", "task", [
     ["task.done", "Complete focused task (any list)", "x"],

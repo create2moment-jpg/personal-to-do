@@ -3,8 +3,8 @@
  * and every line opens its own item; nothing is kept here a second time, except the owner's own "next step" line.
  */
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckSquare, FolderKanban, LayoutDashboard, Lock, MoreHorizontal, NotebookPen, Plus } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { CheckSquare, ChevronRight, FolderKanban, LayoutDashboard, Lock, MoreHorizontal, NotebookPen, Plus } from "lucide-react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ProjectIcon } from "../components/project/ProjectIcon";
 import { ProjectMenu, useProjectSave } from "../components/project/ProjectMenu";
@@ -12,9 +12,9 @@ import { ProjectRow } from "../components/project/ProjectRow";
 import { EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { api } from "../lib/api";
+import { planTaskFor } from "../lib/bulk";
 import { errorText } from "../lib/errors";
 import { errorStatus } from "../lib/fieldSaver";
-import { noteOpened } from "../lib/projectOrder";
 import { invalidateTasks, useToggleDone } from "../lib/queries";
 import type { ProjectPage as Page, Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
@@ -57,7 +57,6 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   const [adding, setAdding] = useState(false);
   const [gone, setGone] = useState(false);
   const { setArchived } = useProjectSave(project);
-  useEffect(() => noteOpened(project.id), [project.id]);
   const color = project.color ?? "#64748b";
   const total = page.open + page.done;
   const hasFiles = page.notes_total + page.boards_total > 0;
@@ -87,7 +86,7 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   if (gone) return null;
   return (
     <section className="page pp-page" aria-label={`Project ${project.name}`} style={{ "--project": color } as React.CSSProperties}>
-      <ProjectRow current={project.id} />
+      <ProjectRow current={project} />
       <header className="pp-head">
         <ProjectIcon project={project} className="pp-icon" />
         <div className="pp-title">
@@ -271,17 +270,31 @@ function Now({ page, allNext, setAllNext, autoFocus }: { page: Page; allNext: bo
   const ui = useUi();
   const qc = useQueryClient();
   const toggleDone = useToggleDone();
+  // a card that changes its group is drawn anew: whoever moved it by keyboard stays on it
+  const stay = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!stay.current || document.activeElement !== document.body) return;
+    const at = box.current?.querySelector<HTMLElement>(`[data-task-id="${stay.current}"]`) ?? box.current?.querySelector<HTMLElement>(".pp-done-line");
+    at?.focus();
+    stay.current = null;
+  }, [page]);
+  const keep = (t: Task) => void (stay.current = box.current?.contains(document.activeElement) ? t.id : null);
+  const toggle = (t: Task) => (keep(t), toggleDone(t));
   const setStatus = (t: Task, status: TaskStatus) => {
+    keep(t);
     if (status === "done") return toggleDone(t);
     api
       .moveTask(t.id, { status })
       .then(() => invalidateTasks(qc))
       .catch((e) => toast.error(errorText(e)));
   };
-  const card = (t: Task, foot?: ReactNode) => <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} onSetStatus={setStatus} showSchedule foot={foot} />;
+  const card = (t: Task, foot?: ReactNode) => <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggle} onSetStatus={setStatus} onPlan={planTaskFor} showSchedule foot={foot} />;
   const nothing = page.open === 0;
+  const [showDone, setShowDone] = useState(false);
   return (
     <Card title="Now" className="pp-now">
+      <div ref={box}>
       <AddRow placeholder="Add a task to this project" defaults={{ project_id: page.project.id }} autoFocus={autoFocus} />
       {nothing && <p className="faint pp-none">Nothing open.</p>}
       <Group title="In progress" tone="in_progress" total={page.in_progress_total} shown={page.in_progress.length}>
@@ -300,6 +313,20 @@ function Now({ page, allNext, setAllNext, autoFocus }: { page: Page; allNext: bo
           </button>
         )}
       </Group>
+      {page.done > 0 && (
+        <div className="pp-done">
+          <button type="button" className="pp-done-line" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>
+            <ChevronRight aria-hidden /> Done {page.done}
+          </button>
+          {showDone && (
+            <div className="list" role="group" aria-label="Done">
+              {page.done_latest.map((t) => card(t))}
+              {page.done > page.done_latest.length && <small className="faint">The latest {page.done_latest.length} of {page.done}.</small>}
+            </div>
+          )}
+        </div>
+      )}
+      </div>
     </Card>
   );
 }

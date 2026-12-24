@@ -83,7 +83,7 @@ import type {
   NoteKind,
   NoteSummary,
   NoteVersion,
-  Project, ProjectPage,
+  Project, ProjectColumn, ProjectPage,
   SearchFound,
   SearchHit,
   SearchWords,
@@ -363,7 +363,8 @@ export const api = {
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   allProjects: () => request<Project[]>("GET", "/api/projects?include_archived=true"),
-  createProject: (data: { name: string; area?: string; description?: string; color?: string; emoji?: string | null }) =>
+  projectsSideBySide: () => request<ProjectColumn[]>("GET", "/api/projects/side-by-side"),
+  createProject: (data: { name: string; area?: string; description?: string; color?: string; emoji?: string | null; kind?: Project["kind"] }) =>
     request<Project>("POST", "/api/projects", data satisfies ProjectCreate),
 
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),

@@ -20,12 +20,14 @@ seconds: **where was I, what is next, what waits for somebody.**
   `projects.kind` (`ongoing` | `outcome`), migration 0051, present projects are `outcome` so nothing changes by itself.
 - **Next step:** one line of the user's own, always at the top, saved while typing (`projects.next_step`, same migration, empty at first).
 - **Where I left off:** the last five things touched in this project (task, note, board), with what and when, newest first.
-- **Now:** in progress, blocked (with the reason when there is one), next (planned, then the first of the backlog by priority; five,
-  "show all"). Status can be changed in place; a new task here belongs to the project.
+- **Now:** in progress, blocked, next (planned, then the first of the backlog by priority; five, "show all"). A blocked task, or one
+  with an unfinished dependency, is listed under blocked and says what it waits for ("Waits for …"). Status and the day it is
+  planned for can be changed in place; a new task here belongs to the project. One quiet line, "Done 12", opens the latest done.
 - **Notes and boards:** the latest of each, "New note" / "New board" filed here at once.
 - **Speaking:** the page's fields take words as everywhere; a voice note started here is filed in this project.
-- **Switching:** `Ctrl+K` finds projects by name and opens the page; a row of the active projects at the top of the page (last
-  opened first); keys `[` and `]` go through them, listed under Settings, Shortcuts.
+- **Switching:** `Ctrl+K` finds projects by name and opens the page; a row of the active projects at the top of the page (by name,
+  so each keeps its place); keys `,` and `.` go to the previous and the next one while a project page is open, listed and
+  changeable under Settings, Shortcuts (`[` stays with the sidebar).
 - **All streams side by side:** a view "Side by side" on the Projects page: one column a project, with next step, in progress,
   blocked, last activity ("nothing for 12 days"). Up to four columns fit at 1366 px, more scroll sideways; on a phone one below the other.
 

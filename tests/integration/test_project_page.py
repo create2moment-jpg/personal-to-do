@@ -205,3 +205,69 @@ def test_export_and_import_carry_the_new_fields(client: TestClient) -> None:
         name = next(n for n in archive.namelist() if n.lower().endswith("projects.csv"))
         table = archive.read(name).decode("utf-8-sig")
     assert "Next step" in table and "ongoing" in table and "Read the log" in table
+
+
+def test_the_last_done_are_listed_and_looking_at_a_board_is_no_edit(
+    client: TestClient, clock: FixedClock
+) -> None:
+    pid = project(client)["id"]
+    for i in range(12):
+        task(client, pid, f"Finished {i}", status="done")
+        clock.advance(minutes=2)
+    board = made(client, "/api/boards", {"title": "Sketch"})
+    r = client.patch(f"/api/boards/{board['id']}/home", json={"project_id": pid})
+    assert r.status_code == 200, r.text
+    clock.advance(hours=3)
+    before = page(client, pid)
+    assert titles(before["done_latest"]) == [f"Finished {i}" for i in range(11, 1, -1)]
+    assert before["done"] == 12
+    view = {"viewport": {"x": 40, "y": 2, "zoom": 2}}
+    assert client.patch(f"/api/boards/{board['id']}", json=view).status_code == 200
+    after = page(client, pid)
+    assert after["recent"] == before["recent"] and after["boards"] == before["boards"]
+    assert [r["what"] for r in after["recent"] if r["kind"] == "board"] in ([], ["added"])
+
+
+def test_side_by_side_answers_for_every_project_in_one_read(
+    client: TestClient, clock: FixedClock
+) -> None:
+    atlas = project(client, "Atlas", next_step="Ask Ana")["id"]
+    quiet = project(client, "Quiet")["id"]
+    old = project(client, "Old")["id"]
+    client.patch(f"/api/projects/{old}", json={"status": "archived"})
+    for i in range(7):
+        task(client, atlas, f"Running {i}", status="in_progress", priority=4 if i else 1)
+    first = task(client, atlas, "Ask for the data")
+    waits = task(client, atlas, "Waits", status="planned")
+    r = client.put(f"/api/tasks/{waits['id']}/dependencies/{first['id']}")
+    assert r.status_code < 300, r.text
+    columns = client.get("/api/projects/side-by-side").json()
+    assert [c["project"]["name"] for c in columns] == ["Atlas", "Quiet"]
+    a, q = columns
+    assert a["project"]["next_step"] == "Ask Ana"
+    assert (a["in_progress_total"], len(a["in_progress"])) == (7, 5)
+    assert a["in_progress"][0]["title"] == "Running 0"
+    assert [(t["title"], t["waits_for"]) for t in a["blocked"]] == [("Waits", ["Ask for the data"])]
+    assert a["last_activity"] is not None
+    assert (q["project"]["id"], q["last_activity"], q["in_progress"]) == (quiet, None, [])
+
+
+def test_a_locked_voice_note_of_a_project_is_filed_there_once(
+    client: TestClient, container: Container
+) -> None:
+    pid = project(client)["id"]
+    assert client.post("/api/lock/setup", json={"password": PASSWORD}).status_code < 300
+    sent = {
+        "title": "Heard",
+        "body": "secret egrets",
+        "locked": True,
+        "project_id": pid,
+        "client_key": "spoken-key-1",
+    }
+    first = made(client, "/api/notes", sent)
+    assert (first["project_id"], first["locked"]) == (pid, True)
+    assert made(client, "/api/notes", sent)["id"] == first["id"]  # an answer that was lost
+    client.post("/api/lock/lock")
+    got = client.get(f"/api/projects/{pid}/page")
+    assert titles(got.json()["notes"]) == ["Heard"] and got.json()["notes_total"] == 1
+    assert "egrets" not in got.text

@@ -111,6 +111,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   completing one creates the next. Quick capture: `Water plants every mon`.
 - **Roadmap** (`g h`): an initiative → epic → story → task outline above the week, with progress rolled up from the work
   below, inline add, drag and keyboard re-filing with Undo, and a breadcrumb and an "Epic › Story" chip on tasks.
+- **A page for each project**: your next step in one line, where you left off, what is in progress, blocked and next, and
+  its notes and boards. A project is ongoing or has an end. Ctrl+K opens one by name, `,` and `.` go to the previous and
+  next, and **Side by side** shows all of them in columns.
 - **Backlog** and **Projects & Areas** views (projects can carry an emoji). Deleting a task is undoable:
   it stays in *Recently deleted* (bottom of Backlog) until you empty the trash. Nothing is
   ever removed by itself.

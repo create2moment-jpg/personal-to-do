@@ -176,8 +176,8 @@ export function TaskCard(props: TaskCardProps) {
         </div>
         {foot}
       </div>
-      {onSetStatus && !done && !overlay && <StatusMenu task={task} state={cardState(task)} onSet={onSetStatus} />}
-      {onPlan && !done && !overlay && (
+      {onSetStatus && !done && !overlay && <StatusMenu task={task} state={cardState(task)} onSet={onSetStatus} onPlan={onPlan} />}
+      {onPlan && !onSetStatus && !done && !overlay && (
         <select
           className="plan-for"
           aria-label={`Plan ${task.title} for…`}

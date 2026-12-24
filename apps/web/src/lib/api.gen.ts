@@ -759,6 +759,13 @@ export interface CleanSafetyIn {
   names?: string[];
 }
 
+export interface ColumnTaskOut {
+  id: string;
+  title: string;
+  priority: number;
+  waits_for: string[];
+}
+
 export interface ConfirmIn {
   code: string;
   new_passphrase?: string | null;
@@ -2570,6 +2577,15 @@ export interface ProgressOut {
   total: number;
 }
 
+export interface ProjectColumnOut {
+  project: ProjectOut;
+  in_progress: ColumnTaskOut[];
+  in_progress_total: number;
+  blocked: ColumnTaskOut[];
+  blocked_total: number;
+  last_activity: string | null;
+}
+
 export interface ProjectCountsOut {
   open: number;
   done: number;
@@ -2620,6 +2636,7 @@ export interface ProjectPageOut {
   project: ProjectOut;
   open: number;
   done: number;
+  done_latest: TaskOut[];
   done_week: number;
   in_progress: TaskOut[];
   in_progress_total: number;

@@ -33,6 +33,7 @@ from ppos_api.schemas import (
     PageItemOut,
     ParsedWhenOut,
     PictureHitOut,
+    ProjectColumnOut,
     ProjectCreate,
     ProjectOut,
     ProjectPageOut,
@@ -284,6 +285,11 @@ def project_stats(c: ContainerDep) -> dict[str, dict[str, int]]:
     return {pid: {"open": o, "done": d} for pid, (o, d) in c.projects.stats().items()}
 
 
+@router.get("/api/projects/side-by-side", response_model=list[ProjectColumnOut])
+def projects_side_by_side(c: ContainerDep) -> list[ProjectColumnOut]:
+    return [ProjectColumnOut.model_validate(x) for x in c.project_page.side_by_side()]
+
+
 @router.get("/api/projects/{project_id}/page", response_model=ProjectPageOut)
 def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> ProjectPageOut:
     """Everything a project's page shows, in one read."""
@@ -292,6 +298,7 @@ def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> Pr
         project=ProjectOut.model_validate(page.project),
         open=page.open,
         done=page.done,
+        done_latest=[TaskOut.model_validate(t) for t in page.done_latest],
         done_week=page.done_week,
         in_progress=[TaskOut.model_validate(t) for t in page.in_progress],
         in_progress_total=page.in_progress_total,

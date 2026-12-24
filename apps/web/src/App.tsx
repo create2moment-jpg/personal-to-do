@@ -342,7 +342,7 @@ export function App() {
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "vault") page = <VaultView />;
   else if (view === "backlog") page = <BacklogView />;
-  else if (view === "projects") page = arg ? <ProjectPage key={arg} id={arg} /> : <ProjectsView />;
+  else if (view === "projects") page = arg && arg !== "side-by-side" ? <ProjectPage key={arg} id={arg} /> : <ProjectsView side={arg === "side-by-side"} />;
   else if (view === "notes") page = <NotesView noteId={arg} />;
   else if (view === "scratch") page = <ScratchView />;
   else page = <SettingsView section={arg} />;
