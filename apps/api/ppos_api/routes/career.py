@@ -9,6 +9,11 @@ from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from ppos.application.career import CareerMatrix, Suggestion
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    ExpectationEvidenceOut,
+    UndoTokenOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.routes.documents import FactOut
 from ppos_api.schemas import TaskOut
@@ -127,7 +132,7 @@ def update_expectation(
     return ExpectationOut.model_validate(e)
 
 
-@router.delete("/expectations/{expectation_id}")
+@router.delete("/expectations/{expectation_id}", responses=declared(UndoTokenOut))
 def delete_expectation(expectation_id: str, c: ContainerDep) -> dict[str, str]:
     """Remove an expectation; the token undoes it (and un-rejects its framework fact)."""
     return {"undo": c.career.delete_expectation(expectation_id)}
@@ -154,7 +159,11 @@ def _suggestion(s: Suggestion) -> SuggestionOut:
     )
 
 
-@router.post("/expectations/{expectation_id}/evidence", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/expectations/{expectation_id}/evidence",
+    status_code=status.HTTP_201_CREATED,
+    responses=declared(ExpectationEvidenceOut, 201),
+)
 def link(expectation_id: str, body: LinkIn, c: ContainerDep) -> dict[str, str]:
     lk = c.career.link(expectation_id, body.fact_id, body.note)
     return {"id": lk.id, "origin": lk.origin}

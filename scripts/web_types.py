@@ -113,7 +113,10 @@ def render(openapi: dict[str, Any]) -> str:
         name = name_of(raw)
         if schema.get("type") == "object" and "properties" in schema:
             if raw in answers:
-                schema = {**schema, "required": list(schema["properties"])}
+                always = [
+                    k for k, v in schema["properties"].items() if not v.get("x-may-be-missing")
+                ]
+                schema = {**schema, "required": always}
             out.append(f"export interface {name} {fields(schema)}\n")
         else:
             out.append(f"export type {name} = {ts_type(schema)};\n")

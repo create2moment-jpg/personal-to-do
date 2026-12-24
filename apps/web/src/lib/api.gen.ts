@@ -29,6 +29,11 @@ export interface AddressIn {
   address: string;
 }
 
+export interface AiActiveOut {
+  provider: string;
+  model: string;
+}
+
 export interface AiApplyIn {
   enabled: boolean;
   preset: string;
@@ -43,6 +48,41 @@ export interface AiApplyIn {
   embedding_model?: string;
   api_key?: string | null;
   clear_key?: boolean;
+}
+
+export interface AiCheckOut {
+  name: string;
+  ok: boolean;
+  ms: number;
+  detail: string;
+}
+
+export interface AiStateOut {
+  config: LLMConfig;
+  source: "app" | "env";
+  key_source: "session" | "env" | "none";
+  presets: Record<string, string>;
+  local_only: boolean;
+  active: AiActiveOut;
+  reachable?: boolean;
+}
+
+export interface AiStatusOut {
+  enabled: boolean;
+  provider: string;
+  model: string;
+  reachable: boolean;
+  local_only: boolean;
+}
+
+export interface AiTestOut {
+  ok: boolean;
+  model: string;
+  latency_ms: number;
+  reply: string;
+  error: string;
+  models: string[];
+  checks: AiCheckOut[];
 }
 
 export interface AppliedItem {
@@ -85,6 +125,17 @@ export interface ArchiveQuery {
   limit?: number;
   after_at?: string | null;
   after_id?: string;
+}
+
+export interface ArchivedPadOut {
+  id: string;
+  title: string;
+  preview: string;
+  size: number;
+  created_at: string;
+  updated_at: string;
+  archived_at: string | null;
+  rev: number;
 }
 
 export interface AreaCountOut {
@@ -185,8 +236,111 @@ export interface AutoIn {
   confirm_prune?: boolean;
 }
 
+export interface BacklinkOut {
+  note_id: string;
+  title: string;
+  snippets: string[];
+}
+
+export interface BackupAutoOut {
+  enabled: boolean;
+  keep: number;
+}
+
+export interface BackupFileOut {
+  name: string;
+  created_at: string;
+  size: number;
+  encrypted: boolean;
+  automatic: boolean;
+  safety: boolean;
+  kind: "manual" | "automatic" | "before-restore" | "before-put-back";
+}
+
 export interface BackupIn {
   passphrase?: string | null;
+}
+
+export interface BackupMadeOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
+  created: string;
+}
+
+export interface BackupNoticeOut {
+  outcome: string;
+  message: string;
+  kept: string | null;
+  at?: string | null;
+}
+
+export interface BackupProblemOut {
+  message: string;
+  at: string;
+}
+
+export interface BackupRestoredOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
+  restored_from: string | null;
+  safety_backup: string;
+  previous_data: string | null;
+  note?: string | null;
+  skipped?: string[] | null;
+  restore_epoch: number;
+}
+
+export interface BackupStatusOut {
+  folder: string;
+  last: BackupFileOut | null;
+  last_safety: BackupFileOut | null;
+  count: number;
+  auto_count: number;
+  safety_count: number;
+  safety_bytes: number;
+  safety_big: boolean;
+  safety_old: BackupFileOut[];
+  safety_keep_days: number;
+  safety_keep_newest: number;
+  backups: BackupFileOut[];
+  foreign_entries: string[];
+  auto: BackupAutoOut;
+  restore_notice: BackupNoticeOut | null;
+  previous_copies: PreviousCopyOut[];
+  auto_error: BackupProblemOut | null;
+  restore_command: string;
 }
 
 export interface BeginRecoveryIn {
@@ -195,10 +349,52 @@ export interface BeginRecoveryIn {
   questions: SecretsVaultQuestionIn[];
 }
 
+export interface BoardCardOut {
+  id: string;
+  ref_type: string;
+  ref_id: string;
+}
+
+export interface BoardContentOut {
+  board: BoardShownOut;
+  items: BoardItemOut[];
+  refs: Record<string, CardRefOut>;
+}
+
+export interface BoardImageOut {
+  name: string;
+  url: string;
+}
+
+export interface BoardImportedOut {
+  board: BoardShownOut;
+  imported: number;
+  skipped: number;
+  source: string;
+}
+
 export interface BoardIn {
   title?: string;
   template?: string;
   emoji?: string | null;
+}
+
+export interface BoardItemOut {
+  id: string;
+  kind: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  z: number;
+  text: string;
+  color: string | null;
+  style: Record<string, unknown>;
+  ref_type: string | null;
+  ref_id: string | null;
+  from_id: string | null;
+  to_id: string | null;
+  updated_at?: string;
 }
 
 export interface BoardOriginOut {
@@ -245,7 +441,59 @@ export interface BoardPatch {
   viewport?: Record<string, number> | null;
 }
 
+export interface BoardRevisionOut {
+  version: number;
+  updated_at: string;
+}
+
+export interface BoardSavedOut {
+  version: number;
+  base_version: number;
+  revisions: Record<string, string>;
+  dropped: string[];
+  rejected: RejectedItemOut[];
+  gone: string[];
+  merged: BoardItemOut[];
+  skipped: string[];
+  kept: BoardItemOut[];
+}
+
+export interface BoardShownOut {
+  id: string;
+  title: string;
+  emoji: string | null;
+  viewport: Record<string, number>;
+  version: number;
+  locked: boolean;
+  starred: boolean;
+  is_template: boolean;
+  project_id: string | null;
+  area_id: string | null;
+  pictures_open: number;
+  created_at: string;
+  updated_at: string;
+  item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
+}
+
+export interface BoardVersionContentOut {
+  version: BoardVersionShownOut;
+  items: BoardItemOut[];
+  refs: Record<string, CardRefOut>;
+}
+
 export interface BoardVersionOut {
+  number: number;
+  made_at: string;
+  reason: string;
+  name: string;
+  changes: string;
+  items: number;
+}
+
+export interface BoardVersionShownOut {
   number: number;
   made_at: string;
   reason: string;
@@ -267,6 +515,11 @@ export interface BoardsChangesIn {
   deletes?: string[];
   delete_bases?: Record<string, string>;
   keep?: "tidy" | "draw" | "restore" | null;
+}
+
+export interface BoardsPurgedOut {
+  purged: string[];
+  skipped: string[];
 }
 
 export interface BookIn {
@@ -331,6 +584,16 @@ export interface BurndownPointOut {
   scope_minutes: number;
 }
 
+export interface CalendarImportOut {
+  id: string;
+  filename: string;
+  imported_at: string;
+  window_start: string;
+  window_end: string;
+  events: number;
+  series: number;
+}
+
 export interface CallCreate {
   title?: string;
   people?: string[];
@@ -380,12 +643,29 @@ export interface CapturePreviewOut {
   warnings: string[];
 }
 
+export interface CaptureReadByAiOut {
+  line: string;
+  model: string;
+  preview: CapturePreviewOut;
+  warning?: string;
+}
+
 export interface CaptureRequest {
   text: string;
   original?: string | null;
   scheduled_date?: string | null;
   project_id?: string | null;
   client_key?: string | null;
+}
+
+export interface CardRefOut {
+  title: string;
+  missing?: boolean;
+  status?: string;
+  due_date?: string | null;
+  kind?: string;
+  excerpt?: string;
+  locked?: boolean;
 }
 
 export interface CareerEvidenceOut {
@@ -427,6 +707,15 @@ export interface CheckIn {
 export interface ChecklistIn {
   name: string;
   lines: string;
+}
+
+export interface ChecklistOut {
+  id: string;
+  name: string;
+  lines: string[];
+  uses: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ChecklistsApplyIn {
@@ -544,10 +833,42 @@ export interface CopyIn {
   template?: boolean;
 }
 
+export interface CopyLastOut {
+  at: string;
+  name: string;
+  size: number;
+}
+
+export interface CopyOpensOut {
+  opens: boolean;
+}
+
 export interface CopySetUpIn {
   folder: string;
   passphrase: string;
   create?: boolean;
+}
+
+export interface CopyStatusOut {
+  configured: boolean;
+  enabled: boolean;
+  damaged: boolean;
+  folder: string;
+  keep: number | null;
+  remind_days: number;
+  running: boolean;
+  last: CopyLastOut | null;
+  copies: number;
+  used: number;
+  free: number | null;
+  same_disk: boolean;
+  problem: string | null;
+  warning: string | null;
+  service: string | null;
+  service_sure: boolean;
+  keep_min: number;
+  keep_note: string | null;
+  reminder: string | null;
 }
 
 export interface CreateIn {
@@ -610,6 +931,30 @@ export interface DatesParseRequest {
   texts: string[];
 }
 
+export interface DayMarksOut {
+  day: string;
+  meetings: number;
+  planned: number;
+  due: number;
+  done: number;
+}
+
+export interface DayReviewDraftOut {
+  completed: string[];
+  unfinished: string;
+  blockers: string;
+  tomorrow_first_task: string;
+}
+
+export interface DayRolledOut {
+  target: string;
+  tasks: TaskOut[];
+  moved: number;
+  held: number;
+  past_due: number;
+  undo: UndoRecordOut[];
+}
+
 export interface DayTimeOut {
   day: string;
   work_minutes: number;
@@ -648,6 +993,13 @@ export interface DeletedBoardOut {
   links_why: string;
   note_locked: string;
   deleted_at: string;
+}
+
+export interface DeletedNoteOut {
+  id: string;
+  title: string;
+  deleted_at: string;
+  locked: boolean;
 }
 
 export type DocStatus = "queued" | "processing" | "ready" | "needs_ocr" | "failed";
@@ -774,9 +1126,33 @@ export interface EntryIn {
 
 export type EntryKind = "login" | "key" | "note";
 
+export interface EstimateStampOut {
+  id: string;
+  stamp: string;
+}
+
+export interface EstimatesGivenOut {
+  minutes: number;
+  ids: string[];
+  items: EstimateStampOut[];
+}
+
+export interface EstimatesUndoneOut {
+  restored: number;
+}
+
+export interface EvidenceLinkedOut {
+  origin: string;
+}
+
 export interface Expect {
   expected_rev?: number | null;
   expected_stamp?: string | null;
+}
+
+export interface ExpectationEvidenceOut {
+  id: string;
+  origin: string;
 }
 
 export interface ExpectationIn {
@@ -813,6 +1189,13 @@ export interface ExportIn {
   readable_by_anyone?: boolean;
   separator?: "," | ";";
   boards?: DrawnIn[];
+}
+
+export interface ExportedBoardOut {
+  id: string;
+  title: string;
+  name: string;
+  locked: boolean;
 }
 
 export interface FactOut {
@@ -887,6 +1270,10 @@ export interface FilterModel {
   date_range?: string | null;
   date_from?: string | null;
   date_to?: string | null;
+}
+
+export interface ForgottenOut {
+  undo: string;
 }
 
 export interface FoundBoard {
@@ -996,6 +1383,19 @@ export interface GoalsTreeOut {
   roots: GoalsNodeOut[];
 }
 
+export interface GraphEdgeOut {
+  source: string;
+  target: string;
+}
+
+export interface GraphNodeOut {
+  id: string;
+  title: string;
+  kind: string;
+  ghost: boolean;
+  degree: number;
+}
+
 export interface HTTPValidationError {
   detail: ValidationError[];
 }
@@ -1004,6 +1404,30 @@ export interface HabitIn {
   name: string;
   cadence?: string;
   emoji?: string | null;
+}
+
+export interface HabitOut {
+  id: string;
+  name: string;
+  created_at: string;
+  emoji: string | null;
+  cadence: "daily" | "weekdays" | "weekly";
+  archived: boolean;
+  position: number;
+}
+
+export interface HabitRowOut {
+  id: string;
+  name: string;
+  created_at: string;
+  emoji: string | null;
+  cadence: "daily" | "weekdays" | "weekly";
+  archived: boolean;
+  position: number;
+  done_today: boolean;
+  streak: number;
+  rate_30d: number;
+  last_7: boolean[];
 }
 
 export interface HealthOut {
@@ -1169,6 +1593,20 @@ export interface ItemsOut {
   left_out: Record<string, number>;
 }
 
+export interface LLMConfig {
+  enabled: boolean;
+  preset: string;
+  base_url: string;
+  model: string;
+  api_key_env: string;
+  reasoning_effort: string;
+  temperature: number;
+  max_tokens: number;
+  context_limit: number;
+  timeout_seconds: number;
+  embedding_model: string;
+}
+
 export interface LevelOut {
   level: string;
   total: number;
@@ -1198,6 +1636,29 @@ export interface LinkOut {
 
 export interface LockIdleIn {
   idle_minutes: number;
+}
+
+export interface LockSetUpOut {
+  configured: boolean;
+  unlocked: boolean;
+  seconds_left: number;
+  idle_minutes: number;
+  idle_choices: number[];
+  pictures_running?: boolean;
+  pictures_encrypted?: number;
+  locked_notes?: string[];
+  recovery_key: string;
+}
+
+export interface LockStateOut {
+  configured: boolean;
+  unlocked: boolean;
+  seconds_left: number;
+  idle_minutes: number;
+  idle_choices: number[];
+  pictures_running?: boolean;
+  pictures_encrypted?: number;
+  locked_notes?: string[];
 }
 
 export interface LockUnlockIn {
@@ -1347,6 +1808,13 @@ export interface MeetingUpdate {
   clear_status?: boolean;
 }
 
+export interface MentionOut {
+  note_id: string;
+  title: string;
+  count: number;
+  snippets: string[];
+}
+
 export interface MindMapPlanIn {
   note_id: string;
   levels?: number;
@@ -1438,6 +1906,13 @@ export interface NoteChoice {
   title: string;
 }
 
+export interface NoteConnectionsOut {
+  outgoing: OutgoingLinkOut[];
+  backlinks: BacklinkOut[];
+  unlinked: MentionOut[];
+  outline: OutlineEntryOut[];
+}
+
 export interface NoteCreate {
   title?: string;
   body?: string;
@@ -1450,6 +1925,16 @@ export interface NoteCreate {
   copy_label?: string | null;
   client_key?: string | null;
   locked?: boolean;
+}
+
+export interface NoteFileOut {
+  name: string;
+  url: string;
+}
+
+export interface NoteGraphOut {
+  nodes: GraphNodeOut[];
+  edges: GraphEdgeOut[];
 }
 
 export type NoteHome = "inbox" | "project" | "area" | "library" | "archive";
@@ -1628,6 +2113,24 @@ export interface NoteSummaryOut {
   preview: string;
 }
 
+export interface NoteTagOut {
+  tag: string;
+  count: number;
+}
+
+export interface NoteTitleOut {
+  id: string;
+  title: string;
+  kind: string;
+  updated_at: string;
+}
+
+export interface NoteTrashOut {
+  items: DeletedNoteOut[];
+  total: number;
+  snapshot: string;
+}
+
 export interface NoteUpdate {
   title?: string | null;
   body?: string | null;
@@ -1649,6 +2152,20 @@ export interface NoteVersionOut {
   body: string;
   created_at: string;
   reason: string;
+}
+
+export interface NotesImportedOut {
+  created: string[];
+  updated: string[];
+  skipped: string[];
+  renamed: string[];
+  kept_local: string[];
+  conflicts: string[];
+  errors: string[];
+  places: string[];
+  attachments_skipped: number;
+  attachments_imported: number;
+  dry_run: boolean;
 }
 
 export interface OldNoteOut {
@@ -1709,12 +2226,29 @@ export interface OriginalOut {
   used_by: string[];
 }
 
+export interface OutgoingLinkOut {
+  title: string;
+  note_id: string | null;
+  heading: string | null;
+  alias: string | null;
+}
+
+export interface OutlineEntryOut {
+  level: number;
+  text: string;
+}
+
 export interface OwnEvidenceIn {
   kind: string;
   statement: string;
   detail?: string;
   expectation_id?: string | null;
   skill_id?: string | null;
+}
+
+export interface PadArchiveOut {
+  items: ArchivedPadOut[];
+  total: number;
 }
 
 export interface PadIn {
@@ -1743,10 +2277,21 @@ export interface PadPatch {
   expected_stamp?: string | null;
 }
 
+export interface PadTrashOut {
+  items: TrashedPadOut[];
+  total: number;
+  snapshot: string;
+}
+
 export interface PadWhere {
   state: "open" | "archived" | "deleted" | "missing";
   rev: number;
   updated_at: string | null;
+}
+
+export interface PadsEmptiedOut {
+  removed: number;
+  skipped: number;
 }
 
 export interface PageOut {
@@ -1804,9 +2349,54 @@ export interface PauseIn {
   paused: boolean;
 }
 
+export interface PersonDetailOut {
+  id: string;
+  name: string;
+  role: string;
+  meetings_90d: number;
+  minutes_90d: number;
+  last_met: string | null;
+  next_meeting: string | null;
+  talking_points: string;
+  minutes_30d: number;
+  avg_rating: number | null;
+  meetings: PersonMeetingOut[];
+  follow_ups: PersonFollowUpOut[];
+  notes: PersonNoteOut[];
+}
+
+export interface PersonFollowUpOut {
+  id: string;
+  title: string;
+  status: string;
+  due_date: string | null;
+}
+
 export interface PersonIn {
   name: string;
   role?: string;
+}
+
+export interface PersonMeetingOut {
+  id: string;
+  title: string;
+  kind: string;
+  start_at: string;
+  day: string;
+  minutes: number;
+  rating: number | null;
+  note: string;
+  upcoming: boolean;
+  skipped: boolean;
+  cancelled: boolean;
+}
+
+export interface PersonNoteOut {
+  id: string;
+  title: string;
+  linked: boolean;
+  snippet: string;
+  updated_at: string;
 }
 
 export interface PersonPatch {
@@ -1818,6 +2408,17 @@ export interface PersonPatch {
   name?: string | null;
   role?: string | null;
   talking_points?: string | null;
+}
+
+export interface PersonRowOut {
+  id: string;
+  name: string;
+  role: string;
+  meetings_90d: number;
+  minutes_90d: number;
+  last_met: string | null;
+  next_meeting: string | null;
+  follow_ups: number;
 }
 
 export interface PictureHitOut {
@@ -1922,11 +2523,26 @@ export interface PreparedOut {
   undo: number | null;
 }
 
+export interface PreviousCheckOut {
+  checked_backup: string | null;
+}
+
+export interface PreviousCopyOut {
+  name: string;
+  path: string;
+  size: number;
+}
+
 export interface ProgressOut {
   value: number | null;
   basis: string;
   done: number;
   total: number;
+}
+
+export interface ProjectCountsOut {
+  open: number;
+  done: number;
 }
 
 export interface ProjectCreate {
@@ -1994,6 +2610,10 @@ export interface PutBackIn {
   confirm?: boolean;
 }
 
+export interface QueuedOut {
+  queued: number;
+}
+
 export interface RankedOut {
   name: string;
   minutes: number;
@@ -2024,6 +2644,11 @@ export interface RecurrenceIn {
   weekdays?: number[];
   until?: string | null;
   count?: number | null;
+}
+
+export interface RejectedItemOut {
+  id: string;
+  reason: string;
 }
 
 export interface RemovableMeetingOut {
@@ -2072,6 +2697,10 @@ export interface RestructuredOut {
   new_areas: string[];
   new_project: string | null;
   boards: PlacedNote[];
+}
+
+export interface RevOut {
+  rev: number;
 }
 
 export interface RevealIn {
@@ -2128,6 +2757,11 @@ export interface RollOverUndoRequest {
   items: (Record<string, unknown>)[];
 }
 
+export interface RollOverUndoneOut {
+  restored: number;
+  skipped: number;
+}
+
 export interface RollupOut {
   total: number;
   done: number;
@@ -2168,6 +2802,13 @@ export interface RunOut {
   notes: string[];
   status: "proposed" | "applied" | "dismissed";
   applied_at: string | null;
+}
+
+export interface ScheduledOut {
+  meeting?: MeetingOut;
+  series_key?: string;
+  cadence?: string;
+  title?: string;
 }
 
 export interface SchemasScheduleIn {
@@ -2248,6 +2889,11 @@ export interface SecretsVaultUnlockIn {
   open_anyway?: boolean;
 }
 
+export interface SeriesEndedOut {
+  removed: number;
+  kept: number;
+}
+
 export interface SeriesOut {
   series_key: string;
   title: string;
@@ -2278,12 +2924,24 @@ export interface SeriesPlanPatch {
   kind?: string | null;
 }
 
+export interface SeriesPlanSavedOut {
+  series_key: string;
+  cadence: string;
+  title: string;
+  kept: number;
+}
+
 export interface SeriesRankOut {
   series_key: string;
   title: string;
   minutes: number;
   count: number;
   rating: number | null;
+}
+
+export interface SeriesSavedOut {
+  series_key: string;
+  default_status: string;
 }
 
 export interface SeriesUpdate {
@@ -2581,6 +3239,10 @@ export interface TaskBlockOut {
   task: TaskOut;
 }
 
+export interface TaskCountOut {
+  total: number;
+}
+
 export interface TaskCreate {
   title: string;
   description?: string;
@@ -2684,6 +3346,11 @@ export interface TaskUpdate {
   unschedule?: boolean;
   timebox_start?: string | null;
   kind?: TaskKind | null;
+}
+
+export interface TasksEmptiedOut {
+  removed: number;
+  skipped: number;
 }
 
 export interface TasksOut {
@@ -2842,11 +3509,23 @@ export interface TodayOut {
   meetings: MeetingOut[];
 }
 
+export interface TrashEmptiedOut {
+  removed: number;
+  skipped: number;
+}
+
 export interface TrashPage {
   items: TaskOut[];
   roots: number;
   total: number;
   snapshot: string;
+}
+
+export interface TrashedPadOut {
+  id: string;
+  title: string;
+  preview: string;
+  deleted_at: string | null;
 }
 
 export interface TrendsOut {
@@ -2860,6 +3539,20 @@ export interface UndoOut {
   board_id: string;
   undone: number;
   kept: BoardOutcomesKeptOut[];
+}
+
+export interface UndoRecordOut {
+  id: string;
+  status: TaskStatus;
+  scheduled_date: string | null;
+  timebox_start: string | null;
+  repeat_anchor: string | null;
+  position: number;
+  stamp: string;
+}
+
+export interface UndoTokenOut {
+  undo: string;
 }
 
 export interface UnusedOut {
@@ -2945,6 +3638,10 @@ export interface VersionOut {
 
 export type VersionSource = "original" | "edited" | "ai" | "used" | "restored";
 
+export interface VersionsRemovedOut {
+  removed: number;
+}
+
 export interface ViewIn {
   name: string;
   filter: FilterModel;
@@ -2997,6 +3694,18 @@ export interface WeekReviewOut {
   missed_deadlines: TaskOut[];
 }
 
+export interface WeekRolledOut {
+  moved: number;
+  kept_times: number;
+  cleared_times: number;
+  past_due: number;
+  spread: number;
+  held: number;
+  kept_routines: string[];
+  target: "this_week" | "next_week";
+  undo: UndoRecordOut[];
+}
+
 export interface WeekStatOut {
   week_start: string;
   tasks_done: number;
@@ -3039,6 +3748,17 @@ export interface WeeklyPlanUpdate {
   review_risks?: string | null;
   review_next_focus?: string | null;
   complete_review?: boolean;
+}
+
+export interface WithoutEstimateOut {
+  count: number;
+}
+
+export interface WorkflowScheduleOut {
+  enabled: boolean;
+  weekday: number;
+  at_time: string;
+  last_run_on: string | null;
 }
 
 export interface WorkflowsApplyIn {

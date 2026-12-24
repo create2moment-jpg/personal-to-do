@@ -1,20 +1,12 @@
+import type { LockStateOut } from "./api.gen";
 import { onLockSignal, sendLockSignal } from "./lockSignal";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api } from "./api";
 
-export interface LockStatus {
-  configured: boolean;
-  unlocked: boolean;
-  seconds_left: number;
-  idle_minutes: number;
-  idle_choices: number[];
-  /** Pictures of what was locked before are being encrypted, once, in the background. */
-  pictures_running?: boolean;
-  pictures_encrypted?: number;
+export interface LockStatus extends LockStateOut {
   /** When this was asked for (lib/lockOrder). */
   asked?: number;
-  locked_notes?: string[];
 }
 
 /** What to say after locking: pictures that something unlocked uses too stay as they are. */

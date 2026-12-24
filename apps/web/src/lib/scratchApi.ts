@@ -1,3 +1,4 @@
+import type { ArchivedPadOut, ArchiveQuery, PadArchiveOut, PadsEmptiedOut, PadTrashOut, TrashedPadOut } from "./api.gen";
 import { apiFetch } from "./bind";
 import { friendlyMessage } from "./errors";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -15,16 +16,7 @@ export interface ServerPad {
 }
 
 /** A pad in the Archive list: a preview instead of the whole text. */
-export interface PadSummary {
-  id: string;
-  title: string;
-  preview: string;
-  size: number;
-  created_at: string;
-  updated_at: string;
-  archived_at: string | null;
-  rev: number;
-}
+export type PadSummary = ArchivedPadOut;
 
 const TIMEOUT_MS = 20_000;
 
@@ -118,19 +110,14 @@ export interface Cursor {
   id: string;
 }
 export const archivedPads = (q: string, after?: Cursor, limit = 100) =>
-  call<{ items: PadSummary[]; total: number }>("POST", "/api/scratch/archive/query", { q, limit, after_at: after?.at, after_id: after?.id });
+  call<PadArchiveOut>("POST", "/api/scratch/archive/query", { q, limit, after_at: after?.at, after_id: after?.id } satisfies ArchiveQuery);
 export const getPad = (id: string) => call<ServerPad>("GET", `/api/scratch/${encodeURIComponent(id)}`);
 
-export interface TrashedPad {
-  id: string;
-  title: string;
-  preview: string;
-  deleted_at: string | null;
-}
+export type TrashedPad = TrashedPadOut;
 /** `snapshot` and `total` are what "Empty" names, so the server removes exactly what was shown. */
 export const trashedPads = (after?: Cursor, limit = 50) =>
-  call<{ items: TrashedPad[]; total: number; snapshot: string }>("GET", `/api/scratch/trash?limit=${limit}${after ? `&after_at=${encodeURIComponent(after.at)}&after_id=${encodeURIComponent(after.id)}` : ""}`);
+  call<PadTrashOut>("GET", `/api/scratch/trash?limit=${limit}${after ? `&after_at=${encodeURIComponent(after.at)}&after_id=${encodeURIComponent(after.id)}` : ""}`);
 export const deleteForever = (id: string, deletedAt: string | null) =>
   call<void>("DELETE", `/api/scratch/trash/${encodeURIComponent(id)}${deletedAt ? `?deleted_at=${encodeURIComponent(deletedAt)}` : ""}`);
 export const emptyTrash = (until: string, expect: number) =>
-  call<{ removed: number; skipped: number }>("DELETE", `/api/scratch/trash?until=${encodeURIComponent(until)}&expect=${expect}`);
+  call<PadsEmptiedOut>("DELETE", `/api/scratch/trash?until=${encodeURIComponent(until)}&expect=${expect}`);

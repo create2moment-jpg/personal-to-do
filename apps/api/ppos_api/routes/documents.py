@@ -11,6 +11,10 @@ from pydantic import BaseModel, Field
 
 from ppos.domain.documents import MAX_DOCUMENT_BYTES, DocStatus, Document
 from ppos.shared.errors import ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    QueuedOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import BasedOn
 
@@ -109,7 +113,7 @@ def search(
     ]
 
 
-@router.post("/api/documents/reindex")
+@router.post("/api/documents/reindex", responses=declared(QueuedOut))
 def reindex_all(c: ContainerDep, outdated: bool = True) -> dict[str, int]:
     return {"queued": c.documents.reindex(None, only_outdated=outdated)}
 
@@ -142,7 +146,7 @@ def update(doc_id: str, body: DocumentPatch, c: ContainerDep) -> DocumentOut:
     return out(c.documents.update(doc_id, *body.parts()))
 
 
-@router.post("/api/documents/{doc_id}/reindex")
+@router.post("/api/documents/{doc_id}/reindex", responses=declared(QueuedOut))
 def reindex(doc_id: str, c: ContainerDep) -> dict[str, int]:
     return {"queued": c.documents.reindex(doc_id)}
 

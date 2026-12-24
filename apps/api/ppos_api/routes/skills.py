@@ -9,6 +9,11 @@ from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, ConfigDict, Field
 
 from ppos.application.skills import EvidenceHint, SkillMatrix
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    EvidenceLinkedOut,
+    UndoTokenOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.routes.documents import FactOut
 from ppos_api.routes.goals import GoalOut
@@ -141,7 +146,7 @@ def update(skill_id: str, body: SkillPatch, c: ContainerDep) -> SkillOut:
     return SkillOut.model_validate(c.skills.update(skill_id, *body.parts()))
 
 
-@router.delete("/{skill_id}")
+@router.delete("/{skill_id}", responses=declared(UndoTokenOut))
 def delete(skill_id: str, c: ContainerDep) -> dict[str, str]:
     """Remove a skill and its ratings; the token undoes it."""
     return {"undo": c.skills.delete(skill_id)}
@@ -163,7 +168,11 @@ def suggestions(skill_id: str, c: ContainerDep) -> list[HintOut]:
     return [_hint(h) for h in c.skills.suggestions(skill_id)]
 
 
-@router.post("/{skill_id}/evidence", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{skill_id}/evidence",
+    status_code=status.HTTP_201_CREATED,
+    responses=declared(EvidenceLinkedOut, 201),
+)
 def link(skill_id: str, body: FactRef, c: ContainerDep) -> dict[str, str]:
     return {"origin": c.skills.link(skill_id, body.fact_id)}
 

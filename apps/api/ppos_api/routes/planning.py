@@ -9,6 +9,14 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query, Response, status
 
 from ppos.domain.daily import CapacitySummary
+from ppos_api.answers import declared
+from ppos_api.answers.planning import (
+    CaptureReadByAiOut,
+    DayMarksOut,
+    DayReviewDraftOut,
+    DayRolledOut,
+    ProjectCountsOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
     CapacityOut,
@@ -50,7 +58,7 @@ def _capacity(cap: CapacitySummary) -> CapacityOut:
     )
 
 
-@router.get("/api/calendar/month/{month}")
+@router.get("/api/calendar/month/{month}", responses=declared(list[DayMarksOut]))
 def calendar_month(month: str, c: ContainerDep) -> list[dict[str, Any]]:
     """Per-day counts for the calendar gadget (days with nothing are left out)."""
     from ppos.application.calendar import month_marks
@@ -89,12 +97,12 @@ def save_review(day: date, body: DailyReviewUpdate, c: ContainerDep) -> DailyPla
     return DailyPlanOut.model_validate(c.days.save_review(day, changes, complete, base))
 
 
-@router.get("/api/days/{day}/review-draft")
+@router.get("/api/days/{day}/review-draft", responses=declared(DayReviewDraftOut))
 def review_draft(day: date, c: ContainerDep) -> dict[str, Any]:
     return c.days.review_draft(day)
 
 
-@router.post("/api/days/{day}/roll-over")
+@router.post("/api/days/{day}/roll-over", responses=declared(DayRolledOut))
 def roll_over(day: date, body: RollOverRequest, c: ContainerDep) -> dict[str, Any]:
     """Move a day's unfinished tasks on. ``undo`` goes to ``POST /api/weeks/roll-over/undo``,
     which leaves anything changed since as it is."""
@@ -156,7 +164,7 @@ def dates_parse(body: DatesParseRequest, c: ContainerDep) -> DatesParseOut:
     return DatesParseOut(results=out)
 
 
-@router.post("/api/capture/ai")
+@router.post("/api/capture/ai", responses=declared(CaptureReadByAiOut))
 def capture_ai(body: CaptureRequest, c: ContainerDep) -> dict[str, object]:
     """AI capture: free text -> a capture line plus its deterministic preview. Nothing is saved."""
     line, model = c.assistant.capture_line(body.text)
@@ -266,7 +274,7 @@ def create_project(body: ProjectCreate, c: ContainerDep) -> ProjectOut:
     return ProjectOut.model_validate(c.projects.create(data.pop("name"), **data))
 
 
-@router.get("/api/projects/stats")
+@router.get("/api/projects/stats", responses=declared(dict[str, ProjectCountsOut]))
 def project_stats(c: ContainerDep) -> dict[str, dict[str, int]]:
     """Open and done top-level task counts per project (true totals, not a page)."""
     return {pid: {"open": o, "done": d} for pid, (o, d) in c.projects.stats().items()}
