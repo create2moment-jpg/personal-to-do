@@ -441,3 +441,16 @@ test("+project in quick capture files the meeting", async ({ page }) => {
   await box.getByRole("textbox").first().press("Enter");
   await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).meetings_next.map((m: { title: string }) => m.title)).toEqual([`Sync ${s}`]);
 });
+
+test("changing a series' project says that past meetings changed too", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Series ${s}` });
+  await post(page, "/api/meetings/schedule", { title: `Weekly ${s}`, day: isoIn(1), start_time: "10:00", minutes: 30, recurrence: { freq: "weekly" } });
+  await page.goto("/#/meetings");
+  await page.getByRole("tab", { name: "Recurring" }).click();
+  await page.getByRole("button", { name: `Edit Weekly ${s}` }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project").selectOption(p.id);
+  await dialog.getByRole("button", { name: /Save/ }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Series updated" })).toContainText("the project changed for them too");
+});
