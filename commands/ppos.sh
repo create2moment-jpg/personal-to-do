@@ -10,6 +10,7 @@
 #   ppos stop             stop the running server
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
+#   ppos voice install    set up speaking instead of typing (also: status, remove)
 #   ppos help             this list
 #   ppos <anything else>  passed to the ppos program itself: backup, restore, export, import, doctor, token, pair…
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -32,7 +33,7 @@ case "$cmd" in
   demo)          exec "$here/demo.sh" "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
     echo; echo "Program commands (ppos <command> --help for details):"
     exec "$PPOS_BIN" --help ;;
 esac

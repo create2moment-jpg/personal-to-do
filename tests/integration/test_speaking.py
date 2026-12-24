@@ -13,6 +13,7 @@ import pytest
 
 from ppos.bootstrap import Container
 from ppos.infrastructure import piped, speech
+from ppos.infrastructure.speech import whisper_cli
 from ppos.shared.errors import LockedError, ReadingStoppedError, ValidationError
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="the stand-in is a script")
@@ -153,7 +154,7 @@ def test_a_note_locked_while_it_worked(
         speaking.locks.lock()
         return "words"
 
-    monkeypatch.setattr(speech, "transcribe", heard)
+    monkeypatch.setattr(whisper_cli, "transcribe", heard)
     with pytest.raises(LockedError, match="dropped"):
         speaking.speech.text(WAV, note.id)
 

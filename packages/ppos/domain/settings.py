@@ -29,6 +29,7 @@ class WorkspaceSettings:
     ask_ai: bool = True  # "Ask and prepare": shown only while a local model is on
     speaking: bool = False  # a microphone button; the words are made on this computer
     speaking_language: str = "auto"  # auto | de | en
+    speaking_engine: str = "auto"  # auto | parakeet | whisper
     # Screen layouts (sidebar, right panel, Today widgets, Week sizes): one JSON document the app
     # owns and validates. Here it is only kept (and size-checked) so it is in backups and exports.
     layouts: dict[str, Any] = field(default_factory=dict)

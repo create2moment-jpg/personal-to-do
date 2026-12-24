@@ -8,6 +8,7 @@ They work from any directory and only touch this checkout and your data folder.
 | `serve.sh` | **The one you want.** Sets up the Python environment and web dependencies if missing, rebuilds the web app if the source changed, upgrades the database if needed (a backup is written first), then starts the app and opens your browser. If it is already running, it just opens the browser. |
 | `refresh.sh` | **Everything in one:** repairs the `ppos` command, gets the latest version, stops the running app, builds, upgrades the database, starts again. Uses port 9876 the first time and remembers it; `--port N` changes it. If another program has the port, the next free one is taken. |
 | `install-shell.sh` | Adds a `ppos` command to `~/.zshrc` (or `~/.bashrc`). Run it once. |
+| `voice.sh` | `install`, `status` or `remove` the speech model for speaking instead of typing (the same as `ppos voice`). |
 | `update.sh` | `git pull`, then dependencies, build and database upgrade. **Settings → About → Updates**: **Check for updates** (nothing is looked up before you press it), then **Update now**.
 
 Updating runs the code from the address `origin` names, with your rights: whoever can push to its `main` decides what runs.
