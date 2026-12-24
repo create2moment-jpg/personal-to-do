@@ -100,3 +100,39 @@ describe("workspace clock helpers", () => {
     expect([d.getFullYear(), d.getMonth(), d.getDate()]).toEqual([2026, 11, 31]);
   });
 });
+
+describe("date formatters", () => {
+  it("are built once per time zone and language, and follow a change of either at once", async () => {
+    const u = await import("./util");
+    const Real = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = class extends Real {
+      constructor(...args: ConstructorParameters<typeof Real>) {
+        super(...args);
+        built++;
+      }
+    } as typeof Real;
+    try {
+      const at = new Date("2026-03-01T23:30:00Z");
+      const all = () => [u.isoDay(at), u.clockTime(at), u.workspaceHour(at), u.zonedInstant("2026-03-02", "09:00")];
+      u.setWorkspaceTimeZone("Europe/Vienna");
+      expect(all()).toEqual(["2026-03-02", "00:30", 0, "2026-03-02T08:00:00.000Z"]);
+      const first = built;
+      for (let i = 0; i < 200; i++) all();
+      expect(built).toBe(first);
+      u.setWorkspaceTimeZone("Asia/Tokyo");
+      expect(all()).toEqual(["2026-03-02", "08:30", 8, "2026-03-02T00:00:00.000Z"]);
+      const tokyo = built;
+      vi.stubGlobal("navigator", { language: "de-AT" });
+      u.clockTime(at);
+      expect(built).toBe(tokyo + 1); // another language: a formatter of its own
+      u.setWorkspaceTimeZone("Europe/Vienna");
+      vi.unstubAllGlobals();
+      expect(all()).toEqual(["2026-03-02", "00:30", 0, "2026-03-02T08:00:00.000Z"]);
+    } finally {
+      vi.unstubAllGlobals();
+      Intl.DateTimeFormat = Real;
+      u.setWorkspaceTimeZone(undefined);
+    }
+  });
+});
