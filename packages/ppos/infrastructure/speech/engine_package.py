@@ -90,11 +90,15 @@ def install(stopping: Callable[[], None], wheels: Path | None = None) -> None:
     if not can_install():
         raise ValidationError("this installation cannot add packages (no pip); docs/speaking.md")
     args = ["install", "--require-hashes", "--only-binary", ":all:", "--no-deps"]
-    if wheels:
+    if wheels and any(wheels.glob("sherpa_onnx*.whl")):
         args += ["--no-index", "--find-links", str(wheels)]
     code, out = _pip([*args, "-r", str(REQUIREMENTS)], stopping)
     importlib.invalidate_caches()
     if code != 0:
+        if re.search(r"Retrying|ConnectionError|ProxyError|NewConnectionError|SSLError", out):
+            raise ValidationError(
+                "the speech engine could not be fetched from PyPI (no connection); try again"
+            )
         if "No matching distribution" in out or "from versions: none" in out:
             raise ValidationError(NO_PACKAGE)
         errors = [line for line in out.splitlines() if line.startswith("ERROR:")]

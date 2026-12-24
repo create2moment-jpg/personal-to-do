@@ -85,3 +85,20 @@ def test_pip_gets_no_secret_of_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(OSError, match="not run"):
         engine_package._pip(["install"], lambda: None)
     assert not {"PPOS_API_TOKEN", "SOME_API_KEY"} & set(seen) and "https_proxy" in seen
+
+
+def test_no_connection_is_not_called_a_missing_package(pip: dict[str, Any]) -> None:
+    pip["code"] = 1
+    pip["out"] = "WARNING: Retrying ... NewConnectionError\nERROR: No matching distribution"
+    with pytest.raises(ValidationError, match="no connection"):
+        engine_package.install(lambda: None)
+
+
+def test_wheels_beside_the_model_are_used_without_internet(
+    tmp_path: Path, pip: dict[str, Any]
+) -> None:
+    engine_package.install(lambda: None, tmp_path)
+    assert "--no-index" not in pip["asked"][-1]
+    (tmp_path / "sherpa_onnx-2.0.4-any.whl").write_bytes(b"")
+    engine_package.install(lambda: None, tmp_path)
+    assert "--no-index" in pip["asked"][-1]
