@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Undo of a line added to a note answers at once
+
+- "Undo" on "Line added" took the message away and showed nothing until the server had answered, which could take
+  several seconds. "Taking the line out…" is there at once now and becomes the answer.
+- When the answer is lost it no longer says "Not undone": the line may have been taken out, and the message says so.
+- "Undo" after adding text to a note says when the app is not answering, instead of staying silent.
+
 ### Fixed
 
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for

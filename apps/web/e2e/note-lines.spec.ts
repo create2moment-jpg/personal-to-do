@@ -35,8 +35,46 @@ test("note lines: log goes under today's heading with the time, and Undo takes i
   };
   await expect.poll(journal).toMatch(new RegExp(`## Log\\n\\n(.*\\n)*- \\d\\d:\\d\\d booked the ${word}`));
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.getByText("Line taken out again")).toBeVisible();
+  // the answer waits for the editor's save and the server: on a busy machine that takes longer than the usual 5 s
+  await expect(page.getByText("Line taken out again")).toBeVisible({ timeout: 30_000 });
   await expect.poll(journal).not.toContain(word);
+});
+
+test("note lines: Undo says at once that it is at work, and the same message gives the answer", async ({ page, request }) => {
+  await page.goto("/");
+  const word = `held${Date.now()}`;
+  await capture(page, `log: ${word}`);
+  await expect(where(page)).toContainText("Log");
+  await page.keyboard.press("Enter");
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route("**/api/note-lines/undo", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  const waiting = page.locator("[data-sonner-toast]", { hasText: "Taking the line out" });
+  await expect(waiting).toBeVisible();
+  await expect(waiting.getByRole("button", { name: "Close toast" })).toHaveCount(0); // closing it would swallow the answer
+  release();
+  const answer = page.locator("[data-sonner-toast]", { hasText: "Line taken out again" });
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("Taking the line out")).toHaveCount(0);
+  await expect(answer).toHaveCount(0, { timeout: 15_000 }); // and it goes by itself, as before
+});
+
+test("note lines: an Undo whose answer is lost does not claim that nothing happened", async ({ page }) => {
+  await page.goto("/");
+  await capture(page, `log: lost${Date.now()}`);
+  await expect(where(page)).toContainText("Log");
+  await page.keyboard.press("Enter");
+  await page.route("**/api/note-lines/undo", async (route) => {
+    await route.fetch(); // the server does it, the page never hears
+    await route.abort();
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("No answer came: the line may have been taken out. Look at the note.")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("button", { name: "Open", exact: true })).toBeVisible();
 });
 
 test("note lines: a note and a heading are picked; missing ones are offered, not made", async ({ page, request }) => {
@@ -271,7 +309,7 @@ test("note lines: Undo right after typing in the note takes the line out and kee
   await page.keyboard.press("End");
   await page.keyboard.type(" and typed after");
   await page.locator("[data-sonner-toast]").getByRole("button", { name: "Undo", exact: true }).click(); // not saved yet
-  await expect(page.getByText("Line taken out again")).toBeVisible();
+  await expect(page.getByText("Line taken out again")).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => bodyOf(request, note.id)).toContain("typed after");
   expect(await bodyOf(request, note.id)).not.toContain("undo me");
   await expect(editor).not.toContainText("undo me");
@@ -357,7 +395,7 @@ test("note lines: a key pressed just before Undo is saved", async ({ page, reque
     document.execCommand("insertText", false, " last words");
     button.click();
   });
-  await expect(page.getByText("Line taken out again")).toBeVisible();
+  await expect(page.getByText("Line taken out again")).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => bodyOf(request, note.id)).toContain("start last words");
   expect(await bodyOf(request, note.id)).not.toContain("take me back");
   await expect(editor).toContainText("start last words");
