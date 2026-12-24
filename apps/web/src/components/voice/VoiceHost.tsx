@@ -9,7 +9,9 @@ import { useLockStatus } from "../../lib/lock";
 import { stillCounts } from "../../lib/lockOrder";
 import { endsHold, onEscape } from "../../lib/speaking";
 import { announcement, drop, leave, onSpoken, PENDING, sessions, type Spoken, spokenChanges, stop, targetOf } from "../../lib/voice/controller";
+import { noteChanges, onNote, voiceNote } from "../../lib/voice/note";
 import { fields, useBegin } from "./begin";
+import { VoiceNoteSign } from "./VoiceNoteSign";
 import { VoiceSign } from "./VoiceSign";
 import "../../styles/speak.css";
 
@@ -22,9 +24,19 @@ const SAID: Record<Spoken["phase"]["at"], string> = {
   failed: "That was not turned into text.",
 };
 
+const NOTE_SAID = {
+  starting: "Waiting for the microphone.",
+  recording: "Recording a voice note.",
+  paused: "The voice note is paused.",
+  working: "Turning the voice note into words.",
+  saving: "Saving the voice note.",
+};
+
 export function VoiceHost() {
   useSyncExternalStore(onSpoken, spokenChanges);
   useKeymap();
+  useSyncExternalStore(onNote, noteChanges);
+  const note = voiceNote();
   const lock = useLockStatus().data;
   const begin = useBegin();
   const layer = useRef<HTMLDivElement>(null);
@@ -82,7 +94,7 @@ export function VoiceHost() {
   }, [any]);
 
   // a recording started with the button goes on when you look elsewhere: the tab says so
-  const recording = sessions().some((s) => s.phase.at === "recording");
+  const recording = sessions().some((s) => s.phase.at === "recording") || note?.at === "recording";
   useEffect(() => {
     if (!recording) return;
     document.title = `${DOT}${document.title}`;
@@ -119,10 +131,11 @@ export function VoiceHost() {
   return (
     <>
       <div className="sr-only" role="status" data-voice-said="">
-        {active ? SAID[active.phase.at] : announcement()}
+        {active ? SAID[active.phase.at] : note && note.at !== "failed" ? NOTE_SAID[note.at] : announcement()}
       </div>
       {createPortal(
         <div ref={layer} className="voice-float">
+          {note && <VoiceNoteSign n={note} />}
           {floating.map((s) => (
             <VoiceSign key={s.place.key} s={s} inDialog={false} />
           ))}

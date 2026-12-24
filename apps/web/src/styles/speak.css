@@ -13,6 +13,8 @@
 }
 /* the sign: at the lower right, beside the microphone and not over it */
 .voice-float {
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
   position: fixed;
   right: 4.6rem;
   bottom: 1rem;
@@ -107,6 +109,42 @@
   display: flex;
   justify-content: flex-end;
 }
+/* a voice note */
+.voice-note p {
+  margin: 0;
+}
+.voice-words {
+  max-height: 9rem;
+  overflow-y: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow-wrap: anywhere;
+}
+.voice-words mark {
+  background: color-mix(in srgb, var(--orange) 25%, transparent);
+  color: var(--text);
+}
+.voice-keep {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 2rem;
+}
+@media (pointer: coarse), (max-width: 860px) {
+  .voice-keep {
+    min-height: 44px;
+  }
+}
+.voice-note-buttons > span {
+  flex: 1;
+}
+.voice-mic {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+
 /* the microphone of the whole app */
 .voice-mic.on {
   color: var(--red-text);

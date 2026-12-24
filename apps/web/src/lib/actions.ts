@@ -48,6 +48,7 @@ export const ACTIONS: Action[] = [
     ["cmd.new-meeting", "New meeting"],
     ["cmd.new-recurring-meeting", "New recurring meeting"],
     ["cmd.new-idea", "New idea"],
+    ["cmd.voice-note", "Voice note"],
     ["cmd.log-call", "Log a call"],
     ["cmd.paste-screenshot", "Paste a screenshot"],
     ["cmd.picture-file", "Picture from a file"],

@@ -364,6 +364,32 @@ export const api = {
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { text: string };
   },
+  /** A long recording: each finished piece is told as it comes, the promise ends with the whole. */
+  speechVoiceNote: async (wav: Blob, signal: AbortSignal, onPart: (words: string, missed: boolean) => void): Promise<{ text: string; missed: boolean }> => {
+    const res = await apiFetch(`/api/speech/text${qs({ stream: "true", kind: "voice-note" })}`, { method: "POST", body: wav, signal });
+    if (!res.ok) throw await apiError(res);
+    type Line = { part?: string; text?: string; missed?: boolean; error?: string; detail?: string };
+    // a server that answers in one piece
+    if (!res.body || !res.headers.get("content-type")?.includes("ndjson")) {
+      const whole = (await res.json()) as Line;
+      return { text: whole.text ?? "", missed: !!whole.missed };
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      const lines = (rest + (value ?? "")).split("\n");
+      rest = done ? "" : lines.pop()!;
+      for (const raw of lines) {
+        if (!raw.trim()) continue;
+        const line = JSON.parse(raw) as Line;
+        if (line.error) throw new Error(line.detail || "it failed");
+        if (typeof line.text === "string") return { text: line.text, missed: !!line.missed };
+        if (typeof line.part === "string") onPart(line.part, !!line.missed);
+      }
+      if (done) throw new Error("the answer broke off.");
+    }
+  },
   pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
   readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name } satisfies PictureReadIn),
   updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string; shortcut_changes?: Record<string, string | null> }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
