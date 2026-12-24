@@ -14,9 +14,11 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ppos.ai.runtime import Check, TestReport
+from ppos.infrastructure import scratch
 
 Answers = Iterator[tuple[tuple[str, str], Any]]
 
@@ -95,7 +97,11 @@ def _backup(c: TestClient) -> Answers:
     (data / "cache" / "restore-notice.json").write_text(json.dumps(notice))
     kept = data.with_name(f"{data.name}.pre-restore-20261101-000000")
     shutil.copytree(data, kept)
-    yield ("GET", base), c.get(base)
+    scratch_folder = data.parent / "scratch"
+    (scratch_folder / f"{scratch.PREFIX}backup-1-1-x").mkdir(parents=True)  # nobody's: only named
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("PPOS_STAGING_DIR", str(scratch_folder))
+        yield ("GET", base), c.get(base)
     ws.auto_backup.problem = None
     yield ("DELETE", f"{base}/notice"), c.delete(f"{base}/notice")
 
