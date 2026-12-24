@@ -6,6 +6,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: prepare for a one-to-one or a team meeting; tasks that are with somebody (B-180)
+
+- A task can be **with somebody** (a person of the People page). It stays your task in every list and count. Set it in the
+  task's details, with **With…** on its card, or in quick capture with `with:Sam` (`with:Sam_Miller` for two words). A name
+  that nobody or two people have is asked about, never guessed. Saying "hand this to Sam" offers the same as a chip.
+- The card shows the name. The person's page has **With …**: what they have, since when, the last change, late first, and
+  what was finished in the last four weeks. Backlog and board have a filter **With somebody**. Search (`person:`), export
+  and import know it.
+- **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
+  happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
+  left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
+  Undo. Your own lines on the sheet are kept until they are in the note. Of a locked note only the title is read.
+- **Prepare** takes the place of **Prep 1:1** on a person's page, and is on a meeting in the Week view too.
+- A meeting with one other person stays a one-to-one when it belongs to a project, with one part for the project: its next
+  step, what is blocked, what changed. **Understand** in quick capture keeps `with:` and a handover you said.
+- Database migrations 0053 and 0054 (`ppos migrate up`).
+
 ### Fixed: a restore in the app no longer deletes your own files in the data folder (B-182)
 
 - Files and folders that you keep in the data folder yourself are in no backup. A restore in the app, or Put back, removed
@@ -24,36 +41,6 @@ migrations (`ppos migrate up`); a backup is taken first.
   no running process uses. Folders used earlier are remembered.
 - Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
   That includes leftovers of earlier versions; look there once.
-
-### Added: prepare for a one-to-one or a team meeting; tasks that are with somebody (B-180)
-
-- A task can be **with somebody** (a person of the People page). It stays your task in every list and count. Set it in the
-  task's details, with **With…** on its card, or in quick capture with `with:Sam` (`with:Sam_Miller` for two words). A name
-  that nobody or two people have is asked about, never guessed. Saying "hand this to Sam" offers the same as a chip.
-- The card shows the name. The person's page has **With …**: what they have, since when, the last change, late first, and
-  what was finished in the last four weeks. Backlog and board have a filter **With somebody**. Search (`person:`), export
-  and import know it.
-- **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
-  happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
-  left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
-  Undo. Your own lines on the sheet are kept until they are in the note. Of a locked note only the title is read.
-- **Prepare** takes the place of **Prep 1:1** on a person's page, and is on a meeting in the Week view too.
-- A meeting with one other person stays a one-to-one when it belongs to a project, with one part for the project: its next
-  step, what is blocked, what changed. **Understand** in quick capture keeps `with:` and a handover you said.
-- Database migrations 0053 and 0054 (`ppos migrate up`).
-
-
-
-### Fixed: a restore in the app no longer deletes your own files in the data folder (B-182)
-
-- Files and folders that you keep in the data folder yourself are in no backup. A restore in the app, or Put back, removed
-  them together with the folder it had moved aside. **Now they are put back where they were**, also your links, what you
-  keep in `exports/` and empty folders; the same after `ppos restore`.
-- Where that is not possible (the name is taken in the restored data, another disk), the moved-aside folder stays. You are
-  told, and Settings names the files, also before you delete that folder. A folder with a mounted disk inside is never
-  deleted.
-- **Put back** no longer lets a browser in again that you had removed since the restore, and the API token stays the present one.
-- Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
 
 ### Changed: quicker with years of data (B-176)
 
