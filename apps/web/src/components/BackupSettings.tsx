@@ -343,6 +343,12 @@ export function BackupSettings() {
         </p>
       )}
 
+      {st.staging_left?.map((path) => (
+        <p key={path} className="s-help" role="alert">
+          An unencrypted copy of your data may still be at <code>{path}</code>. It could not be removed: check that folder and delete it yourself.
+        </p>
+      ))}
+
       <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 6 }}>
         <div>
           <div className="s-label">Restore</div>
