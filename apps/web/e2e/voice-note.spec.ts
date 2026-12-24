@@ -128,5 +128,46 @@ test("Pause and Stop still work while quick capture is open over the page", asyn
   await expect(page.getByRole("dialog", { name: /capture/i })).toBeVisible();
   await sign(page).getByRole("button", { name: "Pause" }).click();
   await expect(sign(page)).toContainText("paused");
+  await expect(page.getByRole("dialog", { name: /capture/i })).toBeVisible(); // the press did not close it
   await sign(page).getByRole("button", { name: "Discard" }).click();
+});
+
+test("on a wide screen the sign stands beside the open gadget dock", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  const dock = (await page.locator("aside.rail").boundingBox())!;
+  const box = (await sign(page).boundingBox())!;
+  expect(dock.width).toBeGreaterThan(200);
+  expect(box.x + box.width).toBeLessThanOrEqual(dock.x);
+  await page.screenshot({ path: test.info().outputPath("wide.png") });
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+});
+
+test("words come while still talking: cut at a pause, one request at a time", async ({ page }) => {
+  test.setTimeout(90_000);
+  let n = 0;
+  let running = 0;
+  let most = 0;
+  await page.route("**/api/speech/text*", async (route) => {
+    most = Math.max(most, ++running);
+    await new Promise((done) => setTimeout(done, 300));
+    running--;
+    n++;
+    await route.fulfill(lines({ part: `piece ${n}` }, { text: `piece ${n}` }));
+  });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await expect(sign(page).getByLabel("Words so far")).toContainText("piece 1", { timeout: 60_000 });
+  await expect(sign(page)).toContainText("recording");
+  await sign(page).getByRole("checkbox").check();
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  const id = await openNote(page);
+  await expect(page.locator(".ProseMirror")).toContainText("piece 1 piece 2");
+  expect(most).toBe(1);
+  const { body } = (await (await page.request.get(`/api/notes/${id}`)).json()) as { body: string };
+  const file = /\(\/api\/notes\/files\/([0-9a-f]{64}\.wav)/.exec(body)![1];
+  expect((await (await page.request.get(`/api/notes/files/${file}`)).body()).subarray(0, 4).toString()).toBe("RIFF");
 });

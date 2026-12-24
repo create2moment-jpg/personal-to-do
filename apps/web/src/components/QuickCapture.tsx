@@ -23,11 +23,20 @@ import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useVoiceTarget } from "./Speak";
 import { startVoiceNote } from "../lib/voice/note";
+import { compose, readSpoken } from "../lib/voice/spokenDates";
+import { SpokenChips } from "./SpokenChips";
 import { fieldCaret, insertWords } from "../lib/voice/fields";
 import { drop, spokenFor } from "../lib/voice/controller";
 import { requestUnlock } from "../lib/lock";
 import { NoteLinePreview, useNoteLine } from "./NoteLineCapture";
 import { errorText } from "../lib/errors";
+
+interface Speech {
+  said: string[];
+  removed: string[];
+  chosen: Record<string, string>;
+}
+const NO_SPEECH: Speech = { said: [], removed: [], chosen: {} };
 
 /** "Discard" is for what was said too. */
 const discardSpoken = () => {
@@ -71,8 +80,14 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     owns: (el) => el === ref.current,
     caret: () => (ref.current ? fieldCaret(ref.current) : null),
     place: { key: "capture", show: () => ui.openCapture() },
-    insert: (heard) => !!ref.current && insertWords(ref.current, heard),
+    insert: (heard) => {
+      const done = !!ref.current && insertWords(ref.current, heard);
+      if (done) setSpeech((s) => ({ ...s, said: [...s.said, heard] }));
+      return done;
+    },
   });
+  /** What came by voice into this line, and what was answered about its reading. */
+  const [speech, setSpeech] = useState<Speech>(NO_SPEECH);
   const speaking = useRef(false);
   speaking.current = speak.busy; // said, and not in the box yet: it stays open
   useEffect(() => {
@@ -93,12 +108,17 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
   const [understanding, setUnderstanding] = useState(false);
 
   const line = useNoteLine(text); // "log: …" or ">Note: …": a line for a note
+  // dates said aloud; the box keeps the words, `asSent` is what is read and saved
+  const readings = before === null && !line.on ? readSpoken(text, speech.said).filter((r) => !speech.removed.includes(r.id)) : [];
+  const asSent = compose(text, readings, new Set(), speech.chosen);
+  const [fromSpeech, setFromSpeech] = useState(false); // a line given back that was written from spoken words
 
   const understand = async () => {
     if (!ai?.enabled || line.on || text.trim().length < 3 || understanding) return;
     setUnderstanding(true);
     try {
       const r = await api.captureAi(text);
+      setFromSpeech(false);
       setBefore(text);
       setAiWarning(r.warning ?? null);
       setText(r.line);
@@ -119,10 +139,10 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       return;
     }
     const t = setTimeout(() => {
-      api.capturePreview(text).then(setPreview).catch(() => setPreview(null));
+      api.capturePreview(asSent).then(setPreview).catch(() => setPreview(null));
     }, 90);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [asSent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const giveBack = useGiveBack(text, setText);
   const boxNow = useRef(text);
@@ -168,6 +188,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     const back = handedTo(initial ?? "");
     if (back) {
       take(back);
+      setFromSpeech(!!back.spoken);
       setBefore(back.own ?? null);
     }
     const close = openBox((l) => {
@@ -176,6 +197,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       take(l);
       holdRefused(l);
       setText(l.text);
+      setFromSpeech(!!l.spoken);
       setBefore(l.own ?? null);
       return true;
     }, (key, why) => {
@@ -238,27 +260,33 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     if (!text.trim()) return;
     if (line.on) return submitLine(keepOpen);
     const typed = text;
-    const own = before; // your own words, when your local AI rewrote the line
+    const kept = before; // your own words, when your local AI rewrote the line
+    const sent = asSent;
+    const said = speech;
     // the box clears at once, so the next line can be typed and entered while this one is still being saved
     setText("");
     setBefore(null);
     setAiWarning(null);
+    setSpeech(NO_SPEECH);
     const putBack = giveBack(typed);
     // sent again as it was (a try whose answer was lost) it keeps its key, and is not made twice
     const was = held.current;
-    const sending: Line = was && was.text === typed && (was.own ?? null) === own ? was : { text: typed, own, key: randomId() };
+    // the words as they were said stay with what is made, when the line was written differently from them
+    const own = sent !== typed ? typed : kept;
+    const spoken = sent !== typed || (kept !== null && fromSpeech);
+    const sending: Line = was && was.text === sent && (was.own ?? null) === own ? was : { text: sent, own, key: randomId(), ...(spoken ? { spoken } : {}) };
     if (was && was !== sending) letGo(was);
     held.current = original.current = null;
     keep(Object.assign(sending, { refused: false }));
     void saveInTurn({
       lane: "capture",
       text: typed,
-      putBack: () => putBack() && (setBefore(own), take(sending), true),
+      putBack: () => putBack() && (setBefore(kept), setSpeech(said), take(sending), true),
       save: async () => {
-        const send = (k: string) => api.capture(typed, { ...(own ? { original: own } : {}), client_key: k });
+        const send = (k: string) => api.capture(sending.text, { ...(own ? { original: own } : {}), client_key: k });
         const r = await send(sending.key).catch((e: unknown) => {
           const again = () => void send(randomId()).then(() => (invalidateTasks(qc), invalidateTime(qc), qc.invalidateQueries({ queryKey: ["notes"] })), (err: unknown) => toast.error(errorText(err)));
-          if (deletedSince(e, typed, again)) return null;
+          if (deletedSince(e, sending.text, again)) return null;
           notSent(sending, e);
           throw e;
         });
@@ -316,6 +344,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           onChange={(e) => {
             const value = e.target.value;
             setText(value);
+            if (!value) setSpeech(NO_SPEECH);
             const was = held.current;
             const first = original.current;
             if (first && value === first.text && before === (first.own ?? null)) {
@@ -378,7 +407,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       </div>
       {before !== null && (
         <div className="ai-line-note">
-          <Sparkles size={13} /> Rewritten by your local AI — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.
+          <Sparkles size={13} /> {fromSpeech ? "Written from what you said" : "Rewritten by your local AI"} — check the preview, edit if needed, then press Enter. Your own words are kept as the description or note.
           {aiWarning && (
             <span role="alert" className="ai-line-warning" style={{ display: "block", color: "var(--warning, #b54708)" }}>
               {aiWarning}
@@ -410,6 +439,15 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
       )}
 
       <div className="capture-preview" aria-live="polite">
+        <SpokenChips
+          readings={readings}
+          chosen={speech.chosen}
+          onChoose={(id, token) => setSpeech((s) => ({ ...s, chosen: { ...s.chosen, [id]: token } }))}
+          onRemove={(id) => {
+            setSpeech((s) => ({ ...s, removed: [...s.removed, id] }));
+            ref.current?.focus();
+          }}
+        />
         <AnimatePresence initial={false}>
           {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>

@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const said = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), plain: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
 vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
+// the samples are given by hand; without a tap (jsdom has none) the whole sound is sent
+const heard = vi.hoisted(() => ({ block: undefined as undefined | ((s: Float32Array) => void), on: false }));
+vi.mock("./pcm", () => ({ tapSound: async (_s: unknown, block: (s: Float32Array) => void) => (heard.on ? ((heard.block = block), { rate: 100, flush: async () => {}, close: () => {} }) : null) }));
 import { api } from "../api";
 import { sendLockSignal } from "../lockSignal";
 import { markRestored } from "../restoreGuard";
@@ -151,6 +154,48 @@ it("Lock now ends the recording and keeps it", async () => {
   await settle();
   expect(track.stop).toHaveBeenCalled();
   expect(create).toHaveBeenCalledOnce();
+});
+
+/** Loud, a pause at 17 s, loud again: fed as the recording goes. */
+async function talk(seconds: number) {
+  for (let s = 0; s < seconds; s++) {
+    heard.block!(Float32Array.from({ length: 100 }, (_, i) => (s === 17 ? 0 : i % 2 ? 0.3 : -0.3)));
+    await vi.advanceTimersByTimeAsync(1000);
+  }
+}
+
+it("words come while still talking; after Stop only the rest is sent", async () => {
+  heard.on = true;
+  let n = 0;
+  words.mockImplementation(async () => ({ text: `cut ${++n}`, missed: false }));
+  await startVoiceNote(qc);
+  await talk(24);
+  expect(voiceNote()).toMatchObject({ at: "recording", parts: [{ words: "cut 1" }] });
+  setKeep(true);
+  stopNote();
+  await settle();
+  expect(words).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[0]![0].body).toContain("cut 1 cut 2");
+  // the recording kept with it is a WAV, not what the browser recorded
+  expect((upload.mock.calls[0]![0] as File).size).toBe("wav".length);
+});
+
+it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it all", async () => {
+  words.mockReset();
+  words.mockRejectedValueOnce(new Error("broke")).mockRejectedValueOnce(new Error("broke")).mockResolvedValueOnce({ text: "the rest", missed: false });
+  await startVoiceNote(qc);
+  await talk(24);
+  await vi.advanceTimersByTimeAsync(2000);
+  stopNote();
+  await settle();
+  expect(voiceNote()).toMatchObject({ at: "failed", heard: false });
+  expect(wordsOf(voiceNote()!.parts)).toBe("[not understood] the rest");
+  expect(create).not.toHaveBeenCalled();
+  words.mockResolvedValueOnce({ text: "all of it", missed: false });
+  retryNote();
+  await settle();
+  expect(create.mock.calls[0]![0].body).toContain("all of it");
+  heard.on = false;
 });
 
 // last: a restore lasts as long as the page

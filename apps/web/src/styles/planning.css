@@ -118,7 +118,10 @@
 @media (hover: none) { .capture-kbd { display: none; } }
 @media (max-width: 480px) {
   :root .capture-input-row { gap: 0.5714rem; padding-left: 0.8571rem; padding-right: 0.8571rem; }
-  .capture-input-row .capture-input { min-width: 0; }
+  /* the line has a row of its own, the buttons stand under it */
+  .capture-input-row { flex-wrap: wrap; }
+  .capture-input-row .capture-input { min-width: 0; flex-basis: calc(100% - 2.5rem); }
+  .capture-input-row .capture-save { margin-left: auto; }
   .capture-kbd { display: none; }
 }
 .dep-result:disabled { opacity: 0.5; cursor: not-allowed; }

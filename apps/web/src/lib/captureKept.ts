@@ -16,6 +16,8 @@ export interface Kept {
   key: string;
   /** Your own words, when your local AI rewrote the line. */
   own?: string | null;
+  /** Or when it was written from what you said (dates read out of spoken words). */
+  spoken?: boolean;
   /** A line for a note, and that note once the server has named it (null: it was to be made). */
   note?: boolean;
   note_id?: string | null;
@@ -60,7 +62,7 @@ function stored(): { at: string; line: Stored }[] {
     return line?.text && (!line.ws || !workspace || line.ws === workspace) ? [{ at, line }] : [];
   });
 }
-const bare = ({ text, key, own, note, note_id, refused }: Kept): Kept => ({ text, key, own: own ?? null, ...(note ? { note, note_id } : {}), ...(refused ? { refused } : {}) });
+const bare = ({ text, key, own, spoken, note, note_id, refused }: Kept): Kept => ({ text, key, own: own ?? null, ...(spoken ? { spoken } : {}), ...(note ? { note, note_id } : {}), ...(refused ? { refused } : {}) });
 /** The lines for notes that are kept here, of every page. */
 export const keptLines = (): Kept[] => stored().flatMap(({ line }) => (line.note ? [bare(line)] : []));
 

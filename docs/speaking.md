@@ -94,10 +94,21 @@ Restart the app after changing `.env`.
 The browser asks once for the microphone. It gives one only on `http://127.0.0.1` (or `localhost`) and over https, so not
 from a phone over plain http.
 
+## Dates said aloud
+
+In quick capture only, and only in words that came by voice: today, tomorrow, the day after, weekdays ("by Friday" is a
+due date), "next week" (its Monday), "in 3 days",
+"December 15", "am 15. Januar", "on the 5th" (the next one to come), "at 3pm", "um 14:30", "halb vier", "for 30 minutes", "remind me to". Each reading is a chip. "At three" asks
+03:00 or 15:00 and sets no time until you pick. There is no separate reminder: a task with a time is one the app reminds
+you of, when reminders are on.
+
 ## Voice notes
 
 **Ctrl+K → Voice note**, the sound-wave button in quick capture, or hold the microphone. Up to 10 minutes; **Stop** makes
-one note in the Inbox. Escape does not end or discard it. The sound stays in the page's memory until the note is made, and
+one note in the Inbox. While you talk, the sound is cut at a pause every 15 to 30 seconds (at 40 at the latest, then at
+the quietest moment) and each cut is turned into words at once, one at a time; Stop sends only the rest. A cut that fails
+is tried again; if it still fails, the gap is marked and nothing is saved until you choose: **Try again** sends the whole
+sound. Escape does not end or discard it. The sound stays in the page's memory until the note is made, and
 is stored only when **Keep the recording with the note** is ticked (as a WAV file with the note, about 2 MB a minute).
 
 ## What happens to the sound
