@@ -340,3 +340,28 @@ def test_words_as_the_library_takes_them(home: Path, tmp_path: Path) -> None:
     engine.transcribe(speech.silence(1), "auto", never, keep(said_), ["Li", "\u4f60"])
     assert said_[0].endswith("preferring Li")
     engine.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="no resource limits on Windows")
+def test_the_child_writes_no_core_dump(tmp_path: Path) -> None:
+    """What was said is in its memory: a crash must not put it on disk."""
+    code = (
+        "import resource, sys\n"
+        "from ppos.infrastructure.speech import worker\n"
+        "hard = resource.getrlimit(resource.RLIMIT_CORE)[1]\n"
+        "resource.setrlimit(resource.RLIMIT_CORE, (hard, hard))\n"
+        f"worker.main([{str(tmp_path)!r}, '1'])\n"  # no model there: it says so and returns
+        "print('core', resource.getrlimit(resource.RLIMIT_CORE)[0], file=sys.stderr)\n"
+    )
+    child = subprocess.Popen(
+        [sys.executable, "-c", code],
+        stdin=subprocess.PIPE,  # held open: the end of the input ends the worker
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        env={**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)},
+    )
+    assert child.stderr and child.stdin
+    said = child.stderr.read().decode()
+    child.stdin.close()
+    child.wait(30)
+    assert "core 0" in said, said
