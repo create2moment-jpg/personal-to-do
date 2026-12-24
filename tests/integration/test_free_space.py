@@ -655,7 +655,7 @@ def test_an_escaped_address_in_the_trash_is_a_use(container: Container, locked: 
 
 def test_a_name_is_found_behind_any_number_of_backslashes() -> None:
     stem = "ab" * 32
-    for text in (json.dumps(json.dumps(f"{stem}\\.png")), f"{stem}{'\\' * 9}.PNG"):
+    for text in (json.dumps(json.dumps(f"{stem}\\.png")), stem + "\\" * 9 + ".PNG"):
         assert names_in(text) == {f"{stem}.png"}
     assert names_in("\\" * 5000 + ".png") == set()
 
