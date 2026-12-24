@@ -298,3 +298,11 @@
     right: calc(var(--rail-w) + 0.75rem);
   }
 }
+
+/* while a board or its slides are shown to a room: the dot, the time, Pause and Stop, above the slide, and never words */
+body:has(.board-shell.presenting) .voice-float {
+  z-index: 1001;
+}
+body:has(.board-shell.presenting) .voice-note :is(.vn-more, .speak-level) {
+  display: none;
+}

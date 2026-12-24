@@ -30,7 +30,7 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
       <div className="speak-panel voice-sign voice-note" data-voice-control="" data-at={n.at} role="group" aria-label="Voice note">
         <div className="speak-row voice-note-buttons">
           <span>A voice note is waiting</span>
-          <button type="button" className="btn sm primary" onClick={() => void requestUnlock("A voice note is waiting for it.")}>
+          <button type="button" className="btn sm primary vn-more" onClick={() => void requestUnlock("A voice note is waiting for it.")}>
             Unlock
           </button>
         </div>
@@ -62,7 +62,7 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
         </span>
       </div>
       {words && (
-        <div ref={box} className="voice-words" tabIndex={0} aria-label="Words so far">
+        <div ref={box} className="voice-words vn-more" tabIndex={0} aria-label="Words so far">
           {n.parts.map((p, i) => (
             <span key={i}>
               {p.words} {p.missed && <mark>[not understood]</mark>}{" "}
@@ -71,19 +71,19 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
         </div>
       )}
       {n.at === "failed" && (
-        <p role="alert">
+        <p role="alert" className="vn-more">
           {n.why} The recording is kept until this page is closed.
         </p>
       )}
       {!shut && n.at !== "saving" && n.at !== "starting" && (
-        <label className="voice-keep">
+        <label className="voice-keep vn-more">
           <input type="checkbox" checked={n.keep} onChange={(e) => setKeep(e.target.checked)} /> Keep the recording with the note
         </label>
       )}
       <div className="speak-row voice-note-buttons">
         <span />
         {!shut && (
-          <button type="button" className="btn sm ghost" onClick={discard}>
+          <button type="button" className="btn sm ghost vn-more" onClick={discard}>
             {sure ? "Really discard?" : n.at === "starting" ? "Cancel" : "Discard"}
           </button>
         )}
@@ -100,21 +100,21 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
         {n.at === "failed" && (
           <>
             {n.sound && (
-              <button type="button" className="btn sm ghost" onClick={download}>
+              <button type="button" className="btn sm ghost vn-more" onClick={download}>
                 Save recording
               </button>
             )}
             {words && (
-              <button type="button" className="btn sm ghost" onClick={() => void navigator.clipboard.writeText(words).then(() => toast("Copied"), () => toast.error("Could not copy"))}>
+              <button type="button" className="btn sm ghost vn-more" onClick={() => void navigator.clipboard.writeText(words).then(() => toast("Copied"), () => toast.error("Could not copy"))}>
                 Copy words
               </button>
             )}
             {words && !n.heard && (
-              <button type="button" className="btn sm" onClick={takeWhatThereIs}>
+              <button type="button" className="btn sm vn-more" onClick={takeWhatThereIs}>
                 Make a note of these
               </button>
             )}
-            <button type="button" className="btn sm primary" onClick={retryNote}>
+            <button type="button" className="btn sm primary vn-more" onClick={retryNote}>
               Try again
             </button>
           </>
