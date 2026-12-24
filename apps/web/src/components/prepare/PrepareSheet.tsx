@@ -3,13 +3,16 @@
  * its source, a line can be left out, and "Put into the note" writes the chosen ones into the meeting's own note.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, FileText, LayoutDashboard, ListTodo, Lock, NotebookPen, Plus, Rocket, UserRound, X } from "lucide-react";
+import { Calendar, Copy, FileText, LayoutDashboard, ListTodo, Lock, NotebookPen, Plus, Rocket, Trash2, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { SheetOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
+import { errorStatus } from "../../lib/fieldSaver";
+import { changeKept } from "../../lib/keptFields";
 import { onLockSignal } from "../../lib/lockSignal";
+import { boxLines, typedCount, withBack, without } from "../../lib/ownLines";
 import { openProject } from "../../lib/projects";
 import { closePrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
 import { tryUndo } from "../../lib/tryUndo";
@@ -28,8 +31,11 @@ type Line = SheetOut["sections"][number]["lines"][number];
 const ICON = { task: ListTodo, note: FileText, board: LayoutDashboard, meeting: Calendar, project: Rocket, person: UserRound };
 const OPENS = { task: "task", note: "note", board: "board", meeting: "meeting", project: "project", person: "person" };
 
-/** What was left out, per sheet: still left out when the sheet is opened again to look something up. Not kept longer. */
-const leftOut = new Map<string, Set<string>>();
+/**
+ * What was left out or put back, per sheet: still so when the sheet is opened again to look something up. Not kept
+ * longer. Without a choice every line goes in but the title of a locked note or board.
+ */
+const chosenBefore = new Map<string, Map<string, boolean>>();
 
 export function PrepareSheet() {
   const of = usePreparing();
@@ -65,7 +71,7 @@ function Body({ of }: { of: PrepareOf }) {
 function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const ui = useUi();
   const qc = useQueryClient();
-  const [out, setOut] = useState<Set<string>>(() => leftOut.get(sheet.draft_key) ?? new Set());
+  const [choice, setChoice] = useState<Map<string, boolean>>(() => chosenBefore.get(sheet.draft_key) ?? new Map());
   const [meeting, setMeeting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
@@ -78,11 +84,11 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
     insert: (heard) => !!box.current && insertWords(box.current, heard),
   });
 
-  const leave = (key: string) => {
-    const next = new Set(out);
-    if (!next.delete(key)) next.add(key);
-    leftOut.set(sheet.draft_key, next);
-    setOut(next);
+  const isOut = (l: Line) => choice.get(l.key) ?? l.tag === "locked";
+  const leave = (l: Line) => {
+    const next = new Map(choice).set(l.key, !isOut(l));
+    chosenBefore.set(sheet.draft_key, next);
+    setChoice(next);
   };
   const open = async (line: Line) => {
     if (line.kind === "task") return ui.openTask(line.id); // over the sheet, which stays as it is
@@ -95,10 +101,28 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
     else openProject(line.id);
   };
 
-  const chosen = sheet.sections.flatMap((s) => s.lines).filter((l) => !out.has(l.key));
-  const lines = own.value.split("\n").map((l) => l.trim()).filter(Boolean);
-  const count = chosen.length + lines.length;
   const note = sheet.note;
+  const noBox = note.state === "locked"; // the meeting's note is locked: nothing to type into here
+  const chosen = sheet.sections.flatMap((s) => s.lines).filter((l) => !isOut(l));
+  const lines = boxLines(own.value);
+  const count = chosen.length + typedCount(own.value);
+  const change = (next: (now: string) => string) => changeKept("prepare.lines", sheet.draft_key, sheet.own, next);
+  const again = () => void qc.invalidateQueries({ queryKey: ["prepare"] });
+  // deleted by the owner: the only other way a line leaves
+  const removeOwn = (line: string) => {
+    change((now) => without(now, [line]));
+    toast("Line removed", { action: { label: "Undo", onClick: () => change((now) => withBack(now, [line])) } });
+  };
+  const removeNoted = async (line: Line) => {
+    const key = `${line.kind}:${line.id}`;
+    try {
+      await api.changePrepareLine({ key, remove: line.text });
+      again();
+      toast("Line removed", { action: { label: "Undo", onClick: () => tryUndo(() => api.changePrepareLine({ key, add: line.text }).then(again)) } });
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
 
   const put = async (deleted?: "restore" | "new") => {
     if (working.current) return; // a double click writes once
@@ -117,12 +141,8 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
         qc.removeQueries({ queryKey: ["note", made.id] });
         for (const k of ["notes", "note-titles", "open-points", "meetings", "today", "week", "prepare", "project-page"]) void qc.invalidateQueries({ queryKey: [k] });
       };
-      // they are in the note now: the box is empty for the next time
-      const typed = own.value;
-      if (typed) {
-        own.change("");
-        await own.flush();
-      }
+      // only the lines the server found in the note leave the box; what was typed meanwhile stays
+      if (made.there.length) change((now) => without(now, made.there));
       fresh();
       const show = {
         label: "Open",
@@ -135,8 +155,15 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
       const version = made.undo;
       const undo = async () => {
         if (hasUnsavedText(made.id)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was taken back." });
-        await api.undoPrepared({ note_id: made.id, rev: made.rev, version });
-        if (typed) await api.keepPrepareLines({ key: sheet.draft_key, text: typed });
+        const takeBack = () => change((now) => withBack(now, [...made.there, ...made.cleared]));
+        try {
+          await api.undoPrepared({ note_id: made.id, rev: made.rev, version });
+        } catch (e) {
+          // no clear answer: it may have been taken back, so the lines come back to the box in any case
+          if ((errorStatus(e) ?? 500) >= 500) takeBack();
+          throw e;
+        }
+        takeBack();
         fresh();
       };
       toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => undo()) }, cancel: show });
@@ -164,33 +191,68 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
               ) : (
                 <ul>
                   {s.lines.map((l) => (
-                    <SheetLine key={l.key} line={l} named={sheet.kind === "team" && s.key.startsWith("project:")} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
+                    <SheetLine key={l.key} line={l} named={sheet.kind === "team" && s.key.startsWith("project:")} out={isOut(l)} onOpen={() => void open(l)} onLeave={() => leave(l)} onRemove={s.key === "waiting" ? () => void removeNoted(l) : undefined} />
                   ))}
                 </ul>
               )}
             </section>
           );
         })}
-        <section className="prep-section" aria-label="Of your own">
-          <h3>
-            {sheet.sections.some((s) => s.key === "say" && s.lines.length) ? "And of your own" : "To say"}
-            {speak.button}
-          </h3>
-          <textarea
-            ref={(el) => {
-              box.current = el;
-              own.ref(el);
-            }}
-            className="input prep-own"
-            rows={3}
-            maxLength={20000}
-            aria-label="Your own lines"
-            placeholder="One line each. Kept here until they are in the note."
-            value={own.value}
-            onChange={(e) => own.change(e.target.value)}
-            onBlur={() => void own.flush()}
-          />
-        </section>
+        {noBox ? (
+          <section className="prep-section" aria-label="Of your own">
+            <h3>To say</h3>
+            <p className="prep-none">This meeting’s note is locked. Write there directly.</p>
+            <button
+              type="button"
+              className="btn sm prep-write"
+              onClick={() => {
+                closePrepare();
+                ui.navigate("notes", note.id!);
+              }}
+            >
+              <FileText /> Open the note
+            </button>
+            {lines.length > 0 && (
+              <ul>
+                {lines.map((l, i) => (
+                  <li key={`${i}:${l}`} className="prep-line prep-kept">
+                    <span>
+                      <span className="prep-text">{l}</span>
+                      <span className="faint prep-sub">Not locked</span>
+                    </span>
+                    <button type="button" className="btn icon sm ghost" aria-label={`Copy: ${l}`} title="Copy" onClick={() => void navigator.clipboard.writeText(l).then(() => toast.success("Copied"), () => toast.error("Could not copy"))}>
+                      <Copy />
+                    </button>
+                    <button type="button" className="btn icon sm ghost" aria-label={`Remove: ${l}`} title="Remove" onClick={() => removeOwn(l)}>
+                      <Trash2 />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ) : (
+          <section className="prep-section" aria-label="Of your own">
+            <h3>
+              {sheet.sections.some((s) => s.key === "say" && s.lines.length) ? "And of your own" : "To say"}
+              {speak.button}
+            </h3>
+            <textarea
+              ref={(el) => {
+                box.current = el;
+                own.ref(el);
+              }}
+              className="input prep-own"
+              rows={3}
+              maxLength={20000}
+              aria-label="Your own lines"
+              placeholder="One line each. Kept here until they are in the note."
+              value={own.value}
+              onChange={(e) => own.change(e.target.value)}
+              onBlur={() => void own.flush()}
+            />
+          </section>
+        )}
       </div>
       <div className="sheet-foot prep-foot">
         <span className="prep-where">
@@ -216,7 +278,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </button>
           </>
         ) : (
-          <button className="btn primary" disabled={busy || !count || note.state === "locked"} onClick={() => void put()}>
+          <button className="btn primary" disabled={busy || !count || noBox} onClick={() => void put()}>
             <NotebookPen /> Put into the note
           </button>
         )}
@@ -233,7 +295,8 @@ const TAG: Record<string, string> = { naming: "names them", point: "open point",
 function about(l: Line, named: boolean): string {
   const today = isoDay();
   const said: string[] = [];
-  if (l.tag === "handed") said.push(`with ${l.who}${l.since ? ` since ${friendlyDate(isoDay(new Date(l.since)))}` : ""}`);
+  if (l.tag === "own") said.push(l.since ? `from ${friendlyDate(isoDay(new Date(l.since)))}` : "your own line");
+  else if (l.tag === "handed") said.push(`with ${l.who}${l.since ? ` since ${friendlyDate(isoDay(new Date(l.since)))}` : ""}`);
   else if (l.tag === "done") said.push(`done ${l.done_at ? friendlyDate(isoDay(new Date(l.done_at))) : ""}`.trim());
   else if (TAG[l.tag]) said.push(TAG[l.tag]!);
   if (l.due && !l.done_at) said.push(l.due < today ? `late, due ${relativeDay(l.due, today)}` : `due ${relativeDay(l.due, today)}`);
@@ -241,7 +304,7 @@ function about(l: Line, named: boolean): string {
   return said.join(" · ");
 }
 
-function SheetLine({ line, named, out, onOpen, onLeave }: { line: Line; named: boolean; out: boolean; onOpen: () => void; onLeave: () => void }) {
+function SheetLine({ line, named, out, onOpen, onLeave, onRemove }: { line: Line; named: boolean; out: boolean; onOpen: () => void; onLeave: () => void; onRemove?: () => void }) {
   const Icon = line.tag === "locked" ? Lock : ICON[line.kind];
   const sub = about(line, named);
   return (
@@ -256,6 +319,11 @@ function SheetLine({ line, named, out, onOpen, onLeave }: { line: Line; named: b
       <button type="button" className="btn icon sm ghost prep-leave" aria-pressed={out} aria-label={`${out ? "Put back" : "Leave out"}: ${line.text}`} title={out ? "Put it back" : "Leave it out of this note"} onClick={onLeave}>
         {out ? <Plus /> : <X />}
       </button>
+      {onRemove && (
+        <button type="button" className="btn icon sm ghost prep-leave" aria-label={`Remove: ${line.text}`} title="Delete this line" onClick={onRemove}>
+          <Trash2 />
+        </button>
+      )}
     </li>
   );
 }
