@@ -55,6 +55,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When the lock is opened in another window or device, waiting text is stored at the first notice of it.
 - **Ctrl+S** and **Lock** on a note that turns out to be locked say "This note is locked: unlock to save".
 
+### Added: voice notes (B-178)
+
+- Talk for up to **10 minutes**, with Pause: from Ctrl+K (**Voice note**), from quick capture, or by holding the microphone.
+  Words appear piece by piece, then one note lands in the Inbox, titled from its first words. A part that was not
+  understood shows as **[not understood]**.
+- The recording is kept with the note only when you tick it (off at first).
+- Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
+  the engine or the save fails the sound stays with **Try again**, **Save recording** and **Copy words**.
+
 ### Added: one microphone for the whole app (B-178)
 
 - Speak into **any plain text field**, not only notes, the Scratchpad, quick capture and the Draw box. Hold **Ctrl+Shift+Space**

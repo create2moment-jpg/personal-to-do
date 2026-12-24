@@ -346,9 +346,15 @@ export const api = {
   },
   /** The note an upload was for, made only after it. */
   claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId } satisfies ClaimIn),
-  uploadNoteFile: async (file: File, noteId?: string) => {
+  /** A new note from what was said. It only adds, so it is also made after a restore: words are not lost to one. */
+  addSpokenNote: async (data: { title: string; body: string; client_key: string }) => {
+    const res = await apiFetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, kind: "general" } satisfies NoteCreate) }, { addsOnly: true });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as Note;
+  },
+  uploadNoteFile: async (file: File, noteId?: string, addsOnly?: boolean) => {
     // any file to keep with a note; only the ending of its name is used
-    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file }, { addsOnly });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as NoteFileOut;
   },
@@ -370,6 +376,32 @@ export const api = {
     const res = await apiFetch(`/api/speech/text${qs({ note_id: into.noteId, board_id: into.boardId })}`, { method: "POST", body: wav, signal });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as { text: string };
+  },
+  /** A long recording: each finished piece is told as it comes, the promise ends with the whole. */
+  speechVoiceNote: async (wav: Blob, signal: AbortSignal, onPart: (words: string, missed: boolean) => void): Promise<{ text: string; missed: boolean }> => {
+    const res = await apiFetch(`/api/speech/text${qs({ stream: "true", kind: "voice-note" })}`, { method: "POST", body: wav, signal }, { addsOnly: true });
+    if (!res.ok) throw await apiError(res);
+    type Line = { part?: string; text?: string; missed?: boolean; error?: string; detail?: string };
+    // a server that answers in one piece
+    if (!res.body || !res.headers.get("content-type")?.includes("ndjson")) {
+      const whole = (await res.json()) as Line;
+      return { text: whole.text ?? "", missed: !!whole.missed };
+    }
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let rest = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      const lines = (rest + (value ?? "")).split("\n");
+      rest = done ? "" : lines.pop()!;
+      for (const raw of lines) {
+        if (!raw.trim()) continue;
+        const line = JSON.parse(raw) as Line;
+        if (line.error) throw new Error(line.detail || "it failed");
+        if (typeof line.text === "string") return { text: line.text, missed: !!line.missed };
+        if (typeof line.part === "string") onPart(line.part, !!line.missed);
+      }
+      if (done) throw new Error("the answer broke off.");
+    }
   },
   pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
   readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name } satisfies PictureReadIn),

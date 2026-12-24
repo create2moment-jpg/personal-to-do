@@ -295,7 +295,7 @@ export async function start(place: Place, owner: symbol, held: boolean) {
     return;
   }
   if (waiting?.owner === owner) return; // it is on screen right here
-  if ([...all.values()].some((s) => s.phase.at === "starting" || s.phase.at === "recording")) {
+  if (otherRecording() || [...all.values()].some((s) => s.phase.at === "starting" || s.phase.at === "recording")) {
     toast("A recording is running already", { id: "spoken-first" });
     return;
   }
@@ -330,14 +330,7 @@ export async function start(place: Place, owner: symbol, held: boolean) {
   } catch (e) {
     if (!here(s)) return;
     drop(s);
-    const name = e instanceof Error ? e.name : "";
-    refusal(
-      name === "NotAllowedError" || name === "SecurityError"
-        ? "The browser was not allowed to use the microphone: allow it for this page in the address bar."
-        : name === "NotFoundError" || name === "OverconstrainedError"
-          ? "No microphone was found on this computer."
-          : `The microphone could not be used: ${errorText(e)}`,
-    );
+    microphoneRefusal(e);
   }
 }
 
@@ -345,6 +338,21 @@ export async function start(place: Place, owner: symbol, held: boolean) {
 export function refusal(sentence: string) {
   announce(sentence);
   toast.error(sentence, { id: "voice-refused", action: { label: "Settings", onClick: () => void (window.location.hash = "#/settings/notes") } });
+}
+
+/** One recording at a time, also with the voice note (lib/voice/note.ts). */
+let otherRecording = () => false;
+export const onRecordingAsked = (check: () => boolean) => void (otherRecording = check);
+
+export function microphoneRefusal(e: unknown) {
+  const name = e instanceof Error ? e.name : "";
+  refusal(
+    name === "NotAllowedError" || name === "SecurityError"
+      ? "The browser was not allowed to use the microphone: allow it for this page in the address bar."
+      : name === "NotFoundError" || name === "OverconstrainedError"
+        ? "No microphone was found on this computer."
+        : `The microphone could not be used: ${errorText(e)}`,
+  );
 }
 
 /** A screen that shows the place takes what waits for it. True: there was something. */

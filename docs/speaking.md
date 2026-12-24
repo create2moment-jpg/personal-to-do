@@ -94,6 +94,12 @@ Restart the app after changing `.env`.
 The browser asks once for the microphone. It gives one only on `http://127.0.0.1` (or `localhost`) and over https, so not
 from a phone over plain http.
 
+## Voice notes
+
+**Ctrl+K → Voice note**, the sound-wave button in quick capture, or hold the microphone. Up to 10 minutes; **Stop** makes
+one note in the Inbox. Escape does not end or discard it. The sound stays in the page's memory until the note is made, and
+is stored only when **Keep the recording with the note** is ticked (as a WAV file with the note, about 2 MB a minute).
+
 ## What happens to the sound
 
 It goes from the browser to the app on your computer and to the engine on its standard input. It is not saved and not

@@ -3,7 +3,7 @@ import { deletedSince } from "../lib/quickAdd";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlarmClock, AlertTriangle, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
+import { AlarmClock, AlertTriangle, AudioLines, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
@@ -22,6 +22,7 @@ import { ARRIVED_TEXT, openNoteAction, handedTo, hidden, holdRefused, type Line,
 import { onLockSignal } from "../lib/lockSignal";
 import { useUi } from "../lib/ui-store";
 import { useVoiceTarget } from "./Speak";
+import { startVoiceNote } from "../lib/voice/note";
 import { fieldCaret, insertWords } from "../lib/voice/fields";
 import { drop, spokenFor } from "../lib/voice/controller";
 import { requestUnlock } from "../lib/lock";
@@ -356,6 +357,20 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           </button>
         )}
         {speak.button}
+        {speak.button && (
+          <button
+            type="button"
+            className="btn ghost icon sm"
+            aria-label="Voice note"
+            title="Voice note: up to ten minutes, saved to the Inbox"
+            onClick={() => {
+              if (!text.trim()) onClose();
+              void startVoiceNote(qc);
+            }}
+          >
+            <AudioLines />
+          </button>
+        )}
         <span className="capture-kbd"><Kbd>↵</Kbd></span>
         <button className="btn sm primary capture-save" onClick={() => submit(false)} disabled={!text.trim()} aria-label="Save capture">
           Save
