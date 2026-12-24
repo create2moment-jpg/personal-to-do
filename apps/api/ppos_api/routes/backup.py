@@ -242,7 +242,7 @@ def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
             if "no such previous-data" in str(exc):
                 raise NotFoundError("previous data", name) from exc
             raise  # a real reason (the folder could not be swapped, a full disk): say it as it is
-        _reload(ws)
+        ws.reload()
     ws.leftovers.start()  # the restored data can be from before it was cleaned
     return {**result, **_out(ws), "restore_epoch": maintenance.epoch}
 
@@ -373,13 +373,8 @@ def _swap(ws: Workspace, archive: Path, passphrase: str | None) -> dict[str, Any
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(ws.api_token, encoding="utf-8")
     path.chmod(0o600)
-    _reload(ws)
+    ws.reload()
     return result
-
-
-def _reload(ws: Workspace) -> None:
-    ws.auto_backup.clear()  # the safety backup worked: "Automatic backup failed" is out of date
-    ws.container.data_replaced()
 
 
 @router.post("/restore", responses=declared(BackupRestoredOut))

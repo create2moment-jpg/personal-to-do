@@ -3,10 +3,17 @@ old data is used on the new one, and no file of the new data is removed on the w
 
 from __future__ import annotations
 
+import ast
+import asyncio
 import hashlib
+import json
+import subprocess
+import sys
 import threading
+import time
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -17,6 +24,7 @@ from ppos.infrastructure.backup import create_backup, restore_backup
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.db import close_connections
 from ppos.shared.errors import LockedError
+from ppos_api import maintenance as maintenance_mod
 from ppos_api.main import create_app
 
 PW = "correct horse"
@@ -123,3 +131,158 @@ def test_originals_of_the_restored_data_are_not_removed(
     _finish()
     original = settings.local_data_dir / "note-files" / _name(_png())[:2] / _name(_png())
     assert done and original.read_bytes() == _png()
+
+
+def _client(tmp_path: Path) -> tuple[TestClient, Settings]:
+    settings = Settings(local_data_dir=tmp_path / "data", auth=False)
+    return TestClient(create_app(settings)), settings
+
+
+def _container(client: TestClient) -> Container:
+    return client.app.state.container  # type: ignore[attr-defined,no-any-return]
+
+
+def test_the_first_request_after_a_restore_from_outside_forgets(tmp_path: Path) -> None:
+    client, settings = _client(tmp_path)
+    _, archive = _data(_container(client), "no lock")
+    client.post("/api/lock/setup", json={"password": PW})
+    client.get("/api/tasks")
+    _outside(settings, archive)
+    status = client.get("/api/lock").json()
+    assert not status["unlocked"] and not status["configured"]
+    assert client.post("/api/tasks", json={"title": "a script"}).status_code == 201
+
+
+def test_another_folder_id_alone_is_other_data(tmp_path: Path) -> None:
+    client, settings = _client(tmp_path)
+    client.post("/api/lock/setup", json={"password": PW})
+    seen = client.get("/api/tasks").headers["X-PPOS-Data"]
+    (settings.local_data_dir / "config" / "install_id").write_text("0123456789ab\n")
+    r = client.post("/api/tasks", json={"title": "t"}, headers={"X-PPOS-Data": seen})
+    assert r.status_code == 412
+    assert not client.get("/api/lock").json()["unlocked"]
+
+
+def test_when_forgetting_fails_nothing_is_served_until_it_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = _client(tmp_path)
+    _, archive = _data(_container(client), "no lock")
+    _outside(settings, archive)
+
+    def broken() -> None:
+        raise OSError("no")
+
+    monkeypatch.setattr(_container(client), "data_replaced", broken)
+    for r in (client.get("/api/tasks"), client.post("/api/tasks", json={"title": "t"})):
+        assert r.status_code == 503 and r.json()["detail"] == maintenance_mod.STOP_MESSAGE
+    assert client.get("/api/health").status_code == 200
+    monkeypatch.undo()
+    assert client.get("/api/tasks").status_code == 200  # tried again
+
+
+def test_the_restore_in_the_app_helps_when_forgetting_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = _client(tmp_path)
+    _, archive = _data(_container(client), "no lock")
+    name = client.post("/api/backup", json={}).json()["created"]
+    _outside(settings, archive)
+    monkeypatch.setattr(_container(client), "data_replaced", lambda: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        client.post("/api/backup/restore", json={"name": name, "confirm": True})
+    assert client.get("/api/tasks").status_code == 503
+    monkeypatch.undo()
+    r = client.post("/api/backup/restore", json={"name": name, "confirm": True})
+    assert r.status_code == 200, r.text
+    assert client.get("/api/tasks").status_code == 200
+
+
+def test_running_writes_first_and_waiting_reads_take_no_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = _client(tmp_path)
+    _, archive = _data(_container(client), "no lock")
+    workspace = client.app.state.workspace  # type: ignore[attr-defined]
+    maintenance = workspace.maintenance
+    go = threading.Event()
+    forgot: list[bool] = []
+
+    def slow() -> None:
+        forgot.append(True)
+        go.wait(20)
+
+    monkeypatch.setattr(_container(client), "data_replaced", slow)
+    assert maintenance.begin_write()  # a write that is running
+    _outside(settings, archive)
+
+    async def run() -> None:
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as web:
+            reads = [asyncio.create_task(web.get("/api/tasks")) for _ in range(80)]
+            await asyncio.sleep(0.3)
+            assert not forgot  # it waits for the write
+            write = await web.post("/api/tasks", json={"title": "t"})
+            assert write.status_code == 503
+            maintenance.end_write()
+            await asyncio.sleep(0.3)
+            assert forgot
+            # a plain route runs on a worker thread: there is one for it
+            assert (await asyncio.wait_for(web.get("/healthz"), 2)).status_code == 200
+            go.set()
+            assert {r.status_code for r in await asyncio.gather(*reads)} == {200}
+
+    asyncio.run(run())
+
+
+@pytest.mark.skipif(not Path("/proc/self/stat").exists(), reason="start times are read in /proc")
+@pytest.mark.parametrize("who", ["the restore", "another process with its number"])
+def test_a_killed_restore_does_not_say_try_again_for_ever(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, who: str
+) -> None:
+    client, settings = _client(tmp_path)
+    monkeypatch.setattr(maintenance_mod, "STUCK_AFTER", 0.3)
+    monkeypatch.setattr(maintenance_mod, "SWAP_WAIT", 0.1)
+    monkeypatch.setattr("ppos_api.main.READ_WAITS", 0.1)
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        tag = backup._process_tag(other.pid) if who == "the restore" else f"{other.pid}-1"
+        close_connections(settings.db_path)
+        root = settings.local_data_dir
+        root.rename(tmp_path / "aside")  # killed between the two renames
+        journal = {"phase": "staged", "pid": other.pid, "tag": tag}
+        (tmp_path / f".{root.name}.restore-journal.json").write_text(json.dumps(journal))
+        assert client.get("/api/tasks").json()["detail"] == maintenance_mod.RESTORING_MESSAGE
+        time.sleep(0.4)
+        said = client.get("/api/tasks")
+        stop = who != "the restore"
+        assert said.status_code == 503
+        assert (said.json()["detail"] == maintenance_mod.STOP_MESSAGE) is stop
+        assert not root.exists()  # nothing made a new folder there
+    finally:
+        other.kill()
+        other.wait()
+
+
+def test_nothing_encrypts_around_the_lock() -> None:
+    """Sealing with the key of the lock goes through ``LockService``, which compares it with the
+    stored lock. New code that needs to encrypt calls ``seal`` or ``seal_bytes`` there."""
+    repo = Path(__file__).parents[2]
+    ciphers = {"lock_crypto.py", "backup_crypto.py", "vault_recovery.py"}
+    wrong: list[str] = []
+    for path in [*(repo / "packages").rglob("*.py"), *(repo / "apps" / "api").rglob("*.py")]:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            where = f"{path.name}:{getattr(node, 'lineno', 0)}"
+            if isinstance(node, ast.Attribute) and path.name != "locking.py":
+                on = ast.unparse(node.value)
+                if node.attr in ("seal", "seal_bytes") and "crypto" in on:
+                    wrong.append(where)
+                if node.attr == "_crypto" and "lock" in on:
+                    wrong.append(where)
+            if isinstance(node, ast.alias):
+                if node.name == "AESGCM" and path.name not in ciphers:
+                    wrong.append(where)
+                if node.name == "AesGcmLockCrypto" and path.name != "bootstrap.py":
+                    wrong.append(where)
+    assert not wrong
