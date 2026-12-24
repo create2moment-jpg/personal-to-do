@@ -22,6 +22,7 @@ import {  bulkMove } from "../../lib/bulk";
 import { plural, undoRollOver } from "../../lib/rollover";
 import { invalidateTasks } from "../../lib/queries";
 import { useUi } from "../../lib/ui-store";
+import { useFirstThen } from "../../lib/useFirstThen";
 import { addDays, cx, formatMinutes, friendlyDate, greeting, greetingEmoji,    prettyDay } from "../../lib/util";
 import "../../styles/planning.css";
 import { errorText } from "../../lib/errors";
@@ -143,6 +144,8 @@ export function TimelineWidget() {
 export function TrayWidget() {
   const { day, isToday, data, columns, backlogTotal, overContainer, activeTask, card } = useTodayCtx();
   const ui = useUi();
+  const overdueRows = useFirstThen(columns.overdue!); // years of them must not hold the page back
+  const dueRows = useFirstThen(columns.due!);
   return (
           <aside className="tray">
             {data.overdue.length > 0 && (
@@ -162,7 +165,7 @@ export function TrayWidget() {
                   </button>
                 </div>
                 <SortableContext id="overdue" items={columns.overdue!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                  {columns.overdue!.map((t) => card(t, "overdue"))}
+                  {overdueRows.map((t) => card(t, "overdue"))}
                 </SortableContext>
               </div>
             )}
@@ -172,7 +175,7 @@ export function TrayWidget() {
                   <span className="section-label">Due · {columns.due!.length}</span>
                 </div>
                 <SortableContext id="due" items={columns.due!.map((t) => t.id)} strategy={verticalListSortingStrategy}>
-                  {columns.due!.map((t) => card(t, "due"))}
+                  {dueRows.map((t) => card(t, "due"))}
                 </SortableContext>
               </div>
             )}
