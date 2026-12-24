@@ -341,3 +341,23 @@ test("new note from a template: two presses make one note; after a failure the f
   const made = ((await (await request.get("/api/notes")).json()) as { title: string }[]).filter((x) => x.title.startsWith(`Once made ${n}`));
   expect(made).toHaveLength(1);
 });
+
+test("new note linked to this one: a double click makes one note", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Twice ${n}`, "Say it.");
+  const id = await makeNote(request, `Source ${n}`, "Some words.");
+  await openNote(page, id);
+  await choose(page, `Twice ${n}`);
+  await runIt(page);
+  let posts = 0;
+  await page.route(/\/api\/notes(\?|$)/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    await new Promise((r) => setTimeout(r, 700)); // a slow answer
+    return route.continue();
+  });
+  await proposal(page).getByRole("button", { name: "New note linked to this one" }).dblclick();
+  await expect(page.getByText("Saved as a new note")).toBeVisible();
+  await page.waitForTimeout(900);
+  expect(posts).toBe(1);
+});

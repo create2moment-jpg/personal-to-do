@@ -152,8 +152,12 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     dropRun(noteId);
   };
 
+  const making = useRef(false);
+  const [busy, setBusy] = useState(false);
   const asNote = async () => {
-    if (!run) return;
+    if (!run || making.current) return;
+    making.current = true;
+    setBusy(true);
     try {
       const from = linkable(title) ? `\n\nFrom [[${title}]]` : "";
       const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: run.answer + from });
@@ -161,6 +165,9 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     } catch (e) {
       toast.error(errorText(e));
+    } finally {
+      making.current = false;
+      setBusy(false);
     }
   };
 
@@ -225,7 +232,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
                   <button className={cx("btn", !canReplace && "primary")} onClick={() => void apply("below")}>
                     Insert below
                   </button>
-                  <button className="btn" onClick={() => void asNote()}>
+                  <button className="btn" aria-disabled={busy || undefined} onClick={() => void asNote()}>
                     New note linked to this one
                   </button>
                 </>
