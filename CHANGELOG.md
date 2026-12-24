@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: “Put back” could lose the newest changes
+
+- The newest changes of a database can be only in its log (`-wal`). Put back removed that log, so they were lost when the log
+  had not been folded in, for example while another program had the database open. The log is now folded into the database
+  before a folder is moved or used, and it is never removed.
+- When a log is damaged so that changes cannot be read, the app and `ppos restore` say so and keep a copy of the log.
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.

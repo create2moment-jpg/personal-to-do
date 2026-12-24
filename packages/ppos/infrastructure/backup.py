@@ -51,6 +51,7 @@ from ppos.infrastructure.restore_count import (
 )
 from ppos.infrastructure.unused_record import RECORD as UNUSED_RECORD
 from ppos.infrastructure.vault_store import live_vault_kept
+from ppos.infrastructure.wal import fold_log, keep_damaged_log
 from ppos.shared.errors import PposError
 
 EXCLUDED_TOP_LEVEL = {"backups", "cache", "exports"}
@@ -944,15 +945,38 @@ def restore_backup(
     force: bool = False,
     passphrase: str | None = None,
     before_swap: Callable[[], None] | None = None,
+    notes: list[str] | None = None,
 ) -> Path | None:
-    """``before_swap`` runs once the archive is verified and nothing has changed yet (the
+    """``notes`` receives what the person has to be told.
+
+    ``before_swap`` runs once the archive is verified and nothing has changed yet (the
     in-app restore takes its safety backup there, so a corrupt file costs nothing). Raises the
     restore epoch, so the command line and the app behave alike."""
     was = read_restore_epoch(settings.local_data_dir)  # the swap may take the old file along
+    # before anything opens the live database: opening it may empty a damaged log
+    damaged = _keep_log(settings.db_path) if force else None
     with _plain_archive(archive, passphrase, settings) as plain:
         aside = _restore_backup(settings, plain, force=force, before_swap=before_swap)
     raise_restore_epoch(settings.local_data_dir, was + 1)
+    if damaged and aside is not None and notes is not None:
+        notes.append(_damaged_note("you had until now", aside / "db" / damaged))
     return aside
+
+
+def _keep_log(db: Path) -> str | None:
+    try:
+        return keep_damaged_log(db)
+    except OSError as exc:
+        raise BackupError(
+            f"{explain_os_error(exc, 'a copy of a damaged database log')} Nothing was changed."
+        ) from exc
+
+
+def _damaged_note(which: str, kept: Path) -> str:
+    return (
+        f"The log is damaged in the database {which}: some of its newest changes could not be "
+        f"read and are not in it. A copy of the log is kept at {kept}."
+    )
 
 
 # ---------------------------------------------------------------- crash-safe swap
@@ -1047,8 +1071,12 @@ def _swap_in(
     if new_dir.parent != root:  # else in ``_swap_folders``: the number does not move with the items
         raise_restore_epoch(new_dir, read_restore_epoch(root) + 1)
     # before the folder is live: an app that runs beside a command-line restore may use it at once
-    for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
-        (new_dir / "db" / stale).unlink(missing_ok=True)
+    if kind == "restore":  # it came out of an archive, which carries no log of its database
+        for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
+            (new_dir / "db" / stale).unlink(missing_ok=True)
+    else:
+        fold_log(new_dir / DB_REL)
+    fold_log(settings.db_path)  # the data moved aside: whole in its database file, if it can be
     with live_vault_kept(settings.local_data_dir, new_dir):
         _swap_folders(settings, new_dir, aside, staged=staged, kind=kind)
 
@@ -1444,6 +1472,11 @@ def _restore_backup(
     if not settings.db_path.exists():  # nothing to lose: fill the (new or empty) folder
         root.mkdir(parents=True, exist_ok=True)
         (root / UNUSED_RECORD).unlink(missing_ok=True)
+        log = root / "db" / "ppos.sqlite3-wal"
+        if log.is_file() and log.stat().st_size:  # left without its database: not ours to remove
+            log.rename(_free_name(log.with_name(f"{log.name}.left-over-{_stamp()}")))
+        for stale in (log, log.with_name("ppos.sqlite3-shm")):
+            stale.unlink(missing_ok=True)
         with live_vault_kept(root, stage):
             pass  # a vault without a database: it stays as well (the copy below brings the same)
         for item in stage.iterdir():
@@ -1456,8 +1489,6 @@ def _restore_backup(
             else:
                 item.rename(dest)
         shutil.rmtree(stage, ignore_errors=True)
-        for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
-            (root / "db" / stale).unlink(missing_ok=True)
         ensure_data_dir(settings)
         return None
 
@@ -1541,6 +1572,7 @@ def restore_into_running_app(
             "that backup was made by a newer version of the app; update the app first"
         )
     safety: list[BackupInfo] = []
+    notes: list[str] = []
 
     def take_safety_backup() -> None:  # after the archive proved sound, before anything changes
         try:
@@ -1555,7 +1587,12 @@ def restore_into_running_app(
 
     try:
         aside = restore_backup(
-            settings, archive, force=True, passphrase=passphrase, before_swap=take_safety_backup
+            settings,
+            archive,
+            force=True,
+            passphrase=passphrase,
+            before_swap=take_safety_backup,
+            notes=notes,
         )
     except OSError as exc:
         if exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
@@ -1563,22 +1600,29 @@ def restore_into_running_app(
         raise BackupError("that file is not a usable Personal OS backup") from exc
     except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    result = _after_swap(settings, manifest.get("created_at"), safety[0], aside)
+    result = _after_swap(settings, manifest.get("created_at"), safety[0], aside, keep=bool(notes))
     left_out = foreign_in_manifest(manifest)
     if left_out:
         shown = ", ".join(left_out[:6]) + (" …" if len(left_out) > 6 else "")
         result["skipped"] = left_out
-        result["note"] = (
+        notes.append(
             f"The backup also held {len(left_out)} item(s) that are not Personal OS data "
             f"({shown}); "
             "they were left out and your own copies of them were not touched."
         )
+    if notes:
+        result["note"] = " ".join(notes)
     return result
 
 
 def _after_swap(
-    settings: Settings, restored_from: Any, made: BackupInfo, aside: Path | None
+    settings: Settings,
+    restored_from: Any,
+    made: BackupInfo,
+    aside: Path | None,
+    keep: bool = False,
 ) -> dict[str, Any]:
+    """``keep``: the folder moved aside holds more than the safety backup (a damaged log)."""
     from ppos.infrastructure.migrations import discover, upgrade
 
     safety = made.path
@@ -1600,7 +1644,8 @@ def _after_swap(
     # is kept and reported (Settings lists it with Put back / Delete, `ppos uninstall` names it).
     kept = aside
     # A database that could not be read is kept too: the bare file lacks its newest changes.
-    if aside is not None and not made.raw_database and _safety_is_good(safety, settings):
+    proven = aside is not None and not (keep or made.raw_database)
+    if aside is not None and proven and _safety_is_good(safety, settings):
         shutil.rmtree(aside, ignore_errors=True)
         kept = aside if aside.exists() else None
     if kept is not None:
@@ -1704,6 +1749,9 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         raise BackupError("no such previous-data folder")
     if not (match / DB_REL).is_file():
         raise BackupError("that folder holds no Personal OS database")
+    # both before anything opens these databases: opening may empty a damaged log
+    put_back_log, live_log = _keep_log(match / DB_REL), _keep_log(settings.db_path)
+    fold_log(match / DB_REL)
     try:
         with closing(sqlite3.connect(match / DB_REL)) as conn:
             current_version(conn)
@@ -1733,7 +1781,15 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         shutil.rmtree(match, ignore_errors=True)
     else:
         _swap_in(settings, match, aside, staged=False, kind="put_back")
-    return _after_swap(settings, None, safety, aside)
+    result = _after_swap(settings, None, safety, aside, keep=live_log is not None)
+    notes = []
+    if put_back_log:
+        notes.append(_damaged_note("you put back", root / "db" / put_back_log))
+    if live_log:
+        notes.append(_damaged_note("you had until now", aside / "db" / live_log))
+    if notes:
+        result["note"] = " ".join(notes)
+    return result
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).
