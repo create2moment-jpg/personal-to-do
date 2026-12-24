@@ -177,3 +177,26 @@ def test_the_command_line_says_that_the_live_log_is_damaged(
     assert "log is damaged" in capsys.readouterr().out
     ((aside, _),) = previous_copies(settings)
     assert list((aside / "db").glob("ppos.sqlite3-wal.damaged-*"))
+
+
+def test_no_room_to_check_the_safety_backup_is_no_failed_restore(
+    seeded: tuple[Settings, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from ppos.infrastructure import backup
+
+    settings, archive = seeded
+    real = backup.stage_dir
+
+    def full(at: Settings, kind: str) -> Path:
+        if kind == "verify":
+            raise backup.BackupError("There is not enough free disk space for temporary files.")
+        return real(at, kind)
+
+    monkeypatch.setattr(backup, "stage_dir", full)
+    with TestClient(create_app(settings), base_url="http://127.0.0.1"):
+        result = restore_into_running_app(settings, archive)
+    assert _titles(settings.db_path) == {"in the backup"}
+    kept = Path(result["previous_data"])  # not proven, so not removed
+    assert "made after the backup" in _titles(
+        kept / settings.db_path.relative_to(settings.local_data_dir)
+    )
