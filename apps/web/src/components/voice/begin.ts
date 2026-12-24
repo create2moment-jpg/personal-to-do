@@ -20,12 +20,27 @@ if (typeof document !== "undefined")
 export const fields = new Map<HTMLElement, { owner: symbol; key: string; forget: () => void }>();
 let count = 0;
 
+/** The note or board a field belongs to. A field outside them (a dialog, menu or toolbar drawn over the page) belongs to
+ *  what is open beneath it, a locked one first: better one password too many than words of a locked board in the open. */
+function itemOf(el: Element) {
+  const own = el.closest<HTMLElement>("[data-lock-id]");
+  const open = own ? [own] : [...document.querySelectorAll<HTMLElement>("[data-lock-id]")];
+  const item = open.find((o) => o.matches("[data-secret]")) ?? open[0];
+  const { lockKind, lockId } = item?.dataset ?? {};
+  return {
+    noteId: lockKind === "note" ? lockId : undefined,
+    boardId: lockKind === "board" ? lockId : undefined,
+    others: open.filter((o) => o !== item).map((o) => o.dataset.lockId!),
+    locked: !!el.closest("[data-secret]") || !!item?.matches("[data-secret]"),
+  };
+}
+
 function fieldPlace(el: HTMLElement): [symbol, VoiceTarget] {
   const key = fields.get(el)?.key ?? `field:${++count}`;
   const owner = fields.get(el)?.owner ?? Symbol(key);
   const target: VoiceTarget = {
     get place() {
-      return { key, field: true, locked: !!el.closest("[data-secret]"), gone: () => !el.isConnected, show: () => el.focus() };
+      return { key, field: true, ...itemOf(el), gone: () => !el.isConnected, show: () => el.focus() };
     },
     insert: (words) => insertWords(el, words),
     caret: () => fieldCaret(el),

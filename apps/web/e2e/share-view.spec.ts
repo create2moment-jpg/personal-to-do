@@ -183,7 +183,9 @@ test("the share view shows the board and nothing else, through the usual actions
   await view.getByRole("button", { name: "Blur cards" }).click();
 
   // leaving: the window closes, the main one is as it was
-  await Promise.all([view.waitForEvent("close"), view.getByRole("button", { name: "Close", exact: true }).click()]);
+  // the window can be gone before the click has reported back: that it closes is what counts
+  const click = view.getByRole("button", { name: "Close", exact: true }).click();
+  await Promise.all([view.waitForEvent("close"), click.catch((e: Error) => expect(e.message).toContain("has been closed"))]);
   await expect(page.locator(".sidebar")).toBeVisible();
 });
 

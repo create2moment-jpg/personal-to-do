@@ -68,7 +68,7 @@ export function BoardCanvas({ boardId }: { boardId: string }) {
   const loaded = { ...board, meta };
 
   return (
-    <div className={cx("board-shell", presenting !== null && "presenting", inShareView && blurCards && "share-blurred")}>
+    <div className={cx("board-shell", presenting !== null && "presenting", inShareView && blurCards && "share-blurred")} data-lock-kind="board" data-lock-id={boardId} data-secret={secret ? "" : undefined}>
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {live}
       </div>
