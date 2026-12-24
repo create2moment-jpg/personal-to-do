@@ -609,6 +609,7 @@ export interface CallCreate {
   note?: string;
   rating?: number | null;
   kind?: string;
+  project_id?: string | null;
 }
 
 export interface CapacityOut {
@@ -1785,6 +1786,7 @@ export interface MeetingOut {
   note: string;
   topic: string | null;
   people: string[];
+  project_id: string | null;
   series_default_status: "attending" | "skipped" | null;
   cadence: string | null;
   source_cancelled: boolean;
@@ -1818,6 +1820,7 @@ export interface MeetingUpdate {
   start_at?: string | null;
   minutes?: number | null;
   kind?: string | null;
+  project_id?: string | null;
   clear_status?: boolean;
 }
 
@@ -2882,6 +2885,7 @@ export interface SchemasScheduleIn {
   note?: string;
   kind?: string;
   recurrence?: RecurrenceIn | null;
+  project_id?: string | null;
 }
 
 export interface ScopeIn {
@@ -2967,6 +2971,7 @@ export interface SeriesOut {
   minutes_per_month: number;
   next_start: string | null;
   last_start: string | null;
+  project_id: string | null;
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
@@ -2982,6 +2987,7 @@ export interface SeriesPlanPatch {
   topic?: string | null;
   location?: string | null;
   kind?: string | null;
+  project_id?: string | null;
 }
 
 export interface SeriesPlanSavedOut {
@@ -3013,6 +3019,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  project_id?: string | null;
   template_id?: string | null;
 }
 

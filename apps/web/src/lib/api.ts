@@ -423,16 +423,16 @@ export const api = {
   undoRollOverWeek: (items: RollOverUndoItem[]) => request<RollOverUndoneOut>("POST", "/api/weeks/roll-over/undo", { items }),
 
   meetings: (start: string, end: string) => request<Meeting[]>("GET", `/api/meetings${qs({ start, end })}`),
-  logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting" }) =>
+  logCall: (data: { title?: string; people: string[]; topic?: string | null; start_at: string; minutes: number; note?: string; rating?: number | null; kind?: "call" | "meeting"; project_id?: string | null }) =>
     request<Meeting>("POST", "/api/meetings", data satisfies CallCreate),
   meeting: (id: string) => request<Meeting>("GET", `/api/meetings/${id}`),
   updateMeeting: (id: string, changes: Partial<Omit<Meeting, "people">> & { people?: string[]; minutes?: number; clear_status?: boolean; base?: { note: string } }) =>
     request<Meeting>("PATCH", `/api/meetings/${id}`, changes satisfies MeetingUpdate),
   deleteMeeting: (id: string) => request<void>("DELETE", `/api/meetings/${id}`),
   meetingSeries: () => request<MeetingSeries[]>("GET", "/api/meeting-series"),
-  scheduleMeeting: (body: { title: string; day: string; start_time: string; minutes: number; people: string[]; topic: string | null; location: string | null; kind: "meeting" | "call"; recurrence: RecurrenceRule | null; note?: string }) =>
+  scheduleMeeting: (body: { title: string; day: string; start_time: string; minutes: number; people: string[]; topic: string | null; location: string | null; kind: "meeting" | "call"; recurrence: RecurrenceRule | null; note?: string; project_id?: string | null }) =>
     request<ScheduledOut>("POST", "/api/meetings/schedule", body satisfies SchemasScheduleIn),
-  editSeriesPlan: (key: string, changes: Partial<Omit<SeriesPlan, "first_day">> & { title?: string }) =>
+  editSeriesPlan: (key: string, changes: Partial<Omit<SeriesPlan, "first_day">> & { title?: string; project_id?: string | null }) =>
     request<SeriesPlanSavedOut>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}/plan`, changes satisfies SeriesPlanPatch),
   restoreMeeting: (id: string) => request<Meeting>("POST", `/api/meetings/${id}/restore`),
   endSeries: (key: string) => request<SeriesEndedOut>("DELETE", `/api/meeting-series/${encodeURIComponent(key)}`),
@@ -441,7 +441,7 @@ export const api = {
   minutes: (noteId: string) => request<Minutes | null>("GET", `/api/notes/${noteId}/minutes`),
   minutesSummary: (noteId: string, signal?: AbortSignal) => request<MinutesSummary>("POST", `/api/notes/${noteId}/minutes/summary`, undefined, false, true, signal),
   meetingPage: (noteId: string) => request<MeetingPage | null>("GET", `/api/notes/${noteId}/meeting`),
-  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
+  updateSeries: (key: string, changes: Based<Partial<Pick<MeetingSeries, "default_status" | "rating" | "notes" | "template_id" | "project_id">> & { topic?: string | null; people?: string[] }>, keepalive = false) =>
     request<SeriesSavedOut>("PATCH", `/api/meeting-series/${encodeURIComponent(key)}`, changes satisfies SeriesUpdate, keepalive),
   importCalendar: (filename: string, content: string, remove_missing = false) => request<IcsImportResult>("POST", "/api/calendar/import", { filename, content, remove_missing } satisfies IcsImportIn),
   lastImport: () => request<CalendarImportOut | null>("GET", "/api/calendar/last-import"),

@@ -551,6 +551,8 @@ class SqliteProjectRepository:
         )  # fmt: skip
 
     def delete(self, project_id: str) -> None:
+        # a meeting given this project itself follows its series again (B-179)
+        self._c.execute("UPDATE meetings SET project_own = 0 WHERE project_id = ?", (project_id,))
         self._c.execute("DELETE FROM projects WHERE id = ?", (project_id,))
 
     def find(self, include_archived: bool = False) -> list[Project]:

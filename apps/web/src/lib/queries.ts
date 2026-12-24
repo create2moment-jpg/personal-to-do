@@ -71,7 +71,7 @@ export function invalidateTasks(qc: QueryClient = queryClient) {
 
 /** Meetings affect capacity, so they refresh day/week views too. */
 export function invalidateTime(qc: QueryClient = queryClient) {
-  for (const k of ["today", "week", "meetings", "series", "insights", "people", "topics", "timeline"]) void qc.invalidateQueries({ queryKey: [k] });
+  for (const k of ["today", "week", "meetings", "series", "insights", "people", "topics", "timeline", "project-page"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings, staleTime: 5 * 60_000 });

@@ -699,6 +699,7 @@ class MeetingOut(BaseModel):
     note: str
     topic: str | None
     people: list[str]
+    project_id: str | None = None  # its own, or else the series'
     series_default_status: Literal["attending", "skipped"] | None
     cadence: str | None
     source_cancelled: bool = False  # cancelled in the calendar file; kept with your notes
@@ -729,6 +730,7 @@ class MeetingUpdate(BasedOn):
     start_at: datetime | None = None
     minutes: int | None = Field(default=None, ge=1, le=720)
     kind: str | None = Field(default=None, pattern="^(meeting|call)$")
+    project_id: str | None = None
     clear_status: bool = False
 
 
@@ -741,6 +743,7 @@ class CallCreate(BaseModel):
     note: str = ""
     rating: int | None = Field(default=None, ge=1, le=5)
     kind: str = Field(default="call", pattern="^(meeting|call)$")
+    project_id: str | None = None
 
 
 class RecurrenceIn(BaseModel):
@@ -762,6 +765,7 @@ class ScheduleIn(BaseModel):
     note: str = ""
     kind: str = Field(default="meeting", pattern="^(meeting|call)$")
     recurrence: RecurrenceIn | None = None
+    project_id: str | None = None
 
 
 class SeriesPlanPatch(BaseModel):
@@ -773,6 +777,7 @@ class SeriesPlanPatch(BaseModel):
     topic: str | None = None
     location: str | None = None
     kind: str | None = Field(default=None, pattern="^(meeting|call)$")
+    project_id: str | None = None
 
 
 class SeriesUpdate(BasedOn):
@@ -781,6 +786,7 @@ class SeriesUpdate(BasedOn):
     topic: str | None = None
     notes: str | None = None
     people: list[str] | None = None  # linked to every occurrence
+    project_id: str | None = None  # of every occurrence not changed itself
     template_id: str | None = None  # of its meeting notes; null: the short built-in one
 
 
@@ -797,6 +803,7 @@ class SeriesOut(BaseModel):
     minutes_per_month: int
     next_start: datetime | None
     last_start: datetime | None
+    project_id: str | None = None
     source: Literal["ics", "app"] = "ics"
     plan: dict[str, Any] | None = None
     people: list[str] = []

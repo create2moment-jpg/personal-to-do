@@ -1,3 +1,4 @@
+import { FolderKanban } from "lucide-react";
 import { useAllProjects } from "../lib/queries";
 
 /**
@@ -26,5 +27,32 @@ export function ProjectOptions({ only }: { only?: string | null }) {
         </optgroup>
       )}
     </>
+  );
+}
+
+/** The project of a meeting or call, as a form field. */
+export function ProjectField({ value, onChange }: { value: string; onChange: (id: string) => void }) {
+  return (
+    <label className="lc-field">
+      <span>
+        <FolderKanban size={14} /> Project
+      </span>
+      <select className="select" value={value} aria-label="Project" onChange={(e) => onChange(e.target.value)}>
+        <option value="">No project</option>
+        <ProjectOptions only={value || null} />
+      </select>
+    </label>
+  );
+}
+
+/** The project's name where a meeting is listed. */
+export function ProjectChip({ id }: { id: string | null | undefined }) {
+  const { data = [] } = useAllProjects();
+  const project = id ? data.find((p) => p.id === id) : undefined;
+  if (!project) return null;
+  return (
+    <span className="chip" title="Project">
+      <FolderKanban size={12} /> {project.name}
+    </span>
   );
 }

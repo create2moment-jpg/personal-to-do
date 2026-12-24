@@ -302,6 +302,12 @@ _MEETING_COLS = (
     " cancelled, status, attended_minutes, rating, note, topic_id, created_at, updated_at,"
     " source_cancelled"
 )
+# Reading: a meeting of a series has the series' project unless it was changed itself
+_MEETING_SELECT = (
+    f"{_MEETING_COLS}, project_own, CASE WHEN project_own THEN project_id ELSE"
+    " (SELECT s.project_id FROM meeting_series s WHERE s.series_key = meetings.series_key)"
+    " END AS project_id"
+)
 
 
 class SqliteMeetingRepository:
@@ -331,6 +337,8 @@ class SqliteMeetingRepository:
             created_at=_req(r["created_at"]),
             updated_at=_req(r["updated_at"]),
             people_ids=people.get(r["id"], []),
+            project_id=r["project_id"],
+            project_own=bool(r["project_own"]),
         )
 
     def _people_for(self, ids: list[str]) -> dict[str, list[str]]:
@@ -344,7 +352,8 @@ class SqliteMeetingRepository:
 
     def add(self, m: Meeting) -> None:
         self._c.execute(
-            f"INSERT INTO meetings ({_MEETING_COLS}) VALUES ({','.join('?' * 20)})",
+            f"INSERT INTO meetings ({_MEETING_COLS}, project_id, project_own)"
+            f" VALUES ({','.join('?' * 22)})",
             (
                 m.id,
                 m.source,
@@ -366,6 +375,8 @@ class SqliteMeetingRepository:
                 _ts(m.created_at),
                 _ts(m.updated_at),
                 int(m.source_cancelled),
+                m.project_id if m.project_own else None,
+                int(m.project_own),
             ),
         )
         self.set_people(m.id, m.people_ids)
@@ -374,7 +385,7 @@ class SqliteMeetingRepository:
         self._c.execute(
             "UPDATE meetings SET kind=?, title=?, start_at=?, end_at=?, all_day=?, location=?, organizer=?,"
             " cancelled=?, status=?, attended_minutes=?, rating=?, note=?, topic_id=?, series_key=?,"
-            " updated_at=? WHERE id=?",
+            " project_id=?, project_own=?, updated_at=? WHERE id=?",
             (
                 m.kind.value,
                 m.title,
@@ -390,6 +401,8 @@ class SqliteMeetingRepository:
                 m.note,
                 m.topic_id,
                 m.series_key,
+                m.project_id if m.project_own else None,
+                int(m.project_own),
                 _ts(m.updated_at),
                 m.id,
             ),
@@ -487,7 +500,7 @@ class SqliteMeetingRepository:
         those cancelled (keeping what you wrote) instead of hiding them.
         """
         rows = self._c.execute(
-            f"SELECT {_MEETING_COLS} FROM meetings WHERE source = 'ics' AND cancelled = 0"
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE source = 'ics' AND cancelled = 0"
             " AND source_cancelled = 0 AND import_source = ? AND start_at >= ? AND start_at < ?"
             " ORDER BY start_at",
             (import_source, _ts(after), _ts(end)),
@@ -512,14 +525,14 @@ class SqliteMeetingRepository:
 
     def get(self, meeting_id: str) -> Meeting | None:
         r = self._c.execute(
-            f"SELECT {_MEETING_COLS} FROM meetings WHERE id = ?", (meeting_id,)
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE id = ?", (meeting_id,)
         ).fetchone()
         return self._from(r, self._people_for([meeting_id])) if r else None
 
     def find(
         self, start: datetime, end: datetime, include_cancelled: bool = False
     ) -> list[Meeting]:
-        sql = f"SELECT {_MEETING_COLS} FROM meetings WHERE start_at >= ? AND start_at < ?"
+        sql = f"SELECT {_MEETING_SELECT} FROM meetings WHERE start_at >= ? AND start_at < ?"
         if not include_cancelled:
             sql += " AND cancelled = 0"
         rows = self._c.execute(sql + " ORDER BY start_at", (_ts(start), _ts(end))).fetchall()
@@ -595,8 +608,8 @@ class SqliteMeetingRepository:
     def same_event(self, uid: str) -> list[Meeting]:
         """The stored meetings of one calendar entry: ``uid`` alone, or one per date."""
         rows = self._c.execute(
-            "SELECT * FROM meetings WHERE source = 'ics' AND external_key = ?1"
-            " UNION ALL SELECT * FROM meetings WHERE source = 'ics'"
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE source = 'ics' AND external_key = ?1"
+            f" UNION ALL SELECT {_MEETING_SELECT} FROM meetings WHERE source = 'ics'"
             " AND external_key > ?1 || '|' AND external_key < ?1 || '}'"  # '}' follows '|'
             " ORDER BY start_at",
             (uid,),
@@ -634,7 +647,7 @@ class SqliteMeetingRepository:
     def noteless_cancelled(self, import_source: str) -> list[Meeting]:
         """Cancelled in the calendar, linked to a note that has been deleted for good."""
         rows = self._c.execute(
-            "SELECT * FROM meetings WHERE source = 'ics' AND source_cancelled = 1"
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE source = 'ics' AND source_cancelled = 1"
             " AND cancelled = 0 AND import_source = ? AND id IN (SELECT meeting_id"
             " FROM meeting_notes WHERE note_id NOT IN (SELECT id FROM notes)"
             " AND note_id NOT IN (SELECT id FROM note_trash))",
@@ -691,6 +704,7 @@ class SqliteMeetingRepository:
             source=r["source"],
             plan=json.loads(r["plan"]) if r["plan"] else None,
             people_ids=json.loads(r["people"] or "[]"),
+            project_id=r["project_id"],
         )
 
     def upsert_series(self, key: str, title: str, cadence: str | None) -> None:
@@ -703,13 +717,14 @@ class SqliteMeetingRepository:
     def update_series(self, s: MeetingSeries) -> None:
         self._c.execute(
             "UPDATE meeting_series SET default_status=?, topic_id=?, rating=?, notes=?, people=?,"
-            " updated_at=? WHERE series_key=?",
+            " project_id=?, updated_at=? WHERE series_key=?",
             (
                 s.default_status,
                 s.topic_id,
                 s.rating,
                 s.notes,
                 json.dumps(s.people_ids),
+                s.project_id,
                 _ts(s.updated_at),
                 s.series_key,
             ),
@@ -737,7 +752,7 @@ class SqliteMeetingRepository:
 
     def occurrences(self, key: str) -> list[Meeting]:
         rows = self._c.execute(
-            "SELECT * FROM meetings WHERE series_key = ? ORDER BY start_at", (key,)
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE series_key = ? ORDER BY start_at", (key,)
         ).fetchall()
         people = self._people_for([r["id"] for r in rows])
         return [self._from(r, people) for r in rows]

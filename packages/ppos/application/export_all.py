@@ -97,6 +97,7 @@ NOT_IN: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 INTERNAL: dict[str, str] = {
     "board_image_marks": "bookkeeping of which board pictures may be removed",
+    "recorded_since": "bookkeeping of since when something is recorded",
     "embeddings": "search-by-meaning vectors, rebuilt from the rest",
     "schema_migrations": "which upgrades the database has had",
     "note_links": "the [[links]] stand in the text of the notes",
