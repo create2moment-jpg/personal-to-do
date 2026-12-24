@@ -30,6 +30,8 @@
 - If the lock closes while the model writes, or something is locked meanwhile, the answer is thrown away, also what was
   already shown of it. A finished proposal stays when the lock closes. It is thrown away when its note is locked, or a
   note its text linked to.
+- Values typed in blanks are remembered on this computer. Those typed on a note that is then locked (a run on it, a
+  template put into it or made into it) are forgotten.
 - Prompt, blanks, note text and answer are not logged; the change record holds only that a proposal was made, by which
   model. Blank values are remembered in this browser as for *Fill in*, secret-named ones never.
 - The note's text is data: it stands between fences it cannot close, and nothing in an answer is run or acted on.

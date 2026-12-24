@@ -12,7 +12,7 @@ const words = (name: string) => name.replace(/_+/g, " ").trim().replace(/^./, (c
  * `act`: the form's button does something else than copying, and `onCopy` then gets every value. The form is sent once:
  * it takes another press only when `onCopy` answers false (it failed; what was typed stays).
  */
-export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string; cancel?: () => void }; onCopy: (filled: string, values: Record<string, string>) => void | false | Promise<void | false> }) {
+export function BlankForm({ text, title, locked = false, notes, act, onCopy }: { notes?: string[]; text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string; cancel?: () => void }; onCopy: (filled: string, values: Record<string, string>) => void | false | Promise<void | false> }) {
   const blanks = useMemo(() => parseBlanks(text), [text]);
   const [values, setValues] = useState<Record<string, string>>(() => {
     const last = locked ? {} : lastValues(text);
@@ -35,7 +35,7 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
     e?.preventDefault();
     if (sent.current) return;
     sent.current = true;
-    if (!locked) rememberValues(text, values);
+    if (!locked) rememberValues(text, values, notes);
     // called at once, not after a wait: a copy must happen in the key press or click itself
     const done = onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => act || !b.secret).map((b) => [b.name, values[b.name]!])));
     if (done instanceof Promise) setWaiting(true);

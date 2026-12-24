@@ -187,7 +187,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
   return (
     <>
       <Dialog open={!!asking} onClose={close} label="Run a prompt on this note" width={640}>
-        {asking && <PromptPicker what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={close} />}
+        {asking && <PromptPicker noteId={noteId} what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={close} />}
       </Dialog>
       {run && (
         <aside ref={panel} tabIndex={-1} onKeyDown={onKeyDown} className={cx("prompt-proposal", place.side && "side")} style={place.style} aria-label="Proposal from a prompt">

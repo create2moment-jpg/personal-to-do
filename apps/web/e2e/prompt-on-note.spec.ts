@@ -412,3 +412,40 @@ test("the form closed by hand at a person's pace: the focus is in the note again
   await expect(picker(page)).toHaveCount(0);
   await expect(editorOf(page)).toBeFocused();
 });
+
+test("a note gets locked: what was typed in blanks on it is forgotten", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);
+  const n = uid();
+  await makePrompt(request, `Forget ${n}`, "Sum up for {{who}}.");
+  const tpl = await makeNote(request, `Kept tpl ${n}`, "About {{subject}}.");
+  expect((await request.patch(`/api/notes/${tpl}`, { data: { kind: "template" } })).ok()).toBe(true);
+  const id = await makeNote(request, `Forget note ${n}`, "Words.");
+  const kept = () => page.evaluate(() => localStorage.getItem("ppos.blanks") ?? "");
+
+  await openNote(page, id);
+  await choose(page, `Forget ${n}`);
+  await picker(page).getByLabel("Who", { exact: true }).fill(`run-${n}`);
+  await picker(page).getByLabel("Who", { exact: true }).press("Enter");
+  await expect(proposal(page)).toBeVisible();
+
+  page.on("dialog", (d) => void d.accept(`Made ${n}`));
+  await page.getByRole("button", { name: "New note from a template" }).click();
+  await page.getByRole("menuitem", { name: `Kept tpl ${n}` }).click();
+  const form = page.getByRole("dialog", { name: "New note from a template" });
+  await form.getByLabel("Subject", { exact: true }).fill(`tpl-${n}`);
+  await form.getByLabel("Subject", { exact: true }).press("Enter");
+  await expect(editorOf(page)).toHaveText(`About tpl-${n}.`);
+  const made = page.url().split("/notes/")[1]!;
+
+  expect(await kept()).toContain(`run-${n}`);
+  expect(await kept()).toContain(`tpl-${n}`);
+  expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+  await expect.poll(kept, { timeout: 10_000 }).not.toContain(`run-${n}`);
+  expect(await kept()).toContain(`tpl-${n}`);
+  // locked while no page was open: forgotten at the next look
+  await page.goto("about:blank");
+  expect((await request.post(`/api/notes/${made}/lock`)).ok()).toBe(true);
+  await page.goto("/#/notes");
+  await expect.poll(kept, { timeout: 10_000 }).not.toContain(`tpl-${n}`);
+});
