@@ -1673,6 +1673,11 @@ export interface LineChange {
   add?: string;
 }
 
+export interface LineUse {
+  source: string;
+  key: string;
+}
+
 export interface LinesIn {
   base?: Record<string, unknown> | null;
   save_key?: string | null;
@@ -3163,6 +3168,7 @@ export interface SheetLineOut {
   tag: string;
   gone: boolean;
   who: string;
+  box: string;
   since: string | null;
   due: string | null;
   done_at: string | null;
@@ -3189,6 +3195,7 @@ export interface SheetOut {
   draft_key: string;
   own: string;
   elsewhere: SheetElsewhereOut[];
+  stood: SheetStoodOut[];
 }
 
 export interface SheetPersonOut {
@@ -3200,6 +3207,12 @@ export interface SheetSectionOut {
   key: string;
   title: string;
   lines: SheetLineOut[];
+}
+
+export interface SheetStoodOut {
+  key: string;
+  names: string[];
+  lines: number;
 }
 
 export interface ShownBoard {

@@ -18,7 +18,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
   left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
   Undo. Your own lines on the sheet are kept until they are in the note, and leave the box only once they are in it; what
-  was noted for a person, or on a meeting that is over, shows later where the same people are. Of a locked note only the title is read, and
+  was noted for a person, or on a meeting that is over, shows later where the same people are; lines typed before
+  somebody was added to a meeting stand apart and are used only if you say so. Of a locked note only the title is read, and
   it is not chosen by itself. A meeting whose note is locked has no box: write in the note.
 - A team meeting's sheet is fit for a shared screen: no talking points, no jottings, no "late", nothing from a one-to-one.
   What was noted earlier shows only for the same people. A line you took out of the note comes back only when you add it.

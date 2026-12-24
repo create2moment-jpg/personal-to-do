@@ -7,6 +7,7 @@ answer to "Put into the note" names it, and what Undo takes back comes back to i
 
 from __future__ import annotations
 
+import contextlib
 import random
 
 import pytest
@@ -60,7 +61,7 @@ class Window:
 
 def everywhere(c: Container, windows: list[Window]) -> set[str]:
     with c.people._uow.read() as uow:
-        boxes = [text for _column, _ident, text in uow.meetings.prepare_drafts()]
+        boxes = [d.text for d in uow.meetings.prepare_drafts()]
     boxes += [w.box for w in windows]
     notes = [c.notes.get(n.id).body for n in c.notes.find(NoteQuery(limit=500)) if not n.sealed]
     return {_raw(x) for t in boxes for x in t.split("\n")} | {
@@ -106,7 +107,7 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
         noted = [x for s in sheet.sections if s.key == "waiting" for x in s.lines]
         if noted:
             line = r.choice(noted)
-            c.preparation.change_lines(f"{line.kind}:{line.id}", remove=line.text)
+            c.preparation.change_lines(line.box, remove=line.text)
             if not any(_raw(x) == _raw(line.text) for x in [*w.lines()]):
                 typed.discard(line.text)
 
@@ -163,7 +164,21 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
     for _ in range(70):
         w = r.choice(windows)
         act = r.choice(
-            ["type", "type", "type", "put", "put", "undo", "reload", "save", "lock", "old", "del"]
+            [
+                "type",
+                "type",
+                "type",
+                "put",
+                "put",
+                "undo",
+                "reload",
+                "save",
+                "lock",
+                "old",
+                "del",
+                "who",
+                "use",
+            ]
         )
         if act == "type":
             type_into(w)
@@ -182,6 +197,15 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
             # locked meeting asks before it is closed, and stays
             if w.save() or w.of.get("person_id"):
                 w.load()
+        elif act == "who":  # somebody joins the coming meeting, or leaves it again
+            alone = len(c.meetings.get(coming)[0].people_ids) == 1
+            c.meetings.update(coming, {"people": ["Ana Lee", "Bo Kim"] if alone else ["Ana Lee"]})
+        elif act == "use":
+            sheet = c.preparation.sheet(**w.of)
+            if sheet.stood and w.save():
+                with contextlib.suppress(LockedError):
+                    c.preparation.use_lines(sheet.stood[0].key, sheet.draft_key)
+                    w.load()
         elif locked:
             c.notes.remove_lock(locked)
             locked = None

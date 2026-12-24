@@ -118,7 +118,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
     toast("Line removed", { action: { label: "Undo", onClick: () => change((now) => withBack(now, [line])) } });
   };
   const removeNoted = async (line: Line) => {
-    const key = `${line.kind}:${line.id}`;
+    const key = line.box;
     try {
       await api.changePrepareLine({ key, remove: line.text });
       again();
@@ -218,6 +218,22 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </section>
           );
         })}
+        {sheet.stood.map((s) => (
+          <Stood
+            key={s.key}
+            stood={s}
+            use={
+              noBox
+                ? undefined
+                : async () => {
+                    await own.flush();
+                    await api.bringPrepareLines({ source: s.key, key: sheet.draft_key });
+                    again();
+                  }
+            }
+            again={again}
+          />
+        ))}
         {sheet.elsewhere.map((e) => (
           <p key={e.meeting_id} className="prep-none prep-elsewhere">
             {e.lines === 1 ? "1 line" : `${e.lines} lines`} from {friendlyDate(e.day)} {e.lines === 1 ? "is" : "are"} kept with that meeting.{" "}
@@ -324,6 +340,65 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
       </div>
       <EditMeetingDialog id={meeting ?? ""} open={!!meeting} onClose={() => setMeeting(null)} />
     </>
+  );
+}
+
+/** Lines of this meeting typed when it had other people: the words only when asked for, never chosen by themselves. */
+function Stood({ stood, use, again }: { stood: SheetOut["stood"][number]; use?: () => Promise<void>; again: () => void }) {
+  const [lines, setLines] = useState<string[] | null>(null);
+  const run = async (what: () => Promise<unknown>) => {
+    try {
+      await what();
+    } catch (e) {
+      toast.error(errorText(e));
+    }
+  };
+  const { names } = stood;
+  const title = `Noted when this was ${names.length === 1 ? `only with ${names[0]}` : names.length ? `with ${names.join(", ")}` : "with nobody listed"}`;
+  const remove = (gone: string[]) =>
+    run(async () => {
+      for (const line of gone) await api.changePrepareLine({ key: stood.key, remove: line });
+      again();
+      const back = async () => {
+        for (const line of gone) await api.changePrepareLine({ key: stood.key, add: line });
+        again();
+      };
+      toast(gone.length === 1 ? "Line deleted" : "Lines deleted", { action: { label: "Undo", onClick: () => tryUndo(back) } });
+    });
+  return (
+    <section className="prep-section" aria-label={title}>
+      <h3>{title}</h3>
+      {lines === null ? (
+        <button type="button" className="btn sm prep-write" onClick={() => void run(async () => setLines(boxLines((await api.prepareLines(stood.key)).text)))}>
+          Show {stood.lines === 1 ? "the line" : `the ${stood.lines} lines`}
+        </button>
+      ) : (
+        <>
+          <ul>
+            {lines.map((l, i) => (
+              <li key={`${i}:${l}`} className="prep-line prep-kept">
+                <span>
+                  <span className="prep-text">{l}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+          <div className="prep-apart">
+            <button type="button" className="btn sm" onClick={() => void navigator.clipboard.writeText(lines.join("\n")).then(() => toast.success("Copied"), () => toast.error("Could not copy"))}>
+              <Copy /> Copy
+            </button>
+            {use && (
+              <button type="button" className="btn sm" onClick={() => void run(use)}>
+                <Plus /> Use here
+              </button>
+            )}
+            <button type="button" className="btn sm" onClick={() => void remove(lines)}>
+              <Trash2 /> Delete
+            </button>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 

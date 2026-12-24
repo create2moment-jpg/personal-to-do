@@ -55,6 +55,7 @@ PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
 OVERWRITTEN = "before overwrite"
 _WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
 _THE_APPS = {PREPARED, REFRESHED, ADDED}
+UNDONE = "preparation undone"  # the text "Put into the note" found, put back
 _KEPT_AS_WRITTEN = {"created", *_THE_APPS}
 
 
@@ -432,7 +433,8 @@ class NoteService:
                     open_window = not note.needs_snapshot(now, self._interval)
                     held = uow.notes.get_version(note.id, note.version)
                     # the label of a text the app wrote tells later that it is not the owner's
-                    apps = held is not None and held.reason in _THE_APPS
+                    # "Undo" stays said of its version: the sheet reads there what was taken back
+                    apps = held is not None and held.reason in {*_THE_APPS, UNDONE}
                     if reason and not note.locked and (apps or (reason == "saved" and open_window)):
                         note.version += 1  # the text as it is now, kept as a version of its own
                         uow.notes.add_version(_snapshot(note, now, reason))

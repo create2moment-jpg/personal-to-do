@@ -16,6 +16,7 @@ from ppos_api.deps import ContainerDep
 from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/prepare", tags=["prepare"])
+KEY = 4000  # a meeting's box is named with the people it has
 
 
 def _line(line: Line) -> dict[str, Any]:
@@ -45,6 +46,7 @@ def sheet(
         "last_day": s.last_day.isoformat() if s.last_day else None,
         "draft_key": s.draft_key,
         "own": s.own,
+        "stood": [{"key": x.key, "names": list(x.names), "lines": x.lines} for x in s.stood],
         "elsewhere": [
             {"meeting_id": x.meeting_id, "day": x.day.isoformat(), "lines": x.lines}
             for x in s.elsewhere
@@ -61,12 +63,12 @@ class LinesOut(Answer):
 
 
 class LinesIn(BasedOn):
-    key: str = Field(max_length=80)
+    key: str = Field(max_length=KEY)
     text: str = Field(max_length=25_000)
 
 
 @router.get("/lines", responses=declared(LinesOut))
-def lines(c: ContainerDep, key: str = Query(max_length=80)) -> dict[str, str]:
+def lines(c: ContainerDep, key: str = Query(max_length=KEY)) -> dict[str, str]:
     return {"text": c.preparation.own_lines(key)}
 
 
@@ -77,7 +79,7 @@ def keep_lines(body: LinesIn, c: ContainerDep) -> None:
 
 
 class LineChange(BaseModel):
-    key: str = Field(max_length=80)
+    key: str = Field(max_length=KEY)
     remove: str = Field(default="", max_length=25_000)
     add: str = Field(default="", max_length=25_000)
 
@@ -85,6 +87,16 @@ class LineChange(BaseModel):
 @router.post("/lines/change", status_code=status.HTTP_204_NO_CONTENT)
 def change_lines(body: LineChange, c: ContainerDep) -> None:
     c.preparation.change_lines(body.key, body.remove, body.add)
+
+
+class LineUse(BaseModel):
+    source: str = Field(max_length=KEY)
+    key: str = Field(max_length=KEY)
+
+
+@router.post("/lines/use", status_code=status.HTTP_204_NO_CONTENT)
+def use_lines(body: LineUse, c: ContainerDep) -> None:
+    c.preparation.use_lines(body.source, body.key)
 
 
 class PutIn(BaseModel):

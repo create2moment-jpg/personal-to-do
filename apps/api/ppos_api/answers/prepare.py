@@ -15,6 +15,7 @@ class SheetLineOut(Answer):
     tag: str
     gone: bool
     who: str
+    box: str
     since: str | None
     due: str | None
     done_at: str | None
@@ -39,6 +40,12 @@ class SheetElsewhereOut(Answer):
     lines: int
 
 
+class SheetStoodOut(Answer):
+    key: str
+    names: list[str]
+    lines: int
+
+
 class SheetPersonOut(Answer):
     id: str
     name: str
@@ -58,3 +65,4 @@ class SheetOut(Answer):
     draft_key: str
     own: str
     elsewhere: list[SheetElsewhereOut]
+    stood: list[SheetStoodOut]

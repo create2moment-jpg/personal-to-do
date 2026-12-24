@@ -255,3 +255,33 @@ test("lines of a series somebody has joined are only counted, with a way to that
   await sheet.getByRole("button", { name: "Open it" }).click();
   await expect(sheet.getByLabel("Your own lines")).toHaveValue("SECRET one\nSECRET two");
 });
+
+test("lines typed on a one-to-one stand apart once somebody is added: words on request, Use here, Delete and Undo", async ({ page, request }) => {
+  const title = `Grown ${Date.now()}`;
+  const ana = `Una ${title}`;
+  const { id } = await meeting(request, title, 2, [ana]);
+  let sheet = await sheetOf(page, title);
+  const saved = page.waitForResponse((r) => r.url().endsWith("/api/prepare/lines") && r.request().method() === "PUT");
+  await sheet.getByLabel("Your own lines").fill("about her pay");
+  await sheet.getByLabel("Your own lines").blur();
+  await saved;
+  expect((await request.patch(`/api/meetings/${id}`, { data: { people: [ana, `Vic ${title}`] } })).ok()).toBe(true);
+  await page.reload();
+  sheet = await sheetOf(page, title);
+  await expect(sheet.getByLabel("Your own lines")).toHaveValue("");
+  const apart = sheet.getByRole("region", { name: `Noted when this was only with ${ana}` });
+  await expect(apart).toBeVisible();
+  await expect(sheet).not.toContainText("about her pay");
+  await apart.getByRole("button", { name: "Show the line" }).click();
+  await expect(apart).toContainText("about her pay");
+  await apart.getByRole("button", { name: "Delete" }).click();
+  await expect(apart).toHaveCount(0);
+  await toast(page, "Line deleted").getByRole("button", { name: "Undo" }).click();
+  await apart.getByRole("button", { name: "Show the line" }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await apart.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: "/tmp/claude-0/s/656993772988/scratchpad/prep-shots/sheet-stood-390.png" });
+  await apart.getByRole("button", { name: "Use here" }).click();
+  await expect(sheet.getByLabel("Your own lines")).toHaveValue("about her pay");
+  await expect(apart).toHaveCount(0);
+});

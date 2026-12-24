@@ -14,16 +14,16 @@ import re
 import string
 import threading
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta, tzinfo
 
 from ppos.application.bases import refuse_stale
 from ppos.application.meeting_notes import MeetingNoteService
-from ppos.application.notes import PREPARED, NoteService
+from ppos.application.notes import PREPARED, UNDONE, NoteService
 from ppos.application.open_points import list_points, open_texts
 from ppos.application.people import _FollowUps, handed_to
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
-from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
+from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person, PrepareDraft
 from ppos.domain.note_content import closed_box, parts
 from ppos.domain.note_refresh import add_news, plain, write
 from ppos.domain.notes import Note, NoteKind
@@ -114,11 +114,11 @@ def _same_series(m: Meeting, onto: Meeting | None) -> bool:
     return bool(onto and onto.series_key and m.series_key == onto.series_key)
 
 
-def _carries(m: Meeting, onto: Meeting | None, people: set[str]) -> bool:
-    """Whether what was noted on ``m`` may stand on a sheet for ``people``: what was for one
-    person only on a sheet with that person alone; what was for a group never on a one-to-one, and
-    on a group's sheet only for exactly the same people, or the same series with nobody new."""
-    theirs = set(m.people_ids)
+def _carries(m: Meeting, theirs: frozenset[str], onto: Meeting | None, people: set[str]) -> bool:
+    """Whether what was noted on ``m``, when it had ``theirs``, may stand on a sheet for
+    ``people``: what was for one person only on a sheet with that person alone; what was for a
+    group never on a one-to-one, and on a group's sheet only for exactly the same people, or the
+    same series with nobody new."""
     if not theirs:
         return not people and (
             _same_series(m, onto)
@@ -165,6 +165,7 @@ class Line:
     tag: str = ""  # handed naming point agreed box locked done changed next talking own
     gone: bool = False  # an earlier version of the note had it: chosen only by hand
     who: str = ""
+    box: str = ""  # of a line noted earlier: where it is kept
     since: datetime | None = None
     due: date | None = None
     done_at: datetime | None = None
@@ -196,6 +197,16 @@ class Elsewhere:
 
 
 @dataclass
+class Stood:
+    """Lines of this meeting typed when it had other people: not in the box, their words not
+    sent until asked for."""
+
+    key: str
+    names: tuple[str, ...]
+    lines: int
+
+
+@dataclass
 class Sheet:
     title: str
     kind: str  # one | team
@@ -209,6 +220,7 @@ class Sheet:
     draft_key: str = ""  # "meeting:<id>" or "person:<id>": where the owner's own lines are kept
     own: str = ""
     elsewhere: list[Elsewhere] = field(default_factory=list)
+    stood: list[Stood] = field(default_factory=list)
 
 
 def _without(text: str, gone: set[str]) -> str:
@@ -229,16 +241,27 @@ def _with_said(fresh: list[tuple[str, str]], own: list[str]) -> list[tuple[str, 
     return [*fresh[:at], ("To say", f"{fresh[at][1]}\n{text}"), *fresh[at + 1 :]]
 
 
-def _draft_at(key: str) -> tuple[str, str]:
-    sort, _, ident = key.partition(":")
-    if sort not in ("meeting", "person") or not ident:
+def _draft_at(key: str) -> tuple[str, str, frozenset[str] | None]:
+    """ "person:<id>", or "meeting:<id>:<ids>" naming whom the meeting had on the page that types
+    (without that part: whom it has now)."""
+    sort, _, rest = key.partition(":")
+    ident, more, people = rest.partition(":")
+    if sort not in ("meeting", "person") or not ident or (more and sort != "meeting"):
         raise ValidationError("a meeting or a person")
-    return f"{sort}_id", ident
+    if sort == "person":
+        return "person_id", ident, frozenset()
+    return "meeting_id", ident, frozenset(x for x in people.split("+") if x) if more else None
+
+
+def _fits(then: frozenset[str], now: frozenset[str]) -> bool:
+    """Whether lines typed when a meeting had ``then`` may be in its box now that it has ``now``:
+    nobody is new, and what was typed for a group is not left to one."""
+    return now == then or (len(now) >= TEAM and now < then)
 
 
 def _line(section: str, kind: str, ident: str, text: str, **more: object) -> Line:
     text = " ".join(text.split())
-    mark = hashlib.sha256(text.encode()).hexdigest()[:10]
+    mark = hashlib.sha256(f"{more.get('box', '')}{text}".encode()).hexdigest()[:10]
     return Line(f"{section.split(':')[0]}:{kind}:{ident}:{mark}", text, kind, ident, **more)  # type: ignore[arg-type]
 
 
@@ -307,11 +330,24 @@ class PreparationService:
             last = self._last_time(uow, meeting, people, person_id)
             sections = self._gather(uow, meeting, people, project_id, team, last, note)
             # lines for a locked meeting's sheet go into an open note: kept with the person
-            key = f"meeting:{meeting.id}" if meeting and not note.apart else f"person:{person_id}"
+            here = frozenset(p.id for p in people)
+            key = (
+                PrepareDraft("meeting_id", meeting.id, people=here).key
+                if meeting and not note.apart
+                else f"person:{person_id}"
+            )
             noted, elsewhere = self._noted_earlier(uow, key, meeting, people, person_id)
             if noted:
                 sections.append(Section("waiting", "Noted earlier", "To say", noted))
-            own = uow.meetings.prepare_draft(*_draft_at(key))
+            mine = self._box(uow, key)
+            own = mine.text if mine else ""
+            stood = []
+            if meeting and not note.apart:
+                stood = [
+                    Stood(d.key, d.names, len(_typed(d.text)))
+                    for d in uow.meetings.prepare_drafts("meeting_id", meeting.id)
+                    if (not mine or d.key != mine.key) and _typed(d.text)
+                ]
         self._mark_gone(note, sections)
         title = meeting.title if meeting else f"1:1 with {people[0].name}"
         return Sheet(
@@ -327,6 +363,7 @@ class PreparationService:
             draft_key=key,
             own=own,
             elsewhere=elsewhere,
+            stood=stood,
         )
 
     def _mark_gone(self, target: NoteAt, sections: list[Section]) -> None:
@@ -336,59 +373,117 @@ class PreparationService:
             return
         try:
             now = self._notes.get(target.id).body
-            before = [v.body for v in self._notes.versions(target.id)]
+            versions = sorted(self._notes.versions(target.id), key=lambda v: v.version)
         except (NotFoundError, LockedError):
             return
         have = {plain(x) for x in _shown(now)}
-        had = {plain(x) for body in before for x in body.split("\n")} - have
+        # a text that Undo took back is left out of what the note "had"
+        kept = [
+            v.body
+            for v, after in zip(versions, [*versions[1:], None], strict=True)
+            if after is None or after.reason != UNDONE
+        ]
+        had = {plain(x) for body in kept for x in body.split("\n")} - have
         for s in sections:
             if s.key != "waiting":
                 for line in s.lines:
                     line.gone = plain(self._written(s, line)) in had
 
     # --- the owner's own lines ----------------------------------------------
+    def _meeting_people(self, uow: UnitOfWork, ident: str) -> frozenset[str]:
+        meeting = uow.meetings.get(ident)
+        return frozenset(meeting.people_ids) if meeting else frozenset()
+
+    def _at(self, uow: UnitOfWork, key: str) -> tuple[str, str, frozenset[str]]:
+        column, ident, people = _draft_at(key)
+        return column, ident, self._meeting_people(uow, ident) if people is None else people
+
+    def _box(self, uow: UnitOfWork, key: str) -> PrepareDraft | None:
+        """What is in a box: its own lines, or, for the company the meeting has now and with
+        nothing typed for it yet, those typed when nobody of it was missing (they move here with
+        the next writing)."""
+        column, ident, people = self._at(uow, key)
+        rows = uow.meetings.prepare_drafts(column, ident)
+        exact = next((d for d in rows if d.people == people), None)
+        if exact:
+            return exact
+        if column == "meeting_id" and people == self._meeting_people(uow, ident):
+            return next((d for d in reversed(rows) if _fits(d.people, people)), None)
+        return None
+
+    def _store(self, uow: UnitOfWork, key: str, text: str) -> None:
+        column, ident, people = self._at(uow, key)
+        was = self._box(uow, key)
+        if was and was.people == people:
+            names = was.names
+        else:
+            found = [uow.people.get(i) for i in sorted(people) if column == "meeting_id"]
+            names = tuple(sorted((p.name if p else "someone since deleted") for p in found))
+        now = self._clock.now()
+        if was and was.people != people:  # moved to the company it is now with
+            uow.meetings.set_prepare_draft(replace(was, text=""), now)
+        uow.meetings.set_prepare_draft(PrepareDraft(column, ident, text, people, names), now)
+
+    def _stored(self, uow: UnitOfWork, key: str) -> str:
+        found = self._box(uow, key)
+        return found.text if found else ""
+
     def own_lines(self, key: str) -> str:
         with self._uow.read() as uow:
-            return uow.meetings.prepare_draft(*_draft_at(key))
+            return self._stored(uow, key)
 
     def change_lines(self, key: str, remove: str = "", add: str = "") -> None:
         """One line deleted by the owner (or brought back), from what is stored at this moment."""
-        column, ident = _draft_at(key)
         with self._uow() as uow:
-            text = uow.meetings.prepare_draft(column, ident)
-            before = text
+            text = before = self._stored(uow, key)
             if remove:
                 text = _without(text, {_raw(remove)})
             if add and _raw(add) not in {_raw(x) for x in _typed(text)}:
                 text = f"{text}\n{add}".strip("\n")
             self._refuse_locked(uow, key, before, text)
-            uow.meetings.set_prepare_draft(column, ident, text, self._clock.now())
+            self._store(uow, key, text)
+            uow.commit()
+
+    def use_lines(self, source: str, key: str) -> None:
+        """ "Use here": lines that stood apart go into the box of this sheet."""
+        with self._writing, self._uow() as uow:
+            old, box = self._box(uow, source), self._stored(uow, key)
+            mine = self._box(uow, key)
+            if old is None or (mine is not None and old.key == mine.key):
+                return
+            have = {_raw(x) for x in _typed(box)}
+            more = [x for x in _typed(old.text) if _raw(x) not in have]
+            text = "\n".join([x for x in [box, *more] if x])
+            self._refuse_locked(uow, key, box, text)
+            uow.meetings.set_prepare_draft(replace(old, text=""), self._clock.now())
+            self._store(uow, key, text)
             uow.commit()
 
     def keep_lines(self, key: str, text: str, base: str | None = None) -> None:
         """``base``: the text these lines were typed over (another window changed it: refused)."""
-        column, ident = _draft_at(key)
+        column, ident, _people = _draft_at(key)
         if len(text) > OWN_MOST * OWN_LONG:
             raise ValidationError("that is more than fits on the sheet")
         with self._uow() as uow:
             found = uow.meetings.get(ident) if column == "meeting_id" else uow.people.get(ident)
             if found is None:
                 raise NotFoundError(column.removesuffix("_id"), ident)
-            self._refuse_locked(uow, key, uow.meetings.prepare_draft(column, ident), text)
+            stored = self._stored(uow, key)
+            self._refuse_locked(uow, key, stored, text)
             refuse_stale(
                 uow,
                 f"prepare:{key}",
                 None if base is None else {"text": base},
                 {"text": text},
-                {"text": uow.meetings.prepare_draft(column, ident)},
+                {"text": stored},
             )
-            uow.meetings.set_prepare_draft(column, ident, text, self._clock.now())
+            self._store(uow, key, text)
             uow.commit()
 
     def _refuse_locked(self, uow: UnitOfWork, key: str, before: str, after: str) -> None:
         """A meeting whose note is locked takes no new line: it would be stored in the open. Lines
         can be removed, and one removed can be brought back."""
-        column, ident = _draft_at(key)
+        column, ident, _people = _draft_at(key)
         found = uow.meetings.note_of(ident) if column == "meeting_id" else None
         page = uow.notes.get(found[0]) if found else None
         if not page or not page.locked:
@@ -451,28 +546,32 @@ class PreparationService:
         elsewhere: list[Elsewhere] = []
         if meeting and not person_id and _passed(meeting, series, now):
             return out, elsewhere  # a sheet that is over is not where one looks next
-        for column, ident, text in uow.meetings.prepare_drafts():
+        counted: dict[str, Elsewhere] = {}
+        for d in uow.meetings.prepare_drafts():
             since = None
-            if column == "person_id":
+            if d.column == "person_id":
                 kind = "person"
-                if ident not in ours:
+                if d.ident not in ours:
                     continue
             else:
                 kind = "meeting"
-                m = uow.meetings.get(ident)
+                m = uow.meetings.get(d.ident)
                 if m is None or not _passed(m, series, now):
                     continue
                 if meeting and (m.id == meeting.id or m.start_at >= meeting.start_at):
                     continue
-                if not _carries(m, meeting, ids):
-                    if _same_series(m, meeting):
-                        elsewhere.append(Elsewhere(m.id, self._day(m.start_at), len(_typed(text))))
+                # whom it had when they were typed, not whom it has today
+                if not _carries(m, d.people, meeting, ids):
+                    if _same_series(m, meeting) and _typed(d.text):
+                        e = counted.setdefault(m.id, Elsewhere(m.id, self._day(m.start_at), 0))
+                        e.lines += len(_typed(d.text))
                     continue
                 since = m.start_at
-            if f"{kind}:{ident}" == key:
+            if d.key == key:
                 continue
-            for said in _typed(text):
-                out.append(_line("waiting", kind, ident, said, tag="own", since=since))
+            for said in _typed(d.text):
+                out.append(_line("waiting", kind, d.ident, said, tag="own", since=since, box=d.key))
+        elsewhere = list(counted.values())
         return (
             sorted(out, key=lambda x: x.since or now),
             sorted(elsewhere, key=lambda x: x.day),
@@ -769,10 +868,9 @@ class PreparationService:
         """Lines noted earlier that are in the note: gone from where they were kept."""
         if noted:
             with self._uow() as uow:
-                for key in {(f"{x.kind}_id", x.id) for x in noted}:
-                    gone = {_raw(x.text) for x in noted if (f"{x.kind}_id", x.id) == key}
-                    text = _without(uow.meetings.prepare_draft(*key), gone)
-                    uow.meetings.set_prepare_draft(*key, text, self._clock.now())
+                for key in {x.box for x in noted}:
+                    gone = {_raw(x.text) for x in noted if x.box == key}
+                    self._store(uow, key, _without(self._stored(uow, key), gone))
                 uow.commit()
         return [x.text for x in noted]
 
@@ -848,8 +946,6 @@ class PreparationService:
                 raise ConflictError(
                     "the note was changed since: nothing was taken back (see its History)"
                 )
-            self._notes.rewrite_in(
-                uow, note, self._notes.version_in(uow, note, version), "preparation undone"
-            )
+            self._notes.rewrite_in(uow, note, self._notes.version_in(uow, note, version), UNDONE)
             uow.commit()
             return note.rev

@@ -40,7 +40,7 @@ A team meeting (two or more listed people, or a project and nobody listed) shows
 chosen lines into the meeting's own note by the rules "Prepare 1:1" has today (made if there is none, added to, never
 overwritten, Undo). Prepared twice, only what is new is added. A line read from the data that an earlier version of the note had and that is
 gone from it now (deleted, reworded, tidied away) starts left out, marked "was in the note", with + to add it: it never
-comes back by itself. The title of a locked note or board is not chosen by itself either.
+comes back by itself. What "Undo" took back was not removed by the owner: after it the sheet is as before. The title of a locked note or board is not chosen by itself either.
 
 ### What may stand on which sheet
 
@@ -74,6 +74,9 @@ What was noted on a meeting that is over shows on a later one:
 | a meeting with nobody listed | with nobody listed, in the same series or the same project under the same title |
 | a series somebody has joined since (or that is another person's now) | not shown: "2 lines from 17 Dec are kept with that meeting", with a way to it, none of their words |
 
+The people who count are those the meeting had when the line was typed (kept with the lines), not those on record now:
+deleting a person does not turn a group's lines into a one-to-one's.
+
 ### The owner's own lines
 
 A line leaves its box only when the server has said that this very line is in the note now. Own lines always go in,
@@ -82,6 +85,7 @@ whatever the note held before. One typed line is one line in the note, and stays
 | Where a line is | When | Shown |
 |---|---|---|
 | Kept with the meeting (or with the person while there is no meeting) | typed or spoken, and not yet in a note | in the box |
+| Kept with the meeting, apart | somebody is on the meeting who was not when they were typed, or one person is left of a group | the box starts empty; "Noted when this was only with Ana", the words on request, not chosen, with Copy, "Use here" and Delete |
 | Kept with the person | typed before a meeting with them existed | "Noted earlier" on their one-to-one |
 | Kept with a meeting that is over (ended, skipped or removed) | never put into its note | "Noted earlier" where the table above says, "from 17 Dec" |
 | Kept with a meeting whose note is locked | typed before the note was locked (it is not locked itself) | no box; the lines, "Not locked", with Copy and Remove |
@@ -90,12 +94,17 @@ whatever the note held before. One typed line is one line in the note, and stays
 | In the note | after "Put into the note" | in the note |
 
 The only ways a line leaves where it is kept: it is in the note and the server has confirmed it; or the owner deletes it
-(in the box, with Remove, or by deleting the person, which Undo brings back). Undo of "Put into the note" adds the lines
+(in the box, with Remove, on lines that stand apart with Delete, or by deleting the person, which Undo brings back). Undo of "Put into the note" adds the lines
 back to the box. A line is put in as text: it opens no code block, comment or heading. The "Conflict copy" line a field
 writes above a second text is never put into a note.
 
 "Export everything" has the own lines as a table, with the meeting or person and its day; never those of a meeting whose
 note is locked, also when locked things are asked for.
+
+### Limits
+
+- Lines typed on a one-off meeting that was never put into its note show on a later sheet only for the same people (a
+  meeting with nobody listed: the same project under the same title); otherwise they stay on that meeting, without notice.
 
 ## Step 3: a review or development dialogue
 
@@ -120,7 +129,7 @@ Notes about people that the owner did not write, performance scores, sharing the
 ## Tests that must exist
 
 - What was noted or said to one person never reaches a sheet with others: one-to-one, team, somebody joined, somebody
-  left, a renamed series, meetings without people.
+  left, a renamed series, meetings without people, a person deleted; lines typed before somebody was added.
 - Every line has a source that opens; nothing of a locked item in the sheet, the note, copied text or a request to the model;
   the lock closing while the sheet is open.
 - Prepared twice, on two windows, with the note open and being typed in: no line of the owner lost, none doubled; Undo.

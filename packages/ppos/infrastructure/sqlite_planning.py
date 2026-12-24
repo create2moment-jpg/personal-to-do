@@ -8,7 +8,15 @@ import sqlite3
 from datetime import date, datetime, timezone
 from typing import Any
 
-from ppos.domain.meetings import Attendance, Meeting, MeetingKind, MeetingSeries, Person, Topic
+from ppos.domain.meetings import (
+    Attendance,
+    Meeting,
+    MeetingKind,
+    MeetingSeries,
+    Person,
+    PrepareDraft,
+    Topic,
+)
 from ppos.domain.planning import ScopeEvent, Sprint, SprintStatus, WeeklyObjective, WeeklyPlan
 from ppos.infrastructure.row_snapshot import capture, reinstate
 from ppos.shared.clock import new_id
@@ -350,28 +358,41 @@ class SqliteMeetingRepository:
                 out.setdefault(r[0], []).append(r[1])
         return out
 
-    def prepare_draft(self, column: str, ident: str) -> str:
-        """The owner's own lines on a preparation sheet; ``column``: meeting_id or person_id."""
-        assert column in ("meeting_id", "person_id")
-        r = self._c.execute(
-            f"SELECT text FROM prepare_drafts WHERE {column} = ?", (ident,)
-        ).fetchone()
-        return str(r[0]) if r else ""
-
-    def prepare_drafts(self) -> list[tuple[str, str, str]]:
-        """Every box that holds something: (meeting_id or person_id, the id, the text)."""
+    def prepare_drafts(
+        self, column: str | None = None, ident: str | None = None
+    ) -> list[PrepareDraft]:
+        """The boxes that hold something, oldest first: all, or one meeting's or person's."""
+        assert column in (None, "meeting_id", "person_id")
+        where = f" WHERE {column} = ?" if column else ""
         rows = self._c.execute(
-            "SELECT meeting_id, person_id, text FROM prepare_drafts ORDER BY updated_at"
+            "SELECT meeting_id, person_id, audience, names, text FROM prepare_drafts"
+            f"{where} ORDER BY updated_at, rowid",
+            (ident,) if column else (),
         ).fetchall()
-        return [("meeting_id", r[0], r[2]) if r[0] else ("person_id", r[1], r[2]) for r in rows]
+        return [
+            PrepareDraft(
+                "meeting_id" if r[0] else "person_id",
+                r[0] or r[1],
+                r[4],
+                frozenset(x for x in r[2].split("+") if x),
+                tuple(json.loads(r[3])),
+            )
+            for r in rows
+        ]
 
-    def set_prepare_draft(self, column: str, ident: str, text: str, at: datetime) -> None:
-        assert column in ("meeting_id", "person_id")
-        self._c.execute(f"DELETE FROM prepare_drafts WHERE {column} = ?", (ident,))
-        if text:
+    def set_prepare_draft(self, draft: PrepareDraft, at: datetime) -> None:
+        """Stored, or removed when there is no text."""
+        column = "meeting_id" if draft.column == "meeting_id" else "person_id"
+        audience = "+".join(sorted(draft.people))
+        self._c.execute(
+            f"DELETE FROM prepare_drafts WHERE {column} = ? AND audience = ?",
+            (draft.ident, audience),
+        )
+        if draft.text:
             self._c.execute(
-                f"INSERT INTO prepare_drafts ({column}, text, updated_at) VALUES (?, ?, ?)",
-                (ident, text, _ts(at)),
+                f"INSERT INTO prepare_drafts ({column}, audience, names, text, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (draft.ident, audience, json.dumps(list(draft.names)), draft.text, _ts(at)),
             )
 
     def earlier(
