@@ -339,7 +339,7 @@ function PersonPage({ id }: { id: string }) {
 /** A note excerpt without the Markdown marks (**bold**, # headings, - bullets, [[links]]). */
 function plainSnippet(s: string): string {
   return s
-    .replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_m, a: string, b?: string) => b ?? a)
+    .replace(/\[\[([^[\]|]+)(?:\|([^[\]]+))?\]\]/g, (_m, a: string, b?: string) => b ?? a)
     .replace(/[*_`]+/g, "")
     .replace(/(^|\s)#{1,6}\s+/g, "$1")
     .replace(/(^|\s)[-*]\s+(\[[ x]\]\s+)?/g, "$1")

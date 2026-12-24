@@ -1,3 +1,4 @@
+import { mapPictures } from "./mdLinks";
 import { Editor } from "@tiptap/core";
 import { encodeRaw, END_LINE, RAW_PREFIX, START_LINE } from "../components/noteRawMarkdown";
 import { joinBlanks, keepTags } from "./noteFormats";
@@ -112,7 +113,7 @@ function canonTable(lines: string[]): string[] | null {
 /** A block's text with the harmless differences smoothed out, so two spellings of the same thing compare equal. */
 export function canon(src: string): string {
   // in a picture, `$` and `<!--` are written so that they stay part of it (lib/pictureText): the same words
-  let s = trimLines(src.replace(/\r\n/g, "\n")).replace(/!\[(?:\\.|[^\]\\\n])*\]\([^\n)]*\)/g, (m) => m.replace(/&#36;/g, "$").replace(/&lt;!--/g, "<!--").replace(/\\<!--/g, "<!--"));
+  let s = mapPictures(trimLines(src.replace(/\r\n/g, "\n")), (m) => m.replace(/&#36;/g, "$").replace(/&lt;!--/g, "<!--").replace(/\\<!--/g, "<!--"));
   const table = canonTable(s.split("\n"));
   if (table) return table.join("\n");
   s = canonQuote(canonList(s.split("\n"))).join("\n");

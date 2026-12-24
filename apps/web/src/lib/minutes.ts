@@ -1,3 +1,4 @@
+import { unwrapLinks } from "./mdLinks";
 import type { Editor, JSONContent } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 
@@ -38,9 +39,7 @@ export function plainText(doc: PMNode): string {
 const SENDABLE = /^(?:https?|mailto):/i;
 /** Markdown for a copy: only web and mail addresses stay, any other link leaves its words. */
 export const sendable = (markdown: string): string =>
-  markdown
-    .replace(/(!?)\[((?:\\.|[^\]\\])*)\]\(\s*<?([^)>\s]*)>?[^)]*\)/g, (all, image: string, words: string, href: string) => (!image && SENDABLE.test(href) ? all : words))
-    .replace(/<((?!(?:https?|mailto):)[a-z][a-z0-9+.-]+:[^<>\s]*)>/gi, "$1");
+  unwrapLinks(markdown, (l) => l.picture || !SENDABLE.test(l.address)).replace(/<((?!(?:https?|mailto):)[a-z][a-z0-9+.-]+:[^<>\s]*)>/gi, "$1");
 
 /** HTML for an e-mail: the editor's, without the paragraph each list item is wrapped in (mail programs space it out). */
 export function emailHtml(html: string): string {

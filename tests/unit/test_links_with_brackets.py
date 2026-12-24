@@ -13,6 +13,7 @@ FILE = "/api/notes/files/" + "a" * 64 + ".xlsx"
 NAMES = {
     r"Budget \[q3\].xlsx": "Budget [q3].xlsx",
     r"Budget [q3].xlsx": "Budget [q3].xlsx",
+    "[^1] [!note].pdf": "[^1] [!note].pdf",
     r"Budget \[q3.xlsx": "Budget [q3.xlsx",
     r"Budget q3\].xlsx": "Budget q3].xlsx",
     r"my\_file \[v1\]\_x.xlsx": "my_file [v1]_x.xlsx",
@@ -54,6 +55,10 @@ def test_a_link_around_a_picture_and_a_picture_with_a_width() -> None:
     assert notes.preview("![plan|400](a.png) and ![](b.png)[c](<d e.md>)") == "plan and c"
     assert notes.preview("a [x](y (z) b") == "a x b"  # as before: up to the first bracket
     assert notes.preview("[one\n\ntwo](x)") == "[one two](x)"  # not over a paragraph
+
+
+def test_a_bracket_in_what_stands_after_the_address() -> None:
+    assert minutes.words(f'[a]({FILE} "v (2) KB") k') == "a k"
 
 
 def test_a_link_without_words_is_its_address() -> None:

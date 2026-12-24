@@ -12,6 +12,7 @@ from typing import NamedTuple
 # an escaped character, a bracket, or the end of a paragraph (no link goes over it)
 _TOKEN = re.compile(r"\\.|!?\[|\]|\n(?=[ \t\r]*\n)")
 _ADDRESS = re.compile(r"\(\s*(<[^<>\n]*>|(?:\\.|[^\s()\\]|\([^\s()]*\))*)(?=[\s)])")
+_TITLED = re.compile(r"\s+\"(?:\\.|[^\"\\\n])*\"\s*\)")
 
 #: ``[[Title#Heading|shown]]`` and ``![[…]]``: group 1 the title, group 2 what is shown.
 #: No bracket inside, as where links between notes are read (``wikilinks``).
@@ -60,17 +61,20 @@ def links(text: str) -> Iterator[Link]:
             picture = text[start] == "!"
             inactive = len(opened) < used
             used = min(used, len(opened))
-            if not picture and (inactive or text[first] == "["):
-                continue
-            address = _ADDRESS.match(text, at + 1)
+            address = None if inactive and not picture else _ADDRESS.match(text, at + 1)
             if address is None:
                 continue
-            end = following(")", address.end())
-            if end == len(text) or following("\n", address.end()) < end:
+            link = address[1].strip("<>")
+            wiki = text[first] == "[" and text[at - 1] == "]"  # but a file may be named "[[x]]"
+            if wiki and not picture and not _KEPT.match(link):
+                continue
+            titled = _TITLED.match(text, address.end())
+            end = titled.end() if titled else following(")", address.end()) + 1
+            if end > len(text) or following("\n", address.end()) < end - 1:
                 continue
             if not picture:
                 used = len(opened)
-            yield Link(start, first, at, end + 1, address[1].strip("<>"), picture)
+            yield Link(start, first, at, end, link, picture)
 
 
 def unwrap(

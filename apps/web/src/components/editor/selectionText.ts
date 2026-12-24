@@ -4,7 +4,7 @@ import { TASK_HREF, TASK_LABEL } from "../../lib/taskLinks";
 /** Selected text as a person would read it out: no `==`, and [[links|like this]] as their words. */
 export function readable(text: string): string {
   return text
-    .replace(/!?\[\[([^[\]\n|]+?)(?:\|([^\]\n]*))?\]\]/g, (_m, target: string, alias?: string) => alias?.trim() || target)
+    .replace(/!?\[\[([^[\]\n|]+?)(?:\|([^[\]\n]*))?\]\]/g, (_m, target: string, alias?: string) => alias?.trim() || target)
     .replace(/==(?=\S)([^=\n]+?)==/g, "$1")
     .replace(/^\[![A-Za-z]+\][+-]?[ \t]*/gm, "");
 }
