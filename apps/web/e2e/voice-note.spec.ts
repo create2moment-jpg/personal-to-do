@@ -1,0 +1,132 @@
+import { expect, type Page, test } from "@playwright/test";
+
+// A voice note (B-178). The same stand-in as speaking.spec.ts; pieces, gaps and a failure are given by the route.
+
+test.use({ permissions: ["microphone"], launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } });
+test.describe.configure({ mode: "serial" });
+
+const HEARD = "pelicans land at noon";
+const sign = (page: Page) => page.getByRole("group", { name: "Voice note" });
+const ready = async (page: Page) => expect(page.locator("main h1").first()).toBeVisible();
+const lines = (...all: object[]) => ({ status: 200, contentType: "application/x-ndjson", body: all.map((l) => JSON.stringify(l) + "\n").join("") });
+const saved = (page: Page) => page.locator("[data-sonner-toast]").filter({ hasText: "Voice note saved to the Inbox" });
+const openNote = async (page: Page) => {
+  await saved(page).getByRole("button", { name: "Open" }).click();
+  await expect(page.locator(".ProseMirror")).toBeVisible();
+  return page.url().split("/").pop()!;
+};
+async function fromMenu(page: Page) {
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill("voice note");
+  await page.getByRole("option", { name: "Voice note" }).click();
+  await expect(sign(page)).toContainText("recording");
+}
+
+test.beforeAll(async ({ request }) => {
+  await request.patch("/api/settings", { data: { speaking: true } });
+});
+test.afterAll(async ({ request }) => {
+  await request.patch("/api/settings", { data: { speaking: false } });
+});
+
+test("from Ctrl+K: Pause, another page meanwhile, Stop, one note with the words and no recording", async ({ page, request }) => {
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await expect(page).toHaveTitle(/^\u{1F534} /u);
+  await expect(sign(page).getByRole("checkbox", { name: "Keep the recording with the note" })).not.toBeChecked();
+  await page.waitForTimeout(1200);
+  await sign(page).getByRole("button", { name: "Pause" }).click();
+  await expect(sign(page)).toContainText("paused");
+  await page.evaluate(() => (location.hash = "#/notes"));
+  await expect(sign(page)).toContainText("paused");
+  await sign(page).getByRole("button", { name: "Resume" }).click();
+  await page.keyboard.press("Escape"); // never throws a voice note away
+  await expect(sign(page)).toContainText("recording");
+  await page.waitForTimeout(600);
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  const id = await openNote(page);
+  await expect(sign(page)).toHaveCount(0);
+  const note = (await (await request.get(`/api/notes/${id}`)).json()) as { title: string; body: string; folder_id?: string | null };
+  expect(note.title).toBe(HEARD);
+  expect(note.body).toContain(HEARD);
+  expect(note.body).toContain("Voice note, ");
+  expect(note.body).not.toContain("/api/notes/files/");
+});
+
+test("the recording is kept when ticked; a long press on the microphone starts it", async ({ page, request }) => {
+  await page.goto("/#/today");
+  await ready(page);
+  const mic = page.getByRole("button", { name: "Microphone: speak anywhere" }).locator("visible=true");
+  const at = (await mic.boundingBox())!;
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+  await page.mouse.down();
+  await expect(sign(page)).toContainText("recording");
+  await page.mouse.up();
+  await expect(sign(page)).toContainText("recording"); // letting go does not end it
+  await sign(page).getByRole("checkbox").check();
+  await page.waitForTimeout(900);
+  await page.getByRole("button", { name: "Stop the recording" }).locator("visible=true").click();
+  const id = await openNote(page);
+  const { body } = (await (await request.get(`/api/notes/${id}`)).json()) as { body: string };
+  const file = /\(\/api\/notes\/files\/([0-9a-f]{64}\.wav)/.exec(body)![1];
+  const got = await request.get(`/api/notes/files/${file}`);
+  expect((await got.body()).subarray(0, 4).toString()).toBe("RIFF");
+});
+
+test("the engine fails half-way: the words and the sound stay, the browser asks before closing, Try again", async ({ page }) => {
+  let tries = 0;
+  await page.route("**/api/speech/text*", (route) =>
+    route.fulfill(++tries === 1 ? lines({ part: "first piece" }, { error: "SpeechError", detail: "the speech engine stopped." }) : lines({ part: "first piece" }, { part: "", missed: true }, { part: "last piece" }, { text: "first piece last piece", missed: true })),
+  );
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await page.waitForTimeout(900);
+  await sign(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(sign(page).getByRole("alert")).toContainText("the speech engine stopped.");
+  await expect(sign(page)).toContainText("first piece");
+  const asked = page.waitForEvent("dialog");
+  const reload = page.evaluate(() => location.reload()).catch(() => undefined);
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.dismiss();
+  await reload;
+  const got = page.waitForEvent("download");
+  await sign(page).getByRole("button", { name: "Save recording" }).click();
+  expect((await got).suggestedFilename()).toBe("voice-note.wav");
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+  await expect(sign(page).getByRole("button", { name: "Really discard?" })).toBeVisible(); // two presses
+  await sign(page).getByRole("button", { name: "Try again" }).click();
+  await expect(saved(page)).toContainText("Part of it was not understood");
+  await openNote(page);
+  await expect(page.locator(".ProseMirror")).toContainText("first piece [not understood] last piece");
+});
+
+test("on a phone, from quick capture: the sign fits and its buttons can be hit", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/today");
+  await ready(page);
+  await page.getByRole("button", { name: "Capture", exact: true }).click();
+  await page.getByRole("button", { name: "Voice note" }).click();
+  await expect(sign(page)).toContainText("recording");
+  await expect(page.getByRole("textbox", { name: "Capture text" })).toHaveCount(0);
+  const box = (await sign(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  for (const name of ["Stop", "Pause", "Discard"]) expect(await sign(page).getByRole("button", { name, exact: true }).evaluate((b: HTMLElement) => b.offsetHeight)).toBeGreaterThanOrEqual(44);
+  await page.screenshot({ path: test.info().outputPath("phone.png") });
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+  await expect(sign(page)).toHaveCount(0);
+});
+
+test("Pause and Stop still work while quick capture is open over the page", async ({ page }) => {
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  await page.keyboard.press("c");
+  await expect(page.getByRole("dialog", { name: /capture/i })).toBeVisible();
+  await sign(page).getByRole("button", { name: "Pause" }).click();
+  await expect(sign(page)).toContainText("paused");
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+});

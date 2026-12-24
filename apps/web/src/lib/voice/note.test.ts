@@ -8,6 +8,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
 vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
 import { api } from "../api";
 import { sendLockSignal } from "../lockSignal";
+import { markRestored } from "../restoreGuard";
 import { bodyOf, discardNote, pauseNote, resumeNote, retryNote, setKeep, startVoiceNote, stopNote, takeWhatThereIs, titleOf, voiceNote, wordsOf } from "./note";
 
 class Recorder {
@@ -34,7 +35,7 @@ const track = { stop: vi.fn(), enabled: true };
 const qc = new QueryClient();
 const settle = () => vi.advanceTimersByTimeAsync(50);
 const words = vi.spyOn(api, "speechVoiceNote");
-const create = vi.spyOn(api, "createNote");
+const create = vi.spyOn(api, "addSpokenNote");
 const upload = vi.spyOn(api, "uploadNoteFile");
 const asks = () => {
   const e = new Event("beforeunload", { cancelable: true });
@@ -81,7 +82,7 @@ it("paused time does not count; the note is made once, without the recording unl
   stopNote();
   await settle();
   expect(create).toHaveBeenCalledOnce();
-  expect(create.mock.calls[0]![0]).toMatchObject({ title: "pelicans land at noon", kind: "general" });
+  expect(create.mock.calls[0]![0]).toMatchObject({ title: "pelicans land at noon" });
   expect(upload).not.toHaveBeenCalled();
   expect(voiceNote()).toBeUndefined();
   expect(asks()).toBe(false);
@@ -150,4 +151,19 @@ it("Lock now ends the recording and keeps it", async () => {
   await settle();
   expect(track.stop).toHaveBeenCalled();
   expect(create).toHaveBeenCalledOnce();
+});
+
+// last: a restore lasts as long as the page
+it("after a restore the note is still added: the calls only add", async () => {
+  markRestored();
+  create.mockRestore();
+  words.mockRestore();
+  const sent = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).startsWith("/api/speech") ? Response.json({ text: "kept after a restore" }) : Response.json({ id: "n2" }, { status: 201 }),
+  );
+  await record();
+  stopNote();
+  await settle();
+  expect(voiceNote()).toBeUndefined();
+  expect(sent.mock.calls.map((c) => String(c[0]))).toEqual(["/api/speech/text?stream=true&kind=voice-note", "/api/notes"]);
 });

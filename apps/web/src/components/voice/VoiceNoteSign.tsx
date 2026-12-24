@@ -1,13 +1,11 @@
 /** The sign of a voice note: time, level, Pause, the words as they come, and what to do when it did not work. */
 import { Loader2 } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { isRestored, subscribeRestored } from "../../lib/restoreGuard";
 import { discardNote, NOTE_SECONDS, pauseNote, resumeNote, retryNote, setKeep, stopNote, takeWhatThereIs, type VoiceNote, wordsOf } from "../../lib/voice/note";
 import { clock, Level } from "./VoiceSign";
 
 export function VoiceNoteSign({ n }: { n: VoiceNote }) {
-  const restored = useSyncExternalStore(subscribeRestored, isRestored);
   const [sure, setSure] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const words = wordsOf(n.parts);
@@ -59,7 +57,7 @@ export function VoiceNoteSign({ n }: { n: VoiceNote }) {
       )}
       {n.at === "failed" && (
         <p role="alert">
-          {n.why} {restored ? "The data was restored, so this page cannot save: copy the words or save the recording." : "The recording is kept until this page is closed."}
+          {n.why} The recording is kept until this page is closed.
         </p>
       )}
       {n.at !== "saving" && n.at !== "starting" && (

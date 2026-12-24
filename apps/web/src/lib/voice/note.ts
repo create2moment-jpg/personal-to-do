@@ -246,13 +246,13 @@ async function save(n: VoiceNote) {
     if (n.keep && n.sound) {
       const d = n.made;
       const name = `Voice note ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${timeOf(d).replace(":", "")}.wav`;
-      n.url ??= (await api.uploadNoteFile(new File([n.sound], name, { type: "audio/wav" }))).url;
+      n.url ??= (await api.uploadNoteFile(new File([n.sound], name, { type: "audio/wav" }), undefined, true)).url;
       file = fileMarkdown(name, n.url, n.sound.size);
     }
     if (!live(n)) return;
     const body = bodyOf(n.made, words, file);
     if (n.sent?.body !== body) n.sent = { body, key: randomId() }; // the same key when an answer was lost: no second note
-    const made = await api.createNote({ title: titleOf(words), kind: "general", body, client_key: n.sent.key });
+    const made = await api.addSpokenNote({ title: titleOf(words), body, client_key: n.sent.key });
     if (!live(n)) return;
     note = undefined;
     changed();

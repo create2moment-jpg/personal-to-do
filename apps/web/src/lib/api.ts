@@ -339,9 +339,15 @@ export const api = {
   },
   /** The note an upload was for, made only after it. */
   claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId } satisfies ClaimIn),
-  uploadNoteFile: async (file: File, noteId?: string) => {
+  /** A new note from what was said. It only adds, so it is also made after a restore: words are not lost to one. */
+  addSpokenNote: async (data: { title: string; body: string; client_key: string }) => {
+    const res = await apiFetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, kind: "general" } satisfies NoteCreate) }, { addsOnly: true });
+    if (!res.ok) throw await apiError(res);
+    return (await res.json()) as Note;
+  },
+  uploadNoteFile: async (file: File, noteId?: string, addsOnly?: boolean) => {
     // any file to keep with a note; only the ending of its name is used
-    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file });
+    const res = await apiFetch(`/api/notes/attachments${qs({ note_id: noteId, filename: file.name.slice(-200) || "file" })}`, { method: "POST", body: file }, { addsOnly });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as NoteFileOut;
   },
@@ -366,7 +372,7 @@ export const api = {
   },
   /** A long recording: each finished piece is told as it comes, the promise ends with the whole. */
   speechVoiceNote: async (wav: Blob, signal: AbortSignal, onPart: (words: string, missed: boolean) => void): Promise<{ text: string; missed: boolean }> => {
-    const res = await apiFetch(`/api/speech/text${qs({ stream: "true", kind: "voice-note" })}`, { method: "POST", body: wav, signal });
+    const res = await apiFetch(`/api/speech/text${qs({ stream: "true", kind: "voice-note" })}`, { method: "POST", body: wav, signal }, { addsOnly: true });
     if (!res.ok) throw await apiError(res);
     type Line = { part?: string; text?: string; missed?: boolean; error?: string; detail?: string };
     // a server that answers in one piece
