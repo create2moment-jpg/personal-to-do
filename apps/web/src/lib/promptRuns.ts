@@ -11,6 +11,8 @@ import { onLockSignal } from "./lockSignal";
 export interface PromptSource {
   /** What went along, as it stands in the note: the selection, or the whole note. */
   md: string;
+  /** The selection as plain text, to find it again. */
+  said: string;
   range: { from: number; to: number } | null;
   inline: boolean;
   code: boolean;
