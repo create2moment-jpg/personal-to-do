@@ -81,7 +81,7 @@ const before = new WeakMap<Event, string[]>();
 let last: { steps: string[]; at: number } | null = null;
 const writing = (e: KeyboardEvent) => e.isComposing || e.keyCode === 229;
 /** A field or the editor. By what it is, not by `instanceof`: the small window is another realm. */
-const isTypingTarget = (el: EventTarget | null) => {
+export const isTypingTarget = (el: EventTarget | null) => {
   const x = el as Partial<HTMLElement> | null;
   return !!x && (!!x.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(x.tagName ?? ""));
 };

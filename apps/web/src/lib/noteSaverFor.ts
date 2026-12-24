@@ -2,9 +2,10 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "./api";
-import { onUnlocked, requestUnlock } from "./lock";
+import { lockFoundShut, onUnlocked, requestUnlock } from "./lock";
 import { createNoteCopy } from "./lockedCopy";
-import { allSavers, type Changes, isSecretNote, NoteSaver, saverFor } from "./noteSaver";
+import { sendLockSignal } from "./lockSignal";
+import { allSavers, type Changes, isSecretNote, NoteSaver, saverFor, setSecretNote } from "./noteSaver";
 import { keys, sayRenamedLinks } from "./queries";
 import { copyKey } from "./recoveryCopy";
 import type { Note } from "./types";
@@ -20,13 +21,29 @@ export function afterSave(qc: QueryClient, n: Note) {
   if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
 }
 
+/**
+ * A save was refused because the note is locked and the lock closed: the same is done as when that is heard of another way.
+ * No readable copy stays in this browser, its words leave the screen (the panel with "Unlock" takes their place), and the
+ * typed text waits in this page. The password box is not opened: it would take the letters still being typed.
+ */
+function lockedUnderTheWriter(noteId: string, qc: QueryClient) {
+  lockFoundShut();
+  if (isSecretNote(noteId)) return void qc.invalidateQueries({ queryKey: ["lock"] }); // known locked: it is the lock that closed
+  setSecretNote(noteId, true);
+  sendLockSignal({ type: "item-locked", kind: "note", id: noteId });
+}
+
 export function noteSaverFor(noteId: string, qc: QueryClient): NoteSaver<Note> {
   return saverFor<Note>(
     noteId,
     () =>
       new NoteSaver<Note>(noteId, {
         stored: () => api.note(noteId),
-        send: (changes, o) => api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading),
+        send: (changes, o) =>
+          api.updateNote(noteId, { ...(changes as Partial<Note>), snapshot: o.snapshot || undefined, base_rev: o.baseRev, reason: o.reason, keep_stored: o.overwrite }, o.unloading, false).catch((e: unknown) => {
+            if ((e as { status?: number }).status === 423) lockedUnderTheWriter(noteId, qc);
+            throw e;
+          }),
         onSaved: (n) => afterSave(qc, n),
       }),
   );
@@ -46,15 +63,34 @@ export function rescueNote(noteId: string, qc: QueryClient) {
 }
 
 /**
+ * The place that typed into a note was left: if the text could not be stored because the lock closed, it is said, and saved
+ * once the lock is open (``saveOnceUnlocked``).
+ */
+export async function sayIfWaitingForLock(noteId: string, qc: QueryClient): Promise<void> {
+  const saver = allSavers().find((s) => s.noteId === noteId) as NoteSaver<Note> | undefined;
+  if (!saver || saver.idle || (await saver.flush()) || !isSecretNote(noteId)) return;
+  const lock = await qc.fetchQuery({ queryKey: ["lock"], queryFn: api.lockStatus, staleTime: 0 }).catch(() => null);
+  if (lock && !lock.unlocked) saveOnceUnlocked(saver);
+}
+
+const waiting = new Set<NoteSaver<Note>>();
+/**
  * The editor that typed into a locked note is gone and the lock closed before the text was saved: it is held by this
  * page only. Say so, and save it as soon as the lock is open again, wherever it was opened.
  */
 export function saveOnceUnlocked(saver: NoteSaver<Note>) {
+  lockFoundShut();
+  if (waiting.has(saver)) return;
+  waiting.add(saver);
   const id = `waiting-${saver.noteId}`;
   const retry = () => void saver.retryNow();
   const off = onUnlocked(retry);
-  const timer = window.setInterval(() => void api.lockStatus().then((s) => s.unlocked && retry(), () => undefined), 5000);
+  const timer = window.setInterval(() => {
+    if (saver.idle) return done(); // saved or dealt with another way
+    void api.lockStatus().then((s) => s.unlocked && retry(), () => undefined);
+  }, 5000);
   const done = () => {
+    waiting.delete(saver);
     window.clearInterval(timer);
     off();
     toast.dismiss(id);

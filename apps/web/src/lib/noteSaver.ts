@@ -113,6 +113,11 @@ export class NoteSaver<N extends { rev: number }> {
   whenSaved(fn: () => void) {
     this.savedHooks.push(fn);
   }
+  private locked = false;
+  /** The last save was refused because the note is locked and the lock closed. */
+  get refusedAsLocked() {
+    return this.state === "error" && this.locked;
+  }
   private set(state: SaveState, message = "") {
     if (this.state === state && this.message === message) return;
     this.state = state;
@@ -366,6 +371,7 @@ export class NoteSaver<N extends { rev: number }> {
       this.mirror();
       const why = describeSaveError(e, this.noteId.startsWith("book:") ? "page" : "note", isSecretNote(this.noteId));
       this.failures++;
+      this.locked = why.locked;
       if (why.conflict && (await this.alreadyStored())) {
         this.set(this.hasPending ? "dirty" : "saved");
         succeeded = true;
