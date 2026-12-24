@@ -11,7 +11,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 
 from ppos.domain.career import stem
-from ppos.domain.md_links import IMAGE, LINK
+from ppos.domain.md_links import WIKI, Link, unwrap
 from ppos.domain.note_marks import split
 from ppos.domain.notes import front_matter_end
 from ppos.domain.task_links import BOX, task_ids
@@ -25,7 +25,6 @@ _BOXED = re.compile(r"\\?\[([ xX])\\?\](?:[ \t]+|$)")
 _MARKS = re.compile(r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}[ \t]*)+")
 _TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
 _CODE = re.compile(r"(`+)(.+?)\1")
-_WIKI = re.compile(r"!?\[\[([^\]|#]*)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
 _SENDABLE = re.compile(r"(?:https?|mailto):", re.I)  # no other address goes into a copy
 _PAIRS = tuple(
     re.compile(p)
@@ -84,12 +83,17 @@ _SECTIONS = {
 
 
 def _plain(text: str) -> str:
-    text = IMAGE.sub(r"\1", _TASK.sub("", words_only(text)))
-    text = _WIKI.sub(lambda m: m.group(2) or m.group(1), text)
+    text = unwrap(_TASK.sub("", words_only(text)), lambda link: link.picture)
+    text = WIKI.sub(lambda m: m.group(2) or m.group(1), text)
+
     # a web or mail address stays: it may be the point of the line
-    text = LINK.sub(
-        lambda m: f"{m[1]} ({m[2]})" if _SENDABLE.match(m[2]) and m[1] != m[2] else m[1], text
-    )
+    def address(link: Link) -> str:
+        said = text[link.first : link.last]
+        return (
+            f" ({link.address})" if _SENDABLE.match(link.address) and said != link.address else ""
+        )
+
+    text = unwrap(text, lambda link: not link.picture, address)
     for pair in _PAIRS:
         text = pair.sub(r"\1", text)
     return _ESCAPED.sub(r"\1", text)

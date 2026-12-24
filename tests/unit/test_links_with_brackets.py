@@ -47,3 +47,25 @@ def test_an_excerpt_around_a_name_has_no_inner_address() -> None:
         text = snippet(body, at, at + 7, width)
         assert "/api/" not in text and "aaaa" not in text and "[[Ana]]" in text
     assert r"Budget \[q3\].xlsx for [[Ana]], then Budget" in snippet(body, at, at + 7, 200)
+
+
+def test_a_link_around_a_picture_and_a_picture_with_a_width() -> None:
+    assert minutes.words("[![plan](a.png)](https://x.example) k") == "plan (https://x.example) k"
+    assert notes.preview("![plan|400](a.png) and ![](b.png)[c](<d e.md>)") == "plan and c"
+    assert notes.preview("a [x](y (z) b") == "a x b"  # as before: up to the first bracket
+    assert notes.preview("[one\n\ntwo](x)") == "[one two](x)"  # not over a paragraph
+
+
+def test_a_link_without_words_is_its_address() -> None:
+    assert notes.preview("[](http://e.x)") == "http://e.x"
+    assert "/api/" not in notes.preview(f"k [](<{FILE}>)")
+    assert "/api/" not in notes.preview(f"k []({FILE})")
+
+
+def test_an_excerpt_in_a_long_note_with_a_very_long_name() -> None:
+    link = f"[{'word ' * 900}]({FILE})"  # begins before the part that is looked at
+    body = f"{link} for [[Ana]] and {link}"
+    at = body.index("[[Ana]]")
+    for width in range(5, 130, 3):
+        text = snippet(body, at, at + 7, width)
+        assert "/api/" not in text and "aaaa" not in text and "[[Ana]]" in text
