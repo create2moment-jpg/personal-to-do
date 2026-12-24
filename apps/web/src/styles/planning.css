@@ -155,8 +155,8 @@
   .demo-badge { padding: 0.2857rem 0.5714rem; font-size: 0.7857rem; }
 }
 
-/* the toast never covers the Backlog bar (WeekView measures it into --week-bar) */
-:root [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(max(var(--offset, 20px), env(safe-area-inset-bottom)) + var(--week-bar, 0px)); }
+/* the toast never covers the Backlog bar (WeekView measures it into --week-bar) or the bottom bar of a phone */
+:root [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(max(var(--offset, 20px), env(safe-area-inset-bottom)) + var(--week-bar, 0px) + var(--nav-bar, 0px)); }
 
 /* Touch screens: every control is at least 24px (WCAG 2.5.8; the round checkbox is the most-used one). The look stays
    the same: the box is only taller or wider, and the ring/number inside keeps its size. */

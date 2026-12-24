@@ -72,6 +72,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
 
