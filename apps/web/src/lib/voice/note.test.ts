@@ -11,8 +11,9 @@ const heard = vi.hoisted(() => ({ block: undefined as undefined | ((s: Float32Ar
 vi.mock("./pcm", () => ({ tapSound: async (_s: unknown, block: (s: Float32Array) => void) => (heard.on ? ((heard.block = block), { rate: 100, flush: async () => {}, close: () => {} }) : null) }));
 import { api } from "../api";
 import { sendLockSignal } from "../lockSignal";
+import { lockClock } from "../lockOrder";
 import { markRestored } from "../restoreGuard";
-import { bodyOf, discardNote, pauseNote, resumeNote, retryNote, setKeep, startVoiceNote, stopNote, takeWhatThereIs, titleOf, voiceNote, wordsOf } from "./note";
+import { bodyOf, discardNote, noteIsShut, pauseNote, resumeNote, retryNote, setKeep, startVoiceNote, stopNote, takeWhatThereIs, titleOf, voiceNote, wordsOf } from "./note";
 
 class Recorder {
   state = "inactive";
@@ -196,6 +197,84 @@ it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it 
   await settle();
   expect(create.mock.calls[0]![0].body).toContain("all of it");
   heard.on = false;
+});
+
+// a voice note begun over a locked note or board is as locked as it
+const openLock = () => qc.setQueryData(["lock"], { unlocked: true, asked: lockClock() });
+const over = (kind: "note" | "board", secret = true) => (document.body.innerHTML = `<article data-lock-kind="${kind}" data-lock-id="x1"${secret ? " data-secret" : ""}></article>`);
+const locks = (locked: boolean) => {
+  vi.spyOn(api, "note").mockResolvedValue({ locked } as never);
+  vi.spyOn(api, "board").mockResolvedValue({ board: { locked } } as never);
+};
+afterEach(() => void (document.body.innerHTML = ""));
+
+it.each(["note", "board"] as const)("over a locked %s, the lock closing while recording: nothing is saved until it is open, and then locked", async (kind) => {
+  over(kind);
+  openLock();
+  locks(true);
+  await record();
+  sendLockSignal({ type: "lock-closed" });
+  await settle();
+  expect(create).not.toHaveBeenCalled();
+  expect(voiceNote()).toMatchObject({ at: "waiting" });
+  expect(noteIsShut()).toBe(true);
+  openLock();
+  await settle();
+  expect(create).toHaveBeenCalledOnce();
+  expect(create.mock.calls[0]![0]).toMatchObject({ locked: true });
+});
+
+it.each(["note", "board"] as const)("over a locked %s, locked while the words are made: a locked note, the recording stored for it", async (kind) => {
+  over(kind);
+  openLock();
+  locks(true);
+  const update = vi.spyOn(api, "updateNote").mockResolvedValue({ id: "n1" } as never);
+  create.mockResolvedValue({ id: "n1", rev: 1, locked: true, body: "Voice note" } as never);
+  let answer = () => {};
+  words.mockImplementationOnce(() => new Promise((done) => (answer = () => done({ text: "secret plan", missed: false }))));
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  sendLockSignal({ type: "lock-closed" });
+  answer();
+  await settle();
+  expect(create).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+  openLock();
+  await settle();
+  expect(create.mock.calls[0]![0]).toMatchObject({ locked: true });
+  expect(upload.mock.calls[0]![1]).toBe("n1"); // sealed with the note, never an open file
+  expect(update.mock.calls[0]![1].body).toContain(".wav");
+  expect(voiceNote()).toBeUndefined();
+});
+
+it.each(["note", "board"] as const)("over a locked %s, locked while it waits after a failure: Try again makes no open note", async (kind) => {
+  over(kind);
+  openLock();
+  locks(true);
+  words.mockRejectedValueOnce(new Error("broke"));
+  await record();
+  stopNote();
+  await settle();
+  sendLockSignal({ type: "lock-closed" });
+  retryNote();
+  await settle();
+  expect(create).not.toHaveBeenCalled();
+  openLock();
+  await settle();
+  expect(create.mock.calls[0]![0]).toMatchObject({ locked: true });
+});
+
+it.each(["signal", "elsewhere"])("an open note that gets locked before the save (%s): a locked note", async (how) => {
+  over("note", false);
+  openLock();
+  locks(how === "elsewhere");
+  await record();
+  if (how === "signal") sendLockSignal({ type: "item-locked", kind: "note", id: "x1" });
+  stopNote();
+  await settle();
+  expect(create.mock.calls[0]![0]).toMatchObject({ locked: true });
 });
 
 // last: a restore lasts as long as the page

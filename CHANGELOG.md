@@ -20,6 +20,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   Stop, then one note lands in the Inbox, titled from its first words. A part that was not
   understood shows as **[not understood]**.
 - The recording is kept with the note only when you tick it (off at first).
+- A voice note begun over a locked note or board is as locked as it: while the lock is closed it only says that it waits,
+  and it is saved as a locked note once the lock is open.
 - Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
   the engine or the save fails the sound stays with **Try again**, **Save recording** and **Copy words**.
 
