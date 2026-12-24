@@ -75,7 +75,7 @@ export function People({ people, total }: { people: ProjectPage["people"]; total
   const ui = useUi();
   if (!people.length) return null;
   return (
-    <section className="card pp-card" aria-label="People">
+    <section className="card pp-card pp-who" aria-label="People">
       <header>
         <h2>People</h2>
         <span className="faint">{total}</span>

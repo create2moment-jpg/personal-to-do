@@ -29,27 +29,30 @@
 .pp-empty { text-align: center; padding: 3rem 1rem; color: var(--text-2); }
 .pp-empty p { margin: 0 0 1rem; }
 
-/* One column on a phone: where I was, what is now, the meetings, what is filed. Wider: beside each other. */
+/* One column on a phone: where I was, what is now, the meetings, the people, what is filed. Wider: beside each other,
+   with the people under what is filed. */
 .pp-grid { display: flex; flex-direction: column; gap: 1.1429rem; }
 .pp-grid > * { min-width: 0; }
 .pp-side { display: contents; }
 .pp-left { order: 0; }
 .pp-now { order: 1; }
-.pp-met { order: 2; display: grid; gap: 1.1429rem; min-width: 0; }
-.pp-files { order: 3; display: grid; gap: 1.1429rem; min-width: 0; }
+.pp-met { order: 2; min-width: 0; }
+.pp-who { order: 3; }
+.pp-files { order: 4; display: grid; gap: 1.1429rem; min-width: 0; }
 @container (min-width: 720px) {
-  .pp-grid { display: grid; align-items: start; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "now side" "now files"; }
+  .pp-grid { display: grid; align-items: start; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; grid-template-areas: "now side" "now files" "now who"; }
   .pp-side { display: grid; gap: 1.1429rem; grid-area: side; min-width: 0; }
   .pp-now { grid-area: now; }
   .pp-files { grid-area: files; }
-  .pp-grid.no-files { grid-template-rows: auto; grid-template-areas: "now side"; }
+  .pp-who { grid-area: who; }
+  .pp-grid.no-files { grid-template-rows: auto 1fr; grid-template-areas: "now side" "now who"; }
   .pp-grid.no-left { grid-template-rows: auto; grid-template-areas: "now files"; }
   .pp-grid.no-left.no-files { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now"; }
 }
 @container (min-width: 1150px) {
-  .pp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "side now files"; }
-  .pp-grid.no-files { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "side now"; }
-  .pp-grid.no-left { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-areas: "now files"; }
+  .pp-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr); grid-template-rows: auto 1fr; grid-template-areas: "side now files" "side now who"; }
+  .pp-grid.no-files { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); grid-template-areas: "side now" "who now"; }
+  .pp-grid.no-left { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "now files"; }
   .pp-grid.no-left.no-files { grid-template-columns: minmax(0, 1fr); grid-template-areas: "now"; }
 }
 

@@ -160,14 +160,14 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
                   </ul>
                 </Card>
               )}
-              {hasMeetings && (
+              {page.meetings_next.length + page.meetings_last.length > 0 && (
                 <div className="pp-met">
                   <Meetings next={page.meetings_next} last={page.meetings_last} />
-                  <People people={page.people} total={page.people_total} />
                 </div>
               )}
             </div>
           )}
+          <People people={page.people} total={page.people_total} />
           <Now page={page} allNext={allNext} setAllNext={setAllNext} autoFocus={adding} />
           {hasFiles && (
             <div className="pp-files">
