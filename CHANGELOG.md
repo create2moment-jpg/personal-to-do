@@ -14,7 +14,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Where that is not possible (the name is taken in the restored data, another disk), the moved-aside folder stays. You are
   told, and Settings names the files, also before you delete that folder. A folder with a mounted disk inside is never
   deleted.
+- **Put back** no longer lets a browser in again that you had removed since the restore, and the API token stays the present one.
 - Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
+
+### Fixed: what a crash left in your own scratch folder is removed (B-165)
+
+- With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy, backup or restore is now
+  removed at the next start. The folder may be shared: each installation removes only what it can prove it made and that
+  no running process uses. Folders used earlier are remembered.
+- Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
+  That includes leftovers of earlier versions; look there once.
 
 ### Changed: quicker with years of data (B-176)
 
@@ -34,14 +43,6 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A **template with blanks** (`{{who}}`) asks for them before the new note is made or the template is inserted.
   Cancel makes nothing; a blank left empty stays in the note. `/template` now asks too.
 - The blanking of locked names for text that comes back (drawing from words) now also covers a title inside a link address.
-
-### Fixed: what a crash left in your own scratch folder is removed (B-165)
-
-- With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy, backup or restore is now
-  removed at the next start. The folder may be shared: each installation removes only what it can prove it made and that
-  no running process uses. Folders used earlier are remembered.
-- Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
-  That includes leftovers of earlier versions; look there once.
 
 ### Added: meetings, people and the weeks of a project (B-179)
 

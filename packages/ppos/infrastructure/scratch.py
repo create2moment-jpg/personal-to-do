@@ -33,6 +33,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from ppos.infrastructure import folders
 from ppos.infrastructure.config import Settings, is_inside
 from ppos.infrastructure.pairing import install_id
 from ppos.infrastructure.synced_folders import ask
@@ -51,7 +52,11 @@ _ACTIVE: set[Path] = set()
 
 _OWNER = re.compile(r"-(\d+)-(\d+)-[^-]+$")
 # scratch of a version from before the notes: ".<data folder>.tmp-<kind>-…"
-_OLD_NAME = re.compile(r"\..+\.tmp-(backup|encrypt|decrypt|look|copy|verify|upload|restore-new)-.*")
+_OLD_NAME = re.compile(
+    r"\..+\.tmp-(backup|encrypt|decrypt|look|copy|verify|upload|restore-new|put-back)-.*"
+)
+# backups and copies of this app, when the place is also where they go
+_BACKUP_FILE = re.compile(r"~?ppos-(copy-)?\d{8}T\d{6,}Z-.*\.tar\.gz.*")
 
 _NO_NOTE = (
     "Nothing says which installation made it (an earlier version, or it was cut off at the very "
@@ -63,6 +68,7 @@ _OTHER_COMPUTER = "It was made on a computer or container with another name"
 _OTHER_USER = "It belongs, wholly or in part, to another user of this computer"
 _LINK = "It is a link or a file, not a folder that Personal OS made"
 _UNSURE = "Personal OS cannot tell whether it is still in use"
+_MOUNTED = "A disk or folder is mounted in it, or that cannot be told"
 _OURS = (
     "A copy, backup or restore was cut off. It is removed at the next start; if it is still here "
     "after that, it could not be removed"
@@ -170,8 +176,16 @@ def _places(settings: Settings) -> list[Path]:
 
 def used(settings: Settings, folder: Path) -> bool:
     """Is this folder, or was it, a place for scratch from ``PPOS_STAGING_DIR``?"""
-    same = os.path.realpath(folder)
-    return any(os.path.realpath(p) == same for p in _places(settings))
+    places = _places(settings)
+    if not places:
+        return False
+
+    def match() -> bool:
+        same = os.path.realpath(folder)
+        return any(os.path.realpath(p) == same for p in places)
+
+    asked = ask({f"scratch used {folder} {places}": match}, _WAIT)
+    return next(iter(asked.values()), True)  # no answer: taken as shared, so that less is removed
 
 
 # ------------------------------------------------------------------- at work
@@ -246,11 +260,6 @@ def held(settings: Settings, path: Path) -> Iterator[None]:
 
 
 # ------------------------------------------------------------------- leftovers
-def _open_dir(name: str | Path, parent: int | None = None) -> int:
-    flags = os.O_RDONLY | os.O_DIRECTORY | (os.O_NOFOLLOW if parent is not None else 0)
-    return os.open(name, flags, dir_fd=parent)
-
-
 def _read_note(folder: int) -> dict[str, Any] | str:
     """The note, or why it does not count."""
     try:
@@ -305,39 +314,6 @@ def _take_lock(folder: int, *, to_remove: bool) -> int | bool | None:
     return None
 
 
-def _all_mine(folder: int, device: int) -> bool:
-    """Everything below is this user's, on the same disk (nothing is mounted in it)."""
-    for name in os.listdir(folder):
-        info = os.stat(name, dir_fd=folder, follow_symlinks=False)
-        if info.st_uid != os.getuid() or info.st_dev != device:
-            return False
-        if stat.S_ISDIR(info.st_mode):
-            sub = _open_dir(name, folder)
-            try:
-                if not _all_mine(sub, device):
-                    return False
-            finally:
-                os.close(sub)
-    return True
-
-
-def _empty(folder: int, keep: tuple[str, ...] = ()) -> None:
-    """Remove what is in the folder, by its open handle: a link is removed, never followed."""
-    for name in os.listdir(folder):
-        if name in keep:
-            continue
-        with suppress(OSError):
-            if stat.S_ISDIR(os.stat(name, dir_fd=folder, follow_symlinks=False).st_mode):
-                sub = _open_dir(name, folder)
-                try:
-                    _empty(sub)
-                finally:
-                    os.close(sub)
-                os.rmdir(name, dir_fd=folder)
-            else:
-                os.unlink(name, dir_fd=folder)
-
-
 @dataclass(frozen=True)
 class _Seen:
     why: str | None  # why it is named; None: there is nothing to say (gone, or in use)
@@ -354,7 +330,7 @@ def _look_at(me: _Me, place: int, path: Path, *, remove: bool) -> _Seen:
             return _Seen(_LINK)
         if info.st_uid != os.getuid():
             return _Seen(None) if name_in_use(path) else _Seen(_OTHER_USER)
-        folder = _open_dir(path.name, place)
+        folder = folders.open_dir(path.name, place)
     except FileNotFoundError:
         return _Seen(None)
     except OSError:
@@ -385,17 +361,22 @@ def _look_at(me: _Me, place: int, path: Path, *, remove: bool) -> _Seen:
             return _Seen(_OTHER_COMPUTER)
         if lock is None:
             return _Seen(_UNSURE if not remove else _OURS)
-        if not _all_mine(folder, info.st_dev):
+        mount = folders.mount_id(place)
+        if mount is None or folders.mount_id(folder) != mount:
+            return _Seen(_MOUNTED)
+        if not folders.all_below(folder, mount, os.getuid()):
             return _Seen(_OTHER_USER)
         if not remove:
             return _Seen(_OURS)
-        _empty(folder, keep=(MARKER, LOCK))
+        folders.empty(folder, mount, keep=(MARKER, LOCK))
         if set(os.listdir(folder)) <= {MARKER, LOCK}:  # the note goes last
             for name in (MARKER, LOCK):
                 os.unlink(name, dir_fd=folder)
             os.rmdir(path.name, dir_fd=place)
             return _Seen(None)
         return _Seen(_OURS)
+    except folders.MountedError:
+        return _Seen(_MOUNTED)
     except OSError:  # read-only, an input/output error
         return _Seen(_OURS)
     finally:
@@ -410,7 +391,7 @@ def _clean_place(me: _Me, place: Path) -> bool:
     try:
         if os.name != "posix" or not place.is_dir():
             return False  # without folder handles and locks nothing can be proven
-        handle = _open_dir(place)
+        handle = folders.open_dir(place)
         try:
             for name in os.listdir(handle):
                 if name.startswith(PREFIX):
@@ -448,9 +429,12 @@ def _list_place(me: _Me, place: Path, current: bool) -> tuple[list[tuple[str, st
     named: list[tuple[str, str]] = []
     other: list[str] = []
     try:
+        # the other things are only listed in a folder kept for this: not in the home folder or
+        # above it, and not in the data folder itself
+        others = current and not is_inside(Path.home(), place) and not is_inside(place, me.root)
         if not place.is_dir():
             return named, other
-        handle = _open_dir(place) if os.name == "posix" else None
+        handle = folders.open_dir(place) if os.name == "posix" else None
         try:
             for name in sorted(os.listdir(place if handle is None else handle)):
                 path = place / name
@@ -466,7 +450,7 @@ def _list_place(me: _Me, place: Path, current: bool) -> tuple[list[tuple[str, st
                     mine_now = own is not None and f"{own[1]}-{own[2]}" == process_tag(os.getpid())
                     if not mine_now and not name_in_use(path):
                         named.append((str(path), _NO_NOTE))
-                elif current and not is_inside(place, me.root) and not _beside_data(me, path):
+                elif others and not _BACKUP_FILE.fullmatch(name) and not _beside_data(me, path):
                     other.append(str(path))
         finally:
             if handle is not None:

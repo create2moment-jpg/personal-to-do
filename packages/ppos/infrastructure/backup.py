@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ppos import __version__
-from ppos.infrastructure import scratch
+from ppos.infrastructure import folders, scratch
 from ppos.infrastructure.backup_crypto import (
     BackupCryptoError,
     decrypt_file,
@@ -89,6 +89,7 @@ LIVE_SECRETS = (
     "config/vault_attempts.tmp",
     "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
 )
+IMPORT_RECORD = "import/ledger.json"  # import_ledger.py
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
 PARTIAL = ".partial"
@@ -384,6 +385,7 @@ def _remade_by_the_app(rel: str) -> bool:
     first, name = rel.split("/", 1)[0], rel.rsplit("/", 1)[-1]
     return (
         first == "cache"
+        or rel == IMPORT_RECORD  # of the data it was made with: an import can be done again
         or first.startswith(STAGING_PREFIX)
         or rel in (RESTORE_EPOCH_FILE, PREVIOUS_MARKER, INNER_JOURNAL, f"{INNER_JOURNAL}.tmp")
         or rel in (f"{DB_REL}-wal", f"{DB_REL}-shm", f"{DB_REL}-journal")
@@ -406,6 +408,8 @@ def _in_backup(rel: str, path: Path, files: Mapping[str, str] | None) -> bool:
 def _holds_backed(folder: Path, rel: str, files: Mapping[str, str] | None) -> bool:
     for path in folder.iterdir():
         inner = f"{rel}/{path.name}"
+        if inner == IMPORT_RECORD:  # stays behind, so its folder is not moved as a whole
+            return True
         if path.is_dir() and not path.is_symlink():
             if _holds_backed(path, inner, files):
                 return True
@@ -420,18 +424,6 @@ def _same(one: Path, other: Path) -> bool:
     return one.is_file() and other.is_file() and filecmp.cmp(one, other, shallow=False)
 
 
-def _mount_points() -> set[str]:
-    """Also a bind mount of the same disk, which looks like any folder (Linux)."""
-    try:
-        lines = Path("/proc/self/mountinfo").read_bytes().splitlines()
-    except OSError:
-        return set()
-    escaped = re.compile(rb"\\([0-7]{3})")
-    return {
-        os.fsdecode(escaped.sub(lambda m: bytes([int(m[1], 8)]), line.split()[4])) for line in lines
-    }
-
-
 def only_in(
     folder: Path, root: Path, files: Mapping[str, str] | None = None, *, move: bool = False
 ) -> list[str]:
@@ -440,7 +432,8 @@ def only_in(
     namesake in ``root`` goes there first. Nothing is ever deleted or written over, links are moved
     as links, and a mounted disk is not looked into."""
     base = folder.resolve()
-    mounts, device = _mount_points(), base.stat().st_dev
+    # the folder itself may be mounted over; what a link leads to may well be a disk of its own
+    mount = folders.mount_of(base if folder.is_symlink() else base.parent)
     left: list[str] = []
 
     def walk(rel: str) -> None:
@@ -458,7 +451,7 @@ def only_in(
                     continue
                 there = os.path.lexists(target)
                 if stat.S_ISDIR(info.st_mode):
-                    if str(source) in mounts or info.st_dev != device:
+                    if mount is None or folders.mount_of(source) != mount:
                         left.append(item)
                     elif not there and not _holds_backed(source, item, files):
                         put(item, source, target)
@@ -487,12 +480,14 @@ def only_in(
     return left
 
 
+_STAYS = "The folder with your previous data stays at"
+
+
 def _say_kept(folder: Path, names: list[str], notes: list[str] | None) -> None:
     if names and notes is not None:
         shown = ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
         notes.append(
-            f"The folder with your previous data stays at {folder}: it holds files of yours that "
-            f"could not be put back ({shown})."
+            f"{_STAYS} {folder}: it holds files of yours that could not be put back ({shown})."
         )
 
 
@@ -1192,7 +1187,7 @@ def _finish_swap(
             with suppress(OSError):
                 folder.rmdir()
         if scratch:
-            shutil.rmtree(leftover, ignore_errors=True)
+            folders.discard(leftover)
     ensure_data_dir(settings)
 
 
@@ -1480,7 +1475,7 @@ def recover_interrupted_restore(
         if name_in_use(leftover):  # another command unpacks or packs there now
             at_work = True
         elif leftover.is_dir():
-            shutil.rmtree(leftover, ignore_errors=True)
+            folders.discard(leftover)
     if not at_work:
         clean_partial_backups(settings, older_than_seconds=0)
     if result and notify:
@@ -1525,7 +1520,7 @@ def _recover_folder(
     if not aside.exists():  # nothing had moved yet: the data is as it was
         outcome = "unchanged"
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     elif new.exists() or not root.exists():  # the new folder never went live: put back
         outcome = "rolled_back"
         if root.exists():  # something created an empty workspace meanwhile: keep it aside
@@ -1533,7 +1528,7 @@ def _recover_folder(
             root.rename(kept)
         aside.rename(root)
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     else:  # both renames happened: finish the job
         outcome = "completed"
         _finish_swap(settings, aside)
@@ -1569,7 +1564,7 @@ def _recover_contents(
         if aside.is_dir() and not any(aside.iterdir()):
             aside.rmdir()
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     else:  # put every item back where it was
         outcome = "rolled_back"
         for name in new_items:  # new items that already moved in go back to their folder
@@ -1586,7 +1581,7 @@ def _recover_contents(
         if aside.is_dir() and not any(aside.iterdir()):
             aside.rmdir()
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     return {"outcome": outcome, "kept": str(kept) if kept else None}
 
 
@@ -1873,7 +1868,10 @@ def _after_swap(
     # is kept and reported (Settings lists it with Put back / Delete, `ppos uninstall` names it).
     kept = aside
     # A database that could not be read is kept too: the bare file lacks its newest changes.
-    proven = aside is not None and not (notes or made.raw_database)
+    # (that files of the owner stay behind is no reason not to look at the rest too)
+    others = [n for n in notes if not n.startswith(_STAYS)]
+    proven = aside is not None and not (others or made.raw_database)
+    names: list[str] = []  # why it is kept, for Settings to say later
     files = _safety_is_good(safety, settings) if aside is not None and proven else None
     if aside is not None and files:
         root = settings.local_data_dir
@@ -1882,12 +1880,22 @@ def _after_swap(
         except OSError:
             left = ["."]
         if not left:
-            shutil.rmtree(aside, ignore_errors=True)
+            try:
+                folders.remove_tree(aside)
+            except folders.MountedError:
+                notes.append(f"{_STAYS} {aside}: a disk or folder is mounted in it.")
+            except OSError:
+                pass  # what stays is listed in Settings
             kept = aside if aside.exists() else None
-        elif not any(str(aside) in n for n in notes):
+        else:
+            names = left
+            notes[:] = others  # one sentence, with all the names
             _say_kept(aside, left, notes)
     if kept is not None:
-        _mark_previous(kept, safety.name)
+        if not names:
+            with suppress(OSError):
+                names = only_in(kept, settings.local_data_dir)
+        _mark_previous(kept, safety.name, names)
     pending.unlink(missing_ok=True)
     return {
         "restored_from": restored_from,
@@ -1937,31 +1945,60 @@ def previous_copies(settings: Settings) -> list[tuple[Path, int]]:
         found += root.glob(f"{PREVIOUS_PREFIX}*")
     out = []
     for p in sorted(found):
-        if p.is_dir() and not p.is_symlink():
+        if p.is_dir() and (not p.is_symlink() or _linked_copy(root, p)):
             size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
             out.append((p, size))
     return out
 
 
+def _linked_copy(root: Path, path: Path) -> bool:
+    """A link this app renamed aside: the data folder had become one while the app ran. (At a start
+    the link is followed, and the folder it leads to is the data folder.)"""
+    stamp = path.name.removeprefix(f"{root.name}.pre-restore-")
+    return (
+        _OWN_STAMP.fullmatch(stamp) is not None
+        and (path / DB_REL).is_file()
+        and path.resolve() != root.resolve()
+    )
+
+
 def delete_previous_copy(settings: Settings, name: str) -> None:
     for p, _ in previous_copies(settings):
         if p.name == name:
-            if any(m.startswith(f"{p.resolve()}/") for m in _mount_points()):
+            if p.is_symlink():  # nothing is ever deleted through a link
+                raise BackupError(
+                    f"That copy is a link to {p.resolve()}, so it is not deleted from here. Delete "
+                    "what is there yourself, when you have what you need from it."
+                )
+            try:
+                folders.remove_tree(p)
+            except folders.MountedError as exc:
                 raise BackupError(
                     "A disk or folder is mounted inside that folder, so deleting it would delete "
                     "what is on the disk. Unmount it first. Nothing was deleted."
-                )
-            shutil.rmtree(p)
+                ) from exc
             return
     raise BackupError("no such previous-data folder")
 
 
-def _mark_previous(folder: Path, safety_name: str) -> None:
-    """Remember which safety backup was made of the data in ``folder`` (best effort)."""
+def _mark_previous(folder: Path, safety_name: str, kept_for: list[str] | None = None) -> None:
+    """Remember which safety backup was made of the data in ``folder``, and the files because of
+    which it was kept (best effort)."""
     with suppress(OSError):
         (folder / PREVIOUS_MARKER).write_text(
-            json.dumps({"safety_backup": safety_name}), encoding="utf-8"
+            json.dumps({"safety_backup": safety_name, "kept_for": (kept_for or [])[:50]}),
+            encoding="utf-8",
         )
+
+
+def only_there(folder: Path, root: Path) -> list[str]:
+    """For Settings and the question before deleting: the files noted when the folder was kept
+    (those still there), and what a backup never carries."""
+    noted: list[str] = []
+    with suppress(OSError, ValueError, KeyError, TypeError):
+        data = json.loads((folder / PREVIOUS_MARKER).read_text(encoding="utf-8"))
+        noted = [n for n in data["kept_for"] if isinstance(n, str) and os.path.lexists(folder / n)]
+    return list(dict.fromkeys([*noted, *only_in(folder, root)]))
 
 
 def checked_backup_for(settings: Settings, name: str) -> str | None:
@@ -2078,7 +2115,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
     (match / UNUSED_RECORD).unlink(missing_ok=True)  # as after a restore
-    _keep_live_secrets(root, match, (*COPY_FILES, "config/server.json"))
+    _keep_live_secrets(root, match)  # a browser removed since stays removed, as after a restore
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))
     if inner and match.parent != root:
@@ -2088,12 +2125,12 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
             shutil.copytree(match, copy, dirs_exist_ok=True, symlinks=True)
             _swap_in(settings, copy, aside, staged=True, **swap)
         except BaseException:
-            shutil.rmtree(copy, ignore_errors=True)
+            folders.discard(copy)
             raise
         # it goes only when all of it arrived (its vault: live_vault_kept joined it, loses none)
         arrived = only_in(match, root, {DB_REL: ""})
         if not [n for n in arrived if n.split("/")[0] != VAULT_DIR]:
-            shutil.rmtree(match, ignore_errors=True)
+            folders.discard(match)
     else:
         _swap_in(settings, match, aside, staged=False, **swap)
     if put_back_log:

@@ -78,7 +78,7 @@ unpacks beside the data folder.
 
 A crash can leave such a folder (`ppos-scratch-…`) behind. The next start of the app or of a `ppos` command removes it
 when all of this is certain: this installation (this data folder, on a computer with the same name) made it, no process
-works in it, and everything in it belongs to your user. Each folder carries a note of who made it
+works in it, everything in it belongs to your user, and nothing is mounted in it (bind mounts included). Each folder carries a note of who made it
 (`.ppos-scratch.json`) and is locked while in use.
 
 Anything else is never touched and is named in Settings → Backup & restore, with the reason: leftovers of earlier
