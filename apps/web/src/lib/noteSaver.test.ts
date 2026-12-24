@@ -25,7 +25,7 @@ function setup(script: ((c: Changes, o: SendOptions) => unknown)[] = []) {
     },
     onSaved: () => undefined,
   });
-  saver.setRev(0);
+  saver.setRev({ rev: 0 });
   return { saver, calls };
 }
 
@@ -93,7 +93,7 @@ describe("NoteSaver", () => {
     saver.queue({ body: "mine" });
     await vi.advanceTimersByTimeAsync(700);
     saver.discard();
-    saver.setRev(7);
+    saver.setRev({ rev: 7 });
     expect(saver.state).toBe("saved");
     expect(saver.hasPending).toBe(false);
     expect(saver.revision).toBe(7);
@@ -143,7 +143,7 @@ describe("NoteSaver", () => {
       },
       onSaved: () => undefined,
     });
-    saver.setRev(4);
+    saver.setRev({ rev: 4 });
     saver.queue({ body: "mine" });
     await saver.snapshot();
     expect(saver.revision).toBe(5);
@@ -197,7 +197,7 @@ describe("what the editor must show", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     const { saver } = setup([() => void gate]);
-    saver.setRev(0, "Base.");
+    saver.setRev({ rev: 0, body: "Base." });
     expect(saver.unconfirmedBody).toBeUndefined();
     saver.queue({ body: "Base. restored" });
     expect(saver.unconfirmedBody).toBe("Base. restored"); // typed, waiting
@@ -224,5 +224,31 @@ describe("why a version is kept", () => {
     saver.queue({ body: "y" });
     await saver.flush();
     expect(calls.at(-2)!.opts).toMatchObject({ snapshot: true, reason: "before restore" });
+  });
+});
+
+describe("a sealed note (locked, the lock closed) comes without its text", () => {
+  it("is never the base of a save", async () => {
+    const { saver, calls } = setup();
+    saver.setRev({ rev: 0, body: "Kept." });
+    saver.setRev({ rev: 5, body: "", sealed: true });
+    expect([saver.revision, saver.knownBody]).toEqual([0, "Kept."]);
+    saver.queue({ body: "Kept, and typed" });
+    await saver.flush();
+    expect(calls.map((c) => c.opts.baseRev)).toEqual([0]);
+  });
+
+  it("is not taken for the stored text, and no link change is read from it", async () => {
+    const followed = vi.fn(() => "x");
+    const saver = new NoteSaver<{ rev: number }>("n1", {
+      send: () => Promise.reject(new Err(409)),
+      onSaved: () => undefined,
+      stored: async () => ({ rev: 3, body: "", sealed: true }),
+    });
+    saver.follower = followed;
+    saver.setRev({ rev: 0, body: "Kept." });
+    saver.queue({ body: "" }); // all of it deleted: not stored just because the sealed note looks empty
+    expect(await saver.flush()).toBe(false);
+    expect([saver.state, saver.unsaved.body, followed.mock.calls.length]).toEqual(["conflict", "", 0]);
   });
 });

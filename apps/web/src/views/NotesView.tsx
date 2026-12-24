@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLockTogether } from "../components/drawing/LockWithDrawings";
+import { openFromNote } from "../components/drawing/NoteDrawing";
 import { TextSelection } from "@tiptap/pm/state";
 import { type Editor, useEditor } from "@tiptap/react";
 import { Selection } from "@tiptap/pm/state";
@@ -37,6 +39,9 @@ import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
 import { lineGone, openNoteAction } from "../lib/lineQueue";
+import { keepMarked } from "../components/markup/marked";
+import { followLinks } from "../components/editor/followLinks";
+import { linkRename } from "../lib/linkRename";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, noteOfLine } from "../lib/lockedCopy";
 import { copyKey, keepUntilStored, RECOVER_EVENT, retryKeeping, useKeepFailing } from "../lib/recoveryCopy";
 import { noteDeleted } from "../components/editor/pictureUploads";
@@ -359,7 +364,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
         if (!note.locked) settled();
         else saver.whenSaved(settled); // however many tries it takes
-        saver.setRev(note.rev, note.body);
+        saver.setRev(note);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
         if (note.locked) void saver.flush();
@@ -430,6 +435,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     },
     [noteId, qc, saver],
   );
+  const lockTogether = useLockTogether();
   const commitRef = useRef(commitTitle);
   commitRef.current = commitTitle;
 
@@ -569,8 +575,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
 
   /** Put the stored note into the editor (it changed elsewhere, or a version was restored). */
   const loadInto = useCallback(
-    (n: Pick<Note, "title" | "body">) => {
-      if (!editor) return;
+    (n: Pick<Note, "title" | "body"> & { sealed?: boolean }) => {
+      if (!editor || n.sealed) return; // a sealed note came without its text: never put into the editor
       layoutRef.current = detectLayout(n.body);
       const sp = splitFrontMatter(editorText(n.body));
       frontRef.current = sp.front;
@@ -596,6 +602,13 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
     [editor],
   );
 
+  useEffect(() => {
+    if (!editor) return;
+    saver.follower = (renames) => followLinks(editor, renames, () => bodyOf(editor));
+    return () => void (saver.follower = undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, saver]);
+
   // Text put back while the note is already on screen has to be shown too, or the next key would save over it.
   recoverLateRef.current = () => {
     recoverRef.current();
@@ -612,7 +625,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // The note changed on the server (another tab or pane, a link rename): follow it when there is nothing unsaved here.
   useEffect(() => {
     if (!note || !editor || note.sealed) return;
-    if (saver.revision === null) return void saver.setRev(note.rev, note.body);
+    if (saver.revision === null) return void saver.setRev(note);
     // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
     if (followServer(note.rev, saver, titleDraft.current !== null)) {
       // a letter is being composed: look again once it is in (then the usual conflict banner tells of the other change)
@@ -624,8 +637,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         active.addEventListener("blur", () => setLeftSource((t) => t + 1), { once: true });
         return;
       }
-      saver.setRev(note.rev, note.body);
-      loadInto(note);
+      // only links renamed: the same change, in place
+      const renames = saver.knownBody === undefined || !editor ? null : linkRename(saver.knownBody, note.body);
+      const titleSame = (note.title === "Untitled" ? "" : note.title) === (titleInput.current?.value ?? "");
+      saver.setRev(note);
+      if (!renames || !titleSame || followLinks(editor, renames, () => bodyOf(editor)) === null) loadInto(note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [note?.rev, editor, saver, state, leftSource]);
@@ -819,8 +835,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const showStored = (n: Note) => {
     saver.discard();
     titleDraft.current = null;
-    saver.setRev(n.rev, n.body);
-    qc.setQueryData(keys.note(noteId), n);
+    saver.setRev(n);
+    qc.setQueryData(keys.note(noteId), n); // sealed by now: the lock screen takes over
     loadInto(n);
   };
   const failure = (e: unknown) => toast.error(describeSaveError(e).message);
@@ -830,12 +846,18 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       try {
         const asked = mineNow();
         const n = await api.note(noteId);
+        if (n.sealed) {
+          // the lock closed: there is nothing to load, so the text here and the choice stay
+          await requestUnlock("Unlock, then choose “Load the new version” again.");
+          return;
+        }
         if (!sameMine(asked, mineNow())) {
           // typed since the click: that text is not "my old edits" to drop, so nothing is dropped
           toast.warning("You kept typing, so nothing was dropped", { description: "Your text is still here. Choose again when you are done." });
           return;
         }
         showStored(n);
+        if (editor) keepMarked(editor, noteId, asked.body, n.body);
       } catch (e) {
         failure(e);
       }
@@ -873,8 +895,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   /** "Restore": the note comes back from the trash under the same id; what was typed is saved on top of it. */
   const restoreDeleted = async () => {
     try {
+      // what was typed is saved on top of the note that comes back: it has to be readable for that
+      if (note?.locked && !(await ensureUnlocked("Unlock to restore the note with what you typed."))) return;
       const back = await api.restoreDeletedNote(noteId);
-      saver.setRev(back.rev, back.body);
+      if (back.sealed) return void qc.setQueryData(keys.note(noteId), back); // closed just now: the text is kept as a note of its own
+      saver.setRev(back);
       qc.setQueryData(keys.note(noteId), back);
       for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
       await saver.resume(back.rev);
@@ -887,7 +912,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [theirs, setTheirs] = useState<string | null>(null);
   const compare = async () => {
     try {
-      setTheirs(theirs === null ? (await api.note(noteId)).body : null);
+      if (theirs !== null) return setTheirs(null);
+      const n = await api.note(noteId);
+      if (n.sealed) return void (await requestUnlock("Unlock to compare."));
+      setTheirs(n.body);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -1019,6 +1047,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             onClick={async () => {
               await commitRef.current();
               if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              const plan = note.locked ? null : await lockTogether.before(noteId, editor ? bodyOf(editor) : note.body).catch((e: Error) => void toast.error("Not locked", { description: e.message }));
+              if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
               locking.current = !note.locked;
               let copies: string[] | null = []; // kept lines that became locked copies
@@ -1036,12 +1066,16 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 });
               }
               try {
+                // its drawings first: the note is locked only once it is known which of them are
+                const also = plan ? await lockTogether.lockAlong(plan) : "";
+                if (also === null) return;
+                if (plan?.both) void qc.invalidateQueries({ queryKey: ["boards"] });
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 setSecretNote(noteId, !!n.locked);
                 qc.setQueryData(keys.note(noteId), n);
-                saver.setRev(n.rev, n.body);
+                saver.setRev(n);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies?.length ? "A line typed for it was kept as a locked copy." : "", lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies?.length ? { action: openNoteAction(copies.at(-1)!), duration: 15_000 } : {}) });
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies?.length ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies?.length ? { action: openNoteAction(copies.at(-1)!), duration: 15_000 } : {}) });
               } catch (e) {
                 toast.error((e as Error).message);
               } finally {
@@ -1060,6 +1094,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         </fieldset>
         {editor && <NoteFind key={noteId} editor={editor} />}
       </div>
+      {lockTogether.dialog}
       {state === "conflict" && (
         <div className="note-banner conflict" role="alert">
           <span className="grow">
@@ -1230,7 +1265,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             else void openByTitle(t, pane.onOpenHere);
           }}
         />
-        <BoardEmbeds body={note.body} />
+        <BoardEmbeds noteId={noteId} body={note.body} />
         <NoteConnections
           noteId={note.id}
           onOpenNote={(id) => {
@@ -1261,7 +1296,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         onRestored={(n) => {
           // the server is the truth now: drop anything still pending and show what was stored
           saver.discard();
-          saver.setRev(n.rev, n.body);
+          saver.setRev(n);
           titleDraft.current = null;
           setTitle(n.title === "Untitled" ? "" : n.title);
           loadInto(n);
@@ -1419,8 +1454,7 @@ function HistorySheet({
 
 /** New note from a template (notes of kind “Template”; {{date}}, {{time}}, {{weekday}}, {{title}} are filled in). */
 /** [[board:Title]] in a note: a live, clickable preview of that board under the text. */
-function BoardEmbeds({ body }: { body: string }) {
-  const ui = useUi();
+function BoardEmbeds({ noteId, body }: { noteId: string; body: string }) {
   const { data: boards = [] } = useQuery({ queryKey: ["boards"], queryFn: api.boards, staleTime: 60_000 });
   const names = [...new Set([...body.replace(/\\([[\]|])/g, "$1").matchAll(/\[\[board:([^\]|#]+)/gi)].map((m) => titleKey(m[1]!)))];
   const found = names.map((n) => boards.find((b) => !b.is_template && titleKey(b.title) === n)).filter((b): b is NonNullable<typeof b> => !!b);
@@ -1428,7 +1462,7 @@ function BoardEmbeds({ body }: { body: string }) {
   return (
     <section className="board-embeds" aria-label="Boards in this note">
       {found.map((b) => (
-        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => ui.navigate("boards", b.id)} />
+        <BoardPreview key={b.id} id={b.id} locked={b.locked} onOpen={() => void openFromNote(noteId, { board: b.id, title: b.title })} />
       ))}
     </section>
   );

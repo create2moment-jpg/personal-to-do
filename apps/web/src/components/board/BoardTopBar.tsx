@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { tryUndo } from "../../lib/tryUndo";
 import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { type BoardMeta, openComments } from "../../lib/board";
@@ -13,6 +13,8 @@ import { cx } from "../../lib/util";
 import { openShare } from "../../lib/shareView";
 import { useKeptField } from "../../lib/useKeptField";
 import { restoreBoard } from "../boardTrash";
+import { FromNote } from "../drawing/FromNote";
+import { InPlace } from "../drawing/inPlace";
 import { BarMenu } from "./BarMenu";
 import { DrawButton } from "./draw/DrawPanel";
 import { IdeasButton } from "./outcome/IdeasPanel";
@@ -47,8 +49,9 @@ export async function deleteBoardWithUndo(qc: QueryClient, id: string, title: st
 }
 
 /** The board's name, saved when you leave it. */
-function BoardTitle({ boardId, title, onSaved }: { boardId: string; title: string; onSaved: (title: string) => void }) {
-  const field = useKeptField("board.title", boardId, title, { required: true, onSaved });
+function BoardTitle({ boardId, title, locked, onSaved }: { boardId: string; title: string; locked: boolean; onSaved: (title: string) => void }) {
+  // saved when left or with Enter, never at a pause: each save renames the links in notes
+  const field = useKeptField("board.title", boardId, title, { required: true, hold: true, secret: locked, onSaved });
   return (
     <input
       className="board-title"
@@ -69,6 +72,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
     exportOpen, setExportOpen, moreOpen, setMoreOpen, startPresent, lockedRef, load, settle, leaveToBoards, reofferSoon, toggleVoting,
     placeImage, askLeaving, versionsOpen, setVersionsOpen,
   } = board;
+  const inPlace = useContext(InPlace);
   const openCount = openComments(items).length;
   const exports = !meta.locked && items.some((i) => i.kind === "frame" && i.style.notes) ? [...EXPORTS, ...NOTES_EXPORTS] : EXPORTS;
   const copyLink = async () => {
@@ -145,10 +149,11 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
   );
   return (
     <div className="board-top">
-      <button className="btn icon sm ghost" aria-label="All boards" onClick={() => leaveToBoards()}>
+      <button className="btn icon sm ghost" aria-label={inPlace ? "Back to the note" : "All boards"} title={inPlace ? "Back to the note — Esc" : undefined} onClick={() => leaveToBoards()}>
         <ArrowLeft />
       </button>
-      <BoardTitle boardId={boardId} title={meta.title} onSaved={(title) => setMeta({ ...meta, title })} />
+      <BoardTitle boardId={boardId} title={meta.title} locked={!!meta.locked} onSaved={(title) => setMeta({ ...meta, title })} />
+      <FromNote boardId={boardId} />
       <span className={cx("board-save", saveState)} role="status" aria-live="polite">
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
       </span>

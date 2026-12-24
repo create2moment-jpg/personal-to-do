@@ -193,7 +193,7 @@ describe("a note's kept text", () => {
   });
   it("the saver says what a title was typed over, only for the revision it writes on", () => {
     const saver = new NoteSaver<{ rev: number }>("n-was", { send: () => new Promise(() => undefined), onSaved: () => undefined });
-    saver.setRev(3, "A");
+    saver.setRev({ rev: 3, body: "A" });
     saver.hold({ rev: 3, title: "Old", kind: "general", tags: ["x"] });
     saver.queue({ title: "Mine" });
     expect(saver.outboxEntry()).toMatchObject({ pending: { title: "Mine" }, was: { title: "Old" }, rev: 3 });

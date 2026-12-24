@@ -1,0 +1,6 @@
+/* A board opened over the note it was drawn in (B-157). */
+.drawing-over { position: fixed; inset: 0; z-index: 45; background: var(--bg); }
+.drawing-over:focus { outline: none; }
+.from-note { max-width: 22rem; min-width: 0; }
+.from-note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 1100px) { .from-note { display: none; } }

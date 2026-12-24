@@ -5,6 +5,7 @@ import { TidyInbox } from "./components/tidy/TidyInbox";
 import { motion } from "framer-motion";
 import { Ellipsis, NotebookPen, PanelLeft, Plus, Search, Sun, Inbox } from "lucide-react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { DrawingOverlay } from "./components/drawing/DrawingOverlay";
 import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { ShotHost } from "./components/ShotHost";
@@ -487,6 +488,7 @@ export function App() {
       <MoreMenu open={moreOpen} view={view} onClose={() => setMoreOpen(false)} onNavigate={navigate} />
       <QuickCapture open={capture.open} initial={capture.initial} onClose={() => setCapture({ open: false })} />
       <ShotHost view={view} />
+      <DrawingOverlay />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <LogCallDialog open={callDraft !== null} draft={callDraft ?? undefined} onClose={() => setCallDraft(null)} />

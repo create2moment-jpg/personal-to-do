@@ -74,6 +74,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
+
+- A locked note whose lock closed while “This note changed somewhere else” was showing: “Load the new
+  version” no longer empties the note (a marked-up picture could then be saved as its whole text). Your
+  text and the choice stay, and it asks you to unlock. “Compare” asks too.
+- A picture marked up more than once before loading the other text: the original no longer stays in
+  sight. With the same picture twice in a note, the one you marked is replaced, not the first.
 - “Lock now” in one window takes a locked note that is open in another window off the screen at once.
   It could stay readable there for up to 15 seconds.
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
@@ -105,11 +111,32 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long
   traceback into the server log. It is one short line now. Other errors are logged as before.
 
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+- Locked notes that may hold an old board name are mentioned once. A locked board's unsaved name
+  says why it is not kept in the browser. "Mark up picture" no longer says "Saved" when the note was
+  not, and loading the other text keeps the new picture.
+
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
   local AI went to that proxy. Now the app talks to a model on this computer directly, always. If a model server sends to another
   address, this is not followed any more: the API key would go along.
+
+### Added: a drawing inside a note
+
+- **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc
+  closes it. The note shows its picture, and the board says which note and home it comes from.
+- In a locked note the board is locked from the start. Taking the link out of the note never deletes the board.
 
 ### Added: mark up a screenshot (notes and boards)
 

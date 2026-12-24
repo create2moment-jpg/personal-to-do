@@ -201,6 +201,10 @@ export interface BoardIn {
   emoji?: string | null;
 }
 
+export interface BoardOriginOut {
+  origin: OriginOut | null;
+}
+
 export interface BoardOut {
   id: string;
   title: string;
@@ -216,6 +220,9 @@ export interface BoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
 }
 
 export interface BoardOutcomesUndoIn {
@@ -630,6 +637,9 @@ export interface DeletedBoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
   deleted_at: string;
 }
 
@@ -710,6 +720,15 @@ export interface DrawTextOut {
   text: string;
   model: string;
   locked: number;
+}
+
+export interface DrawingIn {
+  client_key?: string | null;
+}
+
+export interface DrawingOut {
+  board_id: string;
+  title: string;
 }
 
 export interface DrawnIn {
@@ -1663,6 +1682,12 @@ export interface OpenTaskOut {
   title: string;
   status: string;
   scheduled_date: string | null;
+}
+
+export interface OriginOut {
+  note_id: string;
+  title: string;
+  home: string;
 }
 
 export interface OriginalIn {

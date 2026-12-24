@@ -117,7 +117,7 @@ describe("a note closed while it is in conflict", () => {
 
   it("keeps its text and outbox entry until the rescue copy is stored, and retries a copy that failed", async () => {
     const saver = make();
-    saver.setRev(1, "base");
+    saver.setRev({ rev: 1, body: "base" });
     saver.queue({ body: "base TYPED" });
     await saver.flush();
     expect(saver.state).toBe("conflict");

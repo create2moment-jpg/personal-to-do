@@ -39,6 +39,9 @@ class BoardOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     item_count: int = 0
+    links_left: int = 0  # just renamed: notes whose link to it could not follow
+    links_why: str = ""  # "locked", "taken" or "unlinkable"
+    note_locked: str = ""  # just restored, and its note is locked: "locked" or "open"
 
 
 def _board(b: Board, n: int = 0) -> BoardOut:

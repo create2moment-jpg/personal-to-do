@@ -722,7 +722,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
       else if (plan.kind === "drop") settled();
       else if (plan.kind === "queue") {
         settled();
-        saver.setRev(page.rev, page.body);
+        saver.setRev(page);
         saver.queue(plan.changes);
         writeOutbox(saverKey, saver.outboxEntry());
         // (the field is filled from the saver's own text below, so the next keystroke builds on the recovered text, not the old one)
@@ -761,7 +761,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   useEffect(() => {
     if (!page) return;
     if (body === null) {
-      if (saver.revision === null || saver.idle) saver.setRev(page.rev, page.body);
+      if (saver.revision === null || saver.idle) saver.setRev(page);
       setBody(saver.unconfirmedBody ?? page.body); // typed or being sent: never an older text than the saver holds
       const t = saver.unsaved.title ?? page.title;
       setTitle(t === "Untitled page" ? "" : t);
@@ -775,7 +775,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
     };
     // only a NEWER revision is news (a slow refetch answering after our own save carries older text), and only when nothing typed here is unsaved
     if (followServer(page.rev, saver, false)) {
-      saver.setRev(page.rev, page.body);
+      saver.setRev(page);
       put(page.body);
       const name = page.title === "Untitled page" ? "" : page.title;
       replaceFocusedText(titleRef.current, title ?? "", name);
@@ -853,7 +853,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
   };
   const showStored = (n: Page) => {
     saver.discard();
-    saver.setRev(n.rev, n.body);
+    saver.setRev(n);
     qc.setQueryData(["page", pageId], n);
     setBody(n.body);
     setTitle(n.title === "Untitled page" ? "" : n.title);
@@ -922,7 +922,7 @@ function PageEditor({ pageId, nodes, number, total, onChanged, onDeleted }: { pa
         if (where.state !== "live") return void toast.error("This page was removed for good, so it can’t be restored.", { description: "Your text is kept here — use “Save as new page”." });
         back = await api.node(pageId);
       }
-      saver.setRev(back.rev, back.body);
+      saver.setRev(back);
       qc.setQueryData(["page", pageId], back);
       for (const k of ["book-trash", "book-tree"]) void qc.invalidateQueries({ queryKey: [k] });
       await saver.resume(back.rev);

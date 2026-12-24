@@ -23,6 +23,7 @@ import { useTaskTies } from "./useTaskTies";
 import { PictureBar } from "./PictureBar";
 import { useSpeak } from "../Speak";
 import { spaced } from "../../lib/speaking";
+import { NoteDrawing } from "../drawing/NoteDrawing";
 import { SelectionBar } from "./SelectionBar";
 import { TableTools } from "./TableTools";
 
@@ -77,6 +78,7 @@ export function NoteBody({ editor, note, quiet, onMoveText }: NoteBodyProps) {
       {editor && <NoteSpeak key={id} editor={editor} noteId={id} locked={!!locked} wrap={wrap} />}
       {editor && <PictureBar editor={editor} noteId={id} wrap={wrap} />}
       {editor && <TableTools editor={editor} wrap={wrap} quiet={!!quiet} />}
+      {editor && <NoteDrawing editor={editor} noteId={id} />}
       {editor && <SelectionBar editor={editor} note={note} quiet={!!quiet || !!ask} onToNote={toNote} />}
       {onMoveText && <MoveTextDialog ask={ask} note={note} onPick={onMoveText} onClose={() => setAsk(null)} />}
     </div>
