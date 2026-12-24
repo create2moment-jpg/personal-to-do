@@ -719,8 +719,10 @@ class BoardService:
         emoji: str | None = None,
         *,
         locked: bool = False,
+        project_id: str | None = None,
     ) -> Board:
-        """``locked``: locked from the start, in one step (the lock must be open)."""
+        """``locked``: locked from the start, in one step (the lock must be open).
+        ``project_id``: filed there in the same step, so a failure leaves no unfiled board."""
         if template not in TEMPLATES:
             raise ValidationError(f"template must be one of {', '.join(TEMPLATES)}")
         name, items = TEMPLATES[template]
@@ -729,7 +731,12 @@ class BoardService:
         now = self._clock.now()
         board = Board(new_id(), title or name, now, now, emoji, locked=locked)
         with self._uow() as uow:
+            if project_id and uow.projects.get(project_id) is None:
+                raise NotFoundError("project", project_id)
             uow.boards.add(board)
+            if project_id:
+                board.project_id = project_id
+                uow.boards.file(board)
             for z, (kind, x, y, w, h, text, color, style) in enumerate(items):
                 self._store(
                     uow,

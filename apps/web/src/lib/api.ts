@@ -533,7 +533,7 @@ export const api = {
   fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes satisfies FileIn),
   boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
   copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template } satisfies CopyIn),
-  createBoard: (data: { title?: string; template?: string; locked?: boolean }) => request<BoardMeta>("POST", "/api/boards", data satisfies BoardIn),
+  createBoard: (data: { title?: string; template?: string; locked?: boolean; project_id?: string }) => request<BoardMeta>("POST", "/api/boards", data satisfies BoardIn),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: Based<{ title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }>, keepalive = false) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes, keepalive),
   /** Where the board is looked at, saved by itself: never a reason to open the password box. */

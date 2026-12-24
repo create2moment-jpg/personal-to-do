@@ -74,8 +74,7 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   };
   const newBoard = async () => {
     try {
-      const board = await api.createBoard({ title: "Untitled board" });
-      await api.fileBoard(board.id, { project_id: project.id });
+      const board = await api.createBoard({ title: "Untitled board", project_id: project.id });
       void qc.invalidateQueries({ queryKey: ["boards"] });
       ui.navigate("boards", board.id);
     } catch (e) {

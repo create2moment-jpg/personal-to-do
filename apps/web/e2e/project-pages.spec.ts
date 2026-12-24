@@ -67,6 +67,7 @@ test("renamed elsewhere, typed in two windows, deleted, unknown: nothing lost wi
   await other.getByLabel("Next step").blur();
   // the second is asked which of the two to keep: neither is gone without a word
   await expect(other.locator("[data-sonner-toast]", { hasText: "Next step" }).first()).toContainText(`first window ${s}`);
+  await expect(other.locator("[data-sonner-toast]", { hasText: "Next step" }).first()).toContainText(`Next step of “Twin ${s}” was changed elsewhere`);
 
   await page.request.patch(`/api/projects/${p.id}`, { data: { name: `Renamed ${s}` } });
   await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
@@ -321,4 +322,47 @@ test("a restore while the page is open: the typed next step is not saved into th
   await page.reload();
   await expect.poll(stored, { timeout: 20_000 }).toBe("typed after the restore");
   await expect(next).toHaveValue("typed after the restore");
+});
+
+test("a task dropped on a project says where it went and can be taken back", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Drop ${s}` });
+  const task = await post(page, "/api/tasks", { title: `Carry ${s}` });
+  const where = async () => (await (await page.request.get(`/api/tasks/${task.id}`)).json()).project_id as string | null;
+  await page.goto("/#/projects");
+  const data = await page.evaluateHandle((id) => {
+    const d = new DataTransfer();
+    d.setData("application/x-ppos-task", id);
+    return d;
+  }, task.id);
+  await page.locator(".project-card", { hasText: `Drop ${s}` }).dispatchEvent("drop", { dataTransfer: data });
+  const said = page.locator("[data-sonner-toast]", { hasText: `Moved to Drop ${s}` });
+  await expect.poll(where).toBe(p.id);
+  await said.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(where).toBe(null);
+});
+
+test("next step whose project was deleted meanwhile: the message names the project", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Lost ${s}` });
+  await page.goto(`/#/project/${p.id}`);
+  await page.getByLabel("Next step").click();
+  await page.request.delete(`/api/projects/${p.id}`);
+  await page.getByLabel("Next step").fill(`too late ${s}`);
+  await page.getByLabel("Next step").blur();
+  await expect(page.locator("[data-sonner-toast]", { hasText: `Next step of “Lost ${s}” not saved: it was deleted` })).toBeVisible();
+});
+
+test("a new board that cannot be filed leaves no unfiled board", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Fail ${s}` });
+  await post(page, "/api/tasks", { title: `There ${s}`, project_id: p.id });
+  await page.goto(`/#/project/${p.id}`);
+  await expect(page.getByRole("region", { name: `Project Fail ${s}` })).toBeVisible();
+  const count = async () => ((await (await page.request.get("/api/boards")).json()) as unknown[]).length;
+  const before = await count();
+  await page.request.delete(`/api/projects/${p.id}`);
+  await page.getByRole("button", { name: "New board" }).click();
+  await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
+  expect(await count()).toBe(before);
 });

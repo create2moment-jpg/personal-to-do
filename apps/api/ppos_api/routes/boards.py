@@ -245,11 +245,15 @@ class BoardIn(BaseModel):
     template: str = "blank"
     emoji: str | None = Field(default=None, max_length=16)
     locked: bool = False  # locked from the start (the lock must be open)
+    project_id: str | None = Field(default=None, max_length=64)  # filed there in the same step
 
 
 @router.post("", response_model=BoardOut, status_code=status.HTTP_201_CREATED)
 def create(body: BoardIn, c: ContainerDep) -> BoardOut:
-    return _board(c.boards.create(body.title, body.template, body.emoji, locked=body.locked))
+    board = c.boards.create(
+        body.title, body.template, body.emoji, locked=body.locked, project_id=body.project_id
+    )
+    return _board(board)
 
 
 @router.get("/files/{name}")

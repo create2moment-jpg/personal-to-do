@@ -29,6 +29,8 @@ interface Kind {
   same?: (value: string) => string;
   /** How it reads in a question. */
   show?: (value: string) => string;
+  /** What it belongs to, for messages that come while another page is open. */
+  of?: (id: string) => string | undefined;
 }
 
 function found<T>(x: T | undefined): T {
@@ -48,6 +50,11 @@ function againProjects(saved: Project): void {
   again("project-stats");
   invalidateTasks(queryClient);
 }
+
+/** The name as the pages read before have it. */
+const projectName = (id: string): string | undefined =>
+  queryClient.getQueryData<Project[]>([...keys.projects, "all"])?.find((p) => p.id === id)?.name ??
+  queryClient.getQueriesData<ProjectPage>({ queryKey: ["project-page", id] }).find(([, page]) => page)?.[1]?.project.name;
 
 export const tagList = (v: string) => v.split(/[\s,]+/).filter(Boolean);
 
@@ -174,6 +181,7 @@ export const KINDS = {
   },
   "project.next_step": {
     label: "Next step",
+    of: projectName,
     oneLine: true,
     read: async (id) => (await projectNow(id)).next_step,
     write: async (id, v, base, keepalive, keep) => {
@@ -303,6 +311,9 @@ export class Kept {
     };
     const same = k.same ?? ((v: string) => v.trim());
     this.same = same;
+    // remembered: when it is said that it was deleted, its name may be gone from what was read
+    let owner = k.of?.(id);
+    const label = () => ((owner = k.of?.(id) ?? owner) ? `${k.label} of “${owner}”` : k.label);
     const toastId = `keep-${key}`;
     const show = k.show ?? ((v: string) => v);
     this.saver = new FieldSaver(
@@ -332,10 +343,10 @@ export class Kept {
         fetchServer: () => k.read(id),
         onValue: (v) => this.listeners.forEach((l) => l(v)),
         keepBoth: !k.oneLine,
-        ask: (theirs, mine, choose) => askWhich(k.label, toastId, show(theirs), show(mine), choose),
+        ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
           if (e.kind === "error" && e.status === 404) {
-            sayDeleted(k.label, toastId, show(this.saver.value), () => this.saver.discard());
+            sayDeleted(label(), toastId, show(this.saver.value), () => this.saver.discard());
             return;
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again

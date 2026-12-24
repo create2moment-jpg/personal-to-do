@@ -383,6 +383,7 @@ export interface BoardIn {
   template?: string;
   emoji?: string | null;
   locked?: boolean;
+  project_id?: string | null;
 }
 
 export interface BoardItemOut {
