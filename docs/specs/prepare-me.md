@@ -70,6 +70,33 @@ writes above a second text is never put into a note.
   that note; the next occasion begins with them.
 - It says what it cannot know: work done outside the app, and since when something is recorded.
 
+As built:
+
+- **Dialogues** is the second tab of Reviews. An occasion has a title, a kind, a date, a period, and optionally a person
+  and a review. It is reached there, from the preparation sheet ("This is a review or dialogue"), from `Ctrl+K`, and
+  Today shows its title and date during the two weeks before it, nothing else.
+- **For one person.** What was typed, what was agreed and what is carried over show only on an occasion of the same kind
+  with exactly the same person (with nobody: on one with nobody). Deleting the person does not hand their occasions to
+  anyone. The page of an occasion is on no preparation sheet, and its opening line names the person without linking them.
+- **The page** holds, in this order: what was agreed last time, what I bring, what I want to ask, what I want to agree
+  on, and "Agreed" for the conversation. It is added to, never written over. A line that was written into it and is gone
+  now (removed or reworded there) is not written again; it is listed as "was in the note", not chosen. What is typed
+  afterwards goes in without the removed words. An Undo of an addition is no removal.
+- **The lock.** Everything typed for an occasion is one stored document. When the page of the occasion is locked, that
+  document is encrypted with the lock key in the same step, and decrypted when the lock is removed from the page. With the
+  lock closed the screen shows the title and facts only; with it open, the text is shown and cannot be changed. A save
+  that was on its way from another window is stored encrypted (lock open) or refused (lock closed), nothing is written
+  into a locked page, and the copy a browser keeps of unsent text is removed. The price: text that had not reached the
+  server is then only on the open window, and is lost if that window is closed before the lock is opened. Backups made
+  before the page was locked hold the text as it was. The title of the occasion stays readable, as a note's title does.
+  If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
+- **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
+  any model. The page is an ordinary note.
+- **What the records cannot say.** Work outside the app; anything before the first entry; who had a task before the person
+  who has it now; a finished task counts on the day it was marked done; evidence on the day it was recorded or last
+  changed; a skill shows only if it was rated in the period. "One page" holds for a few short lines: a long text prints
+  on more.
+
 ## Step 4: the local model, if there is one
 
 "Suggest questions and points" on the sheet: a few open questions, points easily forgotten, a shorter wording of a chosen line. The model

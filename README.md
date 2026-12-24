@@ -105,6 +105,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   one sheet with last time, what is open, what happened since and what you want to say, each line
   with its source. **Put into the note** writes the lines you keep into the meeting's note; it
   only ever adds, with Undo.
+- **Reviews → Dialogues** prepares a performance review or development dialogue: the period's
+  goals, finished work, skills, feedback and handovers with their sources; you choose the few
+  things to bring, write what they changed, and **Make the page**: one note to copy or print.
 - **Meetings & time**: import your Outlook calendar (read-only `.ics`), skip a
   recurring meeting with one click, **add your own meetings** (once, or
   daily / weekdays / weekly on chosen days / monthly, any duration), log calls (`call: Priya / ADR review ~30m
