@@ -324,13 +324,18 @@ def cmd_restore(args: argparse.Namespace) -> int:
                 "Personal OS is running with this data folder. What is saved in it until the "
                 "restore is done stays in the old data; open pages will ask to be loaded again."
             )
-        aside = restore_backup(settings, archive, force=args.force, passphrase=passphrase)
+        notes: list[str] = []
+        aside = restore_backup(
+            settings, archive, force=args.force, passphrase=passphrase, notes=notes
+        )
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, KeyError, ValueError, OSError) as exc:
         print(f"error: {archive} is not a usable Personal OS backup ({exc})", file=sys.stderr)
         return 1
     if aside:
         print(f"previous data moved to {aside}")
     print(f"restored into {settings.local_data_dir}")
+    for note in notes:
+        print(note)
     if running:
         print("Now stop Personal OS and start it again, so that it forgets the old data.")
     return 0
