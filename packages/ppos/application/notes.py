@@ -172,6 +172,11 @@ class NoteService:
             uow.notes.set_body(note_id, locks.seal(f"note:{note_id}", note.body, uow), True)
             uow.notes.replace_links(note_id, [])
             something_locked(uow)
+            # what was typed for a dialogue whose page this is goes under the lock with it
+            for d in uow.dialogues.of_note(note_id):
+                if not d.sealed:
+                    d.content, d.sealed = locks.seal(f"dialogue:{d.id}", d.content, uow), True
+                    uow.dialogues.put(d)
             uow.embeddings.delete(f"note:{note_id}")
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
             self._hide_old_titles(uow, note)
@@ -192,6 +197,11 @@ class NoteService:
                 if opened.title != v.title:
                     uow.notes.set_version_title(note_id, v.version, opened.title)
             uow.notes.set_body(note_id, note.body, False)
+            for d in uow.dialogues.of_note(note_id):
+                if d.sealed:
+                    d.content = self._lock_service().open(f"dialogue:{d.id}", d.content)
+                    d.sealed = False
+                    uow.dialogues.put(d)
             note.locked = False
             _index_links(uow, note)
             kept = KeptLinks(uow)  # it may have been rewritten while no index saw it

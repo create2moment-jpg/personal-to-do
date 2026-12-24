@@ -29,6 +29,11 @@ class UndoBin:
                 self._items.pop(next(iter(self._items)))
         return token
 
+    def put_back(self, token: str, snapshot: Any) -> None:
+        """An Undo that could not be done now (the lock is closed) can be asked for again."""
+        with self._lock:
+            self._items[token] = snapshot
+
     def take(self, token: str) -> Any:
         with self._lock:
             snap = self._items.pop(token, None)

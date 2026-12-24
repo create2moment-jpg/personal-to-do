@@ -189,6 +189,8 @@ QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/book-trash": "book_id={book_id}",
     "/api/prepare": "person={person_id}",
     "/api/prepare/lines": "key=person:{person_id}",
+    "/api/dialogues/{ident}/holds/all": "goal=x",
+    "/api/dialogues/{ident}/field": "name=ask",
 }
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
@@ -219,6 +221,8 @@ def _values(client: TestClient, settings: Settings, container: Container) -> dic
     out["board_image"] = client.post(f"/api/boards/{out['board_id']}/images", content=PNG).json()[
         "name"
     ]
+    body = {"id": "dialogue-for-read", "title": "R", "day": "2026-11-24"}
+    out["ident"] = client.post("/api/dialogues", json=body).json()["id"]
     return out
 
 

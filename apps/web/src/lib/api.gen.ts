@@ -42,6 +42,11 @@ export interface AddressIn {
   address: string;
 }
 
+export interface AgreementOut {
+  text: string;
+  state: "done" | "open" | "task done" | "task open";
+}
+
 export interface AiActiveOut {
   provider: string;
   model: string;
@@ -1033,6 +1038,140 @@ export interface DeletedNoteOut {
   locked: boolean;
 }
 
+export interface DialogueBeforeOut {
+  id: string;
+  title: string;
+  day: string;
+  note: DialogueNoteOut;
+  agreements: AgreementOut[];
+}
+
+export interface DialogueContentOut {
+  items: DialogueItemOut[];
+  ask: string;
+  agree: string;
+}
+
+export interface DialogueDeletedOut {
+  undo_token: string;
+}
+
+export interface DialogueFieldIn {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  name: "ask" | "agree" | "changed" | "learned" | "next" | "text" | "title";
+  item?: string | null;
+  text: string;
+}
+
+export interface DialogueFieldOut {
+  text: string;
+}
+
+export interface DialogueIdOut {
+  id: string;
+}
+
+export interface DialogueIn {
+  id: string;
+  title: string;
+  kind?: "review" | "development" | "other";
+  day: string;
+  period_from?: string | null;
+  period_to?: string | null;
+  person_id?: string | null;
+  review_id?: string | null;
+  meeting_id?: string | null;
+}
+
+export interface DialogueItemIn {
+  id: string;
+  kind: "task" | "evidence" | "skill" | "goal" | "document" | "note" | "review" | "own";
+  ref?: string;
+  text?: string;
+  changed?: string;
+  learned?: string;
+  next?: string;
+  at?: number | null;
+}
+
+export interface DialogueItemOut {
+  id: string;
+  kind: "task" | "evidence" | "skill" | "goal" | "document" | "note" | "review" | "own";
+  ref: string;
+  text: string;
+  changed: string;
+  learned: string;
+  next: string;
+}
+
+export interface DialogueNoteOut {
+  id: string | null;
+  title: string;
+  state: "none" | "live" | "locked" | "trash";
+}
+
+export interface DialogueOrderIn {
+  ids: string[];
+}
+
+export interface DialogueOut {
+  id: string;
+  title: string;
+  kind: "review" | "development" | "other";
+  day: string;
+  period_from: string;
+  period_to: string;
+  person_id: string | null;
+  person: string;
+  review_id: string | null;
+  note: DialogueNoteOut;
+  sealed: boolean;
+  content: DialogueContentOut | null;
+  before: DialogueBeforeOut | null;
+}
+
+export interface DialoguePageIn {
+  new?: boolean;
+}
+
+export interface DialoguePageOut {
+  id: string;
+  title: string;
+  added: boolean;
+  rev: number;
+  undo: number | null;
+}
+
+export interface DialoguePatch {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  title?: string | null;
+  kind?: "review" | "development" | "other" | null;
+  day?: string | null;
+  period_from?: string | null;
+  period_to?: string | null;
+  person_id?: string | null;
+  review_id?: string | null;
+}
+
+export interface DialogueRowOut {
+  id: string;
+  title: string;
+  kind: "review" | "development" | "other";
+  day: string;
+  period_from: string;
+  period_to: string;
+  person_id: string | null;
+  person: string;
+}
+
+export interface DialogueUndoIn {
+  token: string;
+}
+
 export type DocStatus = "queued" | "processing" | "ready" | "needs_ocr" | "failed";
 
 export interface DocumentDetail {
@@ -1512,6 +1651,62 @@ export interface HitOut {
   page_end: number | null;
   section: string | null;
   snippet: string;
+}
+
+export interface HoldsGoalOut {
+  goal: HoldsLineOut;
+  done: number;
+  lines: HoldsLineOut[];
+}
+
+export interface HoldsHandedOut {
+  person_id: string;
+  name: string;
+  total: number;
+  open: number;
+  lines: HoldsLineOut[];
+}
+
+export interface HoldsLineOut {
+  key: string;
+  kind: "task" | "evidence" | "skill" | "goal" | "document" | "note" | "review";
+  ref: string;
+  text: string;
+  target: string;
+  at: string | null;
+  tag: string;
+  detail: string;
+  goals: string[];
+}
+
+export interface HoldsMoreOut {
+  lines: HoldsLineOut[];
+  total: number;
+}
+
+export interface HoldsOut {
+  weeks: string[];
+  projects: HoldsProjectOut[];
+  goals: HoldsGoalOut[];
+  evidence: HoldsLineOut[];
+  evidence_total: number;
+  skills: HoldsLineOut[];
+  feedback: HoldsLineOut[];
+  handed: HoldsHandedOut[];
+  review: HoldsLineOut[];
+  review_label: string;
+  recorded_since: string | null;
+}
+
+export interface HoldsProjectOut {
+  id: string;
+  name: string;
+  emoji: string | null;
+  done: number;
+  lines: HoldsLineOut[];
+  stories: HoldsLineOut[];
+  weeks: number[];
+  meetings: number[];
 }
 
 export interface HomeOut {

@@ -346,7 +346,52 @@ def _scratch_export(c: TestClient) -> Answers:
     yield ("GET", "/api/export-all/boards"), c.get("/api/export-all/boards")
 
 
+def _dialogues(c: TestClient) -> Answers:
+    base = "/api/dialogues"
+    today = "2026-11-24"
+    head = {"title": "Dialogue", "day": today, "period_from": "2026-01-01", "period_to": today}
+    pid = c.post("/api/people-overview", json={"name": "Kim Roe"}).json()["id"]
+    c.post("/api/tasks", json={"title": "Handed to Kim", "with_person_id": pid})
+    task = c.post("/api/tasks", json={"title": "Finished for the page"}).json()["id"]
+    c.patch(f"/api/tasks/{task}", json={"status": "done"})
+    c.post(
+        base, json={"id": "dialogue-before", **head, "day": "2026-06-01", "period_to": "2026-06-01"}
+    )
+    c.post(f"{base}/dialogue-before/items", json={"id": "line-before", "kind": "own", "text": "x"})
+    note = c.post(f"{base}/dialogue-before/page", json={}).json()
+    c.patch(f"/api/notes/{note['id']}", json={"body": "- [ ] agreed\n"})
+    made = c.post(base, json={"id": "dialogue-now", **head})
+    yield ("POST", base), made
+    one = f"{base}/dialogue-now"
+    line = {"id": "line-one", "kind": "task", "ref": task}
+    c.post(f"{one}/items", json=line)
+    yield ("GET", base), c.get(base)
+    yield ("GET", f"{base}/{{ident}}"), c.get(one)
+    yield ("GET", f"{base}/{{ident}}/holds"), c.get(f"{one}/holds")
+    yield ("GET", f"{base}/{{ident}}/holds/all"), c.get(f"{one}/holds/all?person={pid}")
+    yield ("GET", f"{base}/{{ident}}/field"), c.get(f"{one}/field?name=ask")
+    yield ("POST", f"{base}/{{ident}}/page"), c.post(f"{one}/page", json={})
+    token = c.delete(one)
+    yield ("DELETE", f"{base}/{{ident}}"), token
+    back = {"token": token.json()["undo_token"]}
+    yield ("POST", f"{base}/undo"), c.post(f"{base}/undo", json=back)
+
+
 AREAS: dict[str, Area] = {
+    "dialogues": Area(
+        [
+            ("GET", "/api/dialogues"),
+            ("POST", "/api/dialogues"),
+            ("GET", "/api/dialogues/{ident}"),
+            ("DELETE", "/api/dialogues/{ident}"),
+            ("POST", "/api/dialogues/undo"),
+            ("GET", "/api/dialogues/{ident}/holds"),
+            ("GET", "/api/dialogues/{ident}/holds/all"),
+            ("GET", "/api/dialogues/{ident}/field"),
+            ("POST", "/api/dialogues/{ident}/page"),
+        ],
+        _dialogues,
+    ),
     "people_habits": Area(
         [
             ("GET", "/api/habits"),
