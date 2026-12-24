@@ -466,6 +466,10 @@ test("people stand under the boards on a wide screen, and after the meetings on 
     await page.setViewportSize({ width, height: 900 });
     await expect.poll(async () => (await box("People")).x - (await box("Boards")).x).toBe(0);
     expect((await box("People")).y).toBeGreaterThan((await box("Boards")).y);
+    // On a laptop the meetings are a band below both columns; with three columns they stand in the first.
+    const [met, now] = [await box("Meetings"), await box("Now")];
+    if (width === 1366) expect(met.width).toBeGreaterThan(now.width * 1.5);
+    else expect(met.x + met.width).toBeLessThan(now.x);
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await expect.poll(async () => (await box("Meetings")).y < (await box("People")).y).toBe(true);
