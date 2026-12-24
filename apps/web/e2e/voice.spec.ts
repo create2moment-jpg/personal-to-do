@@ -189,8 +189,8 @@ test("the dock hidden: the microphone floats; on a phone it is in the bar; a set
   expect(box.height).toBeGreaterThanOrEqual(44);
   await mic(page).click();
   await expect(sign(page)).toContainText("Recording");
-  const stopAt = (await sign(page).getByRole("button", { name: "Stop", exact: true }).boundingBox())!;
-  expect(stopAt.height).toBeGreaterThanOrEqual(44);
+  // the laid-out height: the press effect shrinks what is drawn by a hair
+  expect(await sign(page).getByRole("button", { name: "Stop", exact: true }).evaluate((b: HTMLElement) => b.offsetHeight)).toBeGreaterThanOrEqual(44);
   await sign(page).getByRole("button", { name: "Cancel" }).click();
   await request.patch("/api/settings", { data: { speaking: false } });
   await page.reload();
