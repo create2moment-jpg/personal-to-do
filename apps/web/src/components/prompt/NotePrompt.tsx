@@ -2,6 +2,8 @@
  * A saved prompt run on the open note: the dialog, the proposal beside the text, and what a click does with it.
  * Nothing changes without one.
  */
+import type { Transaction } from "@tiptap/pm/state";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { closeHistory } from "@tiptap/pm/history";
 import type { Editor } from "@tiptap/react";
 import { Copy, Loader2, RotateCcw, Square, X } from "lucide-react";
@@ -18,7 +20,7 @@ import { copyText } from "../blanks/BlankForm";
 import { insertInline, markdownOfRange } from "../NoteAssist";
 import { Dialog } from "../primitives";
 import { PromptPicker, type Picked } from "./PromptPicker";
-import { ProposalText } from "./ProposalText";
+import { plainPictures, ProposalText } from "./ProposalText";
 import { usePlace } from "./usePlace";
 import "../../styles/prompt-run.css";
 
@@ -27,9 +29,10 @@ const markdownOf = (editor: Editor) => (editor.storage as unknown as { markdown:
 /** What would go along now: the selection, or else the whole note. */
 function sourceNow(editor: Editor): PromptRun["source"] {
   const { from, to, empty } = editor.state.selection;
-  if (empty) return { md: markdownOf(editor), range: null, inline: false, code: false };
+  if (empty) return { said: "", md: markdownOf(editor), range: null, inline: false, code: false };
   const $from = editor.state.doc.resolve(from);
   return {
+    said: plain(editor, from, to),
     md: markdownOfRange(editor, from, to),
     range: { from, to },
     inline: $from.parent.isTextblock && $from.sameParent(editor.state.doc.resolve(to)),
@@ -43,6 +46,26 @@ function unchanged(editor: Editor, s: PromptRun["source"]): boolean {
   if (!s.range) return markdownOf(editor) === s.md;
   const { from, to } = s.range;
   return from < to && to <= editor.state.doc.content.size && markdownOfRange(editor, from, to) === s.md;
+}
+
+const plain = (editor: Editor, from: number, to: number) => editor.state.doc.textBetween(from, to, "\n");
+
+/** Where the one passage that reads ``said`` ends; null when there is none, or more than one. */
+function foundOnce(editor: Editor, said: string): number | null {
+  let text = "";
+  const at: number[] = []; // where in the note each letter of `text` is
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isTextblock && at.length) {
+      text += "\n";
+      at.push(pos);
+    }
+    if (node.isText) {
+      text += node.text;
+      for (let i = 0; i < node.text!.length; i++) at.push(pos + i);
+    }
+  });
+  const found = said.trim() ? text.indexOf(said) : -1;
+  return found < 0 || text.indexOf(said, found + 1) >= 0 ? null : at[found + said.length - 1]! + 1;
 }
 
 /** A title a `[[link]]` can hold. */
@@ -82,18 +105,25 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
 
   // the selected passage is followed through whatever is typed while the model works
   useEffect(() => {
-    const follow = ({ transaction: t }: { transaction: { docChanged: boolean; mapping: { map: (pos: number, assoc?: number) => number } } }) => {
+    const follow = ({ transaction: t }: { transaction: Transaction }) => {
       const r = runOf(noteId)?.source.range;
-      if (r && t.docChanged) moveRun(noteId, { from: t.mapping.map(r.from, 1), to: t.mapping.map(r.to, -1) });
+      if (!r || !t.docChanged) return;
+      // the whole text was put in anew (the note changed elsewhere and was read again): the places mean nothing now
+      const anew = t.steps.some((s) => s instanceof ReplaceStep && s.from === 0 && s.to === t.before.content.size);
+      moveRun(noteId, anew ? { from: 0, to: 0 } : { from: t.mapping.map(r.from, 1), to: t.mapping.map(r.to, -1) });
     };
     editor.on("transaction", follow);
     return () => void editor.off("transaction", follow);
   }, [editor, noteId]);
 
   // after a dialog or the panel has gone: once it has given the focus back to whatever had it before
-  // Not out of a field taken up in the meantime (Ctrl+K pressed right away). A command menu that is fading out may have
-  // been given the focus back: that is not a field.
-  const toNote = () => void setTimeout(() => !editor.isDestroyed && !document.activeElement?.matches("input, textarea, select") && editor.view.focus(), 30);
+  // Focus goes to the note once the form or the panel is closed, however long that takes: the effect runs after the
+  // dialog has let go of the focus (child effects are cleaned up first).
+  const [back, setBack] = useState(0);
+  const toNote = () => setBack((n) => n + 1);
+  useEffect(() => {
+    if (back && !editor.isDestroyed) editor.view.focus();
+  }, [back]); // eslint-disable-line react-hooks/exhaustive-deps
   const discard = () => {
     dropRun(noteId);
     toNote();
@@ -134,33 +164,43 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     // checked after the wait above and applied right away
     if (editor.isDestroyed || !editor.isEditable || runOf(noteId)?.answer !== run.answer) return;
     const source = runOf(noteId)!.source;
+    const answer = source.code ? run.answer : plainPictures(run.answer);
     editor.view.dispatch(closeHistory(editor.state.tr));
     if (how === "replace") {
       if (!source.range || !unchanged(editor, source)) return void toast.error("The text you selected changed, so nothing was replaced.", { description: "Insert the answer below, or run the prompt again." });
       const { from, to } = source.range;
-      if (source.inline && !source.code && !run.answer.includes("\n")) insertInline(editor, from, to, run.answer);
-      else editor.chain().focus().insertContentAt({ from, to }, source.code ? { type: "text", text: run.answer } : guardMarkdown(run.answer)).run();
+      if (source.inline && !source.code && !answer.includes("\n")) insertInline(editor, from, to, answer);
+      else editor.chain().focus().insertContentAt({ from, to }, source.code ? { type: "text", text: answer } : guardMarkdown(answer)).run();
     } else {
       // after the block the selection ends in, else at the end
       const size = editor.state.doc.content.size;
-      const $to = source.range && source.range.to <= size ? editor.state.doc.resolve(source.range.to) : null;
+      // the place was lost when the note was read again: the passage itself, if it is still there and only once
+      const end = source.range && !source.range.to ? foundOnce(editor, source.said) : source.range?.to;
+      const $to = end && end <= size ? editor.state.doc.resolve(end) : null;
       const at = $to && $to.depth ? $to.after(1) : size;
-      editor.chain().focus().insertContentAt(at, guardMarkdown(run.answer)).scrollIntoView().run();
+      editor.chain().focus().insertContentAt(at, guardMarkdown(answer)).scrollIntoView().run();
     }
     toNote();
     toast.success("Applied — Undo takes it back; the text before is in History");
     dropRun(noteId);
   };
 
+  const making = useRef(false);
+  const [busy, setBusy] = useState(false);
   const asNote = async () => {
-    if (!run) return;
+    if (!run || making.current) return;
+    making.current = true;
+    setBusy(true);
     try {
       const from = linkable(title) ? `\n\nFrom [[${title}]]` : "";
-      const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: run.answer + from });
+      const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: plainPictures(run.answer) + from });
       discard();
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     } catch (e) {
       toast.error(errorText(e));
+    } finally {
+      making.current = false;
+      setBusy(false);
     }
   };
 
@@ -176,7 +216,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
   return (
     <>
       <Dialog open={!!asking} onClose={close} label="Run a prompt on this note" width={640}>
-        {asking && <PromptPicker what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={close} />}
+        {asking && <PromptPicker noteId={noteId} what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={close} />}
       </Dialog>
       {run && (
         <aside ref={panel} tabIndex={-1} onKeyDown={onKeyDown} className={cx("prompt-proposal", place.side && "side")} style={place.style} aria-label="Proposal from a prompt">
@@ -225,7 +265,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
                   <button className={cx("btn", !canReplace && "primary")} onClick={() => void apply("below")}>
                     Insert below
                   </button>
-                  <button className="btn" onClick={() => void asNote()}>
+                  <button className="btn" aria-disabled={busy || undefined} onClick={() => void asNote()}>
                     New note linked to this one
                   </button>
                 </>

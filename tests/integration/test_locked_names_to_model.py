@@ -146,3 +146,10 @@ def test_the_list_of_locked_titles_is_read_without_the_texts(client: TestClient)
     with c.ask._uow.read() as uow:
         uow.notes.find = None  # type: ignore[assignment]
         assert Veil(uow).scrub(NAME) == "⟦¤1⟧"
+
+
+def test_alt_and_title_of_a_raw_tag(client: TestClient) -> None:
+    with client.app.state.container.ask._uow.read() as uow:  # type: ignore[attr-defined]
+        veil = Veil(uow)
+    out = veil.scrub(f'<img alt="{NAME}" data-alt="kept"> <b title="{NAME}">x</b>')
+    assert "Papagei" not in out and 'data-alt="kept"' in out

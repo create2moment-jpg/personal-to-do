@@ -15,11 +15,14 @@ from ppos.application.ports import UnitOfWorkFactory
 from ppos.domain import hidden
 from ppos.domain.blanks import fill_blanks
 from ppos.domain.book import NodeKind
+from ppos.domain.wikilinks import parse_links, title_key
 from ppos.shared.errors import NotFoundError, ValidationError
 
 TEMPLATE = "02_writing/run_on_note/v1.md"
 MAX_TEXT = 12_000  # of the note; a longer one is sent up to here, and the answer says so
 MAX_PROMPT = 8_000
+
+_NOTE_ADDRESS = re.compile(r"#/notes/([A-Za-z0-9-]{1,64})")
 
 # a line that would read as the end of the fence around the data
 _FENCE = re.compile(r"(?m)^([ \t]*)(<{3,}|>{3,})(?=[ \t]*$)")
@@ -78,6 +81,15 @@ class PromptRunService:
             raise NotFoundError("prompt", prompt_id)
         return page.body
 
+    def _used(self, texts: str, locked: set[str]) -> list[str]:
+        """The open notes that ``texts`` links to, embeds or gives the address of."""
+        named = {title_key(link.target) for link in parse_links(texts)}
+        ids = set(_NOTE_ADDRESS.findall(texts))
+        if named:
+            with self._uow.read() as uow:
+                ids |= {i for i, title, _, _ in uow.notes.titles() if title_key(title) in named}
+        return sorted(ids - locked)
+
     def run(
         self, note_id: str, prompt_id: str, values: dict[str, str], text: str
     ) -> Generator[dict[str, Any]]:
@@ -116,7 +128,13 @@ class PromptRunService:
             chunks,
             model,
             ref,
-            {"sent": len(restore(sent, held)), "total": len(text), "cut": cut},
+            {
+                "sent": len(restore(sent, held)),
+                "total": len(text),
+                "cut": cut,
+                # the page throws the proposal away when one of these is locked later
+                "used": self._used(f"{prompt}\n{text}", veil.ids),
+            },
             was_open,
         )
 

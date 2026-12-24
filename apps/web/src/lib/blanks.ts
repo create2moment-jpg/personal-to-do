@@ -71,10 +71,13 @@ function hash(text: string): string {
   return `${(a >>> 0).toString(36)}-${(b >>> 0).toString(36)}`;
 }
 
-function load(): [string, Record<string, string>][] {
+/** A command's hash, the values, and the notes they were typed on. */
+type Kept = [string, Record<string, string>, string[]?];
+
+function load(): Kept[] {
   try {
     const all: unknown = JSON.parse(localStorage.getItem(STORE) ?? "[]");
-    return Array.isArray(all) ? (all as [string, Record<string, string>][]) : [];
+    return Array.isArray(all) ? (all as Kept[]) : [];
   } catch {
     return [];
   }
@@ -85,16 +88,29 @@ export function lastValues(text: string): Record<string, string> {
   return load().find(([k]) => k === key)?.[1] ?? {};
 }
 
-export function rememberValues(text: string, values: Record<string, string>): void {
-  const key = hash(text);
-  const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !isSecretName(name)));
-  const rest = load().filter(([k]) => k !== key);
-  if (Object.keys(kept).length) rest.unshift([key, kept]);
+function store(all: Kept[]): void {
   try {
-    localStorage.setItem(STORE, JSON.stringify(rest.slice(0, KEPT)));
+    localStorage.setItem(STORE, JSON.stringify(all.slice(0, KEPT)));
   } catch {
     /* storage full or blocked: nothing is remembered */
   }
+}
+
+export function rememberValues(text: string, values: Record<string, string>, notes: readonly string[] = []): void {
+  const key = hash(text);
+  const kept = Object.fromEntries(Object.entries(values).filter(([name]) => !isSecretName(name)));
+  const all = load();
+  const on = [...new Set([...(all.find(([k]) => k === key)?.[2] ?? []), ...notes])];
+  const rest = all.filter(([k]) => k !== key);
+  if (Object.keys(kept).length) rest.unshift(on.length ? [key, kept, on] : [key, kept]);
+  store(rest);
+}
+
+/** These notes are locked: what was typed on them is not kept in the open. */
+export function forgetValuesOf(notes: readonly string[]): void {
+  const all = load();
+  const rest = all.filter(([, , on]) => !on?.some((id) => notes.includes(id)));
+  if (rest.length < all.length) store(rest);
 }
 
 /** What "Fill in" acts on in a plain text: the selection, or else the paragraph (lines with no empty one between) at the cursor. */

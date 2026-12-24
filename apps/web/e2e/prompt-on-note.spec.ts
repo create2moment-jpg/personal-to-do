@@ -308,3 +308,184 @@ test("a new note from a template asks its questions first; Cancel makes none", a
   await expect(editorOf(page)).toContainText("With Ada, about the plan.");
   await expect(editorOf(page)).toContainText("Left: {{next_step}}");
 });
+
+test("new note from a template: two presses make one note; after a failure the form works again", async ({ page, request }) => {
+  const n = uid();
+  const tpl = await makeNote(request, `Once ${n}`, "With {{who}}.");
+  expect((await request.patch(`/api/notes/${tpl}`, { data: { kind: "template" } })).ok()).toBe(true);
+  let fail = true;
+  let posts = 0;
+  await page.route("**/api/notes/from-template", async (route) => {
+    posts++;
+    await new Promise((r) => setTimeout(r, 700)); // a slow answer
+    if (fail) return route.fulfill({ status: 500, json: { detail: "no room" } });
+    return route.continue();
+  });
+  await page.goto("/#/notes");
+  page.on("dialog", (d) => void d.accept(`Once made ${n}`));
+  await page.getByRole("button", { name: "New note from a template" }).click();
+  await page.getByRole("menuitem", { name: `Once ${n}` }).click();
+  const form = page.getByRole("dialog", { name: "New note from a template" });
+  const who = form.getByLabel("Who", { exact: true });
+  await who.fill("Ada");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("no room")).toBeVisible();
+  expect(posts).toBe(1);
+  await expect(who).toHaveValue("Ada");
+  fail = false;
+  await form.getByRole("button", { name: "Create note" }).dblclick();
+  await expect(editorOf(page)).toHaveText("With Ada.");
+  await page.waitForTimeout(900);
+  expect(posts).toBe(2);
+  const made = ((await (await request.get("/api/notes")).json()) as { title: string }[]).filter((x) => x.title.startsWith(`Once made ${n}`));
+  expect(made).toHaveLength(1);
+});
+
+test("new note linked to this one: a double click makes one note", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Twice ${n}`, "Say it.");
+  const id = await makeNote(request, `Source ${n}`, "Some words.");
+  await openNote(page, id);
+  await choose(page, `Twice ${n}`);
+  await runIt(page);
+  let posts = 0;
+  await page.route(/\/api\/notes(\?|$)/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    await new Promise((r) => setTimeout(r, 700)); // a slow answer
+    return route.continue();
+  });
+  await proposal(page).getByRole("button", { name: "New note linked to this one" }).dblclick();
+  await expect(page.getByText("Saved as a new note")).toBeVisible();
+  await page.waitForTimeout(900);
+  expect(posts).toBe(1);
+});
+
+test("the lock closes: a finished proposal stays, until its note or a note it linked to is locked", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  const unlock = () => request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } });
+  expect((await unlock()).ok()).toBe(true);
+  const n = uid();
+  await makePrompt(request, `Kept ${n}`, "Say it.");
+  const linked = await makeNote(request, `Linked ${n}`, "x");
+  const first = await makeNote(request, `Own ${n}`, "Own words.");
+  const second = await makeNote(request, `Linking ${n}`, `See [[Linked ${n}]].`);
+  const run = async (id: string) => {
+    await openNote(page, id);
+    await choose(page, `Kept ${n}`);
+    await runIt(page);
+    await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  };
+  const close = async () => {
+    expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    await page.evaluate(() => new BroadcastChannel("ppos-lock").postMessage({ type: "lock-closed" }));
+    await page.waitForTimeout(800);
+  };
+  await run(first);
+  await close();
+  await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  expect((await request.post("/api/lock/unlock", { data: { password: PASSWORD } })).ok()).toBe(true);
+  expect((await request.post(`/api/notes/${first}/lock`)).ok()).toBe(true);
+  await expect(proposal(page)).toHaveCount(0, { timeout: 10_000 });
+
+  await run(second);
+  await close();
+  await expect(proposal(page)).toHaveCount(1);
+  expect((await request.post("/api/lock/unlock", { data: { password: PASSWORD } })).ok()).toBe(true);
+  expect((await request.post(`/api/notes/${linked}/lock`)).ok()).toBe(true);
+  await expect(proposal(page)).toHaveCount(0, { timeout: 10_000 });
+});
+
+test("the form closed by hand at a person's pace: the focus is in the note again", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const n = uid();
+  await makePrompt(request, `Pace ${n}`, "Sum up for {{who}}.");
+  const id = await makeNote(request, `Pace note ${n}`, "Some words.");
+  await openNote(page, id);
+  await choose(page, `Pace ${n}`);
+  const who = picker(page).getByLabel("Who", { exact: true });
+  await who.fill("Ada");
+  await expect(page.getByRole("dialog")).toHaveCount(1); // the command menu has gone: nothing to give the focus back to
+  await who.press("Enter");
+  await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(editorOf(page)).toBeFocused();
+});
+
+test("a note gets locked: what was typed in blanks on it is forgotten", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  expect((await request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } })).ok()).toBe(true);
+  const n = uid();
+  await makePrompt(request, `Forget ${n}`, "Sum up for {{who}}.");
+  const tpl = await makeNote(request, `Kept tpl ${n}`, "About {{subject}}.");
+  expect((await request.patch(`/api/notes/${tpl}`, { data: { kind: "template" } })).ok()).toBe(true);
+  const id = await makeNote(request, `Forget note ${n}`, "Words.");
+  const kept = () => page.evaluate(() => localStorage.getItem("ppos.blanks") ?? "");
+
+  await openNote(page, id);
+  await choose(page, `Forget ${n}`);
+  await picker(page).getByLabel("Who", { exact: true }).fill(`run-${n}`);
+  await picker(page).getByLabel("Who", { exact: true }).press("Enter");
+  await expect(proposal(page)).toBeVisible();
+
+  page.on("dialog", (d) => void d.accept(`Made ${n}`));
+  await page.getByRole("button", { name: "New note from a template" }).click();
+  await page.getByRole("menuitem", { name: `Kept tpl ${n}` }).click();
+  const form = page.getByRole("dialog", { name: "New note from a template" });
+  await form.getByLabel("Subject", { exact: true }).fill(`tpl-${n}`);
+  await form.getByLabel("Subject", { exact: true }).press("Enter");
+  await expect(editorOf(page)).toHaveText(`About tpl-${n}.`);
+  const made = page.url().split("/notes/")[1]!;
+
+  expect(await kept()).toContain(`run-${n}`);
+  expect(await kept()).toContain(`tpl-${n}`);
+  expect((await request.post(`/api/notes/${id}/lock`)).ok()).toBe(true);
+  await expect.poll(kept, { timeout: 10_000 }).not.toContain(`run-${n}`);
+  expect(await kept()).toContain(`tpl-${n}`);
+  // locked while no page was open: forgotten at the next look
+  await page.goto("about:blank");
+  expect((await request.post(`/api/notes/${made}/lock`)).ok()).toBe(true);
+  await page.goto("/#/notes");
+  await expect.poll(kept, { timeout: 10_000 }).not.toContain(`tpl-${n}`);
+});
+
+test("changed elsewhere and read again: Insert below finds the passage, else goes to the end", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Again ${n}`, "Say it.");
+  for (const [before, kept] of [["Before.\n\nThe passage.\n\nAfter.", true], ["Before.\n\nAnother.\n\nAfter.", false]] as const) {
+    const id = await makeNote(request, `Read again ${n} ${kept}`, "The passage.\n\nAfter.");
+    await openNote(page, id);
+    await editorOf(page).getByText("The passage.").click({ clickCount: 3 });
+    await choose(page, `Again ${n}`);
+    await runIt(page);
+    await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+    const { rev } = (await (await request.get(`/api/notes/${id}`)).json()) as { rev: number };
+    expect((await request.patch(`/api/notes/${id}`, { data: { body: before, base_rev: rev } })).ok()).toBe(true);
+    await expect(editorOf(page)).toContainText("Before.", { timeout: 20_000 });
+    await proposal(page).getByRole("button", { name: "Insert below" }).click();
+    await expect(proposal(page)).toHaveCount(0);
+    await expect.poll(() => stored(request, id)).not.toBe(before);
+    const body = await stored(request, id);
+    const added = body.indexOf("After.");
+    if (kept) expect(body).toMatch(/The passage\.\n\n(?!After\.)[\s\S]+After\./);
+    else expect(body.slice(added + "After.".length).trim()).not.toBe("");
+  }
+});
+
+test("a web picture written with <address> in an accepted answer is the usual not-loaded box", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Pic ${n}`, "Say it.");
+  const id = await makeNote(request, `Pic note ${n}`, "Words.");
+  const answer = 'Here ![a](<http://tracker.example/my cat (1).png> "t") and `![b](<http://x.example/y z>)` end.';
+  await page.route("**/api/assistant/note-prompt/stream", (r) =>
+    r.fulfill({ body: `${JSON.stringify({ type: "start", model: "m", sent: 6, total: 6, cut: false, used: [] })}\n${JSON.stringify({ type: "done", text: answer, note: "" })}\n` }),
+  );
+  await openNote(page, id);
+  await choose(page, `Pic ${n}`);
+  await runIt(page);
+  await proposal(page).getByRole("button", { name: "Insert below" }).click();
+  await expect(editorOf(page).locator("img.img-blocked")).toHaveCount(1);
+  await expect(editorOf(page).getByText("Kept exactly as written")).toHaveCount(0);
+  await expect.poll(() => stored(request, id)).toContain('![a](http://tracker.example/my%20cat%20%281%29.png "t") and `![b](<http://x.example/y z>)`');
+});

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type ImportReport } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
-import { parseBlanks } from "../../lib/blanks";
+import { parseBlanks, rememberValues } from "../../lib/blanks";
 import { errorText } from "../../lib/errors";
 import { fillOutsideCode, fillTemplate, outsideCode } from "../../lib/fillTemplate";
 import { splitFrontMatter } from "../../lib/noteMarkdown";
@@ -28,8 +28,10 @@ export function TemplateMenu() {
       const n = await api.noteFromTemplate(id, name, blanks);
       void qc.invalidateQueries({ queryKey: ["notes"] });
       ui.navigate("notes", n.id);
+      return n.id;
     } catch (e) {
       toast.error(errorText(e));
+      return null;
     }
   };
   /** A template with blanks of its own asks for them first: until then there is no note. */
@@ -78,10 +80,14 @@ export function TemplateMenu() {
             text={outsideCode(asking.text)}
             title={asking.title}
             locked={asking.locked}
+            notes={[asking.id]}
             act={{ label: "Create note", icon: <Plus />, cancel: () => setAsking(null), hint: "A blank left empty stays as written.", shown: (values) => fillOutsideCode(asking.text, values) }}
-            onCopy={(_, values) => {
+            onCopy={async (_, values) => {
+              // the form stays until the note is there: after a failure what was typed is still in it
+              const made = await make(asking.id, asking.name, values);
+              if (!made) return false;
+              if (!asking.locked) rememberValues(outsideCode(asking.text), values, [made]); // they are in that note now
               setAsking(null);
-              void make(asking.id, asking.name, values);
             }}
           />
         )}

@@ -22,7 +22,7 @@ const allWords = (value: string, search: string) => {
   return search.toLowerCase().split(/\s+/).every((w) => hay.includes(w)) ? 1 : 0;
 };
 
-export function PromptPicker({ what, length, onRun, close }: { what: "selection" | "note"; length: number; onRun: (p: Picked) => void; close: () => void }) {
+export function PromptPicker({ noteId, what, length, onRun, close }: { noteId: string; what: "selection" | "note"; length: number; onRun: (p: Picked) => void; close: () => void }) {
   const ui = useUi();
   const [chosen, setChosen] = useState<{ id: string; title: string } | null>(null);
   const { data, isError } = useQuery({ queryKey: ["note-prompts"], queryFn: api.notePrompts, gcTime: 0, staleTime: Infinity });
@@ -49,6 +49,7 @@ export function PromptPicker({ what, length, onRun, close }: { what: "selection"
         key={chosen.id}
         text={page.data.body}
         title={chosen.title}
+        notes={[noteId]}
         act={{ label: "Run", icon: <Sparkles />, cancel: close, hint: `Goes to the model on this computer: the prompt and ${goes}.` }}
         onCopy={(_, values) => onRun({ ...chosen, values })}
       />

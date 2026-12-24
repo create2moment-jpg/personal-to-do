@@ -11,6 +11,7 @@ from __future__ import annotations
 import html
 import re
 import unicodedata
+from collections.abc import Callable
 from urllib.parse import unquote
 
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
@@ -26,6 +27,10 @@ _ADDRESS = re.compile(
 )
 # what the comparison reads past, or reads as something else
 _TAG = re.compile(r"</?([A-Za-z][A-Za-z0-9-]{0,30})(?![A-Za-z0-9-])[^<>]{0,300}>")
+# what a raw tag says of itself: read past with the tag in a comparison, so looked into apart
+_SAID = re.compile(
+    r"""(?<![\w-])((?:alt|title)\s*=\s*)("[^"<>]{0,300}"|'[^'<>]{0,300}')""", re.IGNORECASE
+)
 _BLOCKS = {"br", "p", "div", "li", "ul", "ol", "tr", "td", "th", "table", "hr", "pre",
            "blockquote", "h1", "h2", "h3", "h4", "h5", "h6"}  # fmt: skip
 _ENTITY = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,30});")
@@ -137,6 +142,17 @@ class Veil:
             (m[1] or m[2]) in self.ids for m in (_ADDRESS.finditer(text) if "#/" in text else ())
         )
 
+    def _said(self, text: str, put: Callable[[str], str]) -> str:
+        """``put`` on what the ``alt`` and ``title`` of each raw tag say."""
+        if not self._find or "<" not in text:
+            return text
+
+        def value(m: re.Match[str]) -> str:
+            quoted = m[2]
+            return f"{m[1]}{quoted[0]}{put(quoted[1:-1])}{quoted[-1]}"
+
+        return _TAG.sub(lambda tag: _SAID.sub(value, tag[0]), text)
+
     def scrub(self, text: str, cut: bool = False) -> str:
         """``cut``: the text is the start of a longer one, so it may end inside a title."""
         self.note(text)
@@ -145,6 +161,7 @@ class Veil:
         if "#/" in text:  # no address without it
             text = _ADDRESS.sub(lambda m: self._address(m), text)
         if self._find:
+            text = self._said(text, lambda said: self._blank(said, False))
             text = self._blank(text, cut or text.endswith("…"))
         self._used |= hidden.numbers(text) - before
         # data cannot close its own fence
@@ -217,19 +234,21 @@ class Veil:
             )
         if not self._find:
             return text
-        lines = []
-        for line in [text] if whole else text.split("\n"):
-            out, done = [], 0
-            spans = self._spans(line, True, False)
-            if "](" in line or "|" in line:  # and as written: an address can hold a title
-                spans += self._spans(line, False, False)
-            for a, b, _ in sorted(spans):
-                if a >= done:
-                    out += [line[done:a], self._hold(line[a:b], held)]
-                done = max(done, b)
-            out.append(line[done:])
-            lines.append("".join(out))
-        return "\n".join(lines)
+        text = self._said(text, lambda said: self._mask_written(said, held))
+        lines = [text] if whole else text.split("\n")
+        return "\n".join(self._mask_written(line, held) for line in lines)
+
+    def _mask_written(self, line: str, held: dict[str, str]) -> str:
+        out, done = [], 0
+        spans = self._spans(line, True, False)
+        if "](" in line or "|" in line:  # and as written: an address can hold a title
+            spans += self._spans(line, False, False)
+        for a, b, _ in sorted(spans):
+            if a >= done:
+                out += [line[done:a], self._hold(line[a:b], held)]
+            done = max(done, b)
+        out.append(line[done:])
+        return "".join(out)
 
     def _hold(self, said: str, held: dict[str, str]) -> str:
         """The placeholder that stands for ``said`` until ``restore``."""

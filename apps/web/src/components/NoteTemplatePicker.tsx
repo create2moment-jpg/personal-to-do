@@ -42,12 +42,15 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
   const { data: all, isLoading } = useNotes("template");
   const templates = (all ?? []).filter((t) => t.id !== note.id);
   const busy = useRef(false);
-  const [asking, setAsking] = useState<{ title: string; text: string; locked: boolean } | null>(null);
+  const [asking, setAsking] = useState<{ id: string; title: string; text: string; locked: boolean } | null>(null);
   const zone = useSettings().data?.timezone;
 
   /** At the cursor, a selection is left as it is; a step of its own in Undo. */
   const put = (text: string) => {
-    if (editor.isDestroyed || !editor.isEditable) return void toast("This note can’t be changed right now");
+    if (editor.isDestroyed || !editor.isEditable) {
+      toast("This note can’t be changed right now");
+      return false;
+    }
     editor
       .chain()
       .command(({ tr }) => (closeHistory(tr), true))
@@ -73,7 +76,7 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
       if (!text) return void toast("That template is empty");
       if (editor.isDestroyed || !editor.isEditable) return void toast("This note can’t be changed right now");
       // a template with blanks of its own asks for them first
-      if (parseBlanks(outsideCode(text)).length) return setAsking({ title: tpl.title, text, locked: !!(tpl.locked || note.locked) });
+      if (parseBlanks(outsideCode(text)).length) return setAsking({ id, title: tpl.title, text, locked: !!(tpl.locked || note.locked) });
       put(text);
     } catch (e) {
       toast.error(errorText(e));
@@ -88,6 +91,7 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
         text={outsideCode(asking.text)}
         title={asking.title}
         locked={asking.locked}
+        notes={[note.id, asking.id]}
         act={{ label: "Insert", icon: <CornerDownLeft />, hint: "A blank left empty stays as written.", cancel: close, shown: (values) => fillOutsideCode(asking.text, values) }}
         onCopy={(_, values) => put(fillOutsideCode(asking.text, values))}
       />

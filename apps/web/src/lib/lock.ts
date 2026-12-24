@@ -1,3 +1,4 @@
+import { forgetValuesOf } from "./blanks";
 import type { LockStateOut } from "./api.gen";
 import { onLockSignal, sendLockSignal } from "./lockSignal";
 import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
@@ -99,6 +100,7 @@ export function forgetLockedContent(qc: QueryClient) {
 // locked in another window of another browser, or over the API: no signal reaches this one by itself
 let lockedBefore: Set<string> | null = null;
 function noticeLocks(ids: string[]): void {
+  forgetValuesOf(ids); // also one locked while no page was open
   const before = lockedBefore;
   lockedBefore = new Set(ids);
   if (before) for (const id of ids) if (!before.has(id)) sendLockSignal({ type: "item-locked", kind: "note", id });
@@ -130,6 +132,7 @@ export function useLocksElsewhere(onOpenOrClosed?: () => void) {
   useEffect(() => onOpenOrClosed?.(), [q.data?.unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
   // closed in another window of this browser: what is open here goes at once, not at the next look
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && askIfOpen(qc))), [qc]);
+  useEffect(() => onLockSignal((s) => void (s.type === "item-locked" && s.kind === "note" && forgetValuesOf([s.id]))), []);
 }
 
 export function useLockStatus() {

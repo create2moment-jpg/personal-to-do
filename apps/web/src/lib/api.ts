@@ -104,7 +104,7 @@ import { coverLifted, getCover } from "./lockCover";
 import { wellFormed } from "./titleFit";
 
 export type NotePromptEvent =
-  | { type: "start"; model: string; sent: number; total: number; cut: boolean }
+  | { type: "start"; model: string; sent: number; total: number; cut: boolean; used: string[] }
   | { type: "delta"; text: string }
   | { type: "done"; text: string; note: string }
   | { type: "error"; message: string; drop?: boolean };
