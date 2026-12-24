@@ -5,11 +5,12 @@ from __future__ import annotations
 import hashlib
 import logging
 from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ppos.application.bases import one_line, refuse_stale
-from ppos.application.ports import SearchHit, UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import HeldFiles, SearchHit, Stamp, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.documents import (
     DOC_KINDS,
     MAX_DOCUMENT_BYTES,
@@ -35,7 +36,8 @@ EXTENSIONS = {
 class FileStore(Protocol):
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
-    def delete(self, rel: str) -> object: ...
+    def stamp(self) -> Stamp: ...
+    def held(self, stamp: Stamp) -> AbstractContextManager[HeldFiles]: ...
 
 
 class JobRunner(Protocol):
@@ -283,6 +285,7 @@ class DocumentService:
         return len(todo)
 
     def delete(self, doc_id: str) -> None:
+        stamp = self._store.stamp()  # the file is removed only from the data the row was in
         with self._uow() as uow:
             d = self._require(uow, doc_id)
             uow.documents.delete(doc_id)
@@ -291,7 +294,8 @@ class DocumentService:
                 "document", doc_id, "delete", details={"title": d.title, "sha256": d.sha256}
             )
             uow.commit()
-        self._store.delete(d.storage_path)
+        with self._store.held(stamp) as files:
+            files.delete(d.storage_path)
 
     def search(self, query: str, limit: int = 20) -> list[DocumentHit]:
         with self._uow.read() as uow:

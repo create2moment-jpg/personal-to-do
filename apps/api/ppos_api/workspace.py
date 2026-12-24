@@ -7,6 +7,7 @@ container. ``deps.current_workspace`` is the only place that says which one a re
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,7 @@ from ppos.infrastructure.backup import (
     list_backups,
     recover_at_start,
     space_for_backup,
+    swap_state,
 )
 from ppos.infrastructure.backup_copy import BackupCopier
 from ppos.infrastructure.config import Settings
@@ -39,6 +41,7 @@ class Workspace:
     api_token: str  # for scripts
     install_id: str  # names this workspace's device cookie
     devices: Devices  # the browsers paired with it
+    reload: Callable[[], None]  # the data was replaced: forget what was kept about it
 
     @property
     def settings(self) -> Settings:
@@ -54,7 +57,20 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     recover_at_start(settings)  # before anything opens (or creates) the data folder
     container = build_container(settings, clock)
     folder = install_id(settings)
-    maintenance = Maintenance(settings.local_data_dir, folder)
+    auto_backup = AutoBackup(settings)
+
+    def reload() -> None:
+        auto_backup.clear()  # "Automatic backup failed" was about the data before
+        container.data_replaced()
+
+    def forget() -> None:  # after a restore from outside: what the restore in the app does
+        with container.assistant.index_held():
+            reload()
+        leftovers.start()  # the restored data can be from before it was cleaned
+
+    maintenance = Maintenance(
+        settings.local_data_dir, folder, forget, swap=lambda: swap_state(settings)
+    )
     container.secrets_vault.from_the_timer = maintenance.write_later
     container.vault_sync.hold = maintenance.reading
     leftovers = LeftoverCleaner(
@@ -91,11 +107,12 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
     return Workspace(
         container=container,
         maintenance=maintenance,
-        auto_backup=AutoBackup(settings),
+        auto_backup=auto_backup,
         leftovers=leftovers,
         copier=BackupCopier(settings, maintenance.reading),
         disk=DiskSpace(settings),
         api_token=load_or_create_token(settings),
         install_id=folder,
         devices=Devices(settings),
+        reload=reload,
     )

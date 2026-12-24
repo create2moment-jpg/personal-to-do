@@ -1500,10 +1500,12 @@ class SqliteUnitOfWork:
         if self._title_words and self.conn.total_changes != self._changes:
             self._changes = self.conn.total_changes
             self._title_words.forget()
+        self.lock_keys.checked = None  # another transaction begins
         # Keep later work in this unit transactional and serialised too.
         self.conn.execute("BEGIN IMMEDIATE")
 
     def rollback(self) -> None:
+        self.lock_keys.checked = None
         if self.conn.in_transaction:
             self.conn.execute("ROLLBACK")
 

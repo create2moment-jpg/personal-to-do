@@ -1163,6 +1163,7 @@ def _swap_folders(
         "new_is_staging": staged,
         "aside": str(aside),
         "pid": os.getpid(),
+        "tag": _process_tag(os.getpid()),  # numbers are used again: see ``swap_state``
         "started": datetime.now(timezone.utc).isoformat(),
     }
     if inner:
@@ -1261,12 +1262,48 @@ def app_is_running(settings: Settings) -> bool:
         return False
 
 
+def _at_work(journal: dict[str, Any]) -> str:
+    """Of the process that wrote the journal of a swap: ``working``, ``gone``, or ``maybe`` (a
+    process with its number runs, and nothing says whether it is the same one)."""
+    pid = journal["pid"]
+    if not _alive(pid):
+        return "gone"
+    with suppress(OSError, IndexError):  # a killed one that nobody has collected yet
+        stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
+        if stat.rpartition(")")[2].split()[0] == "Z":
+            return "gone"
+    tag = journal.get("tag")
+    if tag is None:
+        return "maybe"
+    if tag != _process_tag(int(pid)):
+        return "gone"
+    return "maybe" if str(tag).endswith("-0") else "working"
+
+
+def _journals(settings: Settings) -> Iterator[dict[str, Any]]:
+    for path in (_outer_journal(settings), settings.local_data_dir / INNER_JOURNAL):
+        with suppress(OSError, ValueError):
+            journal = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(journal, dict):
+                yield journal
+
+
+def swap_state(settings: Settings) -> str | None:
+    """For the running app: a swap that has not put the new data in place yet, and whether its
+    process is still at it (``_at_work``). None: there is none."""
+    for journal in _journals(settings):
+        if journal.get("phase") != "live":
+            with suppress(KeyError, ValueError, TypeError, OverflowError):
+                return _at_work(journal)
+    return None
+
+
 def _restore_is_running(settings: Settings) -> bool:
     """In the middle of a swap the data folder, and ``server.json`` in it, are not in place: the
     journal says who is at work."""
-    for path in (_outer_journal(settings), settings.local_data_dir / INNER_JOURNAL):
-        with suppress(OSError, ValueError, KeyError, TypeError):
-            if _alive(json.loads(path.read_text(encoding="utf-8"))["pid"]):
+    for journal in _journals(settings):
+        with suppress(KeyError, ValueError, TypeError, OverflowError):
+            if _at_work(journal) != "gone":
                 return True
     return False
 

@@ -36,6 +36,7 @@ def _blob(value: Any) -> bytes:
 class SqliteLockKeyRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
+        self.checked: bytes | None = None  # see the port
 
     def get(self) -> LockKeys | None:
         r = self._c.execute("SELECT * FROM lock_keys WHERE id = 1").fetchone()
@@ -55,6 +56,7 @@ class SqliteLockKeyRepository:
         )
 
     def put(self, k: LockKeys) -> None:
+        self.checked = None
         self._c.execute(
             "INSERT INTO lock_keys (id, kdf, salt, wrapped, recovery_salt, recovery_wrapped,"
             " idle_minutes, created_at, changed_at) VALUES (1,?,?,?,?,?,?,?,?)"
