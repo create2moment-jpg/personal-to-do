@@ -288,8 +288,13 @@ the current data dir is **moved aside** to
 `<data_dir>.pre-restore-<timestamp>` (a full plaintext copy; `ppos uninstall`
 lists it and you delete it yourself); existing backups are carried over. The
 in-app Restore makes a safety backup first and, once that is verified, removes
-the moved-aside copy again (it is kept and listed in Settings only if the
-safety backup could not be verified). While it runs, the app answers writes with
+the moved-aside copy again. It is removed only when everything in it is in that
+backup, is back in the data folder, or is something the app makes again (its cache);
+otherwise it is kept and listed in Settings.
+
+**Your own files in the data folder** (and your links, empty folders and what is in `exports/`) are in no backup. A
+restore puts them back where they were. When a name is taken in the restored data, or a disk is mounted there, they stay in
+the moved-aside folder, and you are told. While it runs, the app answers writes with
 "Restoring — try again in a moment", and other open tabs ask you to reload. If the backup is from an older schema, run `ppos migrate up`
 afterwards.
 

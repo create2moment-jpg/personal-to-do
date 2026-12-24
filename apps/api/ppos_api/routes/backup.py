@@ -33,6 +33,7 @@ from ppos.infrastructure.backup import (
     foreign_entries,
     list_backups,
     old_safety_backups,
+    only_in,
     previous_copies,
     prune_backups,
     prune_safety_backups,
@@ -65,7 +66,16 @@ _LIST_CAP = 1000
 def _previous(ws: Workspace) -> list[dict[str, Any]]:
     try:
         return [
-            {"name": p.name, "path": str(p), "size": size}
+            {
+                "name": p.name,
+                "path": str(p),
+                "size": size,
+                # files of the owner that no backup carries: said before the folder is deleted
+                "own_files": [
+                    n.encode("utf-8", "replace").decode("utf-8")
+                    for n in only_in(p, ws.settings.local_data_dir)[:5]
+                ],
+            }
             for p, size in previous_copies(ws.settings)
         ]
     except OSError:  # a folder vanished while it was measured: the next look is right
@@ -230,7 +240,9 @@ def delete_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     try:
         delete_previous_copy(ws.settings, name)
     except BackupError as exc:
-        raise NotFoundError("previous data", name) from exc
+        if "no such previous-data" in str(exc):
+            raise NotFoundError("previous data", name) from exc
+        raise
     return _out(ws)
 
 
