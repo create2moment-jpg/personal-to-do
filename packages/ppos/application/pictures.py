@@ -253,18 +253,31 @@ class LockedPictures:
         if self._unseal(key, p) != data:
             raise LockedError("the encrypted picture could not be checked, so nothing was changed")
 
-    def _encrypt(self, key: bytes, pictures: Iterable[Picture]) -> None:
-        """Encrypt those that nothing readable uses."""
+    def _encrypt(
+        self,
+        key: bytes,
+        pictures: Iterable[Picture],
+        known: dict[str, set[Picture]] | None = None,
+    ) -> None:
+        """Encrypt those that nothing readable uses. ``known``: of an earlier look."""
         todo = [p for p in sorted(pictures) if self._stores[p.folder].exists(p.path)]
+        if todo and known is None:  # the slow first look, while nobody waits for it
+            known = {}
+            with self._uow.read() as uow:
+                uow.pictures.used_openly(known)
         for i in range(0, len(todo), BATCH):
             if self._locks.key_if_open() is None:
                 break  # locked meanwhile: the key is not kept in use; the next unlock goes on
             with self._moving:
-                self._encrypt_batch(key, todo[i : i + BATCH])
+                self._encrypt_batch(key, todo[i : i + BATCH], known)
 
-    def _encrypt_batch(self, key: bytes, pictures: list[Picture]) -> None:
+    def _encrypt_batch(
+        self, key: bytes, pictures: list[Picture], known: dict[str, set[Picture]] | None
+    ) -> None:
         ready = []
         for p in pictures:
+            if self._locks.key_if_open() is None:
+                break  # locked meanwhile: what is written already is still finished
             store = self._stores[p.folder]
             try:
                 data = store.read(p.path)
@@ -281,7 +294,7 @@ class LockedPictures:
             return
         named = False
         with self._uow() as uow:  # nobody can save a new use while this looks and removes
-            used = uow.pictures.used_openly()
+            used = uow.pictures.used_openly(known)  # all that is there now
             held = self._on_the_way()
             if held.intersection(ready) - used:
                 self._when_let_go()
@@ -451,11 +464,12 @@ class LockedPictures:
                 and self._stores[p.folder].exists(p.path)
             }
             if todo:
+                known: dict[str, set[Picture]] = {}
                 with self._uow.read() as uow:
-                    used = todo & uow.pictures.used_openly()
+                    used = todo & uow.pictures.used_openly(known)
                 self._shared.update(dict.fromkeys(used, now))
                 todo -= used
-                self._encrypt(key, todo)
+                self._encrypt(key, todo, known)
         except Exception:
             log.warning("pictures did not follow a save; trying again later", exc_info=True)
 
@@ -497,7 +511,8 @@ class LockedPictures:
             closed = self._of_notes(uow, key)
             for board_id in locked:
                 closed |= self.boards.pictures(uow, board_id)
-            opened = uow.pictures.used_openly()
+            known: dict[str, set[Picture]] = {}
+            opened = uow.pictures.used_openly(known)
             wrong = [b for b in locked if self.boards.has_open_names(uow, b)]
             wrong += uow.pictures.boards_with_sealed_names()
         todo = {p for p in closed - opened if self._stores[p.folder].exists(p.path)}
@@ -511,7 +526,7 @@ class LockedPictures:
                 uow.wipe()  # a name says which picture it is
                 uow.commit()
         self._reopen(key, opened)
-        self._encrypt(key, todo)
+        self._encrypt(key, todo, known)
         done = sum(not self._stores[p.folder].exists(p.path) for p in todo)
         if first and self._locks.key_if_open() is not None:
             with self._uow() as uow:
