@@ -33,6 +33,7 @@ from ppos_api.schemas import (
     PageItemOut,
     ParsedWhenOut,
     PictureHitOut,
+    ProjectColumnOut,
     ProjectCreate,
     ProjectOut,
     ProjectPageOut,
@@ -282,6 +283,11 @@ def create_project(body: ProjectCreate, c: ContainerDep) -> ProjectOut:
 def project_stats(c: ContainerDep) -> dict[str, dict[str, int]]:
     """Open and done top-level task counts per project (true totals, not a page)."""
     return {pid: {"open": o, "done": d} for pid, (o, d) in c.projects.stats().items()}
+
+
+@router.get("/api/projects/side-by-side", response_model=list[ProjectColumnOut])
+def projects_side_by_side(c: ContainerDep) -> list[ProjectColumnOut]:
+    return [ProjectColumnOut.model_validate(x) for x in c.project_page.side_by_side()]
 
 
 @router.get("/api/projects/{project_id}/page", response_model=ProjectPageOut)

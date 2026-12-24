@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 
@@ -77,3 +77,23 @@ class PageItem:
     updated_at: datetime
     locked: bool
     emoji: str | None = None
+
+
+@dataclass
+class ColumnTask:
+    """A task as the side-by-side view shows it: its title, and what it waits for when blocked."""
+
+    id: str
+    title: str
+    priority: int
+    waits_for: list[str] = field(default_factory=list)
+
+
+@dataclass
+class ProjectColumn:
+    project: Project
+    in_progress: list[ColumnTask] = field(default_factory=list)
+    in_progress_total: int = 0
+    blocked: list[ColumnTask] = field(default_factory=list)
+    blocked_total: int = 0
+    last_activity: datetime | None = None  # a task, note or board of it changed

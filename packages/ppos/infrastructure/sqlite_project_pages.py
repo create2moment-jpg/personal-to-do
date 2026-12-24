@@ -6,8 +6,9 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timedelta
 
-from ppos.domain.projects import PageItem, Touched
+from ppos.domain.projects import ColumnTask, PageItem, Touched
 from ppos.domain.tasks import TaskKind
+from ppos.infrastructure.task_sql import NOT_A_SUBTASK, WAITS
 
 # made and last changed this close together: it was added, not edited
 _AT_ONCE = timedelta(minutes=1)
@@ -76,6 +77,48 @@ class SqliteProjectPages:
             (project_id, limit),
         )
         return [PageItem(r[0], r[1], datetime.fromisoformat(r[2]), bool(r[3]), r[4]) for r in rows]
+
+    # The three below answer for every project at once: the side-by-side view asks once, however
+    # many projects there are.
+
+    def running(self, limit: int) -> dict[str, tuple[list[ColumnTask], int]]:
+        return self._columns("status = 'in_progress'", limit)
+
+    def stuck(self, limit: int) -> dict[str, tuple[list[ColumnTask], int]]:
+        return self._columns(f"status IN ('planned', 'backlog', 'blocked') AND {WAITS}", limit)
+
+    def _columns(self, where: str, limit: int) -> dict[str, tuple[list[ColumnTask], int]]:
+        """The first ``limit`` such tasks of each project, and how many it has."""
+        rows = self._c.execute(
+            "SELECT project_id, id, title, priority, total FROM ("
+            " SELECT project_id, id, title, priority, row_number() OVER w AS n,"
+            " count(*) OVER (PARTITION BY project_id) AS total FROM tasks"
+            f" WHERE project_id IS NOT NULL AND deleted_at IS NULL AND kind = ? AND {where}"
+            f" AND {NOT_A_SUBTASK}"
+            " WINDOW w AS (PARTITION BY project_id ORDER BY priority, created_at DESC))"
+            " WHERE n <= ? ORDER BY project_id, n",
+            (TaskKind.TASK.value, limit),
+        )
+        out: dict[str, tuple[list[ColumnTask], int]] = {}
+        for project_id, task_id, title, priority, total in rows:
+            out.setdefault(project_id, ([], total))[0].append(ColumnTask(task_id, title, priority))
+        return out
+
+    def last_activity(self) -> dict[str, datetime]:
+        rows = self._c.execute(
+            "SELECT project_id, max(updated_at) FROM tasks"
+            " WHERE project_id IS NOT NULL AND deleted_at IS NULL GROUP BY project_id"
+            " UNION ALL SELECT project_id, max(updated_at) FROM notes"
+            " WHERE home = 'project' AND project_id IS NOT NULL GROUP BY project_id"
+            " UNION ALL SELECT project_id, max(updated_at) FROM boards"
+            " WHERE project_id IS NOT NULL AND deleted_at IS NULL AND is_template = 0"
+            " GROUP BY project_id"
+        )
+        out: dict[str, datetime] = {}
+        for project_id, stamp in rows:
+            at = datetime.fromisoformat(stamp)
+            out[project_id] = max(at, out.get(project_id, at))
+        return out
 
     def note_count(self, project_id: str) -> int:
         return int(self._c.execute(f"SELECT count(*) {_NOTES}", (project_id,)).fetchone()[0])

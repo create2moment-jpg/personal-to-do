@@ -167,3 +167,34 @@ test("Ctrl+K opens a project by name, and , and . go along the row in a fixed or
   await page.goto("/#/settings/shortcuts");
   await expect(page.getByText("Project page: previous project").first()).toBeVisible();
 });
+
+test("side by side: a column a project, every line opens its item, more than four scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Column ${s}`, next_step: `Ring Bo ${s}` });
+  await post(page, "/api/tasks", { title: `Moving ${s}`, project_id: p.id, status: "in_progress" });
+  await post(page, "/api/tasks", { title: `Held ${s}`, project_id: p.id, status: "blocked" });
+  await page.goto("/#/projects");
+  await page.getByRole("button", { name: "Side by side" }).click();
+  await expect(page).toHaveURL(/#\/projects\/side-by-side$/);
+  const col = page.getByRole("region", { name: `Column ${s}` });
+  await col.scrollIntoViewIfNeeded();
+  await expect(col).toContainText(`Ring Bo ${s}`);
+  await expect(col).toContainText("active just now");
+  await expect(col.getByRole("group", { name: "Blocked" })).toContainText(`Held ${s}`);
+  const widths = await page.locator(".pp-sbs-col").evaluateAll((all) => all.map((e) => e.getBoundingClientRect()));
+  expect(widths.length).toBeGreaterThan(4);
+  expect(widths[3]!.right).toBeLessThanOrEqual(1366); // four fit
+  expect(widths[4]!.right).toBeGreaterThan(1366 - 60); // the fifth is further along
+  expect(await page.evaluate(() => document.querySelector("#main")!.scrollWidth <= document.querySelector("#main")!.clientWidth)).toBe(true); // the columns scroll, not the page
+  await col.getByRole("button", { name: `Moving ${s}` }).click();
+  await expect(page.getByRole("dialog")).toContainText(`Moving ${s}`);
+  await page.keyboard.press("Escape");
+  await col.getByRole("link", { name: `Column ${s}` }).click();
+  await expect(page.getByRole("heading", { level: 1, name: `Column ${s}` })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#/projects/side-by-side");
+  const boxes = await page.locator(".pp-sbs-col").evaluateAll((all) => all.slice(0, 2).map((e) => e.getBoundingClientRect()));
+  expect(boxes[1]!.top).toBeGreaterThanOrEqual(boxes[0]!.bottom); // one below the other
+});

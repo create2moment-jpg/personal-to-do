@@ -1,0 +1,25 @@
+/* Side by side (B-179): four columns fit at 1366 px, more scroll sideways; on a phone one below the other. */
+@import "./project-page.css";
+
+.page.pp-sbs-page { max-width: none; }
+.pp-sbs-frame { container-type: inline-size; }
+.pp-sbs { --gap: 0.8571rem; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max(14rem, calc((100cqw - 3 * var(--gap)) / 4)), 1fr); gap: var(--gap); align-items: stretch; overflow-x: auto; scrollbar-width: thin; padding-bottom: 0.5714rem; }
+@container (min-width: 1300px) { .pp-sbs { grid-auto-columns: minmax(calc((100cqw - 5 * var(--gap)) / 6), 1fr); } }
+@container (max-width: 640px) { .pp-sbs { grid-auto-flow: row; grid-auto-columns: auto; grid-template-columns: minmax(0, 1fr); } }
+
+.pp-sbs-col { min-width: 0; padding: 0.8571rem; border-top: 4px solid var(--project); }
+.pp-sbs-col > header { display: flex; gap: 0.7143rem; align-items: center; margin-bottom: 0.7143rem; }
+.pp-sbs-col > header > div:last-child { min-width: 0; }
+.pp-sbs-col .project-icon { flex: none; margin: 0; }
+.pp-sbs-col h2 { font-size: 1.0714rem; font-weight: 620; margin: 0; overflow-wrap: anywhere; }
+.pp-sbs-col h2 a { color: inherit; text-decoration: none; }
+.pp-sbs-col h2 a:hover { text-decoration: underline; }
+.pp-sbs-when { font-size: 0.8571rem; color: var(--text-3); }
+.pp-sbs-next { display: block; padding: 0.5714rem 0.7143rem; border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
+.pp-sbs-next small { display: block; font-size: 0.7143rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.pp-sbs-next span { font-weight: 500; }
+.pp-sbs-col ul { list-style: none; margin: 0 -0.4286rem; padding: 0; }
+.pp-sbs-task { display: block; width: 100%; padding: 0.3571rem 0.4286rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pp-sbs-task:hover, .pp-sbs-task:focus-visible { background: var(--bg-sunken); }
+.pp-sbs-task small { display: block; font-size: 0.8214rem; color: var(--orange-text); }
+.pp-sbs-more { font-size: 0.8571rem; color: var(--text-3); }

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from ppos.application.ports import TaskQuery, UnitOfWork, UnitOfWorkFactory
-from ppos.domain.projects import PageItem, Project, Touched
+from ppos.domain.projects import PageItem, Project, ProjectColumn, Touched
 from ppos.domain.tasks import Task, TaskKind, TaskStatus
 from ppos.shared.clock import Clock
 from ppos.shared.errors import NotFoundError
@@ -17,6 +17,7 @@ LIST_MAX = 200  # in progress, blocked and "show all": the total says how many t
 TOUCHED = 5
 LATEST = 5
 DONE_SHOWN = 10
+COLUMN_SHOWN = 5  # in a column of the side-by-side view
 
 
 @dataclass
@@ -43,6 +44,24 @@ class ProjectPageService:
     def __init__(self, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
         self._uow = uow_factory
         self._clock = clock
+
+    def side_by_side(self) -> list[ProjectColumn]:
+        """Every active project in one read, with the same number of queries for any number."""
+        with self._uow.read() as uow:
+            pages = uow.project_pages
+            running = pages.running(COLUMN_SHOWN)
+            stuck = pages.stuck(COLUMN_SHOWN)
+            last = pages.last_activity()
+            waits = uow.tasks.waiting_on([t.id for tasks, _ in stuck.values() for t in tasks])
+            out = []
+            for project in uow.projects.find():
+                column = ProjectColumn(project, last_activity=last.get(project.id))
+                column.in_progress, column.in_progress_total = running.get(project.id, ([], 0))
+                column.blocked, column.blocked_total = stuck.get(project.id, ([], 0))
+                for task in column.blocked:
+                    task.waits_for = waits.get(task.id, [])
+                out.append(column)
+            return out
 
     def page(self, project_id: str, all_next: bool = False) -> ProjectPage:
         with self._uow.read() as uow:

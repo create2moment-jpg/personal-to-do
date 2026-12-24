@@ -85,7 +85,7 @@ from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
 from ppos.infrastructure.sqlite_workflows import SqliteWorkflowRunRepository
-from ppos.infrastructure.task_sql import NOT_A_SUBTASK
+from ppos.infrastructure.task_sql import NOT_A_SUBTASK, WAITS
 
 
 def _ts(value: datetime | None) -> str | None:
@@ -228,12 +228,7 @@ class SqliteTaskRepository:
             where.append("project_id = ?")
             args.append(query.project_id)
         if query.stuck is not None:
-            waits = (
-                "(status = 'blocked' OR EXISTS (SELECT 1 FROM task_dependencies d"
-                " JOIN tasks dep ON dep.id = d.depends_on WHERE d.task_id = tasks.id"
-                " AND dep.status <> 'done' AND dep.deleted_at IS NULL))"
-            )
-            where.append(waits if query.stuck else f"NOT {waits}")
+            where.append(WAITS if query.stuck else f"NOT {WAITS}")
         if query.kinds:
             where.append(f"kind IN ({','.join('?' * len(query.kinds))})")
             args.extend(k.value for k in query.kinds)

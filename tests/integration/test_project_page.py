@@ -226,3 +226,27 @@ def test_the_last_done_are_listed_and_looking_at_a_board_is_no_edit(
     after = page(client, pid)
     assert after["recent"] == before["recent"] and after["boards"] == before["boards"]
     assert [r["what"] for r in after["recent"] if r["kind"] == "board"] in ([], ["added"])
+
+
+def test_side_by_side_answers_for_every_project_in_one_read(
+    client: TestClient, clock: FixedClock
+) -> None:
+    atlas = project(client, "Atlas", next_step="Ask Ana")["id"]
+    quiet = project(client, "Quiet")["id"]
+    old = project(client, "Old")["id"]
+    client.patch(f"/api/projects/{old}", json={"status": "archived"})
+    for i in range(7):
+        task(client, atlas, f"Running {i}", status="in_progress", priority=4 if i else 1)
+    first = task(client, atlas, "Ask for the data")
+    waits = task(client, atlas, "Waits", status="planned")
+    r = client.put(f"/api/tasks/{waits['id']}/dependencies/{first['id']}")
+    assert r.status_code < 300, r.text
+    columns = client.get("/api/projects/side-by-side").json()
+    assert [c["project"]["name"] for c in columns] == ["Atlas", "Quiet"]
+    a, q = columns
+    assert a["project"]["next_step"] == "Ask Ana"
+    assert (a["in_progress_total"], len(a["in_progress"])) == (7, 5)
+    assert a["in_progress"][0]["title"] == "Running 0"
+    assert [(t["title"], t["waits_for"]) for t in a["blocked"]] == [("Waits", ["Ask for the data"])]
+    assert a["last_activity"] is not None
+    assert (q["project"]["id"], q["last_activity"], q["in_progress"]) == (quiet, None, [])
