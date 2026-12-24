@@ -100,14 +100,14 @@ class WhisperEngine:
         wav: bytes,
         language: str,
         stop: Callable[[], bool],
-        on_part: Callable[[str], None],
+        on_part: Callable[[str, bool], None],
     ) -> str:
         program, model = self.program(), self.model()
         if not program or not model:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")
         words = transcribe(program, Path(model), wav, language, stop)
         if words:
-            on_part(words)
+            on_part(words, False)
         return words
 
     def close(self) -> None:

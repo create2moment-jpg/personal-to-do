@@ -164,7 +164,7 @@ class ParakeetEngine:
         wav: bytes,
         language: str,
         stop: Callable[[], bool],
-        on_part: Callable[[str], None],
+        on_part: Callable[[str, bool], None],
     ) -> str:
         if not self.ready():
             raise ValidationError("the speech model is not set up (Settings → Notes)")
@@ -184,7 +184,9 @@ class ParakeetEngine:
                 else:
                     self._end()  # given up or broken: the next recording starts afresh
 
-    def _work(self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str], None]) -> str:
+    def _work(
+        self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str, bool], None]
+    ) -> str:
         if self._child and self._child.proc.poll() is not None:
             self._end()
         if piped.SHUTTING_DOWN.is_set() or stop():
@@ -217,9 +219,12 @@ class ParakeetEngine:
             part = answer.get("part")
             if not isinstance(part, str):
                 raise ValidationError(str(_BAD))
-            if words := common.clean(part):
+            words = common.clean(part)
+            missed = answer.get("missed") is True
+            if words:
                 heard.append(words)
-                on_part(words)
+            if words or missed:  # never silently nothing
+                on_part(words, missed)
 
     def _idle(self) -> None:
         if self._lock.acquire(blocking=False):  # else it is in use again

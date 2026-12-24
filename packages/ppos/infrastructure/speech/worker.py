@@ -27,6 +27,52 @@ RATE = 16_000
 PIECE = 20 * RATE  # at most
 LEAST = 2 * RATE  # shorter ones give it too little to go by
 _WINDOW = 512  # samples the pause finder takes at a time
+# Lost words are worse than slow ones. A piece with fewer words than its speech suggests is heard
+# again in small overlapping cuts; when almost nothing comes of that either, it is said.
+AGAIN_BELOW = 2.0  # words for each second somebody speaks (usual speech: 2 to 3.5)
+MISSED_BELOW = 0.5
+SMALL = 5 * RATE
+OVERLAP = RATE // 5
+
+
+def thin(words: int, seconds: float, below: float) -> bool:
+    """Fewer words than this much clear speech would give?"""
+    if not words:
+        return seconds >= 0.6
+    return seconds >= 2 and words < below * seconds
+
+
+def small_cuts(
+    spoken: list[tuple[int, int]], first: int, last: int, quietest: Callable[[int, int], int]
+) -> list[tuple[int, int]]:
+    """Each stretch of speech within ``first``..``last`` by itself, with a little around it, long
+    ones parted at their quietest places (where a sentence is likely to end), overlapping a bit."""
+    out = []
+    for start, end in spoken:
+        start, end = max(first, start - RATE // 5), min(last, end + RATE // 5)
+        while end - start > SMALL:
+            cut = quietest(start + SMALL * 2 // 5, start + SMALL)
+            out.append((start, cut + OVERLAP // 2))
+            start = cut - OVERLAP // 2
+        out.append((start, end))
+    return out
+
+
+def joined(texts: Iterable[str]) -> str:
+    """The texts of overlapping windows, without the words two of them both heard."""
+    words: list[str] = []
+
+    def bare(word: str) -> str:
+        return word.strip(".,;:!?").lower()
+
+    for text in texts:
+        new = text.split()
+        for n in range(min(6, len(words), len(new)), 0, -1):
+            if [bare(w) for w in words[-n:]] == [bare(w) for w in new[:n]]:
+                new = new[n:]
+                break
+        words += new
+    return " ".join(words)
 
 
 def cuts(
@@ -80,6 +126,7 @@ class Recogniser:
         import sherpa_onnx
 
         self._sherpa = sherpa_onnx
+        self.least = LEAST
         self._vad = str(folder / "silero_vad.onnx")
         self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(folder / "encoder.int8.onnx"),
@@ -93,7 +140,7 @@ class Recogniser:
     def _speech(self, samples: array.array[int]) -> Iterator[tuple[int, int]]:
         config = self._sherpa.VadModelConfig()
         config.silero_vad.model = self._vad
-        config.silero_vad.min_silence_duration = 0.4
+        config.silero_vad.min_silence_duration = 0.2  # also the short one between sentences
         config.silero_vad.max_speech_duration = 18
         config.sample_rate = RATE
         vad = self._sherpa.VoiceActivityDetector(config, buffer_size_in_seconds=60)
@@ -111,17 +158,46 @@ class Recogniser:
         vad.flush()
         yield from found()
 
-    def pieces(self, wav: bytes) -> Iterator[str]:
+    def _decode(self, samples: array.array[int]) -> str:
+        stream = self._model.create_stream()
+        stream.accept_waveform(RATE, _floats(samples))
+        self._model.decode_stream(stream)
+        return str(stream.result.text).strip()
+
+    def _piece(
+        self, samples: array.array[int], first: int, last: int, spoken: list[tuple[int, int]]
+    ) -> tuple[str, bool]:
+        """(the words, whether something said was not understood)."""
+        inside = [(max(a, first), min(b, last)) for a, b in spoken if b > first and a < last]
+        seconds = sum(b - a for a, b in inside) / RATE
+        text = self._decode(samples[first:last])
+        if thin(len(text.split()), seconds, AGAIN_BELOW):
+            small = small_cuts(inside, first, last, lambda lo, hi: _quietest(samples, lo, hi))
+            if small != [(first, last)]:
+                again = joined(self._decode(samples[a:b]) for a, b in small)
+                if len(again.split()) > 1.2 * len(text.split()):
+                    text = again
+        return text, thin(len(text.split()), seconds, MISSED_BELOW)
+
+    def pieces(self, wav: bytes) -> Iterator[tuple[str, bool]]:
         with wave.open(io.BytesIO(wav)) as w:
             samples = array.array("h", w.readframes(w.getnframes()))
         if sys.byteorder == "big":
             samples.byteswap()
-        parts = cuts(len(samples), self._speech(samples), lambda lo, hi: _quietest(samples, lo, hi))
-        for first, last in parts:
-            stream = self._model.create_stream()
-            stream.accept_waveform(RATE, _floats(samples[first:last]))
-            self._model.decode_stream(stream)
-            yield stream.result.text.strip()
+        spoken: list[tuple[int, int]] = []  # filled as the pause finder goes along
+
+        def speech() -> Iterator[tuple[int, int]]:
+            for found in self._speech(samples):
+                spoken.append(found)
+                yield found
+
+        for first, last in cuts(
+            len(samples),
+            speech(),
+            lambda lo, hi: _quietest(samples, lo, hi),
+            least=self.least,
+        ):
+            yield self._piece(samples, first, last, spoken)
 
 
 def main(argv: list[str]) -> int:
@@ -158,8 +234,8 @@ def main(argv: list[str]) -> int:
     while True:
         wav = jobs.get()
         try:
-            for text in recogniser.pieces(wav):
-                send({"part": text})
+            for text, missed in recogniser.pieces(wav):
+                send({"part": text, "missed": missed})
             send({"done": True})
         except Exception:
             send({"error": "it could not turn the recording into words"})

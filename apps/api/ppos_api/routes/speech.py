@@ -2,7 +2,8 @@
 engine on this computer and is dropped; it is written nowhere.
 
 ``POST /api/speech/text?stream=true`` answers one JSON object a line: ``{"part": …}`` for each
-finished piece, then ``{"text": …}`` with the whole, or ``{"error": …, "detail": …}`` when it fails
+finished piece, then ``{"text": …}`` with the whole (both with ``"missed": true`` when something
+said there was not understood), or ``{"error": …, "detail": …}`` when it fails
 after the first piece. A failure before the first piece is answered as without ``stream``."""
 
 from __future__ import annotations
@@ -51,10 +52,14 @@ async def _run(
         watcher.cancel()
 
 
+def _line(key: str, words: str, missed: bool) -> dict[str, Any]:
+    return {key: words, "missed": True} if missed else {key: words}
+
+
 async def _stream(
     request: Request,
     speech: SpeechService,
-    work: Callable[[Callable[[], bool], Callable[[str], None]], str],
+    work: Callable[[Callable[[], bool], Callable[[str, bool], None]], str],
 ) -> StreamingResponse:
     """The same, with each finished piece sent on. The answer begins with the first of them, so
     that what is refused (busy, locked, switched off) is refused with its status."""
@@ -68,8 +73,16 @@ async def _stream(
         loop.call_soon_threadsafe(said.put_nowait, (kind, value))
 
     def run() -> None:
+        lost = False
+
+        def part(words: str, missed: bool) -> None:
+            nonlocal lost
+            lost = lost or missed
+            say("part", _line("part", words, missed))
+
         try:
-            say("text", work(given_up.is_set, lambda part: say("part", part)))
+            words = work(given_up.is_set, part)
+            say("text", _line("text", words, lost))
         except Exception as exc:
             say("error", exc)
 
@@ -100,7 +113,7 @@ async def _stream(
                         "detail": str(value) if known else "it failed",
                     }
                 else:
-                    line = {kind: value}
+                    line = value
                 yield (json.dumps(line) + "\n").encode()
                 if kind != "part":
                     return
@@ -136,6 +149,7 @@ class SpeechStatusOut(Out):
 
 class SpeechTextOut(Out):
     text: str
+    missed: bool  # something said was not understood
 
 
 class SpeechTestOut(Out):
@@ -201,12 +215,16 @@ async def text(
             raise ValidationError(too_long(seconds))
     wav = bytes(data)
 
-    def words(gone: Callable[[], bool], part: Callable[[str], None] | None = None) -> str:
+    lost: list[bool] = []
+
+    def words(gone: Callable[[], bool], part: Callable[[str, bool], None] | None = None) -> str:
+        part = part or (lambda _words, missed: lost.append(missed))
         return c.speech.text(wav, note_id, gone, board_id, note, part)
 
     if stream:
         return await _stream(request, c.speech, words)
-    return SpeechTextOut(text=await _run(request, c.speech, words))
+    heard = await _run(request, c.speech, words)
+    return SpeechTextOut(text=heard, missed=any(lost))
 
 
 @router.post("/api/speech/test", response_model=SpeechTestOut)

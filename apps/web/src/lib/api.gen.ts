@@ -3101,6 +3101,7 @@ export interface SpeechTestOut {
 
 export interface SpeechTextOut {
   text: string;
+  missed: boolean;
 }
 
 export interface SprintComplete {

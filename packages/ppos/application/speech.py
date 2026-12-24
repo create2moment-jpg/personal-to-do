@@ -112,11 +112,11 @@ class SpeechService:
         given_up: Callable[[], bool] = lambda: False,
         board_id: str | None = None,
         voice_note: bool = False,
-        on_part: Callable[[str], None] | None = None,
+        on_part: Callable[[str, bool], None] | None = None,
     ) -> str:
         """The words of a recording. For a locked note or board only while the lock is open; the
         lock closing while it works stops the engine and drops everything. ``on_part`` is told
-        the words of each finished piece."""
+        the words of each finished piece, and whether something said was not understood."""
         if not self._settings.get().speaking:
             raise ValidationError("speaking is switched off (Settings → Notes)")
         speech.check_wav(wav, speech.NOTE_SECONDS if voice_note else speech.MAX_SECONDS)
@@ -128,11 +128,11 @@ class SpeechService:
         def stop() -> bool:
             return given_up() or closed() or self.should_stop()
 
-        def heard(part: str) -> None:
+        def heard(part: str, missed: bool) -> None:
             nonlocal locked
             locked = self._is_locked(note_id, board_id)
             if on_part and not stop():
-                on_part(part)
+                on_part(part, missed)
 
         if closed():
             raise LockedError("locked — enter your password to open it")
@@ -151,10 +151,14 @@ class SpeechService:
     def test(self, given_up: Callable[[], bool] = lambda: False) -> float:
         """Run the engine once on a second of silence; how long it took."""
         begun = time.monotonic()
-        self._run(speech.silence(), lambda: given_up() or self.should_stop(), lambda _: None)
+        self._run(
+            speech.silence(), lambda: given_up() or self.should_stop(), lambda _words, _missed: None
+        )
         return time.monotonic() - begun
 
-    def _run(self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str], None]) -> str:
+    def _run(
+        self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str, bool], None]
+    ) -> str:
         name = self._pick()
         if not name:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")

@@ -42,6 +42,10 @@ while head := sys.stdin.buffer.read(4):
     elif mode == "not-json":
         sys.stdout.buffer.write(struct.pack(">I", 3) + b"{{{")
         sys.stdout.buffer.flush()
+    elif mode == "missed":
+        send({"part": "Hallo"})
+        send({"part": "", "missed": True})
+        send({"done": True})
     elif mode == "flood":
         while True:
             send({"part": "words " * 1000})
@@ -79,7 +83,8 @@ class OfflineRecognizer:
 
     def decode_stream(self, stream):
         time.sleep(SLOW)
-        stream.result.text = f" piece of {stream.n} "
+        words = f" piece of {stream.n}" + " la" * (3 * stream.n // 16000)
+        stream.result.text = "" if "mute=" in os.environ.get("HOME", "") else words
 
 
 class VadModelConfig:
