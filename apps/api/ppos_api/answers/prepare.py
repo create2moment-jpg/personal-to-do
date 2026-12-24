@@ -13,7 +13,9 @@ class SheetLineOut(Answer):
     kind: Literal["task", "note", "board", "meeting", "project", "person"]  # where it opens
     id: str
     tag: str
+    gone: bool
     who: str
+    box: str
     since: str | None
     due: str | None
     done_at: str | None
@@ -29,6 +31,19 @@ class SheetNoteOut(Answer):
     id: str | None
     title: str
     state: Literal["none", "live", "locked", "trash"]
+    apart: bool
+
+
+class SheetElsewhereOut(Answer):
+    meeting_id: str
+    day: str
+    lines: int
+
+
+class SheetStoodOut(Answer):
+    key: str
+    names: list[str]
+    lines: int
 
 
 class SheetPersonOut(Answer):
@@ -49,3 +64,5 @@ class SheetOut(Answer):
     sections: list[SheetSectionOut]
     draft_key: str
     own: str
+    elsewhere: list[SheetElsewhereOut]
+    stood: list[SheetStoodOut]

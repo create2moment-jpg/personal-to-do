@@ -1887,6 +1887,11 @@ export interface LineChange {
   add?: string;
 }
 
+export interface LineUse {
+  source: string;
+  key: string;
+}
+
 export interface LinesIn {
   base?: Record<string, unknown> | null;
   save_key?: string | null;
@@ -3002,6 +3007,7 @@ export interface PutIn {
   keys?: string[];
   lines?: string[];
   deleted?: "restore" | "new" | null;
+  again?: string[];
 }
 
 export interface QueuedOut {
@@ -3358,6 +3364,12 @@ export interface SetupIn {
   password: string;
 }
 
+export interface SheetElsewhereOut {
+  meeting_id: string;
+  day: string;
+  lines: number;
+}
+
 export interface SheetIn {
   passphrase: string;
 }
@@ -3368,7 +3380,9 @@ export interface SheetLineOut {
   kind: "task" | "note" | "board" | "meeting" | "project" | "person";
   id: string;
   tag: string;
+  gone: boolean;
   who: string;
+  box: string;
   since: string | null;
   due: string | null;
   done_at: string | null;
@@ -3378,6 +3392,7 @@ export interface SheetNoteOut {
   id: string | null;
   title: string;
   state: "none" | "live" | "locked" | "trash";
+  apart: boolean;
 }
 
 export interface SheetOut {
@@ -3393,6 +3408,8 @@ export interface SheetOut {
   sections: SheetSectionOut[];
   draft_key: string;
   own: string;
+  elsewhere: SheetElsewhereOut[];
+  stood: SheetStoodOut[];
 }
 
 export interface SheetPersonOut {
@@ -3404,6 +3421,12 @@ export interface SheetSectionOut {
   key: string;
   title: string;
   lines: SheetLineOut[];
+}
+
+export interface SheetStoodOut {
+  key: string;
+  names: string[];
+  lines: number;
 }
 
 export interface ShownBoard {

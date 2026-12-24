@@ -32,6 +32,23 @@ class Person:
 
 
 @dataclass
+class PrepareDraft:
+    """The owner's own lines on a preparation sheet, not yet in a note."""
+
+    column: str  # meeting_id | person_id
+    ident: str
+    text: str = ""
+    people: frozenset[str] = frozenset()  # of a meeting's: whom it had when they were typed
+    names: tuple[str, ...] = ()  # and their names then
+
+    @property
+    def key(self) -> str:
+        if self.column == "person_id":
+            return f"person:{self.ident}"
+        return f"meeting:{self.ident}:{'+'.join(sorted(self.people))}"
+
+
+@dataclass
 class Topic:
     id: str
     name: str

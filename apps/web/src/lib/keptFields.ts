@@ -270,8 +270,11 @@ export const KINDS = {
     label: "Your lines for the meeting",
     read: async (key) => (await api.prepareLines(key)).text,
     write: async (key, v, base, keepalive, keep) => {
-      await api.keepPrepareLines({ key, text: v, base: { text: base }, ...keep }, keepalive);
-      again("prepare");
+      try {
+        await api.keepPrepareLines({ key, text: v, base: { text: base }, ...keep }, keepalive);
+      } finally {
+        again("prepare"); // also when refused: the note may have been locked elsewhere
+      }
     },
   },
   "document.title": {
@@ -394,6 +397,10 @@ export class Kept {
             return;
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again
+          if (e.kind === "error" && e.status === 423 && kind === "prepare.lines") {
+            toast.error("This note is locked now", { id: toastId, duration: 12_000, closeButton: true, description: "What you typed stays on this page. It is not saved." });
+            return;
+          }
           if (e.kind === "error") {
             toast.error(`${k.label} not saved yet: ${friendly(e.message)}`, {
               id: toastId,
@@ -535,6 +542,16 @@ export function changeKept(kind: KindName, id: string, server: string, change: (
   kept.saver.change(next);
   kept.listeners.forEach((l) => l(next));
   void kept.saver.flush();
+}
+
+/** The lines of a box the server never took, out of that box (and its copy in this browser), to go elsewhere. */
+export function takeUnsaved(kind: KindName, id: string): string[] {
+  const saver = all.get(storageKey(kind, id))?.saver;
+  if (!saver?.dirty) return [];
+  const had = new Set(saver.base.split("\n").map((l) => l.trim()));
+  const lines = saver.value.split("\n").map((l) => l.trim()).filter((l) => l && !had.has(l));
+  saver.discard();
+  return lines;
 }
 
 /** Copies of a person's role that a page from before the update left under another name. */

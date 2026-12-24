@@ -7,12 +7,13 @@ answer to "Put into the note" names it, and what Undo takes back comes back to i
 
 from __future__ import annotations
 
+import contextlib
 import random
 
 import pytest
 
 from ppos.application.ports import NoteQuery
-from ppos.application.preparation import Prepared, _same
+from ppos.application.preparation import Prepared, _raw, _read
 from ppos.bootstrap import Container
 from ppos.shared.errors import ConflictError, LockedError
 from tests.integration.test_prepare import PASSWORD, keys, meet, pid
@@ -32,10 +33,15 @@ class Window:
 
     def load(self) -> None:
         sheet = self.c.preparation.sheet(**self.of)
+        unsaved: list[str] = []
+        if sheet.note.apart and getattr(self, "key", sheet.draft_key) != sheet.draft_key:
+            unsaved = [x for x in self.lines() if x not in self.base.split("\n")]
         self.key, self.box = sheet.draft_key, sheet.own
         self.base = sheet.own
+        self.box = "\n".join([x for x in [self.box, *unsaved] if x])
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """False: the meeting's note is locked, the text stays on the page and is not stored."""
         try:
             self.c.preparation.keep_lines(self.key, self.box, self.base)
         except ConflictError:  # changed elsewhere: both texts, as the field does
@@ -44,7 +50,10 @@ class Window:
                 both = f"{server}\n{COPY}\n{self.box}".split("\n")
                 self.box = "\n".join(dict.fromkeys(x for x in both if x))
             self.c.preparation.keep_lines(self.key, self.box, server)
+        except LockedError:
+            return False
         self.base = self.box
+        return True
 
     def lines(self) -> list[str]:
         return [x.strip() for x in self.box.split("\n") if x.strip()]
@@ -52,12 +61,12 @@ class Window:
 
 def everywhere(c: Container, windows: list[Window]) -> set[str]:
     with c.people._uow.read() as uow:
-        texts = [text for _column, _ident, text in uow.meetings.prepare_drafts()]
-    for n in c.notes.find(NoteQuery(limit=500)):
-        if not n.sealed:
-            texts.append(c.notes.get(n.id).body)
-    texts += [w.box for w in windows]
-    return {_same(x) for t in texts for x in t.split("\n")}
+        boxes = [d.text for d in uow.meetings.prepare_drafts()]
+    boxes += [w.box for w in windows]
+    notes = [c.notes.get(n.id).body for n in c.notes.find(NoteQuery(limit=500)) if not n.sealed]
+    return {_raw(x) for t in boxes for x in t.split("\n")} | {
+        _read(x) for t in notes for x in t.split("\n")
+    }
 
 
 @pytest.mark.parametrize("seed", range(12))
@@ -98,13 +107,14 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
         noted = [x for s in sheet.sections if s.key == "waiting" for x in s.lines]
         if noted:
             line = r.choice(noted)
-            c.preparation.change_lines(f"{line.kind}:{line.id}", remove=line.text)
-            if not any(_same(x) == _same(line.text) for x in [*w.lines()]):
+            c.preparation.change_lines(line.box, remove=line.text)
+            if not any(_raw(x) == _raw(line.text) for x in [*w.lines()]):
                 typed.discard(line.text)
 
     def put(w: Window, how: str) -> None:
         nonlocal last, cleared
-        w.save()
+        if not w.save():
+            return  # no box, no writing
         sheet = c.preparation.sheet(**w.of)
         sent = w.lines()
         chosen = keys(sheet) if r.random() < 0.8 else []
@@ -154,7 +164,21 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
     for _ in range(70):
         w = r.choice(windows)
         act = r.choice(
-            ["type", "type", "type", "put", "put", "undo", "reload", "save", "lock", "old", "del"]
+            [
+                "type",
+                "type",
+                "type",
+                "put",
+                "put",
+                "undo",
+                "reload",
+                "save",
+                "lock",
+                "old",
+                "del",
+                "who",
+                "use",
+            ]
         )
         if act == "type":
             type_into(w)
@@ -169,8 +193,19 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
         elif act == "save":
             w.save()
         elif act == "reload":
-            w.save()  # what is unsaved is kept by the browser and sent again
-            w.load()
+            # what is unsaved is kept by the browser and sent again; a page that holds lines of a
+            # locked meeting asks before it is closed, and stays
+            if w.save() or w.of.get("person_id"):
+                w.load()
+        elif act == "who":  # somebody joins the coming meeting, or leaves it again
+            alone = len(c.meetings.get(coming)[0].people_ids) == 1
+            c.meetings.update(coming, {"people": ["Ana Lee", "Bo Kim"] if alone else ["Ana Lee"]})
+        elif act == "use":
+            sheet = c.preparation.sheet(**w.of)
+            if sheet.stood and w.save():
+                with contextlib.suppress(LockedError):
+                    c.preparation.use_lines(sheet.stood[0].key, sheet.draft_key)
+                    w.load()
         elif locked:
             c.notes.remove_lock(locked)
             locked = None
@@ -179,9 +214,9 @@ def test_no_typed_line_is_ever_in_neither_place(container: Container, seed: int)
             locked = note
         if locked:
             c.locks.unlock(PASSWORD)
-            sealed = {_same(x) for x in c.notes.get(locked).body.split("\n")}
+            sealed = {_read(x) for x in c.notes.get(locked).body.split("\n")}
         else:
             sealed = set()
-        missing = {_same(x) for x in typed} - everywhere(c, windows) - sealed
+        missing = {_raw(x) for x in typed} - everywhere(c, windows) - sealed
         assert not missing, f"seed {seed}: {missing} is nowhere after {act}"
     assert cleared or seed not in (0, 1, 2)  # the walk does reach the lines noted earlier

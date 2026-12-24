@@ -11,7 +11,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -61,6 +61,19 @@ def _people_habits(c: TestClient) -> Answers:
     c.post("/api/tasks", json=handed)
     sheet = c.get(f"/api/prepare?person={pid}")
     yield ("GET", "/api/prepare"), sheet
+    # a series somebody has joined: the lines of the meeting before are only counted, and those
+    # typed on the coming one before they joined stand apart
+    day = (datetime.now(timezone.utc) + timedelta(days=1)).date()
+    often = {"freq": "daily", "count": 2}
+    series = {"title": "Joined", "day": str(day), "start_time": "12:00", "minutes": 30}
+    c.post("/api/meetings/schedule", json={**series, "people": [name], "recurrence": often})
+    found = c.get(f"/api/meetings?start={day}&end={day + timedelta(days=3)}").json()
+    first, later = sorted((m for m in found if m["title"] == "Joined"), key=lambda m: m["start_at"])
+    for m, text in ((first, "noted"), (later, "noted before they came")):
+        c.put("/api/prepare/lines", json={"key": f"meeting:{m['id']}", "text": text})
+    c.patch(f"/api/meetings/{first['id']}", json={"status": "skipped"})
+    c.patch(f"/api/meetings/{later['id']}", json={"people": [name, "Somebody New"]})
+    yield ("GET", "/api/prepare"), c.get(f"/api/prepare?meeting={later['id']}")
     key = sheet.json()["draft_key"]
     c.put("/api/prepare/lines", json={"key": key, "text": "one line", "base": {"text": ""}})
     yield ("GET", "/api/prepare/lines"), c.get(f"/api/prepare/lines?key={key}")

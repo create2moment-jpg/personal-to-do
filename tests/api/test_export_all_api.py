@@ -301,3 +301,35 @@ def test_the_box_of_a_meeting_stays_out_when_its_note_is_locked_even_in_the_tras
     assert "box words" not in _all_text(_zip(client))
     client.delete(f"/api/notes/{note_id}").raise_for_status()
     assert "box words" not in _all_text(_zip(client))
+
+
+def test_own_lines_of_a_preparation_are_in_it_but_not_those_of_a_locked_meeting(
+    client: TestClient,
+) -> None:
+    client.post("/api/lock/setup", json={"password": PASSWORD}).raise_for_status()
+    made = {}
+    for title in ("Open talk", "Shut talk", "Binned talk"):
+        body = {"title": title, "start_at": "2026-03-02T10:00:00+00:00", "minutes": 30}
+        made[title] = _post(client, "/api/meetings", {**body, "people": ["Ana Lee"]})["id"]
+        lines = {"key": f"meeting:{made[title]}", "text": f"words of {title}"}
+        client.put("/api/prepare/lines", json=lines).raise_for_status()
+    person = _post(client, "/api/people-overview", {"name": "Bo Kim"})["id"]
+    lines = {"key": f"person:{person}", "text": "words for Bo"}
+    client.put("/api/prepare/lines", json=lines).raise_for_status()
+    for title in ("Shut talk", "Binned talk"):
+        note = _post(client, f"/api/meetings/{made[title]}/note", {})["note_id"]
+        client.post(f"/api/notes/{note}/lock").raise_for_status()
+        if title == "Binned talk":
+            client.delete(f"/api/notes/{note}").raise_for_status()
+    for include in (False, True):
+        z = _zip(client, include_locked=include, readable_by_anyone=include)
+        rows = _rows(z, "own lines")
+        assert rows[0] == ["Meeting", "Person", "Day", "Lines"]
+        assert [(r[0], r[1], r[3]) for r in rows[1:]] == [
+            ("Open talk", "", "words of Open talk"),
+            ("", "Bo Kim", "words for Bo"),
+        ]
+        assert rows[1][2].startswith("2026-03-02")
+        everything = _all_text(z)
+        assert "words of Shut talk" not in everything
+        assert "words of Binned talk" not in everything

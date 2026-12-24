@@ -182,6 +182,19 @@ _TABLES: list[tuple[str, str, str]] = [
         " ORDER BY m.start_at",
     ),
     (
+        # the owner's own lines on preparation sheets. Those of a meeting whose note is locked stay
+        # out whatever was asked for: they are not locked, but what they were written for is
+        "own lines",
+        "Meeting,Person,Day@,Lines",
+        "SELECT m.title, p.name, coalesce(m.start_at, d.updated_at), d.text FROM prepare_drafts d"
+        " LEFT JOIN meetings m ON m.id = d.meeting_id LEFT JOIN people p ON p.id = d.person_id"
+        " WHERE NOT EXISTS (SELECT 1 FROM meeting_notes mn"
+        " LEFT JOIN notes n ON n.id = mn.note_id LEFT JOIN note_trash x ON x.id = mn.note_id"
+        " WHERE mn.meeting_id = d.meeting_id"
+        " AND coalesce(n.locked, json_extract(x.payload, '$.note.locked')))"
+        " ORDER BY 3, 1, 2",
+    ),
+    (
         "meeting series",
         "Title,How often,Attending,Rating,Notes,Topic,Project",
         "SELECT s.title, s.cadence, s.default_status, s.rating, s.notes, t.name, p.name"
