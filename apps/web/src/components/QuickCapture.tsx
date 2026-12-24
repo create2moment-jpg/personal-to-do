@@ -119,7 +119,8 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     if (!ai?.enabled || line.on || text.trim().length < 3 || understanding) return;
     setUnderstanding(true);
     try {
-      const r = await api.captureAi(text);
+      // a handover that was said goes along as its token, which the rewrite keeps as it is
+      const r = await api.captureAi(compose(text, readings.filter((x) => x.kind === "with"), new Set(), speech.chosen));
       setFromSpeech(false);
       setBefore(text);
       setAiWarning(r.warning ?? null);

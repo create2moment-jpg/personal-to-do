@@ -336,15 +336,16 @@ function HandedOver({ person: p }: { person: PersonDetail }) {
         {t.title}
       </button>
       <div className="faint with-meta">
-        {t.status === "done" ? (
-          <span>done {relativeTime(t.completed_at!)}</span>
-        ) : (
-          <>
-            {t.due_date && <span>{t.due_date < today ? `late, due ${relativeDay(t.due_date, today)}` : `due ${relativeDay(t.due_date, today)}`}</span>}
-            {t.with_since && <span>since {friendlyDate(isoDay(new Date(t.with_since)))}</span>}
-            <span>changed {relativeTime(t.updated_at)}</span>
-          </>
-        )}
+        {(t.status === "done"
+          ? [`done ${relativeTime(t.completed_at!)}`]
+          : [
+              t.due_date && (t.due_date < today ? `late, due ${relativeDay(t.due_date, today)}` : `due ${relativeDay(t.due_date, today)}`),
+              t.with_since && `since ${friendlyDate(isoDay(new Date(t.with_since)))}`,
+              `changed ${relativeTime(t.updated_at)}`,
+            ]
+        )
+          .filter(Boolean)
+          .join(" · ")}
       </div>
     </li>
   );

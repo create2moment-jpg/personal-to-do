@@ -164,3 +164,11 @@ it.each([
   ["Lunch with Sam", "Lunch with Sam"],
   ["Hand it to the client", "Hand it to the client"],
 ])("a person said aloud: %s", (said, sent) => expect(handed(said)).toBe(sent));
+
+// "Understand" is given the handover as its token, which the rewrite keeps; the other words stay as they were said
+it.each([
+  ["Remind me tomorrow to draft the plan, hand this to Sam", "Remind me tomorrow to draft the plan with:Sam"],
+  ["draft the plan tomorrow", "draft the plan tomorrow"],
+])("only the handover is written as a token: %s", (said, sent) =>
+  expect(compose(said, readSpoken(said, [said], new Date(), PEOPLE).filter((r) => r.kind === "with"), new Set(), {})).toBe(sent),
+);

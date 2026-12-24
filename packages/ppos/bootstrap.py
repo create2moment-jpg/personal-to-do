@@ -533,7 +533,7 @@ def build_container(
         open_points=open_points,
         note_marks=note_marks,
         meeting_notes=meeting_notes,
-        people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
+        people=PeopleService(uow, clock, workspace.tz),
         preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
