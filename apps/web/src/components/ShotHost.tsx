@@ -33,6 +33,7 @@ export function ShotHost({ view }: { view: ViewId }) {
   const [line, setLine] = useState("");
   const [asking, setAsking] = useState(false);
   const open = files !== null;
+  const [waiting, setWaiting] = useState(false); // "Add" was asked for before the box knew where a picture can go
   // a picture waiting in the box is in this page only
   useEffect(() => (open ? askBeforeLosing(() => true) : undefined), [open]);
   const now = useRef({ view, open });
@@ -92,6 +93,7 @@ export function ShotHost({ view }: { view: ViewId }) {
 
   const close = () => {
     setFiles(null);
+    setWaiting(false);
     setLine("");
     setAsking(false);
   };
@@ -105,11 +107,11 @@ export function ShotHost({ view }: { view: ViewId }) {
     setAsking(false);
   };
   // a typed line is not thrown away by Escape, only by "Discard"
-  const leave = () => (asking ? setAsking(false) : line.trim() ? setAsking(true) : close());
+  const leave = () => (waiting ? setWaiting(false) : asking ? setAsking(false) : line.trim() ? setAsking(true) : close());
 
   return (
     <Dialog open={open} onClose={leave} label="Add a picture" width={520}>
-      {files && <Shot files={files} line={line} setLine={(t) => (setLine(t), setAsking(false))} asking={asking} onKeep={() => setAsking(false)} onAdded={added} onClose={close} />}
+      {files && <Shot files={files} line={line} setLine={(t) => (setLine(t), setAsking(false))} asking={asking} onKeep={() => setAsking(false)} onAdded={added} onClose={close} waiting={waiting} setWaiting={setWaiting} />}
     </Dialog>
   );
 }
@@ -122,6 +124,8 @@ interface ShotProps {
   onKeep: () => void;
   onAdded: (files: File[]) => void;
   onClose: () => void;
+  waiting: boolean;
+  setWaiting: (on: boolean) => void;
 }
 
 /** One picture with its thumbnail; the address lives as long as the box. */
@@ -135,7 +139,7 @@ function Thumb({ file }: { file: File }) {
   return <img src={url} alt={captionFor(file) || "The pasted picture"} />;
 }
 
-function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotProps) {
+function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose, waiting, setWaiting }: ShotProps) {
   const ui = useUi();
   const qc = useQueryClient();
   const onBoard = !!boardTarget();
@@ -153,6 +157,7 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
   const [chosen, setChosen] = useState<PictureTarget | null>(null);
   const target = chosen && targets.some((t) => t.id === chosen) ? chosen : preselect(onBoard, targets.map((t) => t.id));
   const [busy, setBusy] = useState(false);
+  const askedFor = useRef<PictureTarget>(target);
   const [failed, setFailed] = useState<string | null>(null);
   const sent = useRef(new Map<File, string>()); // stored already: "Try again" does not send it twice
   const placed = useRef(new Set<File>());
@@ -205,7 +210,11 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
   };
 
   const submit = async () => {
-    if (!ready || busy || !files.length) return;
+    if (busy || !files.length) return;
+    if (!ready) {
+      askedFor.current = target;
+      return setWaiting(true); // not dropped: it is done as soon as it can be
+    }
     setBusy(true);
     setFailed(null);
     try {
@@ -218,6 +227,20 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
     } finally {
       setBusy(false);
     }
+  };
+
+  // A waiting "Add" is for the target that was on screen. If what arrives moves the choice, it is not what was asked for.
+  useEffect(() => {
+    if (!waiting) return;
+    if (target !== askedFor.current) return setWaiting(false);
+    if (!ready) return;
+    setWaiting(false);
+    void submit();
+  });
+  /** Chosen by the person: a waiting "Add" goes there. */
+  const choose = (id: PictureTarget) => {
+    askedFor.current = id;
+    setChosen(id);
   };
 
   return (
@@ -248,14 +271,14 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
           e.preventDefault();
           const at = targets.findIndex((t) => t.id === target);
-          setChosen(targets[(at + (e.key === "ArrowDown" ? 1 : targets.length - 1)) % targets.length]!.id);
+          choose(targets[(at + (e.key === "ArrowDown" ? 1 : targets.length - 1)) % targets.length]!.id);
         }}
       />
       <fieldset className="shot-targets">
         <legend className="sr-only">Where it goes</legend>
         {targets.map((t) => (
           <label key={t.id} className={cx(t.id === target && "on")}>
-            <input type="radio" name="shot-target" checked={t.id === target} onChange={() => setChosen(t.id)} />
+            <input type="radio" name="shot-target" checked={t.id === target} onChange={() => choose(t.id)} />
             <span>{t.label}</span>
           </label>
         ))}
@@ -280,8 +303,8 @@ function Shot({ files, line, setLine, asking, onKeep, onAdded, onClose }: ShotPr
           <span className="grow faint">
             <Kbd>↵</Kbd> add · <Kbd>esc</Kbd> drop
           </span>
-          <button className="btn sm primary" disabled={!ready || busy || !files.length}>
-            {busy ? "Adding…" : failed ? "Try again" : "Add"}
+          <button className="btn sm primary" disabled={waiting || busy || !files.length}>
+            {waiting || busy ? "Adding…" : failed ? "Try again" : "Add"}
           </button>
         </div>
       )}

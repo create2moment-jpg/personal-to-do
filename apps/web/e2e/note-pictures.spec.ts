@@ -445,3 +445,62 @@ test("looks, light and dark", async ({ page, request }) => {
     await page.keyboard.press("Escape");
   }
 });
+
+/** The box does not know yet where a picture can go: today's page (and the journal) is held back until `release`. */
+async function slowBox(page: Page) {
+  await page.goto("/#/reviews");
+  await expect(page.getByRole("heading").first()).toBeVisible();
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  await page.route("**/api/today**", async (r) => (await held, await r.continue()));
+  const sent: string[] = [];
+  page.on("request", (r) => void (r.url().includes("/attachments") && sent.push(r.url())));
+  return { release, sent, held };
+}
+
+test("Enter before the box knows where the picture can go is not lost: it is added when it does", async ({ page }) => {
+  const slow = await slowBox(page);
+  await paste(page, "image.png");
+  await box(page).getByLabel("A line with the picture").fill("Pressed early");
+  await page.keyboard.press("Enter");
+  await expect(box(page).getByRole("button", { name: "Adding…" })).toBeDisabled();
+  expect(slow.sent).toEqual([]);
+  slow.release();
+  await expect(box(page)).toBeHidden();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Pressed early" })).toContainText("made");
+});
+
+test("Escape gives up the waiting Enter and keeps the box; nothing is added later", async ({ page }) => {
+  const slow = await slowBox(page);
+  await paste(page, "image.png");
+  await box(page).getByRole("button", { name: "Add", exact: true }).click();
+  await expect(box(page).getByRole("button", { name: "Adding…" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(box(page).getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+  slow.release();
+  await expect(box(page).getByRole("radio", { name: "Today’s journal" })).toBeVisible();
+  await page.waitForTimeout(800);
+  await expect(box(page)).toBeVisible();
+  expect(slow.sent).toEqual([]);
+});
+
+test("when the target changes as the rest arrives, the waiting Enter adds nothing: it is asked for again", async ({ page, request }) => {
+  const last = await make(request, `Chosen before ${stamp()}`, "Old words");
+  await page.goto(`/#/notes/${last.id}`);
+  await expect(page.locator(".ProseMirror")).toContainText("Old words");
+  await page.evaluate(() => localStorage.setItem("ppos-picture-target", "last"));
+  const slow = await slowBox(page);
+  await page.route(`**/api/notes/${last.id}`, async (r) => (await slow.held, await r.continue()));
+  await paste(page, "image.png");
+  await expect(box(page).getByRole("radio", { name: "New note" })).toBeChecked(); // what it shows while it does not know
+  await page.keyboard.press("Enter");
+  await expect(box(page).getByRole("button", { name: "Adding…" })).toBeVisible();
+  slow.release();
+  await expect(box(page).getByRole("radio", { name: /Chosen before/ })).toBeChecked();
+  await expect(box(page).getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+  await page.waitForTimeout(800);
+  expect(slow.sent).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(box(page)).toBeHidden();
+  await expect.poll(() => body(request, last.id)).toContain("![");
+});

@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Enter in “Add a picture” is never dropped
+
+- **Enter** or **Add** pressed while the box still looks up where the picture can go is remembered: it says “Adding…” and adds
+  when it knows. **Escape** gives that up. If the chosen place changes while the rest arrives, nothing is added until you
+  press Enter again.
+
 ### Fixed: “leave site?” for everything only the page holds
 
 - Closing or reloading now also asks while a pasted picture waits in **Add a picture**, while a picture is on its way to a
