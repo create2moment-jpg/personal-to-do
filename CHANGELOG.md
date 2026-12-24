@@ -16,6 +16,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   them along.
 - The same for boards, and only for links that meant the renamed note or board: one written later, or after another got the old
   name, stays as it is. A board renamed like this before this update keeps the old name in its links; correct those by hand.
+- Nothing about a locked note or board is remembered for this: a locked board's links that stayed old are corrected by hand.
 
 ### Fixed: a locked note's picture or file could stay readable
 A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
@@ -46,6 +47,11 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
   locked too, after your password. When the app cannot know that (deleted for good), it says so and offers the locked board first.
 - "Restore this board" on a locked board with the lock closed goes on to the password instead of still saying "deleted".
 - The new board gets the name of the deleted one.
+- The same when the board was open here without a lock, and was locked and deleted elsewhere: the page asks about the lock when it
+  finds the board gone and again when you press the button. The new locked board is made in one step, never unlocked for a moment.
+- If this browser cannot keep a copy (storage full or blocked), the screen says so, the text waits in the page when you leave, and
+  closing the page asks first. "All boards" says how to come back to a kept copy, and the app reminds you when it starts.
+- Pictures whose file is gone are named when a new board is made.
 
 ### Fixed: "(locked)" could end up in your own text
 
@@ -109,6 +115,14 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed
 
+- Free up space: a picture whose name stands behind an invisible NUL sign in a text (only pasted data or the API can
+  bring one) counts as used.
+
+- The lock closing (idle time, “Lock now”) no longer disturbs typing in an ordinary note: it was made
+  anew mid-word, the cursor was lost and the next keys acted as shortcuts. Only locked things leave
+  the screen. A conflict's banner and choice stay, and a copy of kept text has the note's name.
+- “Not locked” goes once the lock closes or the note is locked, and shows no picture addresses. With a
+  conflict open, Lock says that a choice is needed first.
 - On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
 
 - **What you said is no longer lost without a word.** Words you did not insert yet wait for their note, pad, capture box

@@ -167,13 +167,21 @@ export function keptEntries(keys: string[]): Kept[] {
   return out;
 }
 
+/** Text as a message may quote it: a picture or file is named, its address is not shown. */
+export const quotable = (text: string) =>
+  text
+    .replace(/<img\b[^>]*>/gi, "(picture)")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "(picture)")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\/api\/notes\/files\/[^\s)"']+/g, "(file)");
+
 const SHOWN_LINES = 3;
 function describeKept({ title, tags, kind, body }: Changes): string {
   const parts: string[] = [];
   if (title !== undefined) parts.push(`title “${title}”`);
   if (tags !== undefined) parts.push(tags.length ? `tags ${tags.join(", ")}` : "no tags");
   if (kind !== undefined) parts.push(`type ${kind}`);
-  const lines = (body ?? "").split("\n").filter((l) => l.trim());
+  const lines = quotable(body ?? "").split("\n").filter((l) => l.trim());
   if (lines.length) {
     const head = lines.slice(0, SHOWN_LINES).join(" / ");
     const more = lines.length - SHOWN_LINES;

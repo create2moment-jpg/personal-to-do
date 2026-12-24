@@ -57,7 +57,11 @@ shows the real state.
   the delete asks "Recently deleted" for the title and the lock: a locked board becomes a new locked board, after the password. If
   that is not known (deleted for good, the list cannot be read) and a lock is set up, the screen says so and offers the locked
   board first. A readable copy from before the lock stays in the browser until its text is on a board or discarded, and the
-  screen says that too. No retry loop. Deleting is immediate on the server;
+  screen says that too. The lock is asked for whenever the
+  board turns out to be gone and again when the button is pressed, and only ever turns from open to locked; the new board is made
+  locked in one step (`POST /api/boards` with `locked`). If the browser takes no copy (full, blocked, too large) the page keeps the
+  text like that of a locked board. A kept copy is announced when the screen is left and once at each start (`lib/boardReadable.ts`).
+  No retry loop. Deleting is immediate on the server;
   Undo is a restore. Trashed boards are never purged by age, only by Delete forever / Empty.
 - **Outbox:** while anything is unsaved, a copy (items plus their base copies) is kept in the browser's
   local storage, refreshed on every change (throttled), when the screen is left, and before the page closes.

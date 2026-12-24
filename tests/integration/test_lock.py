@@ -323,3 +323,23 @@ def test_use_while_presenting_restarts_the_idle_time_and_never_reopens(
     t[0] += idle + 1
     locks.used()
     assert not locks.is_unlocked()
+
+
+def test_a_board_created_locked_is_never_there_unlocked(container: Container) -> None:
+    boards, locks = container.boards, container.locks
+    with pytest.raises(LockedError):  # no password yet, or the lock is closed: nothing is made
+        boards.create("Secret", locked=True)
+    assert "Secret" not in [b.title for b, _ in boards.all()]
+    locks.setup("office secret 42")
+    b = boards.create("Secret", "retro", locked=True)
+    assert b.locked
+    assert all(
+        "enc" in str(t[0])[:8] for t in _raw(container, "SELECT text FROM board_items") if t[0]
+    )
+    assert any(i.text for i in boards.get(b.id).items)
+    locks.lock()
+    with pytest.raises(LockedError):
+        boards.get(b.id)
+    with pytest.raises(LockedError):
+        boards.create("Second", locked=True)
+    assert "Second" not in [b.title for b, _ in boards.all()]

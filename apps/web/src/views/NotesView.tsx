@@ -39,7 +39,7 @@ import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
 import { lineGone, tellGone } from "../lib/lineQueue";
-import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, type LineCopy, noteOfLine } from "../lib/lockedCopy";
+import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, quotable, showNote, stillKept, keptLinesGone, type LineCopy, noteOfLine } from "../lib/lockedCopy";
 import { keepMarked } from "../components/markup/marked";
 import { followLinks } from "../components/editor/followLinks";
 import { linkRename } from "../lib/linkRename";
@@ -78,8 +78,9 @@ import {
 } from "lucide-react";
 import { printNotesInLight } from "../lib/printPage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { toast } from "sonner";
+import { type ExternalToast, toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
+import { onLockSignal } from "../lib/lockSignal";
 import { api } from "../lib/api";
 import { ensureUnlocked, lockedPicturesNote, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys } from "../lib/queries";
@@ -303,6 +304,28 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
     );
   return <NoteEditor noteId={noteId} {...pane} />;
 }
+
+/** Why something that needs the text saved cannot be done. Waiting does not help where a choice is needed. */
+const whyNotYet = (state: SaveState) =>
+  state === "conflict"
+    ? "This note changed somewhere else: first choose in the note which text to keep."
+    : state === "deleted"
+      ? "This note was deleted elsewhere: first restore it, or keep your text as a new note."
+      : "Your latest edits aren’t saved yet — try again in a moment.";
+
+// "Not locked" quotes words of the note: it goes once the note is locked after all, and as the lock closes
+const notLocked = new Set<string>();
+function sayNotLocked(noteId: string, what: ExternalToast) {
+  notLocked.add(`not-locked:${noteId}`);
+  toast.error("Not locked: text typed earlier is still kept readable in this browser", { ...what, id: `not-locked:${noteId}` });
+}
+function unsayNotLocked(noteId?: string) {
+  for (const id of noteId ? [`not-locked:${noteId}`] : [...notLocked]) if (notLocked.delete(id)) toast.dismiss(id);
+}
+onLockSignal((s) => {
+  if (s.type === "lock-closed") unsayNotLocked();
+  else if (s.kind === "note") unsayNotLocked(s.id);
+});
 
 // no leading blank lines: deleting a raw block that began the note leaves its (empty) line before the next block, which reads back as nothing
 const markdownOf = (ed: Editor) => (ed.storage as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown().replace(/^\n+/, "");
@@ -1028,7 +1051,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             title="Make a mind map on a board from this note's headings and lists"
             onClick={async () => {
               await commitRef.current();
-              if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              if (!(await saver.flush())) return void toast.error(whyNotYet(saver.state));
               setMindMap(true);
             }}
           >
@@ -1046,7 +1069,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             title={note.locked ? "Store this note unencrypted again" : "Encrypt this note and its pictures with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
               await commitRef.current();
-              if (!(await saver.flush())) return void toast.error("Your latest edits aren’t saved yet — try again in a moment.");
+              if (!(await saver.flush())) return void toast.error(whyNotYet(saver.state));
               const plan = note.locked ? null : await lockTogether.before(noteId, editor ? bodyOf(editor) : note.body).catch((e: Error) => void toast.error("Not locked", { description: e.message }));
               if (plan === undefined || (!note.locked && !plan)) return;
               if (!(await ensureUnlocked())) return;
@@ -1064,9 +1087,9 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 const kept = peekOutboxes(noteId).map((e) => ({ key: e.key, pending: e.entry.pending }));
                 const lines: ReturnType<typeof keptLines> = [];
                 for (const l of keptLines()) if ((await noteOfLine(l).catch(() => null)) === noteId) lines.push(l);
-                const said = [firstLines(kept), ...lines.map((l) => `“${l.text.slice(0, 160)}”`)].filter(Boolean).join("; ");
+                const said = [firstLines(kept), ...lines.map((l) => `“${quotable(l.text).slice(0, 160)}”`)].filter(Boolean).join("; ");
                 // nothing readable may be left behind a lock: show what is in the way, and how to drop it
-                return void toast.error("Not locked: text typed earlier is still kept readable in this browser", {
+                return void sayNotLocked(noteId, {
                   description: `Close other windows with this note, or wait until it is saved. You can also discard that copy${said ? `, which holds ${said}` : ""}.`,
                   duration: 20_000,
                   action: { label: "Discard copy", onClick: () => (discardSeen(kept), lines.forEach((l) => lineGone(l, "discarded"))) },
@@ -1078,6 +1101,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 if (also === null) return;
                 if (plan?.both) void qc.invalidateQueries({ queryKey: ["boards"] });
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
+                unsayNotLocked(noteId);
                 setSecretNote(noteId, !!n.locked);
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n);

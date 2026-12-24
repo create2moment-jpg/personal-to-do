@@ -88,7 +88,7 @@ def test_opened_again_the_drawings_note_is_a_source_like_any(container: Containe
 def test_the_doubt_names_nothing_and_no_locked_note(container: Container) -> None:
     c = container
     c.locks.setup(PASSWORD)
-    a, source = kept_badly(c)
+    _, source = kept_badly(c)
     c.notes.create(title="Alpha", body="b")
     assert doubts(c) == [source]  # the ids of open notes alone
     c.notes.lock(source)
@@ -135,11 +135,11 @@ def test_no_order_of_steps_puts_anything_locked_in_the_row(container: Container)
     c = container
     c.locks.setup(PASSWORD)
     names = [f"T{i}" for i in range(4)]
-    for seed in range(8):
+    items: dict[str, tuple[str, set[str]]] = {}  # id -> (kind, the names it had)
+    locked: set[str] = set()
+    trashed: set[str] = set()
+    for seed in range(8):  # one workspace: each run goes on where the last one ended
         rng = random.Random(seed)
-        items: dict[str, tuple[str, set[str]]] = {}  # id -> (kind, the names it had)
-        locked: set[str] = set()
-        trashed: set[str] = set()
 
         def links(rng: random.Random) -> str:
             return " ".join(f"[[{n}]] [[board:{n}]]" for n in rng.sample(names, 2))
