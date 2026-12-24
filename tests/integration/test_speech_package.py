@@ -3,8 +3,11 @@ stand-in here."""
 
 from __future__ import annotations
 
+import importlib
 import re
 import subprocess
+import sys
+import sysconfig
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +16,10 @@ import pytest
 from ppos.infrastructure.config import REPO_ROOT
 from ppos.infrastructure.speech import engine_package, fetch, installed
 from ppos.shared.errors import ValidationError
+
+
+class Cancelled(BaseException):
+    pass
 
 
 def test_an_installation_or_update_never_needs_it() -> None:
@@ -35,6 +42,7 @@ def pip(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(engine_package, "present", lambda: says["present"])
     monkeypatch.setattr(engine_package, "can_install", lambda: True)
     monkeypatch.setattr(engine_package, "_loads", lambda: says["loads"])
+    monkeypatch.setattr(engine_package, "_clear", lambda: None)  # never this computer's own
     return says
 
 
@@ -54,11 +62,15 @@ def test_no_package_for_this_computer_is_said(pip: dict[str, Any]) -> None:
         engine_package.install(lambda: None)
 
 
-def test_a_package_that_does_not_start_is_removed(pip: dict[str, Any]) -> None:
+def test_a_package_that_does_not_start_is_removed(
+    pip: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cleared: list[int] = []
+    monkeypatch.setattr(engine_package, "_clear", lambda: cleared.append(len(pip["asked"])))
     pip["loads"] = False
     with pytest.raises(ValidationError, match="no ready-made package"):
         engine_package.install(lambda: None)
-    assert pip["asked"][-1][:2] == ["uninstall", "-y"]
+    assert cleared == [0, 1]  # what was there before, and what did not start
 
 
 def test_without_the_engine_nothing_is_fetched(
@@ -102,3 +114,115 @@ def test_wheels_beside_the_model_are_used_without_internet(
     (tmp_path / "sherpa_onnx-2.0.4-any.whl").write_bytes(b"")
     engine_package.install(lambda: None, tmp_path)
     assert "--no-index" in pip["asked"][-1]
+
+
+VERSION = "2.0.4"
+
+
+@pytest.fixture
+def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A site-packages of its own: nothing of the computer's sherpa-onnx is seen."""
+    folder = tmp_path / "site"
+    folder.mkdir()
+    monkeypatch.setattr(sys, "path", [str(folder)])
+    monkeypatch.delitem(sys.modules, "sherpa_onnx", raising=False)
+    monkeypatch.setattr(sysconfig, "get_path", lambda *_: str(folder))
+    importlib.invalidate_caches()
+    return folder
+
+
+def put(site: Path, version: str = VERSION, init: str = "OfflineRecognizer = 1\n") -> None:
+    """What pip leaves of the two packages."""
+    for name, files in (
+        ("sherpa_onnx", {"sherpa_onnx/__init__.py": init}),
+        ("sherpa_onnx_core", {"sherpa_onnx/lib/core.so": "x"}),
+    ):
+        info = f"{name}-{version}.dist-info"
+        files[f"{info}/METADATA"] = f"Name: {name.replace('_', '-')}\nVersion: {version}\n"
+        files[f"{info}/RECORD"] = "".join(f"{f},,\n" for f in [*files, f"{info}/RECORD"])
+        for path, text in files.items():
+            (site / path).parent.mkdir(parents=True, exist_ok=True)
+            (site / path).write_text(text)
+    importlib.invalidate_caches()
+
+
+def test_a_whole_package_of_the_pinned_version_is_present(site: Path) -> None:
+    put(site)
+    assert engine_package.present()
+
+
+@pytest.mark.parametrize(
+    "harm",
+    [
+        "sherpa_onnx/__init__.py",
+        "sherpa_onnx/lib/core.so",
+        f"sherpa_onnx-{VERSION}.dist-info/RECORD",
+        f"sherpa_onnx_core-{VERSION}.dist-info/METADATA",
+    ],
+)
+def test_half_a_package_is_not_present(site: Path, harm: str) -> None:
+    put(site)
+    (site / harm).unlink()
+    importlib.invalidate_caches()
+    assert not engine_package.present()
+
+
+def test_an_older_package_is_not_present(site: Path) -> None:
+    put(site, "2.0.3")
+    assert not engine_package.present()
+
+
+@pytest.mark.parametrize("end", [Cancelled(), ValidationError("took too long"), None])
+def test_a_set_up_that_does_not_finish_leaves_nothing(
+    site: Path, monkeypatch: pytest.MonkeyPatch, end: BaseException | None
+) -> None:
+    def half(args: list[str], stopping: Any) -> tuple[int, str]:
+        if args[0] != "install":
+            return 0, ""
+        put(site)
+        (site / "sherpa_onnx" / "__init__.py").unlink()
+        if end:
+            raise end
+        return 1, "ERROR: broken off"
+
+    monkeypatch.setattr(engine_package, "_pip", half)
+    monkeypatch.setattr(engine_package, "can_install", lambda: True)
+    with pytest.raises((Cancelled, ValidationError)):
+        engine_package.install(lambda: None)
+    assert list(site.iterdir()) == []
+
+
+@pytest.mark.parametrize("left", ["half", "older half", "does not start"])
+def test_a_new_set_up_over_a_broken_one_installs_again(
+    site: Path, monkeypatch: pytest.MonkeyPatch, left: str
+) -> None:
+    put(site, "2.0.3" if left == "older half" else VERSION)
+    if left != "does not start":
+        (site / "sherpa_onnx" / "__init__.py").unlink()
+    loads = iter([False, True] if left == "does not start" else [True])
+
+    ran: list[str] = []
+
+    def pip_(args: list[str], stopping: Any) -> tuple[int, str]:
+        ran.append(args[0])
+        assert list(site.iterdir()) == []  # nothing half is left for pip to call installed
+        put(site)
+        return 0, ""
+
+    monkeypatch.setattr(engine_package, "_pip", pip_)
+    monkeypatch.setattr(engine_package, "can_install", lambda: True)
+    monkeypatch.setattr(engine_package, "_loads", lambda: next(loads))
+    engine_package.install(lambda: None)
+    assert ran == ["install"]
+    assert engine_package.present()
+
+
+def test_loading_means_the_recogniser_is_there(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "sherpa_onnx").mkdir()
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
+    (tmp_path / "sherpa_onnx" / "__init__.py").write_text("")
+    assert not engine_package._loads()  # it imports, and is of no use
+    (tmp_path / "sherpa_onnx" / "__init__.py").write_text("OfflineRecognizer = 1\n")
+    assert engine_package._loads()
