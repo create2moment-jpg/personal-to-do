@@ -185,3 +185,42 @@ test("marking a point back: a lost answer does not claim nothing was written", a
   await lost.getByRole("button", { name: "Open", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/notes/${id}`));
 });
+
+// ---------------------------------------------------------------- closed while waiting
+/** Waits until the message can be closed (about 8 s), and closes it. */
+async function closeWaiting(page: Page, waiting: string) {
+  const at = message(page, waiting);
+  await expect(at).toBeVisible();
+  await expect(at.getByRole("button", { name: "Close", exact: true })).toHaveCount(0);
+  await at.getByRole("button", { name: "Close", exact: true }).click({ timeout: 20_000 });
+  await expect(page.getByText(waiting)).toHaveCount(0);
+}
+
+test("closed while waiting: the answer comes back as a new message", async ({ page }) => {
+  const { id, tag } = await settled(page);
+  const release = await hold(page, MARK);
+  await undo(page, `ask about ${tag}`);
+  await closeWaiting(page, "Putting the mark back…");
+  release();
+  await page.mouse.move(0, 0); // a message under the pointer stays
+  const answer = message(page, "Marked open again");
+  await expect(answer).toBeVisible({ timeout: 30_000 });
+  await expect(answer.getByRole("button", { name: "Open", exact: true })).toBeVisible();
+  await expect(answer).toHaveCount(0, { timeout: 15_000 }); // and it goes by itself, like one that was not closed
+  await expect.poll(() => bodyOf(page, id)).toContain(`{question} ask about`);
+});
+
+test("closed while waiting: a lost answer comes back too", async ({ page }) => {
+  const { tag } = await settled(page);
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(MARK, async (route) => {
+    await held;
+    await route.fetch();
+    await route.abort();
+  });
+  await undo(page, `ask about ${tag}`);
+  await closeWaiting(page, "Putting the mark back…");
+  release();
+  await expect(message(page, "No answer came: it may have been changed back")).toBeVisible({ timeout: 30_000 });
+});
