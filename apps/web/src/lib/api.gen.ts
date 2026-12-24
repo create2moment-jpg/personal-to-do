@@ -3802,6 +3802,7 @@ export interface WorkspaceSettingsOut {
   speaking: boolean;
   speaking_language: string;
   speaking_engine: string;
+  speaking_words: string;
   layouts: Record<string, unknown>;
   shortcuts: Record<string, string>;
   layouts_rev: string;
@@ -3824,6 +3825,7 @@ export interface WorkspaceSettingsUpdate {
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
   speaking_engine?: "auto" | "parakeet" | "whisper" | null;
+  speaking_words?: string | null;
   layouts?: Record<string, unknown> | null;
   shortcuts?: Record<string, string> | null;
   shortcut_changes?: Record<string, string | null> | null;

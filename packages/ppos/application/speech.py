@@ -163,7 +163,8 @@ class SpeechService:
         if not name:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")
         engine: SpeechEngine = self.parakeet if name == self.parakeet.name else self.whisper
-        language = self._settings.get().speaking_language
+        kept = self._settings.get()
+        language, words = kept.speaking_language, kept.spoken_words()
         if not self._one.acquire(blocking=False):  # refused, never queued
             raise BusyError(BUSY)
         try:
@@ -171,6 +172,6 @@ class SpeechService:
                 raise ReadingStoppedError("stopped: nothing was kept")
             if engine is self.whisper:
                 self.parakeet.close()  # not both in memory
-            return engine.transcribe(wav, language, stop, on_part)
+            return engine.transcribe(wav, language, stop, on_part, words)
         finally:
             self._one.release()

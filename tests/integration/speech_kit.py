@@ -27,8 +27,11 @@ if mode == "load-hang":
     time.sleep(120)
 send({"ready": True})
 while head := sys.stdin.buffer.read(4):
-    size = struct.unpack(">I", head)[0]
+    words = json.loads(sys.stdin.buffer.read(struct.unpack(">I", head)[0]))["words"]
+    size = struct.unpack(">I", sys.stdin.buffer.read(4))[0]
     sys.stdin.buffer.read(size)
+    with open(sys.argv[1] + ".words", "a") as out:
+        out.write(json.dumps([words, sys.argv[2:]]) + "\n")
     mode = open(sys.argv[1]).read()
     if mode == "die":
         os._exit(3)
@@ -76,7 +79,8 @@ class OfflineRecognizer:
         os.write(1, b"and one that writes to the handle\n")
         return cls()
 
-    def create_stream(self):
+    def create_stream(self, hotwords=""):
+        self.hotwords = hotwords
         stream = SimpleNamespace(result=SimpleNamespace(text=""))
         stream.accept_waveform = lambda rate, samples: setattr(stream, "n", len(samples))
         return stream
@@ -84,6 +88,8 @@ class OfflineRecognizer:
     def decode_stream(self, stream):
         time.sleep(SLOW)
         words = f" piece of {stream.n}" + " la" * (3 * stream.n // 16000)
+        if self.hotwords:
+            words += " preferring " + self.hotwords.replace(" ", "_")
         stream.result.text = "" if "mute=" in os.environ.get("HOME", "") else words
 
 
@@ -125,6 +131,7 @@ def model_files(home: Path) -> Path:
     folder.mkdir(parents=True)
     for name in (*parakeet.MODEL_FILES, parakeet.VAD_FILE):
         (folder / name).write_bytes(b"stand-in")
+    (folder / "tokens.txt").write_text("\u2581Li 0\ndarPunktwolke 1\n<unk> 2\n", encoding="utf-8")
     return folder
 
 

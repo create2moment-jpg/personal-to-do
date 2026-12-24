@@ -58,6 +58,25 @@ def small_cuts(
     return out
 
 
+def hotwords(words: Iterable[str], letters: set[str]) -> str:
+    """ "My words" as sherpa-onnx takes them. The model hears a capital letter as another letter, so
+    each is also given with one. A word with a letter the model does not know would silently switch
+    all of them off: it is left out."""
+    out: dict[str, None] = {}
+    for word in words:
+        word = " ".join(word.replace("/", " ").split())
+        for form in (word, word[:1].upper() + word[1:]):
+            if form and set(form) <= letters:
+                out[form] = None
+    return "/".join(out)
+
+
+def letters_of(folder: Path) -> set[str]:
+    with (folder / "tokens.txt").open(encoding="utf-8") as lines:
+        tokens = (line.rsplit(" ", 1)[0] for line in lines)
+        return {c for token in tokens if not token.startswith("<") for c in token} | {" "}
+
+
 def joined(texts: Iterable[str]) -> str:
     """The texts of overlapping windows, without the words two of them both heard."""
     words: list[str] = []
@@ -122,12 +141,24 @@ def _quietest(samples: array.array[int], lo: int, hi: int) -> int:
 
 
 class Recogniser:
-    def __init__(self, folder: Path, threads: int) -> None:
+    def __init__(self, folder: Path, threads: int, with_words: bool = False) -> None:
+        """``with_words``: a slower search that can prefer "My words"."""
         import sherpa_onnx
 
         self._sherpa = sherpa_onnx
         self.least = LEAST
         self._vad = str(folder / "silero_vad.onnx")
+        preferring: dict[str, Any] = {}
+        self._letters: set[str] = set()
+        self.words = ""
+        if with_words:
+            self._letters = letters_of(folder)
+            preferring = {
+                "decoding_method": "modified_beam_search",
+                "hotwords_score": 3.0,
+                "modeling_unit": "bpe",
+                "bpe_vocab": str(folder / "bpe.vocab"),
+            }
         self._model = sherpa_onnx.OfflineRecognizer.from_transducer(
             encoder=str(folder / "encoder.int8.onnx"),
             decoder=str(folder / "decoder.int8.onnx"),
@@ -135,7 +166,11 @@ class Recogniser:
             tokens=str(folder / "tokens.txt"),
             num_threads=threads,
             model_type="nemo_transducer",
+            **preferring,
         )
+
+    def prefer(self, words: Iterable[str]) -> None:
+        self.words = hotwords(words, self._letters) if self._letters else ""
 
     def _speech(self, samples: array.array[int]) -> Iterator[tuple[int, int]]:
         config = self._sherpa.VadModelConfig()
@@ -159,7 +194,11 @@ class Recogniser:
         yield from found()
 
     def _decode(self, samples: array.array[int]) -> str:
-        stream = self._model.create_stream()
+        stream = (
+            self._model.create_stream(hotwords=self.words)
+            if self.words
+            else self._model.create_stream()
+        )
         stream.accept_waveform(RATE, _floats(samples))
         self._model.decode_stream(stream)
         return str(stream.result.text).strip()
@@ -203,7 +242,7 @@ class Recogniser:
 def main(argv: list[str]) -> int:
     out = os.fdopen(os.dup(1), "wb")
     os.dup2(2, 1)  # whatever a library prints must not get between the frames
-    jobs: queue.Queue[bytes] = queue.Queue()
+    jobs: queue.Queue[bytes] = queue.Queue()  # a recording: its words (JSON), then its sound
 
     def send(answer: dict[str, Any]) -> None:
         body = json.dumps(answer).encode()
@@ -226,14 +265,15 @@ def main(argv: list[str]) -> int:
 
     threading.Thread(target=listen, daemon=True).start()
     try:
-        recogniser = Recogniser(Path(argv[0]), int(argv[1]))
+        recogniser = Recogniser(Path(argv[0]), int(argv[1]), "words" in argv[2:])
     except Exception:
         send({"error": "the model could not be loaded"})
         return 1
     send({"ready": True})
     while True:
-        wav = jobs.get()
+        header, wav = jobs.get(), jobs.get()
         try:
+            recogniser.prefer(json.loads(header)["words"])
             for text, missed in recogniser.pieces(wav):
                 send({"part": text, "missed": missed})
             send({"done": True})

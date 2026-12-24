@@ -317,3 +317,26 @@ def test_the_stream(client: TestClient, home: Path, tmp_path: Path) -> None:
     assert post("/api/speech/text?stream=true", long).status_code == 422
     assert "text" in lines(post("/api/speech/text?stream=true&kind=voice-note", long).text)[-1]
     container.speech.close()
+
+
+def test_my_words_go_to_the_engine(speaking: Container, tmp_path: Path) -> None:
+    speaking.speech.text(WAV)
+    plain = speaking.speech.parakeet.running()
+    speaking.settings_service.update({"speaking_words": "Lidar\n\n  Lidar \nPriya Meyer\n"})
+    speaking.speech.text(WAV)
+    assert speaking.speech.parakeet.running() != plain  # the model is loaded for preferring
+    seen = [json.loads(line) for line in (tmp_path / "mode.words").read_text().splitlines()]
+    assert seen == [[[], []], [["Lidar", "Priya Meyer"], ["words"]]]
+    for bad in ("x\n" + "a" * 61, "\n".join(map(str, range(201)))):
+        with pytest.raises(ValidationError, match="My words"):
+            speaking.settings_service.update({"speaking_words": bad})
+
+
+def test_words_as_the_library_takes_them(home: Path, tmp_path: Path) -> None:
+    letters = set("Lidarlpunkt ")
+    assert worker.hotwords(["lidar", "a/b", "\u4f60", ""], letters) == "lidar/Lidar"
+    engine = speech.ParakeetEngine(real_worker(tmp_path, parakeet.model_dir()))
+    said_: list[str] = []
+    engine.transcribe(speech.silence(1), "auto", never, keep(said_), ["Li", "\u4f60"])
+    assert said_[0].endswith("preferring Li")
+    engine.close()
