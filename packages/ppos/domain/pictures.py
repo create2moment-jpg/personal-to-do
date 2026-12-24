@@ -55,7 +55,7 @@ def names_in(text: str) -> set[str]:
     found: set[str] = set()
     for dot in _DOT.finditer(text):
         end = dot.start()
-        if text[end - 1 : end] == "\\":
+        while text[end - 1 : end] == "\\":  # JSON, as the trash keeps it, writes each one twice
             end -= 1
         if end >= 64 and _STEM.fullmatch(text, end - 64, end):
             found.add(f"{text[end - 64 : end]}.{dot[1]}".lower())

@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from ppos.application import free_space
 from ppos.bootstrap import Container, build_container
 from ppos.domain.locks import SEALED_PREFIX
-from ppos.domain.pictures import Picture, Seen
+from ppos.domain.pictures import Picture, Seen, names_in
 from ppos.infrastructure.backup import (
     PREVIOUS_MARKER,
     AutoBackup,
@@ -637,6 +637,27 @@ def test_an_escaped_or_capital_address_is_a_use(container: Container, escaped: s
     c.notes.create(title="N", body=f"![x](/api/notes/files/{text})")
     later(c)
     assert listed(c) == set()
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_an_escaped_address_in_the_trash_is_a_use(container: Container, locked: bool) -> None:
+    """The trash keeps a note as JSON, which writes every backslash twice."""
+    c = container
+    orphan(c, "x")
+    text = name_of("x").replace(".", "\\.")
+    if locked:
+        c.locks.setup(PW)
+    body = f"![x](/api/notes/files/{text})"
+    c.notes.delete(c.notes.create(title="N", body=body, locked=locked).id)
+    later(c)
+    assert listed(c) == set()
+
+
+def test_a_name_is_found_behind_any_number_of_backslashes() -> None:
+    stem = "ab" * 32
+    for text in (json.dumps(json.dumps(f"{stem}\\.png")), f"{stem}{'\\' * 9}.PNG"):
+        assert names_in(text) == {f"{stem}.png"}
+    assert names_in("\\" * 5000 + ".png") == set()
 
 
 def _many(c: Container, count: int) -> list[tuple[str, str, bool]]:
