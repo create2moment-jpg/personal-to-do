@@ -1667,6 +1667,12 @@ export interface LevelOut {
   rows: CareerRowOut[];
 }
 
+export interface LineChange {
+  key: string;
+  remove?: string;
+  add?: string;
+}
+
 export interface LinesIn {
   base?: Record<string, unknown> | null;
   save_key?: string | null;
@@ -2633,6 +2639,8 @@ export interface PreparedOut {
   added: boolean;
   rev: number;
   undo: number | null;
+  there: string[];
+  cleared: string[];
 }
 
 export interface PreviousCheckOut {

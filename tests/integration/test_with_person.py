@@ -207,3 +207,12 @@ def test_understand_keeps_who_has_it(
     monkeypatch.setattr(c.assistant, "_ai", SimpleNamespace(name="local"))
     assert c.assistant.capture_line(said)[0] == line
     assert seen == ["draft the plan"]
+
+
+def test_the_first_unknown_with_is_said_also_when_a_second_follows(container: Container) -> None:
+    for name in ("Sam Roy", "Ana Lee"):
+        container.people.add(name)
+    out = container.capture.capture("Draft it with:Zed with:Ana")
+    assert out.task is not None and out.task.title == "Draft it with:Zed with:Ana"
+    assert out.task.with_person_id is None
+    assert any("nobody called “Zed”" in w for w in out.warnings)

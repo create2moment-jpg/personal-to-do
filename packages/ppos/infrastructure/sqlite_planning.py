@@ -358,6 +358,13 @@ class SqliteMeetingRepository:
         ).fetchone()
         return str(r[0]) if r else ""
 
+    def prepare_drafts(self) -> list[tuple[str, str, str]]:
+        """Every box that holds something: (meeting_id or person_id, the id, the text)."""
+        rows = self._c.execute(
+            "SELECT meeting_id, person_id, text FROM prepare_drafts ORDER BY updated_at"
+        ).fetchall()
+        return [("meeting_id", r[0], r[2]) if r[0] else ("person_id", r[1], r[2]) for r in rows]
+
     def set_prepare_draft(self, column: str, ident: str, text: str, at: datetime) -> None:
         assert column in ("meeting_id", "person_id")
         self._c.execute(f"DELETE FROM prepare_drafts WHERE {column} = ?", (ident,))

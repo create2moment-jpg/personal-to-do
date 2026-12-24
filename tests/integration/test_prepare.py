@@ -171,13 +171,15 @@ def test_only_the_chosen_lines_are_written_and_only_new_ones_the_second_time(
     mine = body.replace("- budget\n", "") + "\ntyped by me\n"
     c.notes.update(first.note.id, {"body": mine})
     c.tasks.create("Book the hall for Ana Lee")
-    third = c.preparation.put(
-        coming, None, keys(c.preparation.sheet(meeting_id=coming)), ["another"]
-    )
+    sheet = c.preparation.sheet(meeting_id=coming)
+    budget = {x.key for s in sheet.sections for x in s.lines if x.text == "budget"}
+    without = c.preparation.put(coming, None, [k for k in keys(sheet) if k not in budget], [])
+    assert "- budget\n" not in without.note.body  # left out: what the owner took out stays out
+    c.preparation.undo(without.note.id, without.note.rev, without.undo or 0)
+    third = c.preparation.put(coming, None, keys(sheet), ["another"])
     new = third.note.body
     assert all(line in new.split("\n") for line in mine.split("\n"))
-    assert "- budget\n" not in new  # taken out by the owner: not news
-    for text in ("Book the hall", "slides", "another", "my own line", "Draft the plan"):
+    for text in ("- budget", "Book the hall", "slides", "another", "my own line", "Draft the plan"):
         assert new.count(text) == 1, text
     assert third.added and third.undo
     c.preparation.undo(third.note.id, third.note.rev, third.undo)
@@ -338,3 +340,95 @@ def test_only_the_tasks_that_may_name_somebody_are_read(container: Container) ->
     c.people.add("Jürgen Öz")
     said = lines(c.preparation.sheet(person_id=pid(c, "Jürgen Öz")), "open")
     assert sorted(said) == ["Ask Jürgen Öz", "Frag JÜRGEN ÖZ"]
+
+
+def test_put_undo_put_again_the_line_is_in_the_note_and_the_answer_says_so(
+    container: Container,
+) -> None:
+    c = container
+    mid = meet(c, 1)
+    nid = c.meeting_notes.open(mid).note_id
+    first = c.preparation.put(mid, None, [], ["ask about leave"])
+    assert first.there == ["ask about leave"] and first.undo
+    c.preparation.undo(nid, first.note.rev, first.undo)
+    again = c.preparation.put(mid, None, [], ["ask about leave"])
+    assert again.added and again.there == ["ask about leave"]
+    assert "- ask about leave" in c.notes.get(nid).body
+    # deleted from the note and typed again on purpose: it goes in
+    body = c.notes.get(nid).body.replace("- ask about leave", "")
+    c.notes.update(nid, {"body": body})
+    third = c.preparation.put(mid, None, [], ["ask about leave"])
+    assert third.there == ["ask about leave"] and "- ask about leave" in third.note.body
+
+
+def test_an_own_line_stays_the_text_that_was_typed(container: Container) -> None:
+    c = container
+    mid = meet(c, 1)
+    copy = "--- Conflict copy: what you typed here at 10:00, kept because this was changed ---"
+    own = ["```", "<!-- x", "~~~ y", "# 1", "- dash", "-", "ask <b> about a_b", "ask about", copy]
+    c.people.update(pid(c), None, f"{copy}\n- after it")
+    sheet = c.preparation.sheet(meeting_id=mid)
+    assert not any("Conflict copy" in x for x in lines(sheet))
+    c.preparation.put(mid, None, keys(sheet), ["last"])
+    out = c.preparation.put(mid, None, [], own)
+    body = out.note.body
+    assert out.there == own  # every one is found again (the copy line only goes with them)
+    assert "Conflict copy" not in body
+    for said in ("- \\```", "- &lt;!-- x", "- \\~~~ y", "- \\# 1", "- dash", "- \\-"):
+        assert said in body.split("\n"), said
+    assert "&lt;b> about a_b" in body and "- after it" in body
+    # nothing of it swallows what is written afterwards
+    later = c.preparation.put(mid, None, [], ["still a line"])
+    assert later.there == ["still a line"] and "\n- still a line" in later.note.body
+    # a line that only looks like one of the note's is not confirmed by it
+    assert c.preparation.put(mid, None, [], ["ask about <c>"]).there == ["ask about <c>"]
+    assert "- ask about &lt;c>" in c.notes.get(out.note.id).body
+
+
+def test_lines_noted_for_a_person_or_on_a_passed_meeting_show_on_the_next_one(
+    container: Container,
+) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    ana = pid(c)
+    c.preparation.keep_lines(f"person:{ana}", "from the person page")
+    gone = meet(c, -6, "Catch up")
+    c.preparation.keep_lines(f"meeting:{gone}", "left over")
+    other = meet(c, -6, "Elsewhere", people=["Sam Roy"])
+    c.preparation.keep_lines(f"meeting:{other}", "not hers")
+    coming = meet(c, 2, "Catch up")
+    for sheet in (c.preparation.sheet(meeting_id=coming), c.preparation.sheet(person_id=ana)):
+        noted = [x for s in sheet.sections if s.key == "waiting" for x in s.lines]
+        assert {x.text for x in noted} == {"from the person page", "left over"}
+        assert {x.text: x.since is not None for x in noted}["left over"]
+    assert "waiting" not in [s.key for s in c.preparation.sheet(meeting_id=gone).sections]
+    out = c.preparation.put(coming, None, keys(c.preparation.sheet(meeting_id=coming)), [])
+    assert sorted(out.cleared) == ["from the person page", "left over"]
+    assert "- left over" in out.note.body and "- from the person page" in out.note.body
+    assert c.preparation.own_lines(f"person:{ana}") == ""
+    assert c.preparation.own_lines(f"meeting:{gone}") == ""
+    assert c.preparation.own_lines(f"meeting:{other}") == "not hers"
+
+
+def test_a_line_noted_earlier_is_deleted_only_by_the_owner(
+    container: Container, client: TestClient
+) -> None:
+    c = container
+    mid = meet(c, -6)
+    key = f"meeting:{mid}"
+    c.preparation.keep_lines(key, "one\ntwo")
+    body = {"key": key, "remove": "one"}
+    assert client.post("/api/prepare/lines/change", json=body).status_code == 204
+    assert c.preparation.own_lines(key) == "two"
+    client.post("/api/prepare/lines/change", json={"key": key, "add": "one"})
+    client.post("/api/prepare/lines/change", json={"key": key, "add": "one"})
+    assert c.preparation.own_lines(key) == "two\none"
+
+
+def test_a_person_deleted_and_brought_back_keeps_their_lines(container: Container) -> None:
+    c = container
+    c.people.add("Ana Lee")
+    ana = pid(c)
+    c.preparation.keep_lines(f"person:{ana}", "keep me")
+    c.meetings.undo_forget_person(c.meetings.forget_person(ana))
+    assert c.preparation.own_lines(f"person:{ana}") == "keep me"

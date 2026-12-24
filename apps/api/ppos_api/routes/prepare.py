@@ -72,6 +72,17 @@ def keep_lines(body: LinesIn, c: ContainerDep) -> None:
     c.preparation.keep_lines(body.key, body.text, base.get("text"))
 
 
+class LineChange(BaseModel):
+    key: str = Field(max_length=80)
+    remove: str = Field(default="", max_length=25_000)
+    add: str = Field(default="", max_length=25_000)
+
+
+@router.post("/lines/change", status_code=status.HTTP_204_NO_CONTENT)
+def change_lines(body: LineChange, c: ContainerDep) -> None:
+    c.preparation.change_lines(body.key, body.remove, body.add)
+
+
 class PutIn(BaseModel):
     meeting_id: str | None = Field(default=None, max_length=64)
     person_id: str | None = Field(default=None, max_length=64)
@@ -86,6 +97,8 @@ class PreparedOut(BaseModel):
     added: bool  # something was added to a note that was there
     rev: int
     undo: int | None  # the version with the text before
+    there: list[str]  # of the lines sent: those in the note now
+    cleared: list[str]  # lines noted earlier that are in it now, and kept nowhere else
 
 
 class PrepUndo(BaseModel):
@@ -98,7 +111,13 @@ class PrepUndo(BaseModel):
 def put(body: PutIn, c: ContainerDep) -> PreparedOut:
     out = c.preparation.put(body.meeting_id, body.person_id, body.keys, body.lines, body.deleted)
     return PreparedOut(
-        id=out.note.id, title=out.note.title, added=out.added, rev=out.note.rev, undo=out.undo
+        id=out.note.id,
+        title=out.note.title,
+        added=out.added,
+        rev=out.note.rev,
+        undo=out.undo,
+        there=out.there,
+        cleared=out.cleared,
     )
 
 
