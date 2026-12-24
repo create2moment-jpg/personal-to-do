@@ -11,11 +11,11 @@
   font-size: 0.9286rem;
   text-align: left;
 }
-/* the sign: at the lower right, just above the microphone */
+/* the sign: at the lower right, beside the microphone and not over it */
 .voice-float {
   position: fixed;
-  right: 16px;
-  bottom: 4.6rem;
+  right: 4.6rem;
+  bottom: 1rem;
   z-index: 65;
   width: min(27rem, calc(100vw - 32px));
   display: flex;
