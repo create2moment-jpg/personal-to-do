@@ -98,6 +98,8 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed
 
+- Free up space: a picture whose name stands behind an invisible NUL sign in a text (only pasted data or the API can
+  bring one) counts as used.
 - On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
 
 - **What you said is no longer lost without a word.** Words you did not insert yet wait for their note, pad, capture box

@@ -91,7 +91,8 @@ class SqliteReferences:
                     continue
                 title_col = (table, col) == ("note_links", "target_key")
                 where = "" if title_col else (
-                    f" AND (length(\"{col}\") >= 32 OR instr(\"{col}\", '[['))"
+                    f" AND (length(\"{col}\") >= 32 OR instr(\"{col}\", '[[')"
+                    f" OR instr(\"{col}\", char(0)))"  # length() ends at a NUL sign
                 )  # fmt: skip
                 rows = self._c.execute(
                     f'SELECT {row_id}, "{col}" FROM "{table}" WHERE typeof("{col}") = \'text\''

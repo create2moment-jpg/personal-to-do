@@ -26,10 +26,16 @@ def has_name(values: Iterable[object], names: Sequence[str]) -> bool:
     )
 
 
+def _has_nul(column: str) -> str:
+    """SQLite's length() and lower() end at the first NUL sign; instr() reads on."""
+    return f'instr("{column}", char(0))'
+
+
 def may_show(column: str) -> str:
     """A quick look in SQL: whether ``pictures_in`` could find anything in this column."""
     signs = "".join(f" OR instr(\"{column}\", '{sign}')" for sign in OTHER_WRITING)
-    return f'(length("{column}") > 64 AND (instr(lower("{column}"), \'files\'){signs}))'
+    shown = f'length("{column}") > 64 AND (instr(lower("{column}"), \'files\'){signs})'
+    return f"({shown} OR {_has_nul(column)})"
 
 
 def _texts(table: str, row: Iterable[object]) -> Iterator[str]:
@@ -97,7 +103,7 @@ class SqlitePictureUses:
         ).fetchall()
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
-            long = " OR ".join(f'length("{c}") > 64' for c in columns)
+            long = " OR ".join(f'length("{c}") > 64 OR {_has_nul(c)}' for c in columns)
             for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {long}'):
                 for text in _texts(table, row):
                     found |= names_in(text)
