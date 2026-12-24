@@ -2095,6 +2095,18 @@ export interface NotePointsOut {
   points: OpenPointOut[];
 }
 
+export interface NotePromptIn {
+  note_id: string;
+  prompt_id: string;
+  values?: Record<string, string>;
+  text: string;
+}
+
+export interface NotePromptsOut {
+  pages: PromptPageOut[];
+  why: string;
+}
+
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -2596,6 +2608,13 @@ export interface ProjectUpdate {
   status?: ProjectStatus | null;
   color?: string | null;
   emoji?: string | null;
+}
+
+export interface PromptPageOut {
+  id: string;
+  title: string;
+  book: string;
+  rated: boolean;
 }
 
 export interface ProposalOut {
