@@ -4,8 +4,8 @@
  * - Every keystroke is kept in this browser (localStorage) until the server has confirmed it. After a reload,
  *   a crash, or a failed save the text comes back and is sent again.
  * - Saves go one at a time, each based on the text the server was last known to hold (`base`). The server refuses a
- *   save based on older text (another tab or device changed it): the two texts are then KEPT, the other one first
- *   and yours below it, clearly marked. Nothing is overwritten.
+ *   save based on older text (another tab or device changed it): the two are then merged (fieldMerge.ts), by lines
+ *   or with the other text first and yours below it, clearly marked. Nothing is overwritten.
  * - A failed save (offline, 503 while a restore runs, ...) says so with a toast and is retried; the text stays.
  * - The page being hidden or closed sends the pending text with a request that survives the page (keepalive).
  *
@@ -17,6 +17,7 @@
  */
 
 import type { SaveKeys } from "./api";
+import { hasCopy, type Merged, mergeFree, mergeLines } from "./fieldMerge";
 import { randomId } from "./noteSaver";
 
 export interface FieldStore {
@@ -51,13 +52,18 @@ export interface FieldSaverDeps {
   send: (value: string, base: string, keepalive: boolean, keys: SaveKeys) => Promise<unknown>;
   /** The text the server has now (to merge after a conflict). */
   fetchServer: () => Promise<string>;
-  /** The text shown in the field changed on its own (merged after a conflict, or restored after a reload). */
-  onValue: (value: string) => void;
+  /** The text shown in the field changed on its own (merged after a conflict, or restored after a reload). `old`: from
+   *  what, when the field may show it (the caret stays beside its words). */
+  onValue: (value: string, old?: string) => void;
+  /** Resolves when the field can take another text (not in the middle of a composed letter). */
+  quiet?: () => Promise<void>;
+  /** A box of lines: two writers are merged line by line, without a marker and without asking. */
+  lines?: boolean;
   /** The server has `value` now. */
   onSaved?: (value: string) => void;
   /** Tell the person: a failure (with a retry) or a conflict that was resolved by keeping both texts. */
   /** `kept` false: this browser could not keep a copy, the text is only on the page. */
-  notify: (event: { kind: "error"; message: string; retry: () => void; status?: number; kept: boolean } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
+  notify: (event: { kind: "error"; message: string; retry: () => void; status?: number; kept: boolean } | { kind: "conflict"; undone?: Merged["undone"] } | { kind: "restored" } | { kind: "ok" }) => void;
   /**
    * When the server holds another text than the one typed over, nothing is sent until the person has chosen. With
    * `keepBoth` only when it cannot be told whose text is the newer one, or both together are longer than `limit`.
@@ -81,12 +87,6 @@ const newKey = () => `s${randomId()}`;
 
 export function errorStatus(e: unknown): number | undefined {
   return typeof e === "object" && e !== null && "status" in e ? (e as { status?: number }).status : undefined;
-}
-
-/** The other writer's text, then yours under a clear marker. Neither is dropped. */
-export function conflictCopy(server: string, mine: string, at: Date): string {
-  const when = at.toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  return `${server.replace(/\s+$/, "")}\n\n--- Conflict copy: what you typed here at ${when}, kept because this was changed elsewhere ---\n${mine}`;
 }
 
 export function readPending(store: FieldStore | null | undefined, key: string): PendingCopy | null {
@@ -340,9 +340,10 @@ export class FieldSaver {
       if (this.value === mine) this.clear();
       return;
     }
+    await this.d.quiet?.();
     const typedSince = this.value !== mine ? this.value : mine;
-    const merged = conflictCopy(server, typedSince, (this.d.now ?? (() => new Date()))());
-    if (this.d.ask && (!this.d.keepBoth || this.unsure || merged.length > (this.d.limit ?? Infinity))) {
+    const { text: merged, undone }: Merged = this.d.lines ? { text: mergeLines(this.base, server, typedSince) } : mergeFree(this.base, server, typedSince, (this.d.now ?? (() => new Date()))());
+    if (!this.d.lines && this.d.ask && (!this.d.keepBoth || this.unsure || merged.length > (this.d.limit ?? Infinity))) {
       this.failing = true; // waits for the answer
       this.asking = true;
       this.d.ask(server, typedSince, {
@@ -355,10 +356,11 @@ export class FieldSaver {
         theirs: () => {
           this.asking = this.unsure = false;
           this.failing = false;
+          const old = this.value;
           this.value = this.base = server;
           this.maybeSent = [];
           this.clear();
-          this.d.onValue(server);
+          this.d.onValue(server, old);
         },
       });
       return;
@@ -367,9 +369,12 @@ export class FieldSaver {
     this.value = merged;
     this.maybeSent = [];
     this.unsure = false;
-    this.persist();
-    this.d.onValue(merged);
-    this.d.notify({ kind: "conflict" });
+    if (merged === server) this.clear();
+    else this.persist();
+    if (merged !== typedSince) this.d.onValue(merged, typedSince);
+    // said when there is something to look at: what was done on one side is not there, or a second text stands under a marker
+    if (undone) this.d.notify({ kind: "conflict", undone });
+    else if (!this.d.lines && merged !== server && hasCopy(merged)) this.d.notify({ kind: "conflict" });
     // the merged text is saved right after (based on what the server has): flush() loops on `value !== base`
   }
 

@@ -17,7 +17,9 @@ import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { onLockSignal } from "./lockSignal";
-import { afterComposition, replaceFocusedText } from "./takeover";
+import { afterComposition, quiet } from "./takeover";
+import { OWN_TEXT } from "./ownLines";
+import { UNDONE } from "./fieldMerge";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { DialogueFieldIn } from "./api.gen";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
@@ -29,6 +31,8 @@ interface Kind {
   read: (id: string) => Promise<string>;
   /** `base`: the text it was typed over. The server refuses it (409) when it holds another one by now. */
   write: (id: string, value: string, base: string, keepalive: boolean, keys: SaveKeys) => Promise<unknown>;
+  /** A box of lines: two windows are merged line by line (fieldMerge.ts). */
+  lines?: boolean;
   /** One line of text: a changed server text is asked about instead of putting both into the field. */
   oneLine?: boolean;
   /** How the server stores it, for comparing. */
@@ -271,6 +275,7 @@ export const KINDS = {
   },
   "prepare.lines": {
     label: "Your lines for the meeting",
+    lines: true,
     read: async (key) => (await api.prepareLines(key)).text,
     write: async (key, v, base, keepalive, keep) => {
       try {
@@ -332,7 +337,8 @@ function inTurn<T>(field: string, job: () => Promise<T>): Promise<T> {
 
 export class Kept {
   readonly saver: FieldSaver;
-  readonly listeners = new Set<(v: string) => void>();
+  /** The fields that show the text. `old`: what it changed from, for a field with the caret in it to keep it in place. */
+  readonly listeners = new Set<(v: string, old?: string) => void>();
   readonly savedListeners = new Set<(v: string) => void>();
   private same: (v: string) => string;
   /** A locked board's: typed text stays on the page, none of it in this browser's storage. */
@@ -392,7 +398,9 @@ export class Kept {
           return keepalive ? put() : inTurn(`${kind}|${id}`, put); // a page that is closing cannot wait for its turn
         },
         fetchServer: () => k.read(id),
-        onValue: (v) => this.listeners.forEach((l) => l(v)),
+        onValue: (v, old) => this.listeners.forEach((l) => l(v, old)),
+        quiet,
+        lines: k.lines,
         keepBoth: !k.oneLine,
         ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
@@ -403,7 +411,12 @@ export class Kept {
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again
           if (e.kind === "error" && e.status === 423 && kind === "prepare.lines") {
+            this.keepSecret(true); // locked meanwhile: no copy of it stays in this browser
             toast.error("This note is locked now", { id: toastId, duration: 12_000, closeButton: true, description: "What you typed stays on this page. It is not saved." });
+            return;
+          }
+          if (e.kind === "error" && e.status === 422 && kind === "prepare.lines" && this.saver.value.length > OWN_TEXT) {
+            toast.error("Too long to save", { id: toastId, duration: 12_000, closeButton: true, description: `${e.kept ? "What you typed stays on this page and in this browser." : "What you typed stays on this page."} Shorten it and it is saved.` });
             return;
           }
           if (e.kind === "error") {
@@ -418,6 +431,7 @@ export class Kept {
           }
           toast.dismiss(toastId);
           if (e.kind === "ok") toast.success(`${k.label} saved`, { id: `${toastId}-ok`, duration: 3000 });
+          else if (e.kind === "conflict" && e.undone) toast.warning(`${k.label} ${UNDONE[e.undone]}`, { id: `${toastId}-c`, duration: 12_000, closeButton: true });
           else if (e.kind === "conflict") toast.warning(`${k.label} changed elsewhere: both texts are kept`, { id: `${toastId}-c`, duration: 12_000, closeButton: true, description: "Yours is under a “Conflict copy” line." });
           else toast(`Sending the ${k.label.toLowerCase()} you typed earlier`, { id: `${toastId}-r`, duration: 4000 });
         },
@@ -656,9 +670,8 @@ export function changeKept(kind: KindName, id: string, server: string, change: (
   const old = kept.saver.value;
   const next = change(old);
   if (next === old) return;
-  replaceFocusedText(document.activeElement, old, next);
   kept.saver.change(next);
-  kept.listeners.forEach((l) => l(next));
+  kept.listeners.forEach((l) => l(next, old));
   void kept.saver.flush();
 }
 

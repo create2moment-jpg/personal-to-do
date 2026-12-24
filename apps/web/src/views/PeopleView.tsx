@@ -241,6 +241,7 @@ function PersonPage({ id }: { id: string }) {
           <h3>Talking points for next time</h3>
           <textarea
             className="input person-points"
+            ref={points.ref}
             value={points.value}
             placeholder={"- Feedback on the ADR\n- Ask about the reorg"}
             aria-label="Talking points"

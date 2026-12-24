@@ -14,7 +14,7 @@ import { errorText } from "../../lib/errors";
 import { errorStatus } from "../../lib/fieldSaver";
 import { changeKept, takeUnsaved } from "../../lib/keptFields";
 import { onLockSignal } from "../../lib/lockSignal";
-import { boxLines, typedCount, withBack, without } from "../../lib/ownLines";
+import { boxLines, tooMuch, typedCount, withBack, without } from "../../lib/ownLines";
 import { openProject } from "../../lib/projects";
 import { closePrepare, openPrepare, type PrepareOf, usePreparing } from "../../lib/prepareStore";
 import { tryUndo } from "../../lib/tryUndo";
@@ -110,13 +110,22 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const [meeting, setMeeting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
+  // somebody added elsewhere while the box is being typed in: it changes only once it is left, so that the rest of a
+  // line is not typed into the box of other people
+  const [typingIn, setTypingIn] = useState<string | null>(null);
+  const meetingOf = (key: string) => (key.startsWith("meeting:") ? key.split(":")[1] : undefined);
+  const held = !!typingIn && typingIn !== sheet.draft_key && sheet.note.state !== "locked" && !!meetingOf(typingIn) && meetingOf(typingIn) === meetingOf(sheet.draft_key);
+  const boxKey = held ? typingIn : sheet.draft_key;
+  const texts = useRef(new Map<string, string>()); // of each box, as last read
+  if (!held) texts.current.set(boxKey, sheet.own);
+  const server = texts.current.get(boxKey) ?? sheet.own;
   // a meeting whose note is locked: what is typed for it is kept nowhere in the open, this browser included
-  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own, { secret: sheet.note.state === "locked" });
+  const own = useKeptField("prepare.lines", boxKey, server, { secret: sheet.note.state === "locked" });
   const box = useRef<HTMLTextAreaElement | null>(null);
   const speak = useVoiceTarget({
     owns: (el) => el === box.current,
     caret: () => (box.current ? fieldCaret(box.current) : null),
-    place: { key: `prepare:${sheet.draft_key}` },
+    place: { key: `prepare:${boxKey}` },
     insert: (heard) => !!box.current && insertWords(box.current, heard),
   });
 
@@ -143,9 +152,10 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const noBox = note.state === "locked"; // the meeting's note is locked: nothing to type into here
   const chosen = sheet.sections.flatMap((s) => s.lines).filter((l) => !isOut(l));
   const lines = boxLines(own.value);
-  const saved = boxLines(sheet.own);
+  const saved = boxLines(server);
   const count = chosen.length + typedCount(own.value);
-  const change = (next: (now: string) => string) => changeKept("prepare.lines", sheet.draft_key, sheet.own, next);
+  const over = noBox ? undefined : tooMuch(own.value);
+  const change = (next: (now: string) => string) => changeKept("prepare.lines", boxKey, server, next);
   const again = () => void qc.invalidateQueries({ queryKey: ["prepare"] });
   // deleted by the owner: the only other way a line leaves
   const removeOwn = (line: string) => {
@@ -176,6 +186,13 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
 
   const put = async (deleted?: "restore" | "new") => {
     if (working.current) return; // a double click writes once
+    if (held) {
+      // a browser that leaves the focus in the box on a click: these lines were typed for other people
+      void own.flush();
+      box.current?.blur();
+      setTypingIn(null);
+      return void toast("Who is on this meeting has changed", { description: "Nothing was added. Look at the sheet again." });
+    }
     working.current = true;
     setBusy(true);
     try {
@@ -253,7 +270,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </section>
           );
         })}
-        {sheet.stood.map((s) => (
+        {sheet.stood.filter((s) => s.key !== boxKey).map((s) => (
           <Stood
             key={s.key}
             stood={s}
@@ -330,13 +347,23 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
               }}
               className="input prep-own"
               rows={3}
-              maxLength={20000}
               aria-label="Your own lines"
               placeholder="One line each. Kept here until they are in the note."
               value={own.value}
               onChange={(e) => own.change(e.target.value)}
-              onBlur={() => void own.flush()}
+              onFocus={() => setTypingIn(boxKey)}
+              onBlur={(e) => {
+                void own.flush();
+                // (the window losing the focus is not leaving the field)
+                if (document.activeElement !== e.currentTarget) setTypingIn(null);
+              }}
+              aria-describedby={over ? "prep-over" : undefined}
             />
+            {over && (
+              <p id="prep-over" className="prep-over" role="status">
+                {over}
+              </p>
+            )}
           </section>
         )}
       </div>
@@ -368,7 +395,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
             </button>
           </>
         ) : (
-          <button className="btn primary" disabled={busy || !count || noBox} onClick={() => void put()}>
+          <button className="btn primary" disabled={busy || !count || noBox || !!over} onClick={() => void put()}>
             <NotebookPen /> Put into the note
           </button>
         )}

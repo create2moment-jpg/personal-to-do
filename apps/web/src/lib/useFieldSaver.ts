@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { FieldSaver, type FieldStore } from "./fieldSaver";
 import type { SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
+import { UNDONE } from "./fieldMerge";
+import { quiet, replaceFocusedText } from "./takeover";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
 function browserStore(): FieldStore | null {
@@ -16,7 +18,7 @@ function browserStore(): FieldStore | null {
 /** What the saver of a field talks to: the component on screen, or the last one that was. */
 interface Live {
   opts: Options;
-  show: (value: string) => void;
+  show: (value: string, old?: string) => void;
 }
 
 /**
@@ -75,7 +77,13 @@ export function useFieldSaver(opts: Options) {
   const [value, setValue] = useState(left.current?.saver.value ?? opts.server ?? "");
   const live = useRef<Live>(left.current?.live ?? { opts, show: setValue });
   live.current.opts = opts;
-  live.current.show = setValue;
+  /** The field itself (`ref` below): the only element whose caret is ever moved. */
+  const element = useRef<HTMLTextAreaElement | null>(null);
+  const attach = useCallback((el: HTMLTextAreaElement | null) => void (element.current = el), []);
+  live.current.show = (v, old) => {
+    if (old !== undefined) replaceFocusedText(element.current, old, v);
+    setValue(v);
+  };
   const optsRef = useRef({ get current() { return live.current.opts; } }).current;
   const saver = useRef<FieldSaver | null>(left.current?.saver ?? null);
   if (!saver.current) {
@@ -90,7 +98,8 @@ export function useFieldSaver(opts: Options) {
         ask: (theirs, mine, choose) => askWhich(optsRef.current.label, toastId, theirs, mine, choose),
         fetchServer: () => optsRef.current.fetchServer(),
         onSaved: (v) => optsRef.current.onSaved?.(v),
-        onValue: (v) => live.current.show(v),
+        onValue: (v, old) => live.current.show(v, old),
+        quiet,
         notify: (e) => {
           const label = optsRef.current.label;
           const reopen = optsRef.current.reopen;
@@ -117,6 +126,7 @@ export function useFieldSaver(opts: Options) {
             // the error toast must not linger (sonner merges options by id): replace it with a fresh, short-lived one
             toast.dismiss(toastId);
             if (e.kind === "ok") toast.success(`${label} saved`, { id: `${toastId}-ok`, duration: 3000 });
+            else if (e.kind === "conflict" && e.undone) toast.warning(`${label} ${UNDONE[e.undone]}`, { id: `${toastId}-c`, duration: 12_000, closeButton: true });
             else if (e.kind === "conflict") toast.warning(`${label} ${/s$/i.test(label) ? "were" : "was"} changed elsewhere — both texts are kept`, { id: `${toastId}-c`, duration: 12_000, closeButton: true, description: "Yours is under a “Conflict copy” line. Edit it down to what you want." });
             else toast(`Restored ${label.toLowerCase()} you typed earlier`, { id: `${toastId}-r`, duration: 6000, description: "It had not been saved." });
           }
@@ -156,6 +166,7 @@ export function useFieldSaver(opts: Options) {
   }, [s, storageKey]);
 
   return {
+    ref: attach,
     value,
     change: (v: string) => {
       if (optsRef.current.readOnly) return;

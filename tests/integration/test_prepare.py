@@ -71,6 +71,10 @@ def opens(c: Container, kind: str, ident: str) -> bool:
     return found is not None
 
 
+def all_said(sheet: Sheet) -> str:
+    return "\n".join(f"{s.title} {x.text}" for s in sheet.sections for x in s.lines)
+
+
 def test_a_one_to_one_has_its_parts_and_every_line_opens_its_source(container: Container) -> None:
     c = container
     last, coming, ana = all_of_it(c)
@@ -766,3 +770,59 @@ def test_what_undo_took_back_is_chosen_again(container: Container) -> None:
     third = c.preparation.put(mid, None, [], ["x"])
     c.preparation.undo(nid, third.note.rev, third.undo or 0)
     assert gone() == ["the raise"]
+
+
+def test_a_deleted_persons_one_to_one_never_stands_on_a_meeting_with_nobody(
+    container: Container,
+) -> None:
+    c = container
+    harbour = c.projects.create("Harbour")
+    hers = meet(c, -6, "Pay talk")
+    c.meetings.update(hers, {"project_id": harbour.id})
+    nid = c.meeting_notes.open(hers).note_id
+    c.notes.update(nid, {"body": "## Decisions\n- a raise in May\n\n- [ ] tell payroll\n"})
+    team = meet(c, 2, "Harbour weekly", people=())
+    c.meetings.update(team, {"project_id": harbour.id})
+    c.meetings.forget_person(pid(c))
+    said = all_said(c.preparation.sheet(meeting_id=team))
+    assert "Pay talk" not in said and "raise" not in said and "payroll" not in said
+    # the same project under the same title is the same work
+    before = meet(c, -3, "Harbour weekly", people=())
+    c.meetings.update(before, {"project_id": harbour.id})
+    assert "Harbour weekly" in all_said(c.preparation.sheet(meeting_id=team))
+
+
+def test_no_new_line_while_the_locked_note_is_in_the_trash(container: Container) -> None:
+    c = container
+    c.locks.setup(PASSWORD)
+    mid = meet(c, 1)
+    key = c.preparation.sheet(meeting_id=mid).draft_key
+    nid = c.meeting_notes.open(mid).note_id
+    c.notes.lock(nid)
+    c.locks.unlock(PASSWORD)
+    c.notes.delete(nid)
+    with pytest.raises(LockedError):
+        c.preparation.keep_lines(key, "in the open")
+    with pytest.raises(LockedError):
+        c.preparation.change_lines(key, add="in the open")
+    assert c.preparation.own_lines(key) == ""
+
+
+def test_a_deleted_persons_one_to_one_never_stands_on_another_persons(container: Container) -> None:
+    c = container
+    harbour = c.projects.create("Harbour")
+    hers = meet(c, -6, "Pay talk")
+    c.meetings.update(hers, {"project_id": harbour.id})
+    nid = c.meeting_notes.open(hers).note_id
+    c.notes.update(
+        nid,
+        {
+            "body": "## Decisions\n- a raise in May\n\n- [ ] tell payroll\n",
+            "project_id": harbour.id,
+        },
+    )
+    his = meet(c, 2, "Ben / me", people=("Ben Cole",))
+    c.meetings.update(his, {"project_id": harbour.id})
+    c.meetings.forget_person(pid(c))
+    said = all_said(c.preparation.sheet(meeting_id=his))
+    assert "Pay talk" not in said and "raise" not in said and "payroll" not in said

@@ -285,3 +285,75 @@ test("lines typed on a one-to-one stand apart once somebody is added: words on r
   await expect(sheet.getByLabel("Your own lines")).toHaveValue("about her pay");
   await expect(apart).toHaveCount(0);
 });
+
+test("somebody is added while a line is being typed: the box changes only once it is left", async ({ page, request }) => {
+  const title = `Midline ${Date.now()}`;
+  const ana = `Ada ${title}`;
+  const { id } = await meeting(request, title, 2, [ana]);
+  const sheet = await sheetOf(page, title);
+  const box = sheet.getByLabel("Your own lines");
+  await box.click();
+  await page.keyboard.type("her pay is ");
+  expect((await request.patch(`/api/meetings/${id}`, { data: { people: [ana, `Bea ${title}`] } })).ok()).toBe(true);
+  // the pause saves, and the sheet is read again
+  await expect(sheet).toContainText(`Bea ${title}`);
+  await page.keyboard.type("too low");
+  await expect(box).toHaveValue("her pay is too low");
+  await box.blur();
+  await expect(box).toHaveValue("");
+  const apart = sheet.getByRole("region", { name: `Noted when this was only with ${ana}` });
+  await apart.getByRole("button", { name: "Show the line" }).click();
+  await expect(apart).toContainText("her pay is too low");
+});
+
+test("locked while the sheet was closed: the refused copy does not stay in the browser", async ({ page, request }) => {
+  await lockOpen(request);
+  const title = `Away ${Date.now()}`;
+  const { id } = await meeting(request, title, 2, [`Cal ${title}`]);
+  const made = (await (await request.post(`/api/meetings/${id}/note`, { data: {} })).json()) as { note_id: string };
+  const sheet = await sheetOf(page, title);
+  await page.route("**/api/prepare/lines", (r) => (r.request().method() === "PUT" ? r.abort() : r.continue()));
+  await sheet.getByLabel("Your own lines").fill("kept only here");
+  const kept = () => page.evaluate(() => Object.entries(localStorage).filter(([k, v]) => k.startsWith("ppos:keep:prepare.lines") && v.includes("kept only here")).length);
+  await expect.poll(kept).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  expect((await request.post(`/api/notes/${made.note_id}/lock`)).ok()).toBe(true);
+  await page.unroute("**/api/prepare/lines");
+  await page.reload();
+  await expect.poll(kept).toBe(0);
+});
+
+test("two windows on one box merge line by line with the cursor staying; too much is said and nothing typed is refused", async ({ page, context, request }) => {
+  const title = `Both ${Date.now()}`;
+  const { id } = await meeting(request, title, 2, [`Dee ${title}`]);
+  const stored = async () => ((await (await request.get(`/api/prepare/lines?key=${encodeURIComponent(`meeting:${id}`)}`)).json()) as { text: string }).text;
+  const sheet = await sheetOf(page, title);
+  const box = sheet.getByLabel("Your own lines");
+  await box.fill("shared line");
+  await expect.poll(stored).toBe("shared line");
+  const other = await context.newPage();
+  const theirs = (await sheetOf(other, title)).getByLabel("Your own lines");
+  await expect(theirs).toHaveValue("shared line");
+  await theirs.fill("shared line\nfrom the second");
+  await expect.poll(stored).toContain("from the second");
+  await box.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("\nfrom the first");
+  await expect.poll(stored).toBe("shared line\nfrom the second\nfrom the first");
+  await expect(box).toHaveValue("shared line\nfrom the second\nfrom the first");
+  await page.keyboard.type(", on");
+  await expect(box).toHaveValue("shared line\nfrom the second\nfrom the first, on");
+  await expect.poll(stored).toContain("from the first, on");
+
+  const long = Array.from({ length: 51 }, (_, i) => `n${i}`).join("\n");
+  await box.fill(long);
+  await expect(sheet.getByRole("status")).toContainText("More than 50 lines");
+  await expect(sheet.getByRole("button", { name: "Put into the note" })).toBeDisabled();
+  await box.fill("x".repeat(20_000));
+  await page.keyboard.type("yz");
+  await expect(box).toHaveValue(`${"x".repeat(20_000)}yz`);
+  await expect(sheet.getByRole("status")).toContainText("it is not saved");
+  await page.keyboard.press("Escape");
+  const again = await sheetOf(page, title);
+  await expect(again.getByLabel("Your own lines")).toHaveValue(`${"x".repeat(20_000)}yz`);
+});

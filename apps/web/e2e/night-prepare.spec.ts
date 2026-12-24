@@ -83,6 +83,11 @@ for (const seed of [1, 2, 3])
           .toEqual([]);
         const body = await note();
         expect(typed.filter((l) => body.split(l).length > 2)).toEqual([]);
+        // two windows are merged line by line: no second text, and the box never grows by itself
+        for (const text of [await stored(), ...(await Promise.all(pages.map((x) => boxIn(x).inputValue())))]) {
+          expect(text).not.toContain("Conflict copy");
+          expect(text.split("\n").length).toBeLessThanOrEqual(typed.length + 2);
+        }
       });
     }
   });

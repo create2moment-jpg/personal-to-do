@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { conflictCopy, FieldSaver, type FieldStore } from "./fieldSaver";
+import { mergeCopies } from "./fieldMerge";
+import { FieldSaver, type FieldStore } from "./fieldSaver";
 
 class Err extends Error {
   constructor(
@@ -142,8 +143,8 @@ describe("FieldSaver", () => {
     expect(t.saver.value).toBe("mine");
   });
 
-  it("conflictCopy puts the other text first", () => {
-    const s = conflictCopy("server", "mine", new Date("2026-12-07T10:00:00Z"));
+  it("mergeCopies puts the other text first", () => {
+    const s = mergeCopies("", "server", "mine", new Date("2026-12-07T10:00:00Z"));
     expect(s.startsWith("server\n")).toBe(true);
     expect(s.endsWith("\nmine")).toBe(true);
   });
