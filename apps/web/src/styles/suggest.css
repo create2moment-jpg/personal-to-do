@@ -32,3 +32,7 @@
 .sug-allowed { margin: 0 0 0.5714rem; font-size: 0.8214rem; }
 .sug-allowed svg { width: 0.8571rem; height: 0.8571rem; vertical-align: -1px; }
 .dlg-bring .sug-result { margin-bottom: 0.5714rem; }
+.sug-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; }
+.sug-head h4 { margin: 0; }
+.sug-parts { max-height: 17rem; overflow-y: auto; }
+.sug-part { flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; font-size: 0.9286rem; color: var(--text); overflow-wrap: anywhere; }

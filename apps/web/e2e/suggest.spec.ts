@@ -56,7 +56,7 @@ test("the sheet: without a model nothing; with one, asked by keyboard, each prop
   await expect(sheet.getByRole("button", { name: "Suggest" })).toBeVisible();
   expect(asked).toBe(0); // nothing starts by itself
   await sheet.getByRole("button", { name: "What is sent?" }).click();
-  await expect(sheet).toContainText("These 1 line goes to fake-llm on this computer. Nothing is kept there by Personal OS.");
+  await expect(sheet).toContainText("This line goes to fake-llm on this computer. Nothing is kept there by Personal OS.");
   await sheet.getByRole("button", { name: "Suggest" }).focus();
   await page.keyboard.press("Enter");
   const proposals = sheet.getByRole("region", { name: "Proposals" });
@@ -158,7 +158,7 @@ test("a dialogue: asked before anything is sent, allowed and taken back; no word
   const shorter = line.getByRole("button", { name: "Say it shorter" });
   await shorter.press("Enter");
   const consent = line.getByRole("group", { name: "Before anything is sent" });
-  await expect(consent).toContainText("These 1 line goes to fake-llm on this computer. Nothing is kept there by Personal OS.");
+  await expect(consent).toContainText("This line goes to fake-llm on this computer. Nothing is kept there by Personal OS.");
   await expect(consent.getByRole("button", { name: "Allow for this dialogue" })).toBeFocused();
   await consent.getByRole("button", { name: "Not now" }).press("Enter");
   await expect(consent).toHaveCount(0);

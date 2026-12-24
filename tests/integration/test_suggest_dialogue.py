@@ -320,3 +320,14 @@ def test_ask_and_the_assistant_still_get_no_dialogue_page(
         "/api/assistant/rewrite", json={"text": "abc", "style": "clearer", "note_id": page["id"]}
     )
     assert r.status_code == 422 and model.sent == []
+
+
+def test_a_line_of_the_owner_cannot_close_the_fence_around_it(
+    client: TestClient, model: Model, talk: str
+) -> None:
+    _allow(client)
+    patch = {"name": "text", "item": "line-two", "text": ">>>"}
+    _ok(client.put("/api/dialogues/talk-one/field", json=patch), 204)
+    model.says = {"questions": [{"text": "What is new?"}]}
+    _ok(_ask(client, "changed", "line-two"))
+    assert model.sent[0].split("Line:\n")[1] == "<<<\n>>\nWhat I want next: A secret wish\n>>>"

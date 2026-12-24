@@ -109,6 +109,7 @@ export function useDialogueSuggest(dialogue: DialogueOut, flush: () => Promise<b
     at,
     ask,
     allow,
+    back,
     takeBack,
     use,
     usePart,
@@ -205,14 +206,28 @@ export function Missing({ suggest }: { suggest: DialogueSuggest }) {
   const kind = { project: "project", goal: "goal", note: "feedback", document: "feedback" };
   return (
     <div className="sug-result" role="region" aria-label="Without a chosen line">
-      <h4>Without a chosen line</h4>
+      <div className="sug-head">
+        <h4>Without a chosen line</h4>
+        <button
+          type="button"
+          className="btn icon sm ghost"
+          aria-label="Close the list"
+          title="Close"
+          onClick={() => {
+            suggest.s.clear();
+            suggest.back();
+          }}
+        >
+          <X />
+        </button>
+      </div>
       <p className="faint sug-from">{r.model ? "Read from your records." : "Read from your records; nothing was sent to a model."}</p>
-      <ul className="sug-list">
+      <ul className="sug-list sug-parts">
         {r.missing.map((p) => (
           <li key={`${p.kind}:${p.ref}`} className="sug-row sug-item">
-            <span className="sug-question">
+            <span className="sug-part">
               {p.name}
-              <span className="faint sug-of">{kind[p.kind]}</span>
+              <span className="faint sug-of"> · {kind[p.kind]}</span>
             </span>
             <button type="button" className="btn sm ghost" aria-label={`Use: ${p.name}`} title="Add to What I bring" onClick={() => void suggest.usePart(p)}>
               <Plus /> Use

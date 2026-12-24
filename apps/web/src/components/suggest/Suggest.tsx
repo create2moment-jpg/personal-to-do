@@ -12,7 +12,8 @@ export function useModelReady() {
 
 export const modelName = (model: string) => model || "the local model";
 
-export const whatGoes = (lines: number, model: string) => `These ${lines === 1 ? "1 line goes" : `${lines} lines go`} to ${modelName(model)} on this computer. Nothing is kept there by Personal OS.`;
+export const whatGoes = (lines: number, model: string) =>
+  `${lines === 1 ? "This line goes" : `These ${lines} lines go`} to ${modelName(model)} on this computer. Nothing is kept there by Personal OS.`;
 
 /** One button: it asks, and while the model works it stops. The focus stays on it. */
 export function AskButton({ busy, onAsk, onStop, label = "Suggest", disabled }: { busy: boolean; onAsk: () => void; onStop: () => void; label?: string; disabled?: boolean }) {
