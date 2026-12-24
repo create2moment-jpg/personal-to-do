@@ -37,8 +37,23 @@ migrations (`ppos migrate up`); a backup is taken first.
   happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
   left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
   Undo. Your own lines on the sheet are kept until they are in the note. Of a locked note only the title is read.
-- **Prepare** takes the place of **Prep 1:1** on a person's page.
+- **Prepare** takes the place of **Prep 1:1** on a person's page, and is on a meeting in the Week view too.
+- A meeting with one other person stays a one-to-one when it belongs to a project, with one part for the project: its next
+  step, what is blocked, what changed. **Understand** in quick capture keeps `with:` and a handover you said.
 - Database migrations 0053 and 0054 (`ppos migrate up`).
+
+
+
+### Fixed: a restore in the app no longer deletes your own files in the data folder (B-182)
+
+- Files and folders that you keep in the data folder yourself are in no backup. A restore in the app, or Put back, removed
+  them together with the folder it had moved aside. **Now they are put back where they were**, also your links, what you
+  keep in `exports/` and empty folders; the same after `ppos restore`.
+- Where that is not possible (the name is taken in the restored data, another disk), the moved-aside folder stays. You are
+  told, and Settings names the files, also before you delete that folder. A folder with a mounted disk inside is never
+  deleted.
+- **Put back** no longer lets a browser in again that you had removed since the restore, and the API token stays the present one.
+- Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
 
 ### Changed: quicker with years of data (B-176)
 

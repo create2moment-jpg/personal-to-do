@@ -164,7 +164,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
               ) : (
                 <ul>
                   {s.lines.map((l) => (
-                    <SheetLine key={l.key} line={l} named={s.key.startsWith("project:")} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
+                    <SheetLine key={l.key} line={l} named={sheet.kind === "team" && s.key.startsWith("project:")} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
                   ))}
                 </ul>
               )}
@@ -226,7 +226,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   );
 }
 
-const TAG: Record<string, string> = { naming: "names them", point: "open point", agreed: "agreed", box: "meeting notes", locked: "locked", next: "next step", talking: "talking point", changed: "changed" };
+const TAG: Record<string, string> = { naming: "names them", point: "open point", agreed: "agreed", box: "meeting notes", locked: "locked", next: "next step", talking: "talking point", changed: "changed", blocked: "blocked" };
 
 /** What is known about a line, in words. A late date is said, not coloured. */
 /** `named`: in a project's part, where the line says whose it is. */

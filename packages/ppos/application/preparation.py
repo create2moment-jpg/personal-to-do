@@ -2,8 +2,8 @@
 
 Read from the data, nothing made up and nothing judged: every line says where it is from, and of a
 locked note or board only the title is read. "Put into the note" rebuilds the sheet and writes the
-chosen lines of it, so that no text of the screen's is taken for the app's, by the rules "Prepare
-1:1" has: the meeting's own page, made when there is none, added to, never written over, Undo.
+chosen lines of it, so that no text of the screen's is taken for the app's: into the meeting's own
+page, made when there is none, added to, never written over, with Undo.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from ppos.application.bases import refuse_stale
 from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.notes import PREPARED, NoteService
 from ppos.application.open_points import list_points, open_texts
-from ppos.application.people import Prepared, _FollowUps, handed_to
+from ppos.application.people import _FollowUps, handed_to
 from ppos.application.ports import NoteQuery, TaskQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.meetings import Attendance, Meeting, Person
 from ppos.domain.note_content import closed_box, parts
@@ -33,6 +33,13 @@ WITHOUT_A_LAST_TIME = timedelta(days=14)  # "since then" when nobody has met bef
 MOST = 30  # lines of one sort
 OWN_MOST, OWN_LONG = 50, 500
 TEAM = 2  # people besides the owner: three or more in the room
+
+
+@dataclass
+class Prepared:
+    note: Note
+    added: bool = False  # something was added to a note that was there
+    undo: int | None = None  # the version with the text before
 
 
 @dataclass
@@ -149,7 +156,8 @@ class PreparationService:
                 (everyone[i] for i in ids if i in everyone), key=lambda p: p.name.lower()
             )
             project_id = meeting.project_id if meeting else None
-            team = bool(meeting) and (len(people) >= TEAM or project_id is not None)
+            # one listed person is a one-to-one, whatever it belongs to
+            team = len(people) >= TEAM or (not people and project_id is not None)
             note = self._target(
                 uow, meeting, people[0] if person_id or len(people) == 1 else None, person_id
             )
@@ -312,7 +320,8 @@ class PreparationService:
                 tag=tag, who=who, due=t.due_date, since=since, done_at=t.completed_at,
             )  # fmt: skip
 
-        open_tasks = _FollowUps(uow.tasks.open_texts())
+        names_of = [p.name for p in people]
+        open_tasks = _FollowUps(uow.tasks.open_texts(names_of) if people else [])
         for p in people:
             for t in handed_to(uow, p.id, today)[:MOST]:
                 seen.add(t.id)
@@ -383,6 +392,14 @@ class PreparationService:
                     if i.updated_at > since and i.id not in own
                 )
 
+        def blocked(ident: str) -> list[Line]:
+            tasks, _total = uow.project_pages.stuck(MOST).get(ident, ([], 0))
+            return [
+                _line("project", "task", t.id, t.title, tag="blocked")
+                for t in tasks
+                if t.id not in seen
+            ]
+
         def next_step(ident: str) -> list[Line]:
             project = projects.get(ident)
             if not project or not project.next_step.strip():
@@ -399,14 +416,23 @@ class PreparationService:
 
         since_head = "Since then" if last else "In the last two weeks"
         if not team:
-            say = [line for p in people for line in talking(p)]
-            say += next_step(project_id) if project_id else []
+            opened_lines = [x for _p, _w, x in opened]
+            # with a project, its part holds what is the project's and not between the two
+            of_project: list[Section] = []
+            done_lines = [x for _p, w, x in done if w]
+            if project_id and project_id in projects:
+                name = projects[project_id].name
+                lines = next_step(project_id) + blocked(project_id)
+                shown = {x.id for x in lines}
+                lines += [x for _p, w, x in done if not w and x.id not in shown]
+                lines += changed.get(project_id, [])
+                of_project = [Section(f"project:{project_id}", name, name, lines)]
             return [
                 first,
-                Section("open", "Open between us", "Open between us", [x for _p, _w, x in opened]),
-                Section("since", since_head, f"{since_head} ({day})",
-                        [x for _p, _w, x in done] + [x for i in meant for x in changed.get(i, [])]),
-                Section("say", "To say", "To say", say),
+                Section("open", "Open between us", "Open between us", opened_lines),
+                *of_project,
+                Section("since", since_head, f"{since_head} ({day})", done_lines),
+                Section("say", "To say", "To say", [x for p in people for x in talking(p)]),
             ]  # fmt: skip
         out = [first]
         for ident in meant:
@@ -518,3 +544,17 @@ class PreparationService:
             None,
         )
         return Prepared(after, added=True, undo=held)
+
+    def undo(self, note_id: str, rev: int, version: int) -> int:
+        """Take back what "Put into the note" added, while nothing was written in the note since."""
+        with self._uow() as uow:
+            note = self._notes.readable(uow, note_id)
+            if note.rev != rev:
+                raise ConflictError(
+                    "the note was changed since: nothing was taken back (see its History)"
+                )
+            self._notes.rewrite_in(
+                uow, note, self._notes.version_in(uow, note, version), "preparation undone"
+            )
+            uow.commit()
+            return note.rev

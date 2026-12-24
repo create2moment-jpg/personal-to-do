@@ -13,7 +13,6 @@ from ppos_api.answers import Answer, declared
 from ppos_api.answers.people_habits import RevOut
 from ppos_api.answers.prepare import SheetOut
 from ppos_api.deps import ContainerDep
-from ppos_api.routes.people import PreparedOut, PrepUndo
 from ppos_api.schemas import BasedOn
 
 router = APIRouter(prefix="/api/prepare", tags=["prepare"])
@@ -81,6 +80,20 @@ class PutIn(BaseModel):
     deleted: Literal["restore", "new"] | None = None  # the meeting's note is in the trash
 
 
+class PreparedOut(BaseModel):
+    id: str
+    title: str
+    added: bool  # something was added to a note that was there
+    rev: int
+    undo: int | None  # the version with the text before
+
+
+class PrepUndo(BaseModel):
+    note_id: str = Field(max_length=64)
+    rev: int
+    version: int = Field(ge=1)
+
+
 @router.post("/note", response_model=PreparedOut)
 def put(body: PutIn, c: ContainerDep) -> PreparedOut:
     out = c.preparation.put(body.meeting_id, body.person_id, body.keys, body.lines, body.deleted)
@@ -91,4 +104,4 @@ def put(body: PutIn, c: ContainerDep) -> PreparedOut:
 
 @router.post("/note/undo", responses=declared(RevOut))
 def undo(body: PrepUndo, c: ContainerDep) -> dict[str, int]:
-    return {"rev": c.people.undo_prep(body.note_id, body.rev, body.version)}
+    return {"rev": c.preparation.undo(body.note_id, body.rev, body.version)}

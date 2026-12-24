@@ -2615,10 +2615,6 @@ export interface PointUndo {
   version: number;
 }
 
-export interface PrepTarget {
-  note_id: string | null;
-}
-
 export interface PrepUndo {
   note_id: string;
   rev: number;

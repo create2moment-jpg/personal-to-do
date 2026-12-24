@@ -1,4 +1,4 @@
-"""People (B-027): everything you share with one person, and 1:1 prep."""
+"""People (B-027): everything you share with one person."""
 
 from __future__ import annotations
 
@@ -9,10 +9,7 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 from ppos.application.bases import refuse_stale
-from ppos.application.meeting_notes import MeetingNoteService
-from ppos.application.notes import PREPARED, NoteService
 from ppos.application.ports import (
-    NoteQuery,
     NoteText,
     TaskQuery,
     TaskText,
@@ -20,13 +17,11 @@ from ppos.application.ports import (
     UnitOfWorkFactory,
 )
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
-from ppos.domain.note_refresh import Fresh, write
-from ppos.domain.notes import Note, NoteKind
 from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
-from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+from ppos.shared.errors import NotFoundError, ValidationError
 
 HISTORY_DAYS = 365
 UPCOMING_DAYS = 30
@@ -120,31 +115,16 @@ def _minutes(m: Meeting) -> int:
     return max(0, int((m.end_at - m.start_at).total_seconds() // 60))
 
 
-@dataclass
-class Prepared:
-    note: Note
-    added: bool = False  # something was added to a note that was there
-    undo: int | None = None  # the version with the text before
-
-
-def _has_text(part: str) -> bool:
-    return part.strip() not in ("", "-", "- none on file", "- no notes")
-
-
 class PeopleService:
     def __init__(
         self,
         uow: UnitOfWorkFactory,
         clock: Clock,
-        notes: NoteService,
         tz: Callable[[], tzinfo],
-        pages: MeetingNoteService | None = None,
     ) -> None:
         self._uow = uow
         self._clock = clock
-        self._notes = notes
         self._tz = tz
-        self._pages = pages
 
     def _window(self, uow: UnitOfWork) -> tuple[list[Meeting], dict[str, MeetingSeries]]:
         now = self._clock.now().astimezone(timezone.utc)
@@ -339,113 +319,3 @@ class PeopleService:
             if len(out) >= 30:
                 break
         return out
-
-    def prep_note(self, person_id: str) -> Note:
-        return self.prepare(person_id).note
-
-    def prepare(self, person_id: str) -> Prepared:
-        """A 1:1 prep note: talking points, open follow-ups and the last meeting's note."""
-        d = self.detail(person_id)
-        name = d.summary.person.name
-        today = self._clock.now().astimezone(self._tz()).date()
-        last = next((m for m in d.meetings if not m["upcoming"] and not m["skipped"]), None)
-        fresh = [
-            ("", f"Prep for a 1:1 with [[{name}]] on {today.isoformat()}."),
-            ("Talking points", d.talking_points.strip() or "- "),
-            (
-                "Open follow-ups",
-                "\n".join(f"- [ ] {t['title']}" for t in d.follow_ups) or "- none on file",
-            ),
-        ]
-        if last:
-            fresh.append((f"Last time ({last['day']})", last["note"].strip() or "- no notes"))
-        fresh.append(("Notes", ""))
-        # the next 1:1 with them: its page is the place to prepare, made now if it has none, so
-        # that "Open note" on the meeting finds the preparation (B-119)
-        pages = self._pages
-        coming = pages.next_with(person_id) if pages else None
-        if pages and coming:
-            state = pages.note_state(coming.id)
-            if state is None or state[1] == "gone":
-                real = [(h, t) for h, t in fresh if h != "Notes" and _has_text(t)]
-                made = pages.open(coming.id, extra=write(real) if real else "")
-                if made.created:
-                    return Prepared(self._notes.get(made.note_id))
-                state = (made.note_id, "live")
-            if state[1] == "live":
-                page = self._notes.get(state[0])
-                if not page.locked:  # its own page: only the parts, no first line
-                    parts = [(h, t) for h, t in fresh if h not in ("", "Notes")]
-                    return self._add(page, parts)
-        title = f"1:1 {name} {today.isoformat()}"
-        with self._uow.read() as uow:
-            existing = next(
-                (
-                    n
-                    for n in uow.notes.find(NoteQuery(kind=NoteKind.MEETING, limit=300))
-                    if n.title == title and not n.locked
-                ),
-                None,
-            )
-        if existing is not None:
-            # same meeting, same day: add what is new, every line of the note stays
-            return self._add(existing, fresh)
-        return Prepared(
-            self._notes.create(
-                title=title,
-                body=write(fresh),
-                kind=NoteKind.MEETING,
-                tags=["one-on-one"],
-                reason=PREPARED,
-            )
-        )
-
-    def _add(self, note: Note, fresh: Fresh) -> Prepared:
-        before = self._notes.get(note.id)
-        after = self._notes.bring_up_to_date(before, fresh, ["- none on file", "- no notes"])
-        if after.rev == before.rev:
-            return Prepared(after)
-        held = next(
-            (v.version for v in reversed(self._notes.versions(note.id)) if v.body == before.body),
-            None,
-        )
-        return Prepared(after, added=True, undo=held)
-
-    def prep_target(self, person_id: str) -> str | None:
-        """The note "Prepare 1:1" would write into, when there is one already: the screen looks
-        for text of it that is not saved yet."""
-        coming = self._pages.next_with(person_id) if self._pages else None
-        if coming and self._pages:
-            state = self._pages.note_state(coming.id)
-            if state is None or state[1] == "gone":
-                return None
-            if state[1] == "live" and not self._notes.get(state[0]).locked:
-                return state[0]
-        with self._uow.read() as uow:
-            person = uow.people.get(person_id)
-            if person is None:
-                raise NotFoundError("person", person_id)
-            today = self._clock.now().astimezone(self._tz()).date()
-            title = f"1:1 {person.name} {today.isoformat()}"
-            return next(
-                (
-                    n.id
-                    for n in uow.notes.find(NoteQuery(kind=NoteKind.MEETING, limit=300))
-                    if n.title == title and not n.locked
-                ),
-                None,
-            )
-
-    def undo_prep(self, note_id: str, rev: int, version: int) -> int:
-        """Take back what "Prepare 1:1" added, while nothing was written in the note since."""
-        with self._uow() as uow:
-            note = self._notes.readable(uow, note_id)
-            if note.rev != rev:
-                raise ConflictError(
-                    "the note was changed since: nothing was taken back (see its History)"
-                )
-            self._notes.rewrite_in(
-                uow, note, self._notes.version_in(uow, note, version), "preparation undone"
-            )
-            uow.commit()
-            return note.rev

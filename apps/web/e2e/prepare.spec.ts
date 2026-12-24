@@ -89,3 +89,18 @@ test("a team meeting from the list and from Ctrl+K; a locked note shows its titl
   expect(await sheet.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(sheet.getByRole("button", { name: "Put into the note" })).toBeInViewport();
 });
+
+test("the Week view: prepare from a meeting that is still to come", async ({ page }) => {
+  const stamp = Date.now();
+  const soon = new Date(Date.now() + 20 * 60_000).toISOString();
+  await page.request.post("/api/meetings", { data: { title: `Weekly ${stamp}`, start_at: soon, minutes: 30, people: [`Uma ${stamp}`] } });
+  await page.setViewportSize({ width: 2560, height: 1300 }); // wide: a day's meetings stand open
+  await page.goto("/#/week");
+  const button = page.getByRole("button", { name: `Prepare: Weekly ${stamp}` });
+  // a day with several meetings shows them as one line until opened
+  const closed = page.locator(".wd-meet-toggle[aria-expanded=false]");
+  await expect(closed.or(button).first()).toBeVisible();
+  while (!(await button.isVisible()) && (await closed.count()) > 0) await closed.first().click();
+  await button.click();
+  await expect(page.getByRole("dialog", { name: "Prepare" }).getByRole("heading", { name: `Weekly ${stamp}` })).toBeVisible();
+});

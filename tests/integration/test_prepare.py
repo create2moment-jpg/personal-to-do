@@ -180,7 +180,7 @@ def test_only_the_chosen_lines_are_written_and_only_new_ones_the_second_time(
     for text in ("Book the hall", "slides", "another", "my own line", "Draft the plan"):
         assert new.count(text) == 1, text
     assert third.added and third.undo
-    c.people.undo_prep(third.note.id, third.note.rev, third.undo)
+    c.preparation.undo(third.note.id, third.note.rev, third.undo)
     assert c.notes.get(third.note.id).body == mine
 
 
@@ -290,3 +290,51 @@ def test_own_lines_are_kept_and_go_with_their_meeting_or_person(container: Conta
     assert c.preparation.own_lines(f"person:{ana}") == ""
     c.meetings.undo_forget_person(token)
     assert c.preparation.own_lines(f"person:{ana}") == "for Ana"
+
+
+def test_one_listed_person_is_a_one_to_one_with_one_part_for_its_project(
+    container: Container,
+) -> None:
+    c = container
+    project = c.projects.create("Harbour migration")
+    c.projects.update(project.id, {"next_step": "order the gravel"})
+    last = meet(c, -7)
+    coming = meet(c, 2)
+    c.meetings.update(coming, {"project_id": project.id})
+    ana = pid(c)
+    c.people.update(ana, None, "- holidays")
+    theirs = c.tasks.create("Draft the plan", with_person_id=ana, project_id=project.id)
+    c.tasks.move(theirs.id, status=TaskStatus.BLOCKED)
+    stuck = c.tasks.create("Wait for the crane", project_id=project.id)
+    c.tasks.move(stuck.id, status=TaskStatus.BLOCKED)
+    for title, who in (("Poured the base", None), ("Ana measured", ana)):
+        t = c.tasks.create(title, with_person_id=who, project_id=project.id)
+        c.tasks.move(t.id, status=TaskStatus.DONE)
+    c.notes.create(title="Runbook", body="steps", home="project", project_id=project.id)
+    sheet = c.preparation.sheet(meeting_id=coming)
+    assert sheet.kind == "one" and last
+    assert [s.key for s in sheet.sections] == [
+        "last", "open", f"project:{project.id}", "since", "say",
+    ]  # fmt: skip
+    assert lines(sheet, "open") == ["Draft the plan"]
+    assert lines(sheet, f"project:{project.id}") == [
+        "order the gravel", "Wait for the crane", "Poured the base", "Runbook",
+    ]  # fmt: skip
+    assert lines(sheet, "since") == ["Ana measured"]
+    assert lines(sheet, "say") == ["holidays"]
+    ids = [(x.kind, x.id) for s in sheet.sections for x in s.lines if x.kind == "task"]
+    assert len(ids) == len(set(ids))  # nothing twice
+
+
+def test_only_the_tasks_that_may_name_somebody_are_read(container: Container) -> None:
+    """The sheet's speed: of all open tasks the database hands over those with a name's longest
+    word in them; a name it cannot fold (not ASCII) is not narrowed, so nothing is missed."""
+    c = container
+    for title in ("Call ANA Li about it", "Unrelated", "Ask Jürgen Öz", "Frag JÜRGEN ÖZ"):
+        c.tasks.create(title)
+    with c.people._uow.read() as uow:
+        assert [t.title for t in uow.tasks.open_texts(["Ana Li"])] == ["Call ANA Li about it"]
+        assert len(uow.tasks.open_texts(["Jürgen Öz"])) == 4
+    c.people.add("Jürgen Öz")
+    said = lines(c.preparation.sheet(person_id=pid(c, "Jürgen Öz")), "open")
+    assert sorted(said) == ["Ask Jürgen Öz", "Frag JÜRGEN ÖZ"]

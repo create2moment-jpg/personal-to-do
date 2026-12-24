@@ -55,15 +55,6 @@ def _people_habits(c: TestClient) -> Answers:
     c.post("/api/notes", json={"title": "1:1", "body": f"Talked with {name} about it."})
     yield ("GET", "/api/people-overview"), c.get("/api/people-overview")
     yield ("GET", "/api/people-overview/{person_id}"), c.get(f"/api/people-overview/{pid}")
-    made = c.post(f"/api/people-overview/{pid}/prep-note").json()
-    if made["undo"] is None:  # a new note: once more, so that there is a version to go back to
-        c.post("/api/tasks", json={"title": f"Ask {name} about the plan"})
-        made = c.post(f"/api/people-overview/{pid}/prep-note").json()
-    undo = {"note_id": made["id"], "rev": made["rev"], "version": made["undo"]}
-    yield (
-        ("POST", "/api/people-overview/{person_id}/prep-note/undo"),
-        c.post(f"/api/people-overview/{pid}/prep-note/undo", json=undo),
-    )
     handed = {"title": f"Draft for {name}", "with_person_id": pid}
     c.post("/api/tasks", json=handed)
     sheet = c.get(f"/api/prepare?person={pid}")
@@ -367,7 +358,6 @@ AREAS: dict[str, Area] = {
             ("GET", "/api/people-overview"),
             ("POST", "/api/people-overview"),
             ("GET", "/api/people-overview/{person_id}"),
-            ("POST", "/api/people-overview/{person_id}/prep-note/undo"),
             ("GET", "/api/prepare"),
             ("GET", "/api/prepare/lines"),
             ("POST", "/api/prepare/note/undo"),

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -177,3 +178,32 @@ def test_export_and_import_know_it(tmp_path: Path) -> None:
     )
     row = sheet.rows[0]
     assert row[sheet.columns.index("With")] == "Sam" and row[sheet.columns.index("With since")]
+
+
+@pytest.mark.parametrize(
+    ("said", "model", "line"),
+    [
+        (
+            "draft the plan with:Sam_Miller",
+            "Draft the plan @fri",
+            "Draft the plan @fri with:Sam_Miller",
+        ),
+        # the model never sees who has it, and cannot set or change it
+        ("draft the plan with:Sam", "Draft the plan with:Ana", "Draft the plan with:Sam"),
+        ("draft the plan", "Draft the plan with:Ana", "Draft the plan"),
+    ],
+)
+def test_understand_keeps_who_has_it(
+    container: Container, monkeypatch: pytest.MonkeyPatch, said: str, model: str, line: str
+) -> None:
+    c = container
+    seen: list[str] = []
+
+    def run(_template: str, values: dict[str, str]) -> tuple[str, str, str, None]:
+        seen.append(values["text"])
+        return model, "a model", "a template", None
+
+    monkeypatch.setattr(c.assistant, "_run", run)
+    monkeypatch.setattr(c.assistant, "_ai", SimpleNamespace(name="local"))
+    assert c.assistant.capture_line(said)[0] == line
+    assert seen == ["draft the plan"]

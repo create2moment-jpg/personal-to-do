@@ -62,6 +62,7 @@ test("with somebody: asked in quick capture, shown on the card, set from the car
   const with_ = page.getByRole("region", { name: "With Orla" });
   await expect(with_).toContainText("Draft the harbour plan");
   await expect(with_).toContainText("Order gravel");
+  await expect(with_.locator(".with-meta").first()).toHaveText(/^since [^·]+ · changed [^·]+$/);
   await with_.getByRole("button", { name: "Order gravel" }).click();
   const sheet = page.getByRole("dialog", { name: "Task details" });
   await expect(sheet.getByLabel("With")).toHaveValue(sam.id);

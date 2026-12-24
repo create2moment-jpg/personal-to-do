@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 
 import pytest
 
 from ppos.application.ports import NoteQuery
 from ppos.bootstrap import Container
 from ppos.domain.note_refresh import add_news, write
-from tests.conftest import NOW
 
 FRESH = [
     ("", "Prep for [[Ana]]."),
@@ -103,45 +102,6 @@ def test_one_new_line_beside_a_table_or_code_comes_alone(block: str) -> None:
     assert new.count("- Budget") == 1
 
 
-def test_prep_note_keeps_what_was_typed_and_every_earlier_text(container: Container) -> None:
-    c = container
-    c.meetings.log_call("Chat", NOW - timedelta(days=2), 30, people=["Ana Lee"], note="Went well.")
-    pid = c.people.all()[0].person.id
-    first = c.people.prep_note(pid)
-    assert c.people.prep_note(pid).version == first.version  # no news: no new version
-    c.people.update(pid, "", "- Roadmap")
-    fresh = c.people.prep_note(pid)  # only the app wrote in it: written again as a whole
-    assert "- Roadmap" in fresh.body and "- \n" not in fresh.body
-    mine = fresh.body.replace("## Notes", "## **Notes**") + "\nmy own words\n"
-    c.notes.update(first.id, {"body": mine})
-    c.tasks.create("Send Ana Lee the slides")
-    c.people.update(pid, "", "- Roadmap\n- Budget")
-    third = c.people.prep_note(pid)
-    assert third.id == first.id and all_there(mine, third.body)
-    assert "- Budget" in third.body and "- [ ] Send Ana Lee the slides" in third.body
-    assert third.body.count("## ") == mine.count("## ")
-    kept = {v.body for v in c.notes.versions(first.id)}
-    assert {first.body, fresh.body, mine, third.body} <= kept
-    # typed right after it was prepared again: still the owner's text, not the app's
-    typed = third.body.replace("- [ ] Send Ana Lee", "- [x] Send Ana Lee") + "more\n"
-    c.notes.update(first.id, {"body": typed})
-    again = c.people.prep_note(pid)
-    assert again.body == typed and len(c.notes.versions(first.id)) == len(kept) + 1
-
-
-def test_text_typed_after_a_full_refresh_is_not_taken_for_the_apps(container: Container) -> None:
-    c = container
-    c.people.add("Ana Lee")
-    pid = c.people.all()[0].person.id
-    c.people.prep_note(pid)
-    c.people.update(pid, "", "- Roadmap")
-    note = c.people.prep_note(pid)
-    c.notes.update(note.id, {"body": note.body + "\nmine\n"})
-    c.people.update(pid, "", "- Roadmap\n- Budget")
-    body = c.people.prep_note(pid).body
-    assert "\nmine\n" in body and "- Budget" in body
-
-
 def test_evidence_pack_and_objectives_keep_what_was_typed(container: Container) -> None:
     c = container
     e = c.career.add_expectation("L5", "Mentors engineers on code review")
@@ -197,66 +157,6 @@ def test_objectives_that_do_not_fit_are_said(container: Container) -> None:
     assert outcome.startswith("failed: the week already has 3 objectives") and said == []
 
 
-def test_save_a_version_keeps_the_label_of_the_apps_text(container: Container) -> None:
-    c = container
-    c.people.add("Ana Lee")
-    pid = c.people.all()[0].person.id
-    note = c.people.prep_note(pid)
-    for _ in range(2):  # within the editing window, and after it was closed
-        c.notes.update(note.id, {}, force_snapshot=True, reason="saved")
-    assert [v.reason for v in c.notes.versions(note.id)].count("prepared") == 1
-    c.people.update(pid, "", "- Roadmap")  # still the app's own text: written again as a whole
-    again = c.people.prep_note(pid)
-    assert again.version > note.version and "- \n" not in again.body
-
-
-def test_a_note_the_owner_made_or_imported_is_never_written_again(container: Container) -> None:
-    c = container
-    c.people.add("Ana Lee")
-    pid = c.people.all()[0].person.id
-    made = c.people.prep_note(pid)
-    c.notes.delete(made.id)
-    # the same title, with the owner's text from its first moment (also what an import makes)
-    mine = made.body + "\nmy own words\n"
-    own = c.notes.create(title=made.title, body=mine, kind=made.kind)
-    c.people.update(pid, "", "- Roadmap")
-    after = c.people.prep_note(pid)
-    assert after.id == own.id and all_there(mine, after.body) and "- Roadmap" in after.body
-    assert mine in {v.body for v in c.notes.versions(own.id)}
-
-
-def test_typing_never_goes_into_a_version_the_app_wrote(container: Container) -> None:
-    c = container
-    c.people.add("Ana Lee")
-    pid = c.people.all()[0].person.id
-    c.people.prep_note(pid)
-    for point in ("- Roadmap", "- Roadmap\n- Budget"):
-        c.people.update(pid, "", point)
-        note = c.people.prep_note(pid)  # each time the first save after it, in the same moment
-        typed = note.body + f"\nmine {len(point)}\n"
-        c.notes.update(note.id, {"body": typed})
-        texts = {v.body: v.reason for v in c.notes.versions(note.id)}
-        assert note.body in texts and texts[typed] == "autosave"
-    c.people.update(pid, "", "- Roadmap\n- Budget\n- May")
-    body = c.people.prep_note(pid).body
-    assert "mine 9" in body and "mine 18" in body and "- May" in body
-
-
 def test_front_matter_up_to_the_very_end_of_a_note_stays() -> None:
     body = "---\ntags: a\n---"
     assert add_news(body, MORE, []).startswith(body + "\n")
-
-
-def test_a_line_typed_while_the_note_was_locked_stays(container: Container) -> None:
-    c = container
-    c.people.add("Ana Lee")
-    pid = c.people.all()[0].person.id
-    note = c.people.prep_note(pid)
-    c.locks.setup("correct horse battery")
-    c.notes.lock(note.id)
-    c.notes.update(note.id, {"body": note.body + "\nmine\n"})
-    c.notes.remove_lock(note.id)
-    assert {note.body, note.body + "\nmine\n"} <= {v.body for v in c.notes.versions(note.id)}
-    c.people.update(pid, "", "- Roadmap")
-    after = c.people.prep_note(pid)
-    assert after.id == note.id and "\nmine\n" in after.body and "- Roadmap" in after.body

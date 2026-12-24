@@ -7,7 +7,7 @@ import re
 import sqlite3
 import tempfile
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -411,10 +411,19 @@ class SqliteTaskRepository:
         )
         return [r[0] for r in rows]
 
-    def open_texts(self) -> list[TaskText]:
+    def open_texts(self, naming: Sequence[str] = ()) -> list[TaskText]:
+        # For a few names, leave out in the database what cannot name them: each name's longest
+        # word has to stand there. SQLite folds only ASCII, so other names are not narrowed.
+        words = [max(n.split(), key=len).lower() for n in naming if n.split()]
+        where, args = "", []
+        if words and all(w.isascii() for w in words):
+            either = "instr(lower(title), ?) OR instr(lower(description), ?)"
+            where = f" AND ({' OR '.join([either] * len(words))})"
+            args = [w for w in words for _ in range(2)]
         rows = self._c.execute(
-            "SELECT id, title, description, status, due_date FROM tasks"
-            f" WHERE deleted_at IS NULL AND status <> 'done' ORDER BY {self._DEFAULT_ORDER}"
+            "SELECT id, title, description, status, due_date FROM tasks WHERE deleted_at IS NULL"
+            f" AND status <> 'done'{where} ORDER BY {self._DEFAULT_ORDER}",
+            args,
         )
         return [TaskText(r[0], r[1], r[2], TaskStatus(r[3]), _d(r[4])) for r in rows]
 

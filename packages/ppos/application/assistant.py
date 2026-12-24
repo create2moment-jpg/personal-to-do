@@ -53,6 +53,7 @@ TemplateRunner = Callable[[str, dict[str, str]], tuple[str, str, str, int]]
 ASK_TEMPLATE = "13_meta/ask/v1.md"
 REWRITE_TEMPLATE = "02_writing/improve_note/v1.md"
 CAPTURE_TEMPLATE = "01_capture/convert/v1.md"
+_WITH = re.compile(r"(?<!\S)with:\S+", re.IGNORECASE)
 REWRITE_STYLES: dict[str, str] = {
     "clearer": "Make it clearer and easier to read: shorter sentences, plain words, logical order.",
     "shorter": "Make it about half as long: keep every fact and decision, "
@@ -1227,8 +1228,11 @@ class AssistantService:
 
     # -- AI capture ------------------------------------------------------------------------
     def capture_line(self, text: str) -> tuple[str, str]:
-        """Free text -> one capture line (a proposal; the deterministic parser decides)."""
-        text = " ".join(text.split())
+        """Free text -> one capture line (a proposal; the deterministic parser decides).
+        Who has it ("with:Sam") is the owner's word: the model neither sees nor sets it."""
+        said = " ".join(text.split())
+        withs = _WITH.findall(said)
+        text = said
         if len(text) < 3:
             raise ValidationError("write a few words first")
         if len(text) > 2000:
@@ -1240,7 +1244,11 @@ class AssistantService:
         today = self._clock.today()
         raw, model, template, _ = self._run(
             CAPTURE_TEMPLATE,
-            {"text": text, "today": today.isoformat(), "weekday": today.strftime("%A")},
+            {
+                "text": " ".join(_WITH.sub(" ", text).split()),
+                "today": today.isoformat(),
+                "weekday": today.strftime("%A"),
+            },
         )
         lines = [ln.strip().strip("`").strip('"').strip() for ln in strip_think(raw).splitlines()]
         line = next((ln for ln in lines if ln), "")
@@ -1255,7 +1263,9 @@ class AssistantService:
                 details={"model": model, "template": template},
             )
             uow.commit()
-        return line[:500], model
+        line = " ".join(_WITH.sub(" ", line).split())
+        kept = "".join(f" {w}" for w in dict.fromkeys(withs))
+        return line[: 500 - len(kept)].rstrip() + kept, model
 
     # -- plan my day -------------------------------------------------------------------
     def plan_day(self, day: date | None = None) -> PlanProposal:
