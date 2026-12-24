@@ -16,6 +16,7 @@ import { onUnlocked, requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { addNoteLine, undoNoteLine } from "./noteLine";
 import { randomId } from "./noteSaver";
+import { isRestoredError } from "./restoreGuard";
 import { holdUnload, saveInTurn } from "./saveInTurn";
 import { isoDay } from "./util";
 
@@ -283,7 +284,7 @@ export function sendLine(job: LineJob) {
           line.secret = true;
           forget(line.key); // locked since it was asked about
         }
-        refuse(job, e, sent && (status === undefined || status >= 500));
+        refuse(job, e, sent && !isRestoredError(e) && (status === undefined || status >= 500));
         return false;
       }
     },

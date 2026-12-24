@@ -42,7 +42,13 @@ from ppos.shared.errors import (
 )
 from ppos_api import ending, picture_reader, security
 from ppos_api.deps import WorkspaceDep, current_workspace
-from ppos_api.maintenance import RESTORING_MESSAGE
+from ppos_api.maintenance import (
+    DATA_HEADER,
+    RESTORED_HEADER,
+    RESTORED_MESSAGE,
+    RESTORING_MESSAGE,
+    Maintenance,
+)
 from ppos_api.routes import (
     ai,
     ask,
@@ -162,6 +168,14 @@ def _built_at(settings: Settings) -> int:
         return 0
 
 
+def _named(response: Response, maintenance: Maintenance) -> Response:
+    """Names the state of the data this answer was read from; the page sends it with its writes.
+    Only on answers the browser never keeps: an old one would name an old state."""
+    if response.headers.get("content-type", "").startswith("application/json"):
+        response.headers[DATA_HEADER] = str(maintenance.epoch)
+    return response
+
+
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
     settings = settings or Settings()
     workspace = open_workspace(settings, clock)
@@ -220,7 +234,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         if request.method in ("GET", "HEAD", "OPTIONS"):
             await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
             try:
-                return await call_next(request)
+                return _named(await call_next(request), maintenance)
             finally:
                 maintenance.end_read()
         if path.startswith("/api/backup/restore") or path.endswith("/put-back"):
@@ -231,10 +245,18 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
                 status_code=503,
                 headers={"Retry-After": "1"},
             )
+        wrote = True
         try:
-            return await call_next(request)
+            if maintenance.is_from_before(request.headers.get(DATA_HEADER), path):
+                wrote = False
+                return JSONResponse(
+                    {"detail": RESTORED_MESSAGE, "error": "Restored"},
+                    status_code=412,
+                    headers={RESTORED_HEADER: str(maintenance.epoch)},
+                )
+            return _named(await call_next(request), maintenance)
         finally:
-            maintenance.end_write()
+            maintenance.end_write(request=wrote)
 
     # Added after CORS so it runs first: unknown hosts and missing tokens never reach a route.
     security.install(app, settings)

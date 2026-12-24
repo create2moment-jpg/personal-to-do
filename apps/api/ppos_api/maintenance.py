@@ -23,6 +23,24 @@ EPOCH_FILE = "restore-epoch"
 RESTORING_MESSAGE = "Restoring — try again in a moment"
 
 
+DATA_HEADER = "X-PPOS-Data"  # which state of the data: the number of restores so far
+RESTORED_HEADER = "X-PPOS-Restored"  # on a refused write: the page is from before a restore
+RESTORED_MESSAGE = "Data was restored — reload this page before saving anything"
+# What a page from before a restore may still do: nothing it shows goes into the data. The vault
+# is not replaced by a restore; locking must always work, and speech only makes words of sound.
+_NOT_FROM_THE_PAGE = (
+    "/api/backup",
+    "/api/secrets-vault",
+    "/api/pair",
+    "/api/lock/lock",
+    "/api/lock/unlock",
+    "/api/lock/use",
+    "/api/speech",
+    "/api/export-all",
+    "/api/board-export",
+)
+
+
 class Maintenance:
     def __init__(self, data_dir: Path) -> None:
         self._dir = data_dir
@@ -56,6 +74,14 @@ class Maintenance:
                 return False
             self._writers += 1
             return True
+
+    def is_from_before(self, seen: str | None, path: str) -> bool:
+        """Was the page that sends this write loaded before a restore? Ask between ``begin_write``
+        and ``end_write``: no restore can come in between then. Without a mark (a script, an older
+        page) nothing is known, and the write goes on."""
+        if seen is None or seen == str(self.epoch):
+            return False
+        return not any(path == p or path.startswith(p + "/") for p in _NOT_FROM_THE_PAGE)
 
     def quiet_for(self) -> float:
         """Seconds since something was last written; 0 while it is."""

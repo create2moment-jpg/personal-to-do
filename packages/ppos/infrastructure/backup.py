@@ -940,16 +940,17 @@ def read_restore_epoch(root: Path) -> int:
         return 0
 
 
-def bump_restore_epoch(root: Path, was: int | None = None) -> int:
-    """Count one more restore. Open browsers compare this number to tell "the server went back
-    to an older backup" from "deleted for good", so every route that restores raises it."""
-    n = (read_restore_epoch(root) if was is None else max(was, read_restore_epoch(root))) + 1
+def raise_restore_epoch(root: Path, n: int) -> None:
+    """Count one more restore (``n``: how many there were with it). Open browsers compare this
+    number to tell "the server went back to an older backup" from "deleted for good", so every
+    route that restores raises it."""
+    if read_restore_epoch(root) >= n:
+        return
     try:
         root.mkdir(parents=True, exist_ok=True)
         (root / RESTORE_EPOCH_FILE).write_text(str(n), encoding="utf-8")
     except OSError:
         pass  # the in-memory number still tells every open tab
-    return n
 
 
 def restore_backup(
@@ -966,7 +967,7 @@ def restore_backup(
     was = read_restore_epoch(settings.local_data_dir)  # the swap may take the old file along
     with _plain_archive(archive, passphrase, settings) as plain:
         aside = _restore_backup(settings, plain, force=force, before_swap=before_swap)
-    bump_restore_epoch(settings.local_data_dir, was)
+    raise_restore_epoch(settings.local_data_dir, was + 1)
     return aside
 
 
@@ -1058,7 +1059,10 @@ def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) 
 def _swap_in(
     settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str = "restore"
 ) -> None:
-    """``_swap_folders``, but the vault that is live now stays the current one."""
+    """``_swap_folders``, but the vault that is live now stays the current one, and the number of
+    restores comes with the new data: a crash right after must not hide that there was one."""
+    root = settings.local_data_dir
+    raise_restore_epoch(root if new_dir.parent == root else new_dir, read_restore_epoch(root) + 1)
     with live_vault_kept(settings.local_data_dir, new_dir):
         _swap_folders(settings, new_dir, aside, staged=staged, kind=kind)
 

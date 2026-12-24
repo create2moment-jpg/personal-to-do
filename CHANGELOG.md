@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a page left open over a restore could still save into it for some seconds
+
+- A page noticed a restore done elsewhere only within about 5 seconds. Now each page tells with every save which state of the data it
+  was loaded from, and the app refuses a save from before the restore. Nothing is written; your text is kept, the page says so and
+  offers to reload, as before. This also holds for the last save of a page that is being closed, for uploads and for a restore from
+  the command line. Scripts are not affected.
+
 ### Fixed: a row of stars in a note could stop the app
 
 - A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
