@@ -213,12 +213,8 @@ export async function startVoiceNote(qc: QueryClient) {
   }
   if (!mayStartHere(null)) return refusal("Speaking is not offered here.");
   if (!navigator.mediaDevices?.getUserMedia) return refusal("The browser gives no microphone here. It does on this computer's own address (127.0.0.1) and over https.");
-<<<<<<< HEAD
-  const n: VoiceNote = { at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0, project: /^#\/project\/([^/?]+)/.exec(window.location.hash)?.[1] };
-=======
   const open = itemOf(focusedNow());
-  const n: VoiceNote = { key: randomId(), over: open.items, locked: open.locked, at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0 };
->>>>>>> 89d1515d
+  const n: VoiceNote = { key: randomId(), over: open.items, locked: open.locked, at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0, project: /^#\/project\/([^/?]+)/.exec(window.location.hash)?.[1] };
   note = n;
   changed();
   const unwatch = qc.getQueryCache().subscribe(() => {
@@ -386,17 +382,6 @@ async function save(n: VoiceNote) {
       const d = n.made;
       sound = { name: `Voice note ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${timeOf(d).replace(":", "")}.wav`, blob: n.sound };
     }
-<<<<<<< HEAD
-    if (!live(n)) return;
-    const body = bodyOf(n.made, words, file);
-    if (n.sent?.body !== body) n.sent = { body, key: randomId() }; // the same key when an answer was lost: no second note
-    const spoken = { title: titleOf(words), body, client_key: n.sent.key };
-    const made = await api.addSpokenNote({ ...spoken, project_id: n.project }).catch((e) => {
-      if (!n.project || errorStatus(e) !== 404) throw e;
-      return api.addSpokenNote(spoken); // the project is gone by now: into the Inbox, never lost
-    });
-    if (!live(n)) return;
-=======
     // one key and one text for every try, so that an answer that was lost makes no second note; the recording is
     // added to the note once it is there (and for a locked one it is stored for that note)
     const body = bodyOf(n.made, words);
@@ -404,7 +389,11 @@ async function save(n: VoiceNote) {
     if (n.id) made = await api.note(n.id);
     else {
       n.sent = true;
-      made = await api.addSpokenNote({ title: titleOf(words), body, client_key: n.key, ...(n.locked ? { locked: true } : {}) });
+      const spoken = { title: titleOf(words), body, client_key: n.key, ...(n.locked ? { locked: true } : {}) };
+      made = await api.addSpokenNote({ ...spoken, project_id: n.project }).catch((e) => {
+        if (!n.project || errorStatus(e) !== 404) throw e;
+        return api.addSpokenNote(spoken); // the project is gone by now: into the Inbox, never lost
+      });
       n.id = made.id;
     }
     // it had arrived open before it was locked
@@ -416,7 +405,6 @@ async function save(n: VoiceNote) {
       made = await api.updateNote(made.id, { body: `${made.body}\n\n${fileMarkdown(sound.name, n.url, sound.blob.size)}`, base_rev: made.rev });
     }
     if (!live(n)) return toldMade(made.id);
->>>>>>> 89d1515d
     note = undefined;
     changed();
     void n.qc.invalidateQueries({ queryKey: ["notes"] });
