@@ -32,7 +32,8 @@ class SpeechStatus:
     folder: str  # where a model file is looked for
     engine: str  # the one that would be used, empty when none is ready
     engines: tuple[str, ...]  # those that are ready
-    can_install: bool  # sherpa-onnx has a package for this computer
+    can_install: bool  # the engine is there or can be added with pip
+    engine_installed: bool  # sherpa-onnx
     installed: bool  # the Parakeet model is there
     install: Progress
 
@@ -73,19 +74,17 @@ class SpeechService:
             folder=str(speech.MODEL_FOLDER),
             engine=engine,
             engines=tuple(e.name for e in engines if e.ready()),
-            can_install=speech.engine_present(),
+            can_install=speech.can_install(),
+            engine_installed=speech.engine_present(),
             installed=speech.installed(),
             install=self.installer.status(),
         )
 
     def install(self) -> None:
-        """Fetch the Parakeet model; when it is there, speaking is switched on."""
-        if not speech.engine_present():
-            raise ValidationError(
-                "the speech engine has no package for this computer; whisper.cpp works "
-                "(docs/speaking.md)"
-            )
-        if not speech.installed():
+        """Install the engine's package and fetch the model; then speaking is switched on."""
+        if not speech.can_install():
+            raise ValidationError("this installation cannot add the engine (docs/speaking.md)")
+        if not (speech.installed() and speech.engine_present()):
             self.installer.start(lambda: self.write_later(self._switch_on))
 
     def cancel_install(self) -> None:

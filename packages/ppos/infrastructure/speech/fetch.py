@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import IO
 
 from ppos.infrastructure import piped
-from ppos.infrastructure.speech import common, parakeet
+from ppos.infrastructure.speech import common, engine_package, parakeet
 from ppos.shared.errors import BusyError, PposError, ValidationError
 
 log = logging.getLogger("ppos.speech")
@@ -63,7 +63,7 @@ FETCH, UNPACK, LOCK = ".fetch", ".unpack", ".fetch.lock"
 
 @dataclass(frozen=True)
 class Progress:
-    state: str  # idle | fetching | checking | failed
+    state: str  # idle | installing (the engine) | fetching | checking | failed
     done: int  # bytes fetched
     total: int
     why: str = ""  # of a failure
@@ -93,8 +93,10 @@ class Installer:
         vad: Source = VAD,
         top: str = _TOP,
         unpacked: int = UNPACKED,
+        engine: Callable[[Callable[[], None], Path | None], None] | None = None,
     ) -> None:
         self.archive, self.vad = archive, vad
+        self._engine = engine  # installs the engine's package; a stand-in in tests
         self._top, self._unpacked = top, unpacked
         self._lock = threading.Lock()
         self._job: _Job | None = None
@@ -168,11 +170,18 @@ class Installer:
         """``source``: for a computer without internet, the archive (with silero_vad.onnx beside
         it) or a folder that holds both; they are checked the same way and left where they are."""
         job = job or _Job()
-        files = None if source is None else self._given(source)
         with _alone(self.folder()):
             try:
+                # the engine first: where there is none for this computer, nothing is fetched
+                job.state = "installing"
+                told("installing", 0, self.total)
+                install = self._engine or engine_package.install
+                wheels = source.expanduser() if source else None
+                install(job.stopping, wheels if not wheels or wheels.is_dir() else wheels.parent)
                 if parakeet.installed():
                     return
+                files = None if source is None else self._given(source)
+                job.state = "fetching"
                 self._room(files is not None)
                 if files is None:
                     files = self._fetch(job, told)

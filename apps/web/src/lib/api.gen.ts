@@ -3075,7 +3075,7 @@ export interface SpanOut {
 }
 
 export interface SpeechInstallOut {
-  state: "idle" | "fetching" | "checking" | "failed";
+  state: "idle" | "installing" | "fetching" | "checking" | "failed";
   done: number;
   total: number;
   why: string;
@@ -3090,6 +3090,7 @@ export interface SpeechStatusOut {
   engine: string;
   engines: string[];
   can_install: boolean;
+  engine_installed: boolean;
   installed: boolean;
   install: SpeechInstallOut;
 }

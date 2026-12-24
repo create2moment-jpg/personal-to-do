@@ -9,7 +9,6 @@ bytes: a recording goes in as it is, JSON comes out.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import json
 import queue
 import struct
@@ -22,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from ppos.infrastructure import piped
-from ppos.infrastructure.speech import common
+from ppos.infrastructure.speech import common, engine_package
 from ppos.shared.errors import ReadingStoppedError, ValidationError
 
 MODEL_NAME = "parakeet-tdt-0.6b-v3-int8"
@@ -43,11 +42,6 @@ def model_dir() -> Path:
 def installed() -> bool:
     folder = model_dir()
     return all((folder / name).is_file() for name in (*MODEL_FILES, VAD_FILE))
-
-
-def engine_present() -> bool:
-    """Is sherpa-onnx installed? (It has no package for some systems.) Not imported here."""
-    return importlib.util.find_spec("sherpa_onnx") is not None
 
 
 _BAD = ValidationError("the speech engine answered something the app does not understand")
@@ -158,7 +152,7 @@ class ParakeetEngine:
         self._timer: threading.Timer | None = None
 
     def ready(self) -> bool:
-        return installed() and (self.command is not None or engine_present())
+        return installed() and (self.command is not None or engine_package.present())
 
     def running(self) -> int | None:
         """The process id of the child that holds the model, if one is there."""

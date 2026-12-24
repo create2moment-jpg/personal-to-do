@@ -21,9 +21,6 @@ dependencies = [
     "cryptography>=44",
     "pyrage>=1.4,<2",
     "python-pptx>=1.0,<2",
-    # Speaking instead of typing. Only where it has a ready-made package (else pip would try to
-    # compile it, and the app must still install); it is imported in the speech child only.
-    "sherpa-onnx==2.0.4; (sys_platform == 'linux' and (platform_machine == 'x86_64' or platform_machine == 'aarch64')) or (sys_platform == 'darwin' and (platform_machine == 'x86_64' or platform_machine == 'arm64')) or (sys_platform == 'win32' and (platform_machine == 'AMD64' or platform_machine == 'x86_64' or (platform_machine == 'ARM64' and python_version >= '3.11')))",
 ]
 
 [project.optional-dependencies]

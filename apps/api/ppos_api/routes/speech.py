@@ -114,7 +114,7 @@ async def _stream(
 
 
 class SpeechInstallOut(Out):
-    state: Literal["idle", "fetching", "checking", "failed"]
+    state: Literal["idle", "installing", "fetching", "checking", "failed"]
     done: int
     total: int
     why: str
@@ -129,6 +129,7 @@ class SpeechStatusOut(Out):
     engine: str
     engines: list[str]
     can_install: bool
+    engine_installed: bool
     installed: bool
     install: SpeechInstallOut
 
@@ -152,6 +153,7 @@ def _status(speech: SpeechService) -> SpeechStatusOut:
         engine=s.engine,
         engines=list(s.engines),
         can_install=s.can_install,
+        engine_installed=s.engine_installed,
         installed=s.installed,
         install=SpeechInstallOut(
             state=s.install.state,  # type: ignore[arg-type]
