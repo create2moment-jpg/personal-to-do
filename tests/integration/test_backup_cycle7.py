@@ -1,6 +1,7 @@
 """Cycle 7 (B7-2/3/4): every safety backup findable, none deleted without asking, only the app's own
 top-level items backed up, and an honest message when a file cannot be READ."""
 
+import gzip
 import os
 import tarfile
 from datetime import datetime, timedelta, timezone
@@ -179,3 +180,23 @@ def test_a_read_failure_on_one_file_names_the_file_and_says_read(
         create_backup(settings, label="x")
     assert "could not read" in str(e.value) and "notes/other-user.md" in str(e.value)
     assert "allowed to write" not in str(e.value)
+
+
+def test_a_backup_is_compressed_at_gzip_level_6_not_the_slowest(settings: Settings) -> None:
+    """Level 9 takes much longer for a file hardly any smaller: a backup is made every day."""
+    with _app(settings):
+        pass
+    close_connections(settings.db_path)
+    real = gzip.GzipFile.__init__
+    levels: list[int] = []
+
+    def seen(self: gzip.GzipFile, *args: object, **kwargs: object) -> None:
+        real(self, *args, **kwargs)  # type: ignore[arg-type]
+        if self.mode == gzip.WRITE:  # type: ignore[attr-defined]
+            levels.append(args[2] if len(args) > 2 else kwargs.get("compresslevel", 9))  # type: ignore[arg-type]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(gzip.GzipFile, "__init__", seen)
+        info = create_backup(settings, label="level")
+    assert levels == [6]
+    assert info.path.read_bytes()[:2] == b"\x1f\x8b"  # the same format: older versions open it
