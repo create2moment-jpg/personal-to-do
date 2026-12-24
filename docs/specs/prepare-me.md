@@ -198,7 +198,9 @@ As built:
   server is then only on the open window, and is lost if that window is closed before the lock is opened. Backups made
   before the page was locked hold the text as it was. The title of the occasion stays readable, as a note's title does.
   Text that was refused stays in a field on that window, marked "Not saved: this page is locked", with Copy, and
-  leaving the page asks first. When the lock is removed the message goes and the text is back in its field, sent and
+  leaving the page asks first. The app never asks for the lock password by itself on the dialogue or the preparation
+  sheet: a save or a retry it makes on its own is refused quietly, and only a press by the owner ("Retry", "Unlock")
+  brings up the question. When the lock is removed the message goes and the text is back in its field, sent and
   kept as before. A half-typed own line is kept for each window by itself; what a closed window left fills an empty
   box or is offered ("Add as a line", "Remove"). If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to

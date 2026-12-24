@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Route } from "@playwright/test";
 
 // B-180, step 3: preparing a review or development dialogue
 const PASSWORD = "office secret 42"; // the same as the other lock specs: one data folder
@@ -410,4 +410,34 @@ test("the page dragged onto the Prompt Book is refused, and no prompt page holds
   await row.dragTo(book);
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "can’t be turned into a prompt page" })).toBeVisible();
   expect(made).toBe(0);
+});
+
+test("a save that finds the page locked never asks for the password by itself, only Retry does", async ({ page }) => {
+  const stamp = Date.now();
+  await unlock(page);
+  const { id, note } = await withPage(page, `Late ${stamp}`);
+  await page.goto(`/#/reviews/d-${id}`);
+  const asked = page.getByRole("dialog", { name: "Unlock" });
+  // the answers of the field and of the title are held until the page is locked and the lock closed
+  const held: Route[] = [];
+  await page.route(`**/api/dialogues/${id}/field*`, (r) => (r.request().method() === "PUT" ? void held.push(r) : r.continue()));
+  await page.getByLabel("What I want to agree on").fill(`late wish ${stamp}`);
+  await page.getByRole("textbox", { name: "Title", exact: true }).fill(`Late title ${stamp}`);
+  await page.getByRole("textbox", { name: "Title", exact: true }).press("Tab");
+  await expect.poll(() => held.length).toBe(2);
+  await page.request.post(`/api/notes/${note}/lock`);
+  await page.request.post("/api/lock/lock");
+  const answers = [page.waitForResponse((r) => r.url().includes(`/dialogues/${id}/field`) && r.status() === 423)];
+  for (const r of held) await r.continue();
+  await Promise.all(answers);
+  await page.unroute(`**/api/dialogues/${id}/field*`);
+  // what the app does by itself: the browser is online again, and the start of the app send through the same call
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.waitForTimeout(1500);
+  await expect(asked).toHaveCount(0);
+  const retry = page.locator("[data-sonner-toast]").filter({ hasText: "What you typed for the dialogue" }).getByRole("button", { name: "Retry" });
+  await retry.click();
+  await expect(asked).toBeVisible(); // the owner pressed
+  await page.keyboard.press("Escape");
+  await unlock(page);
 });
