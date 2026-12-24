@@ -1,5 +1,6 @@
 import { mapPictures } from "./mdLinks";
-import { Editor } from "@tiptap/core";
+import { createDocument, Editor } from "@tiptap/core";
+import type { EditorState } from "@tiptap/pm/state";
 import { encodeRaw, END_LINE, RAW_PREFIX, START_LINE } from "../components/noteRawMarkdown";
 import { joinBlanks, keepTags } from "./noteFormats";
 import { noteExtensions } from "./noteMarkdown";
@@ -8,8 +9,8 @@ import { noteExtensions } from "./noteMarkdown";
  * Opening a note must never rewrite what other tools read. The editor holds most Markdown exactly, and a few
  * constructs in an equivalent form (setext headings become `#`, `~~~` fences become ```). Anything else it would change
  * (a table row with more cells than its header, `- [-]` task statuses, `\(maths\)`, `<br>`, footnote continuations,
- * tab-indented outlines, `1)` lists, bare URLs with brackets…) is found here, block by block, by actually opening that
- * block in a headless editor and saving it again. A block that does not come back the same (or in an accepted
+ * tab-indented outlines, `1)` lists, bare URLs with brackets…) is found here, block by block, by actually reading that
+ * block as a headless editor would and saving it again. A block that does not come back the same (or in an accepted
  * equivalent form that is itself stable) is handed to the editor as a "raw block": its source, kept as written.
  */
 
@@ -18,8 +19,8 @@ interface Parser {
   md: { parse: (src: string, env: object) => Tok[] };
 }
 interface MdStorage {
-  getMarkdown: () => string;
-  parser: Parser;
+  parser: Parser & { parse: (src: string) => string };
+  serializer: { serialize: (doc: unknown) => string };
 }
 
 let headless: Editor | null = null;
@@ -27,9 +28,19 @@ function guardEditor(): Editor {
   headless ??= new Editor({ extensions: noteExtensions(), content: "" });
   return headless;
 }
+/**
+ * The block as the editor would save it after opening it: what `setContent` and `getMarkdown` do (the same parser,
+ * schema, plugins that add to what was set, and serializer), without drawing it; drawing each block took most of the
+ * time of the check. The state goes on from block to block, as the drawn editor's did: what a plugin adds can depend
+ * on what was there before (an empty quote or code block is dropped or kept by where the cursor was).
+ */
+let held: EditorState | null = null;
 const roundTrip = (e: Editor, src: string) => {
-  e.commands.setContent(src, false);
-  return (e.storage as unknown as { markdown: MdStorage }).markdown.getMarkdown().replace(/\s+$/, "");
+  const { parser, serializer } = (e.storage as unknown as { markdown: MdStorage }).markdown;
+  const content = createDocument(parser.parse(src), e.schema, {}, { errorOnInvalidContent: e.options.enableContentCheck });
+  const before = held ?? e.state;
+  held = before.apply(before.tr.replaceWith(0, before.doc.content.size, content).setMeta("preventUpdate", true));
+  return serializer.serialize(held.doc).replace(/\s+$/, "");
 };
 
 // ---- what counts as "the same": rewrites that change layout, not meaning
