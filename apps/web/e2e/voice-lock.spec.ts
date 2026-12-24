@@ -107,3 +107,17 @@ test("locked only after the recording began, in a dialog over the board", async 
   await request.post("/api/lock/lock");
   await asksForThePassword(page);
 });
+
+test("Turn into: no words into its time fields", async ({ page, request }) => {
+  await lockedBoard(page, request);
+  await page.locator('.board-stage [data-item="a"]').click();
+  await page.getByRole("button", { name: "Turn into…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Turn into…" });
+  for (const name of ["Time 1", "Time for all"]) {
+    await dialog.getByLabel(name).click();
+    for (const k of ["Control", "Shift", "Space"]) await page.keyboard.down(k);
+    await release(page);
+    await expect(page.locator("[data-sonner-toast]", { hasText: "Speaking is not offered" })).toBeVisible();
+    await expect(sign(page)).toHaveCount(0);
+  }
+});
