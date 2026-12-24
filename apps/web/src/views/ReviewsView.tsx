@@ -485,6 +485,7 @@ function SectionEditor({
         className="input review-text"
         rows={Math.max(3, text.split("\n").length + 1)}
         placeholder={section.placeholder}
+        ref={field.ref}
         value={text}
         readOnly={final}
         onChange={(e) => field.change(e.target.value)}

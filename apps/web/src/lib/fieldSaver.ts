@@ -17,7 +17,7 @@
  */
 
 import type { SaveKeys } from "./api";
-import { hasCopy, mergeCopies, mergeLines } from "./fieldMerge";
+import { hasCopy, type Merged, mergeFree, mergeLines } from "./fieldMerge";
 import { randomId } from "./noteSaver";
 
 export interface FieldStore {
@@ -63,7 +63,7 @@ export interface FieldSaverDeps {
   onSaved?: (value: string) => void;
   /** Tell the person: a failure (with a retry) or a conflict that was resolved by keeping both texts. */
   /** `kept` false: this browser could not keep a copy, the text is only on the page. */
-  notify: (event: { kind: "error"; message: string; retry: () => void; status?: number; kept: boolean } | { kind: "conflict" } | { kind: "restored" } | { kind: "ok" }) => void;
+  notify: (event: { kind: "error"; message: string; retry: () => void; status?: number; kept: boolean } | { kind: "conflict"; undone?: Merged["undone"] } | { kind: "restored" } | { kind: "ok" }) => void;
   /**
    * When the server holds another text than the one typed over, nothing is sent until the person has chosen. With
    * `keepBoth` only when it cannot be told whose text is the newer one, or both together are longer than `limit`.
@@ -342,7 +342,7 @@ export class FieldSaver {
     }
     await this.d.quiet?.();
     const typedSince = this.value !== mine ? this.value : mine;
-    const merged = this.d.lines ? mergeLines(this.base, server, typedSince) : mergeCopies(this.base, server, typedSince, (this.d.now ?? (() => new Date()))());
+    const { text: merged, undone }: Merged = this.d.lines ? { text: mergeLines(this.base, server, typedSince) } : mergeFree(this.base, server, typedSince, (this.d.now ?? (() => new Date()))());
     if (!this.d.lines && this.d.ask && (!this.d.keepBoth || this.unsure || merged.length > (this.d.limit ?? Infinity))) {
       this.failing = true; // waits for the answer
       this.asking = true;
@@ -372,8 +372,9 @@ export class FieldSaver {
     if (merged === server) this.clear();
     else this.persist();
     if (merged !== typedSince) this.d.onValue(merged, typedSince);
-    // said when there is something to look at: a second text stands under a marker
-    if (!this.d.lines && merged !== server && hasCopy(merged)) this.d.notify({ kind: "conflict" });
+    // said when there is something to look at: what was done on one side is not there, or a second text stands under a marker
+    if (undone) this.d.notify({ kind: "conflict", undone });
+    else if (!this.d.lines && merged !== server && hasCopy(merged)) this.d.notify({ kind: "conflict" });
     // the merged text is saved right after (based on what the server has): flush() loops on `value !== base`
   }
 
