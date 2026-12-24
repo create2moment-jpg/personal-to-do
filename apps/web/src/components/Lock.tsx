@@ -244,7 +244,8 @@ export function LockCover({ where }: { where?: Window }) {
   if (!cover) return null;
   const show = async () => {
     // closed meanwhile, or nobody can say: what is locked goes before the page is seen
-    const open = await api.lockStatus().then((s) => s.unlocked, () => false);
+    const unanswered = new Promise<false>((done) => setTimeout(done, 3000, false));
+    const open = await Promise.race([api.lockStatus().then((s) => s.unlocked, () => false), unanswered]);
     if (!open) forgetLockedContent(qc);
     setTimeout(() => setCover(null)); // after the page has been drawn without it
   };

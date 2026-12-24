@@ -130,3 +130,14 @@ test("Escape while the password is being checked does not leave the lock open", 
   await expect(dialog.getByLabel("Password")).toBeVisible();
   await expect(dialog.getByRole("textbox", { name: /^Unsaved text/ })).toHaveCount(0);
 });
+
+test("Show the page with a server that hangs: after a moment it forgets what is locked and lifts the cover", async ({ page, request }) => {
+  await lockedNote(page, request);
+  await cannotLock(page);
+  await page.route("**/api/lock", () => undefined); // the question about the lock is never answered
+  await page.route("**/api/notes/**", () => undefined);
+  await cover(page).getByRole("button", { name: "Show the page" }).click();
+  await expect(cover(page)).toHaveCount(0, { timeout: 8_000 });
+  await expect(page.locator("body")).not.toContainText("SECRETBODY");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
