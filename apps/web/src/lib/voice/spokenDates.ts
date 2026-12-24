@@ -48,6 +48,19 @@ const PARTS: [string, "am" | "pm"][] = [
   ["in the afternoon|in the evening|nachmittags|am nachmittag|abends|am abend", "pm"],
 ];
 
+const MONTHS = [
+  ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"],
+  ["januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember"],
+];
+const MONTH_OF: Record<string, number> = { jänner: 0 };
+for (const list of MONTHS) list.forEach((m, i) => (MONTH_OF[m] = i));
+const MONTH = Object.keys(MONTH_OF).join("|");
+const SHORT = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
+/** A day that is talked about, not one to plan on. */
+const TALKED = /(?:last|every|since|past|previous|the|a|of|from|about|for|letzten?|letztem|jeden|jedem|seit|der|die|das|den|dem|vom|über|für) $/i;
+/** Where a sentence can go on after "on the 5th": not "on the 5th floor". */
+const AFTER_DATE = /^(?:\s*$|\s*[.,;!?]| (?:at|for|with|to|and|we|i|um|für|mit|zu|und|ich|wir|die|das|den)(?![\p{L}]))/iu;
+
 interface Found {
   kind: Kind;
   span: [number, number];
@@ -61,7 +74,7 @@ function all(text: string, pattern: RegExp): RegExpExecArray[] {
 }
 const spanOf = (m: RegExpExecArray): [number, number] => [m.index, m.index + m[0].length];
 
-function days(text: string, parts: { part: "am" | "pm" }[], partSpans: [number, number][]): Found[] {
+function days(text: string, parts: { part: "am" | "pm" }[], partSpans: [number, number][], today: Date): Found[] {
   const found: Found[] = [];
   const add = (m: RegExpExecArray, due: boolean, label: string, when: string) =>
     found.push({ kind: due ? "due" : "day", span: spanOf(m), choices: [{ label: due ? `Due ${label.toLowerCase()}` : label, token: due ? `due:${when}` : `@${when}` }] });
@@ -75,23 +88,81 @@ function days(text: string, parts: { part: "am" | "pm" }[], partSpans: [number, 
     partSpans.push(spanOf(m));
     rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length);
   }
+  const blank = (m: RegExpExecArray) => (rest = rest.slice(0, m.index) + " ".repeat(m[0].length) + rest.slice(m.index + m[0].length));
+  const before = (m: RegExpExecArray) => rest.slice(0, m.index);
+  const isDue = (word?: string) => /^(by|until|bis)/i.test(word ?? "");
+  const lead = "(?:(by|until|bis(?: zum| spätestens)?|on|am|zum) )?";
+  // "December 15", "December 15th 2027", "the 15th of December", "am 15. Januar"
+  const dated = `${lead}(?:(?<m1>${MONTH}) (?:the )?(?<d1>\\d{1,2})(?:st|nd|rd|th)?|(?:the )?(?<d2>\\d{1,2})(?:st|nd|rd|th|\\.)?(?: of)? (?<m2>${MONTH}))(?: (?<y>20\\d\\d))?`;
+  for (const m of all(rest, re(dated))) {
+    const g = m.groups!;
+    const month = MONTH_OF[(g.m1 ?? g.m2)!.toLowerCase()]!;
+    const day = Number(g.d1 ?? g.d2);
+    const talked = TALKED.test(before(m));
+    blank(m);
+    // 30 February is no day; 29 is left to a leap year
+    if (talked || day < 1 || day > new Date(Number(g.y ?? 2028), month + 1, 0).getDate()) continue;
+    const short = SHORT[month]!;
+    add(m, isDue(m[1]), `${day} ${short.replace(/^./, (c) => c.toUpperCase())}${g.y ? ` ${g.y}` : ""}`, `${short} ${day}${g.y ? ` ${g.y}` : ""}`);
+  }
+  // "on the 5th", "bis zum 5.": the next one to come
+  for (const m of all(rest, re("(?:(on|by|until) the (\\d{1,2})(?:st|nd|rd|th)|(am|bis(?: zum| spätestens)?) (\\d{1,2})\\.)"))) {
+    const day = Number(m[2] ?? m[4]);
+    // a repeat ("every month on the 5th") is the typed grammar's
+    const talked = /(?:every|jeden|monthly|monatlich)(?![\p{L}])/iu.test(rest) || !(AFTER_DATE.test(rest.slice(m.index + m[0].length)) || (m[3] && /^ \p{Ll}/u.test(rest.slice(m.index + m[0].length)))); // "am 5. Stock" is a floor, "am 5. zahlen" a day
+    blank(m);
+    if (talked || day < 1 || day > 31) continue;
+    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+    let next = from;
+    for (let month = from.getMonth(); ; month++) {
+      next = new Date(from.getFullYear(), month, day);
+      if (next.getDate() === day && next >= from) break; // a month without that day is passed over
+    }
+    const label = `${day} ${SHORT[next.getMonth()]!.replace(/^./, (c) => c.toUpperCase())}`;
+    add(m, isDue(m[1] ?? m[3]), label, `${next.getFullYear()}-${two(next.getMonth() + 1)}-${two(day)}`);
+  }
+  // "in 3 days", "in drei Tagen", "in two weeks"
+  for (const m of all(rest, re(`in (\\d{1,3}|${WORDS}|a|one|einem|einer) (days?|tagen?|weeks?|wochen?)`))) {
+    if (/(?:once|twice|times|mal|within|done|finished) $/i.test(before(m))) continue;
+    const n = /^(a|einem|einer)$/i.test(m[1]!) ? 1 : num(m[1]!);
+    const weeks = /^(w)/i.test(m[2]!);
+    const unit = weeks ? "week" : "day";
+    blank(m);
+    add(m, false, `In ${n} ${unit}${n === 1 ? "" : "s"}`, `in ${n} ${unit}s`);
+  }
   const by = "(?:(by|until|bis(?: zum)?) )?";
   for (const m of all(rest, re(`${by}(day after tomorrow|the day after tomorrow|übermorgen|today|heute|tomorrow|morgen)`))) {
     const word = m[2]!.toLowerCase();
     // "am Morgen", "guten Morgen": the morning, not tomorrow
-    if (word === "morgen" && /(?:am|guten|jeden|der|den|dem|einen|the) $/i.test(rest.slice(0, m.index))) continue;
-    if (/(?:after|since|seit|than|als) $/i.test(rest.slice(0, m.index))) continue;
+    if (word === "morgen" && /(?:am|guten|jeden|der|den|dem|einen|the) $/i.test(before(m))) continue;
+    if (/(?:after|since|seit|than|als) $/i.test(before(m))) continue;
     const [label, when] = /after|über/.test(word) ? ["In 2 days", "in 2 days"] : /today|heute/.test(word) ? ["Today", "today"] : ["Tomorrow", "tomorrow"];
     add(m, !!m[1], label!, when!);
   }
   const names = Object.keys(DAY_NAME).join("|");
+  const weekday = (name: string) => {
+    const n = DAY_NAME[name.toLowerCase()]!;
+    return { label: EN_DAYS[n]!.replace(/^./, (c) => c.toUpperCase()), short: EN_DAYS[n]!.slice(0, 3) };
+  };
+  const nextWeek = "(?:next week|nächste(?:n|r)? woche|kommende(?:n|r)? woche)";
+  // "next week Friday", "Friday next week": that day of next week
+  for (const m of all(rest, re(`(?:(by|until|bis(?: zum)?|on|am|in der) )?(?:${nextWeek}(?: on| am)? (?<a>${names})|(?<b>${names}) (?:of )?${nextWeek})`))) {
+    const d = weekday((m.groups!.a ?? m.groups!.b)!);
+    blank(m);
+    add(m, isDue(m[1]), `Next ${d.label}`, `next ${d.short}`);
+  }
+  // "next week" is its Monday, and the chip says so
+  for (const m of all(rest, re(`(?:in der )?${nextWeek}`))) {
+    // "plan for next week" is about that week; "by next week" could be either end of it
+    if (TALKED.test(before(m)) || /(?:by|until|bis(?: zum)?) $/i.test(before(m))) continue;
+    blank(m);
+    add(m, false, "Monday next week", "next week");
+  }
   for (const m of all(rest, re(`(?:(by|until|bis(?: zum)?|on|am|next|this|coming|nächsten|nächste|kommenden|diesen) )?(?:(next|nächsten|kommenden) )?(${names})`))) {
-    // a day that is talked about, not one to plan on
-    if (/(?:last|every|since|past|previous|the|a|of|letzten?|letztem|jeden|jedem|seit|der|die|das|den|dem|vom) $/i.test(rest.slice(0, m.index))) continue;
-    const n = DAY_NAME[m[3]!.toLowerCase()]!;
+    if (TALKED.test(before(m))) continue;
     const next = /next|nächste/i.test(`${m[1] ?? ""} ${m[2] ?? ""}`);
-    const label = EN_DAYS[n]!.replace(/^./, (c) => c.toUpperCase());
-    add(m, /^(by|until|bis)/i.test(m[1] ?? ""), next ? `Next ${label}` : label, `${next ? "next " : ""}${EN_DAYS[n]!.slice(0, 3)}`);
+    const d = weekday(m[3]!);
+    add(m, isDue(m[1]), next ? `Next ${d.label}` : d.label, `${next ? "next " : ""}${d.short}`);
   }
   return found;
 }
@@ -171,7 +242,7 @@ function lengths(text: string): Found[] {
 }
 
 /** The phrases that were said, found in what the box holds now. */
-export function readSpoken(text: string, spoken: string[]): Reading[] {
+export function readSpoken(text: string, spoken: string[], today = new Date()): Reading[] {
   const heard = spoken.join("\n").toLowerCase();
   // notes, calls and lines for a note keep their words as they are
   if (!heard || /^\s*(idea|note|call|meeting|mtg|log)\s*:|^\s*>/i.test(text)) return [];
@@ -184,7 +255,7 @@ export function readSpoken(text: string, spoken: string[]): Reading[] {
       parts.push({ part });
       partSpans.push(spanOf(m));
     }
-  const day = days(text, parts, partSpans).filter(said);
+  const day = days(text, parts, partSpans, today).filter(said);
   const time = times(text, parts).filter(said);
   const length = lengths(text).filter(said);
   // what was typed wins over what was said

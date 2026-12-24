@@ -97,7 +97,8 @@ from a phone over plain http.
 ## Dates said aloud
 
 In quick capture only, and only in words that came by voice: today, tomorrow, the day after, weekdays ("by Friday" is a
-due date), "at 3pm", "um 14:30", "halb vier", "for 30 minutes", "remind me to". Each reading is a chip. "At three" asks
+due date), "next week" (its Monday), "in 3 days",
+"December 15", "am 15. Januar", "on the 5th" (the next one to come), "at 3pm", "um 14:30", "halb vier", "for 30 minutes", "remind me to". Each reading is a chip. "At three" asks
 03:00 or 15:00 and sets no time until you pick. There is no separate reminder: a task with a time is one the app reminds
 you of, when reminders are on.
 

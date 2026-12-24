@@ -76,3 +76,46 @@ it("only what was said is read, and typed syntax wins", () => {
   expect(read("Call Bob tomorrow @fri")).toEqual([]);
   expect(compose("Call Bob tomorrow", read("Call Bob tomorrow"), new Set(["day:tomorrow"]), {})).toBe("Call Bob tomorrow");
 });
+
+const on24Dec = (text: string) => compose(text, readSpoken(text, [text], new Date(2026, 11, 24)), new Set(), {});
+
+it.each([
+  ["Call Bob in 3 days", "Call Bob @in 3 days"],
+  ["Call Bob in two weeks", "Call Bob @in 2 weeks"],
+  ["Bob in drei Tagen anrufen", "Bob anrufen @in 3 days"],
+  ["Bob in einer Woche anrufen", "Bob anrufen @in 1 weeks"],
+  ["Call Bob next Monday", "Call Bob @next mon"],
+  ["Bob nächsten Montag anrufen", "Bob anrufen @next mon"],
+  ["Call Bob next week", "Call Bob @next week"],
+  ["Bob nächste Woche anrufen", "Bob anrufen @next week"],
+  ["Call Bob next week on Friday", "Call Bob @next fri"],
+  ["Call Bob Friday next week", "Call Bob @next fri"],
+  ["Book the room December 15", "Book the room @dec 15"],
+  ["Book the room on December 15th 2027", "Book the room @dec 15 2027"],
+  ["Book the room on the 15th of January", "Book the room @jan 15"],
+  ["Den Raum am 15. Januar buchen", "Den Raum buchen @jan 15"],
+  ["Den Bericht bis zum 3. März schicken", "Den Bericht schicken due:mar 3"],
+  ["Send the report by December 31", "Send the report due:dec 31"],
+  ["Pay the rent on the 5th.", "Pay the rent @2027-01-05"],
+  ["Pay the rent on the 28th", "Pay the rent @2026-12-28"],
+  ["Pay the rent on the 24th", "Pay the rent @2026-12-24"],
+  ["Die Miete am 5. überweisen", "Die Miete überweisen @2027-01-05"],
+  ["Die Miete bis zum 5.", "Die Miete due:2027-01-05"],
+])("%s", (said, sent) => expect(on24Dec(said)).toBe(sent));
+
+it("next week is said as its Monday; the next 31st passes over short months", () => {
+  expect(read("Call Bob next week")[0]!.choices[0]!.label).toBe("Monday next week");
+  expect(compose("Pay on the 31st", readSpoken("Pay on the 31st", ["Pay on the 31st"], new Date(2027, 1, 1)), new Set(), {})).toBe("Pay @2027-03-31");
+});
+
+it.each([
+  "Plan the workshop for next week",
+  "Send it by next week",
+  "Meet on the 5th floor",
+  "Every month on the 5th pay rent",
+  "Read the December 15 release notes",
+  "Notes from December 15",
+  "Book it February 30",
+  "Wir treffen uns am 5. Stock",
+  "I slept twice in 3 days",
+])("nothing read in: %s", (said) => expect(read(said)).toEqual([]));

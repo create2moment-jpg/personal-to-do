@@ -9,7 +9,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Added: dates said aloud in quick capture (B-178)
 
 - Say "tomorrow at three thirty for 30 minutes" or "morgen um halb vier" and quick capture shows what it read as chips,
-  English and German, each removable. Which half of the day is asked, never guessed. The box keeps your words until you
+  English and German ("tomorrow", "next Monday", "next week", "in 3 days", "December 15", "on the 5th"), each removable. Which half of the day is asked, never guessed. The box keeps your words until you
   save, and they stay with the task as its description. Typed text is read exactly as before.
 - On a phone the capture line has a row of its own; the voice sign no longer covers an open gadget dock.
 
