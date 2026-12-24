@@ -6,6 +6,7 @@ taken out of both texts (``ask_veil``) and put back into the answer."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable, Generator, Iterator
 from typing import Any
 
@@ -20,8 +21,16 @@ TEMPLATE = "02_writing/run_on_note/v1.md"
 MAX_TEXT = 12_000  # of the note; a longer one is sent up to here, and the answer says so
 MAX_PROMPT = 8_000
 
+# a line that would read as the end of the fence around the data
+_FENCE = re.compile(r"(?m)^([ \t]*)(<{3,}|>{3,})(?=[ \t]*$)")
+
 # (template, values) -> (pieces as the model writes, model, template ref)
 Stream = Callable[[str, dict[str, str]], tuple[Iterator[str], str, str]]
+
+
+def fenced(text: str) -> str:
+    """Data cannot close its own fence: such a line is written with spaces between the signs."""
+    return _FENCE.sub(lambda m: m[1] + " ".join(m[2]), text)
 
 
 def first_part(text: str, most: int) -> str:
@@ -38,8 +47,15 @@ def first_part(text: str, most: int) -> str:
 
 
 class PromptRunService:
-    def __init__(self, uow: UnitOfWorkFactory, stream: Stream, why_not: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        uow: UnitOfWorkFactory,
+        stream: Stream,
+        why_not: Callable[[], str],
+        unlocked: Callable[[], bool],
+    ) -> None:
         self._uow = uow
+        self._unlocked = unlocked
         self._stream = stream
         self.why_not = why_not  # "" when the model may be used
 
@@ -82,13 +98,15 @@ class PromptRunService:
         text = text.strip("\n")
         if not text.strip():
             raise ValidationError("the note is empty: there is nothing to run the prompt on")
+        was_open = self._unlocked()
         veil = veil_now(self._uow)
         held: dict[str, str] = {}
         # the whole text is blanked first and cut afterwards: a cut title would not be known
-        masked = veil.mask(text, held)
+        masked = veil.mask(text, held, whole=True)
         sent = first_part(masked, MAX_TEXT)
         chunks, model, ref = self._stream(
-            TEMPLATE, {"instruction": veil.mask(prompt, held), "text": sent}
+            TEMPLATE,
+            {"instruction": fenced(veil.mask(prompt, held, whole=True)), "text": fenced(sent)},
         )
         cut = len(sent) < len(masked)
         return self._events(
@@ -99,6 +117,7 @@ class PromptRunService:
             model,
             ref,
             {"sent": len(restore(sent, held)), "total": len(text), "cut": cut},
+            was_open,
         )
 
     def _events(
@@ -110,18 +129,34 @@ class PromptRunService:
         model: str,
         ref: str,
         part: dict[str, Any],
+        was_open: bool,
     ) -> Generator[dict[str, Any]]:
         parts: list[str] = []
+        closed = {
+            "type": "error",
+            "message": "The lock closed: run the prompt again.",
+            "drop": True,
+        }
         try:
             yield {"type": "start", "model": model, **part}
             for piece in chunks:
+                if was_open and not self._unlocked():
+                    yield closed
+                    return
                 parts.append(piece)
                 yield {"type": "delta", "text": piece}
             answer = restore(veil.read("".join(parts).strip()), held)
-            # locked while the model worked: the answer is thrown away
-            self._open(note_id)
-            if veil_now(self._uow).has_more_than(veil):
-                raise ValidationError("something was locked meanwhile: run the prompt again")
+            # locked while the model worked: the answer is thrown away, what was shown of it too
+            if was_open and not self._unlocked():
+                yield closed
+                return
+            try:
+                self._open(note_id)
+                if veil_now(self._uow).has_more_than(veil):
+                    raise ValidationError("something was locked meanwhile: run the prompt again")
+            except ValidationError as exc:
+                yield {"type": "error", "message": str(exc), "drop": True}
+                return
             lines = answer.split("\n")
             kept = [line for line in lines if not hidden.holds(line)]
             answer = "\n".join(kept).strip()

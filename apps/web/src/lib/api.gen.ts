@@ -1321,6 +1321,7 @@ export interface FoundBoard {
 export interface FromTemplateIn {
   template_id: string;
   title?: string;
+  blanks?: Record<string, string> | null;
 }
 
 export interface GenerateIn {

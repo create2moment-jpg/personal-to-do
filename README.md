@@ -127,7 +127,8 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   **unlinked mentions** you can link in one click, outgoing links, the outline
   and a local graph. Renaming a note updates every `[[link]]` to it (as new,
   undoable versions). **Graph** shows all notes and links. **Templates**: set a
-  note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`.
+  note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`; blanks
+  of your own such as `{{who}}` are asked for before the note is made.
   **Organised notes:** every note has one home (Inbox, a project, an area with
   sub-folders, Library, Archive; the names are yours to change). Drag notes,
   select several, or use *Move to…*; drag, merge and convert whole folders to
@@ -175,7 +176,9 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   and **Improve with AI** using your *local* model with a side-by-side diff.
   The suggestion streams in as the model writes (Stop any time); **Explain the
   changes** lists what changed, keeping only notes grounded in the two texts.
-  The original is never overwritten.
+  The original is never overwritten. **Run a prompt on a note** (Improve menu,
+  `Ctrl/⌘+K` or `/`): blanks are asked for, your local model answers, and you
+  decide what goes into the note ([how](docs/specs/prompt-on-note.md)).
 - **Local AI settings** (Settings → AI): point the app at any
   OpenAI-compatible server on your machine — llama.cpp (`http://127.0.0.1:8080/v1`),
   vLLM, Ollama, LM Studio. Model is optional (the served model is detected),

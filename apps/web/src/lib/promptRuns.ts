@@ -3,6 +3,7 @@
  * (in memory only, never stored). Locking drops it.
  */
 import { useSyncExternalStore } from "react";
+import { toast } from "sonner";
 import { api } from "./api";
 import { errorText } from "./errors";
 import { onLockSignal } from "./lockSignal";
@@ -58,7 +59,7 @@ export function startRun(noteId: string, what: Pick<PromptRun, "promptId" | "tit
         if (e.type === "start") change(noteId, stop, { part: { sent: e.sent, total: e.total, cut: e.cut } });
         else if (e.type === "delta") change(noteId, stop, { answer: (answer += e.text).replace(STAND_IN, "(locked)") });
         else if (e.type === "done") change(noteId, stop, { status: "done", answer: e.text, note: e.note });
-        else change(noteId, stop, { status: "error", note: e.message });
+        else change(noteId, stop, { status: "error", note: e.message, ...(e.drop ? { answer: (answer = "") } : {}) });
       },
       stop.signal,
     )
@@ -102,7 +103,10 @@ export function usePromptRun(noteId: string): PromptRun | undefined {
 onLockSignal((s) => {
   if (s.type === "item-locked") {
     if (s.kind === "note") dropRun(s.id);
-  } else [...runs.keys()].forEach(dropRun); // the lock closed: an answer may name what is behind it
+  } else if (runs.size) {
+    [...runs.keys()].forEach(dropRun); // the lock closed: an answer may name what is behind it
+    toast("The lock closed: the proposal was discarded");
+  }
 });
 
 /* Prompts last run here, newest first. */

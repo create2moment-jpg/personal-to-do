@@ -18,6 +18,7 @@ from ppos.domain import hidden
 from ppos.domain.hidden import placeholder
 
 _WIKI = re.compile(r"\[\[([^\[\]\n]{1,300})\]\]")
+_AS_STORED = re.compile(r"\\?\[\\?\[([^\[\]\n]{1,300}?)\\?\]\\?\]")  # the editor may escape them
 # every repeat has a limit: blanking must stay quick whatever a text is made of
 _TO = r"(?:https?://[^\s()<>\[\]\"'#]{0,200}?/?)?#/(?:notes|boards)/([A-Za-z0-9-]{1,64})"
 _ADDRESS = re.compile(
@@ -198,14 +199,15 @@ class Veil:
                         break
         return spans
 
-    def mask(self, text: str, held: dict[str, str]) -> str:
+    def mask(self, text: str, held: dict[str, str], whole: bool = False) -> str:
         """For a text that comes back into the person's own work (a drawing): each locked name
         gets a placeholder of its own, and ``restore`` puts it back into what the model wrote.
-        Line by line: what stands on two lines of a drawing is two things."""
+        Line by line: what stands on two lines of a drawing is two things. ``whole``: the text is
+        prose, where a title can be wrapped from one line onto the next."""
         self.note(text)
         # a link to something locked, also under a name too short or plain to be blanked alone
-        if "[[" in text:
-            text = _WIKI.sub(
+        if "[" in text:
+            text = _AS_STORED.sub(
                 lambda m: self._hold(m[0], held) if self._target(m[1]) in self._locked else m[0],
                 text,
             )
@@ -216,9 +218,12 @@ class Veil:
         if not self._find:
             return text
         lines = []
-        for line in text.split("\n"):
+        for line in [text] if whole else text.split("\n"):
             out, done = [], 0
-            for a, b, _ in sorted(self._spans(line, True, False)):
+            spans = self._spans(line, True, False)
+            if "](" in line or "|" in line:  # and as written: an address can hold a title
+                spans += self._spans(line, False, False)
+            for a, b, _ in sorted(spans):
                 if a >= done:
                     out += [line[done:a], self._hold(line[a:b], held)]
                 done = max(done, b)

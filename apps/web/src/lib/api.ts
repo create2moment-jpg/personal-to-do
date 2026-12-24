@@ -107,7 +107,7 @@ export type NotePromptEvent =
   | { type: "start"; model: string; sent: number; total: number; cut: boolean }
   | { type: "delta"; text: string }
   | { type: "done"; text: string; note: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string; drop?: boolean };
 
 /** What a vault import did (or, for a preview, would do). */
 export type ImportReport = NotesImportedOut;
@@ -325,7 +325,7 @@ export const api = {
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId } satisfies LinkMentionIn),
-  noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title } satisfies FromTemplateIn),
+  noteFromTemplate: (templateId: string, title = "", blanks: Record<string, string> | null = null) => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title, blanks } satisfies FromTemplateIn),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
   /** `ask`: open the password box when the note turns out to be locked. A save nobody pressed must not (B-172). */
   updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string; keep_stored?: boolean }, keepalive = false, ask = true) =>

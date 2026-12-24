@@ -5,8 +5,11 @@ import { fillBlanks, hasLineEnd, lastValues, parseBlanks, rememberValues } from 
 
 const MASK = "••••••";
 
+/** "who_else" as a person reads it: "Who else". */
+const words = (name: string) => name.replace(/_+/g, " ").trim().replace(/^./, (c) => c.toUpperCase()) || name;
+
 /** `act`: the form's button does something else than copying, and `onCopy` then gets every value. */
-export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string }; onCopy: (filled: string, values: Record<string, string>) => void }) {
+export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string; cancel?: () => void }; onCopy: (filled: string, values: Record<string, string>) => void }) {
   const blanks = useMemo(() => parseBlanks(text), [text]);
   const [values, setValues] = useState<Record<string, string>>(() => {
     const last = locked ? {} : lastValues(text);
@@ -37,13 +40,14 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
   return (
     <form className="blank-form" onSubmit={submit} onKeyDown={onKeyDown}>
       <h3>{title}</h3>
-      {blanks.map((b, i) => (
+      {blanks.map((b, i) => {
+        // in a command the name is part of the code; in a prompt or a template it is a question
+        const name = act ? words(b.name) : b.name;
+        return (
         <label key={b.name} className="lc-field">
-          <span>
-            <code>{b.name}</code>
-          </span>
+          <span>{act ? name : <code>{name}</code>}</span>
           {b.options ? (
-            <select className="input" aria-label={b.name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)}>
+            <select className="input" aria-label={name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)}>
               {b.options.map((o) => (
                 <option key={o}>{o}</option>
               ))}
@@ -53,17 +57,18 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
               className="input"
               type="password"
               autoComplete="new-password"
-              aria-label={b.name}
+              aria-label={name}
               autoFocus={i === 0}
               value={values[b.name]}
               onChange={(e) => set(b.name, e.target.value)}
               onPaste={(e) => setPasteLost(hasLineEnd(e.clipboardData.getData("text")))} // a password field drops line ends
             />
           ) : (
-            <textarea className="input" rows={Math.min(4, values[b.name]!.split("\n").length)} spellCheck={false} aria-label={b.name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)} />
+            <textarea className="input" rows={Math.min(4, values[b.name]!.split("\n").length)} spellCheck={false} aria-label={name} autoFocus={i === 0} value={values[b.name]} onChange={(e) => set(b.name, e.target.value)} />
           )}
         </label>
-      ))}
+        );
+      })}
       <pre className="blank-preview" aria-label="Preview">
         {shown}
       </pre>
@@ -83,6 +88,11 @@ export function BlankForm({ text, title, locked = false, act, onCopy }: { text: 
           {blanks.some((b) => !b.options && !b.secret) ? " Shift+Enter: a new line in a value." : ""}
           {blanks.some((b) => b.secret) ? ` Hidden values are ${act ? "used" : "copied"} in full and not remembered.` : ""}
         </span>
+        {act?.cancel && (
+          <button type="button" className="btn ghost" onClick={act.cancel}>
+            Cancel
+          </button>
+        )}
         <button type="submit" className="btn primary" autoFocus={blanks.length === 0}>
           {act ? act.icon : <Clipboard />} {act?.label ?? "Copy"}
         </button>

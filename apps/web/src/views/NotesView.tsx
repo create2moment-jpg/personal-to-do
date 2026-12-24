@@ -1313,7 +1313,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           onJumpHeading={(i) => editor && revealHeading(editor, i)}
         />
       </motion.article>
-      {editor && <NotePrompt editor={editor} noteId={noteId} title={title ?? note.title} locked={!!note.locked} saveVersion={saveVersion} />}
+      {editor && <NotePrompt key={noteId} editor={editor} noteId={noteId} title={title ?? note.title} locked={!!note.locked} saveVersion={saveVersion} />}
       <NoteMindMap note={mindMap && note ? { id: noteId, title: note.title } : null} onClose={() => setMindMap(false)} />
       <HistorySheet
         open={historyOpen}

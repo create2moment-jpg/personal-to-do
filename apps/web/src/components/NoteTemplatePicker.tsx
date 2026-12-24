@@ -88,7 +88,7 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
         text={outsideCode(asking.text)}
         title={asking.title}
         locked={asking.locked}
-        act={{ label: "Insert", icon: <CornerDownLeft />, hint: "A blank left empty stays as written.", shown: (values) => fillOutsideCode(asking.text, values) }}
+        act={{ label: "Insert", icon: <CornerDownLeft />, hint: "A blank left empty stays as written.", cancel: close, shown: (values) => fillOutsideCode(asking.text, values) }}
         onCopy={(_, values) => put(fillOutsideCode(asking.text, values))}
       />
     );

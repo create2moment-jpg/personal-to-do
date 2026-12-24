@@ -424,6 +424,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <Sparkles /> Run a prompt on this note…
             </Command.Item>
           )}
+          {document.querySelector(".prompt-proposal") && (
+            <Command.Item value="go to the proposal prompt" onSelect={run(() => void setTimeout(() => document.querySelector<HTMLElement>(".prompt-proposal")?.focus(), 60))}>
+              <Sparkles /> Go to the proposal
+            </Command.Item>
+          )}
           {tableCommands().map((t) => (
             <Command.Item key={t.label} value={t.label} onSelect={run(t.run)}>
               <TableIcon /> {t.label}

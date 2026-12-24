@@ -195,7 +195,7 @@ with a reason).
 | B-131 | Screenshot markup: crop, numbered markers, solid black-out | 2026-12-23 | done: crop, black out, box, arrow, numbers, text; remove the original for good; tests `e2e/picture-markup.spec.ts`, `test_picture_originals.py` | Boards, Notes |
 | B-132 | Related notes by meaning beside the backlinks; without a model by shared words and tags | 2026-12-23 | planned: without a model, by rare shared words, tags, people, projects and links; at most 5, each with its reason, nothing when nothing fits; never a locked note; under 100 ms at 5,000 notes, after the note is shown; priority 3; from the market research | Notes |
 | B-133 | A saved view shown live inside a note; prepares B-068 | 2026-12-23 | planned: from the / menu, kept as a readable block, at most 20 rows with Show all, uses the saved views that exist, locked items not even counted, print writes the rows as they are; priority 3; from the market research | Notes |
-| B-134 | Run a saved prompt on the open note and check the result; templates that ask two or three questions | 2026-12-23 | built again from the review's record 2026-12-24 (`application/prompt_run.py`, `components/prompt/`); open: tests, spec, review, looks (the proposal never covers the text or the format bar, is as tall as its text, shown formatted, one main button, blanks named Who, not who); from the market research | Notes, AI |
+| B-134 | Run a saved prompt on the open note and check the result; templates that ask two or three questions | 2026-12-23 | done — Run a prompt on this note (proposal only, local model) and templates that ask; [spec](specs/prompt-on-note.md), tests `test_note_prompt.py`, `e2e/prompt-on-note.spec.ts` | Notes, AI |
 | B-135 | "Check again on …": a date on a note that must stay true, shown in the weekly tidy | 2026-12-23 | wishlist, priority 3; from the market research | Notes |
 | B-136 | PDF: a page on a board, highlights that land in a note or on a board with a link back to the page | 2026-12-23 | wishlist, priority 3; from the market research | Knowledge, Boards |
 | B-137 | A table on a board as a simple chart; the same item glides between two slides; link to one paragraph of a note | 2026-12-23 | wishlist, priority 3; from the market research | Boards, Notes |
@@ -256,7 +256,7 @@ with a reason).
 | 5 | B-131 drawing on screenshots, B-154 files with notes, B-126 minutes | in the last checks |
 | 6 | B-141 speaking, B-140 AI across the app, B-139 Office 365 | wanted by the owner |
 | Between | B-093 to B-096, B-105 to B-110, B-146 to B-148 | small corrections and upkeep, taken along |
-| Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
+| Later | B-063, B-068, B-078, B-090 to B-092, B-113 to B-116, B-130, B-132, B-133, B-135 to B-137, B-157, B-159 to B-161 | nice to have, or only if missed |
 
 Not planned: real-time collaboration (D-003), a plugin marketplace, a web clipper.
 
