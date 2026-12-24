@@ -5,11 +5,22 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const said = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), plain: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
-vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
+// what the browser recorded is turned into `decoded.whole`; a WAV stays what it is
+const decoded = vi.hoisted(() => ({ whole: undefined as Blob | undefined }));
+vi.mock("../speaking", async (real) => ({ ...(await real<object>()), toWav: async (b: Blob) => (b.type === "audio/wav" ? b : (decoded.whole ?? new Blob(["wav"], { type: "audio/wav" }))) }));
 // the samples are given by hand; without a tap (jsdom has none) the whole sound is sent
+// jsdom's Blob has no arrayBuffer; browsers' does
+Blob.prototype.arrayBuffer ??= function (this: Blob) {
+  return new Promise<ArrayBuffer>((done) => {
+    const reader = new FileReader();
+    reader.onload = () => done(reader.result as ArrayBuffer);
+    reader.readAsArrayBuffer(this);
+  });
+};
 const heard = vi.hoisted(() => ({ block: undefined as undefined | ((s: Float32Array) => void), on: false }));
 vi.mock("./pcm", () => ({ tapSound: async (_s: unknown, block: (s: Float32Array) => void) => (heard.on ? ((heard.block = block), { rate: 100, flush: async () => {}, close: () => {} }) : null) }));
 import { api } from "../api";
+import { encodeWav } from "../speaking";
 import { sendLockSignal } from "../lockSignal";
 import { lockClock } from "../lockOrder";
 import { markRestored } from "../restoreGuard";
@@ -187,7 +198,6 @@ it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it 
   words.mockRejectedValueOnce(new Error("broke")).mockRejectedValueOnce(new Error("broke")).mockResolvedValueOnce({ text: "the rest", missed: false });
   await startVoiceNote(qc);
   await talk(24);
-  await vi.advanceTimersByTimeAsync(2000);
   stopNote();
   await settle();
   expect(voiceNote()).toMatchObject({ at: "failed", heard: false });
@@ -280,6 +290,30 @@ it("Discard while the recording is being added: it is not added, and the note is
   await settle();
   expect(api.updateNote).not.toHaveBeenCalled();
   expect(told().filter((t) => t.includes("saved already"))).toHaveLength(1);
+});
+
+it.each([1500, 6000])("the samples stopped %s ms before the end: that sound is sent as a cut of its own", async (missing) => {
+  heard.on = true;
+  decoded.whole = encodeWav(new Float32Array((24 + missing / 1000) * 16000).fill(0.2), 16000);
+  let n = 0;
+  words.mockImplementation(async () => ({ text: `cut ${++n}`, missed: false }));
+  await startVoiceNote(qc);
+  await talk(24);
+  await vi.advanceTimersByTimeAsync(missing);
+  stopNote();
+  // the file is read outside the faked clock
+  for (let i = 0; i < 20 && words.mock.calls.length < 3; i++) {
+    await new Promise((done) => setImmediate(done));
+    await settle();
+  }
+  await settle();
+  expect(words).toHaveBeenCalledTimes(3);
+  const tail = (words.mock.calls[2]![0].size - 44) / 32000;
+  expect(tail).toBeGreaterThanOrEqual(missing / 1000);
+  expect(tail).toBeLessThan(missing / 1000 + 0.5);
+  expect(create.mock.calls[0]![0].body).toContain("cut 1 cut 2 cut 3");
+  heard.on = false;
+  decoded.whole = undefined;
 });
 
 // a voice note begun over a locked note or board is as locked as it

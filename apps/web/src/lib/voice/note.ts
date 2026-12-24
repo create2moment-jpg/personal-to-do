@@ -246,8 +246,8 @@ export async function startVoiceNote(qc: QueryClient) {
       if (!live(n)) return;
       n.sound = new Blob(chunks, { type: recorder.mimeType });
       const cutter = n.cutter;
-      // the cuts are used only when they heard all of it; a short recording is sent whole, as it always was
-      if (cutter?.sent && cutter.heard / cutter.rate >= recorded - 2) return void hearRest(n, cutter);
+      // a short recording is sent whole, as it always was
+      if (cutter?.sent) return void hearRest(n, cutter, recorded);
       cutter?.cancel();
       n.parts = [];
       void hear(n);
@@ -272,11 +272,34 @@ export async function startVoiceNote(qc: QueryClient) {
   }
 }
 
+/** So much may lie between the recording's clock and its samples. */
+const SLACK = 0.4;
+
+/** The recording from `seconds` on: what the samples for the cuts did not get. */
+async function soundAfter(n: VoiceNote, seconds: number) {
+  const wav = await toWav(n.sound!, NOTE_SECONDS);
+  const all = new Int16Array(await wav.arrayBuffer(), 44);
+  const rate = 16_000;
+  if (all.length / rate - seconds <= SLACK) return undefined;
+  const from = Math.max(0, Math.floor((seconds - 0.1) * rate));
+  return { samples: Float32Array.from(all.subarray(from), (x) => x / 32767), rate };
+}
+
 /** Most of it is words already: only the rest is left to send. */
-async function hearRest(n: VoiceNote, cutter: Cutter) {
+async function hearRest(n: VoiceNote, cutter: Cutter, recorded: number) {
   n.at = "working";
   changed();
-  await cutter.finish();
+  let missed: { samples: Float32Array; rate: number } | undefined;
+  try {
+    const heard = cutter.heard / cutter.rate;
+    if (recorded - heard > SLACK) missed = await soundAfter(n, heard);
+  } catch {
+    cutter.cancel();
+    n.parts = [];
+    return void hear(n); // the end cannot be had by itself: the whole is sent
+  }
+  if (!live(n)) return;
+  await cutter.finish(missed);
   if (!live(n)) return;
   n.parts = cutter.parts();
   if (cutter.failed) {
