@@ -16,7 +16,7 @@ import type { Keep } from "../../lib/boardVersions";
 import { type LockStatus, onUnlocked } from "../../lib/lock";
 import { lockClock, lockWasOpen, stillCounts } from "../../lib/lockOrder";
 import { onLockSignal } from "../../lib/lockSignal";
-import { registerFlush, registerUnsaved } from "../../lib/unsaved";
+import { askBeforeLosing, registerFlush, registerUnsaved } from "../../lib/unsaved";
 import { debounce } from "../../lib/util";
 import { restoreBoard } from "../boardTrash";
 import { dropStroke } from "./pen/stroke";
@@ -639,19 +639,18 @@ export function useBoardSaving(board: WithView) {
       }
     };
     const onHide = () => document.visibilityState === "hidden" && onLeave();
-    const onBefore = (e: BeforeUnloadEvent) => {
+    // the browser asks "leave site?" while changes are not yet on the server
+    const offLeave = askBeforeLosing(() => {
       const typed = flushDraftsRef.current();
-      if (saveStateRef.current === "saved" && !typed && !sync.dirty && !sync.sending.size && !pendingBox.current) return;
+      if (saveStateRef.current === "saved" && !typed && !sync.dirty && !sync.sending.size && !pendingBox.current) return false;
       onLeave();
-      e.preventDefault(); // the browser asks "leave site?" while changes are not yet on the server
-      e.returnValue = "";
-    };
+      return true;
+    });
     window.addEventListener("pagehide", onLeave);
-    window.addEventListener("beforeunload", onBefore);
     document.addEventListener("visibilitychange", onHide);
     return () => {
       window.removeEventListener("pagehide", onLeave);
-      window.removeEventListener("beforeunload", onBefore);
+      offLeave();
       document.removeEventListener("visibilitychange", onHide);
     };
   }, [boardId, sync, meta?.locked]);

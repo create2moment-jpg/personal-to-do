@@ -21,17 +21,33 @@ export async function flushRegistered(): Promise<void> {
 /** What a message says when the browser could not keep the text (its storage is full or switched off). */
 export const NOT_KEPT = "This browser cannot keep a copy (its storage is full or switched off): leave this page open until it is saved.";
 
+/**
+ * The one place that knows whether closing or reloading the page would lose something (a board's text behind the lock, a
+ * deleted board's words, spoken words, a picture on its way ...), and the only `beforeunload` listener of the app. Whatever
+ * holds text or files in memory says so here; nothing adds a listener of its own.
+ */
 const atRisk = new Set<() => boolean>();
-/** Closing the page asks first while `check` says that something unsaved is nowhere but on this page. */
+function ask(e: BeforeUnloadEvent) {
+  let lose = false;
+  // every check runs: some of them put a last copy away while they look
+  for (const check of [...atRisk]) {
+    try {
+      lose = check() || lose;
+    } catch {
+      lose = true; // not knowing is asking
+    }
+  }
+  if (!lose) return;
+  e.preventDefault();
+  e.returnValue = "";
+}
+/** Closing the page asks first while `check` says that something unsaved is nowhere but on this page. Returns the release. */
 export function askBeforeLosing(check: () => boolean): () => void {
-  if (!atRisk.size)
-    window.addEventListener("beforeunload", (e) => {
-      if (![...atRisk].some((c) => c())) return;
-      e.preventDefault();
-      e.returnValue = "";
-    });
-  atRisk.add(check);
-  return () => void atRisk.delete(check);
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener("beforeunload", ask); // the same function: added once
+  const own = () => check(); // one entry per call, also when a check is registered twice
+  atRisk.add(own);
+  return () => void atRisk.delete(own);
 }
 
 export function hasUnsavedWork(): boolean {

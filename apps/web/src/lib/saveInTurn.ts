@@ -10,21 +10,9 @@ import { askBeforeLosing } from "./unsaved";
  * any are waiting, and a text that could not be saved is put back into its box or offered again in a message.
  */
 
-let held = 0;
-const ask = (e: BeforeUnloadEvent) => {
-  e.preventDefault();
-  e.returnValue = "";
-};
-
 /** Something typed is not saved yet: closing the tab asks first. Returns the release. */
 export function holdUnload(): () => void {
-  if (held++ === 0) window.addEventListener("beforeunload", ask);
-  let done = false;
-  return () => {
-    if (done) return;
-    done = true;
-    if (--held === 0) window.removeEventListener("beforeunload", ask);
-  };
+  return askBeforeLosing(() => true);
 }
 
 /** The message for texts that could not be saved; it stays until it is dealt with. */

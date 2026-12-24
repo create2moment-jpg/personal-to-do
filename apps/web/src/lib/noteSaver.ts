@@ -9,6 +9,7 @@
  *   title to the final one, never through the half-typed ones in between.
  */
 
+import { askBeforeLosing } from "./unsaved";
 import { applyRenames, linkRename, type Renames } from "./linkRename";
 import { keepUntilStored } from "./recoveryCopy";
 import { RESTORED_MESSAGE } from "./restoreGuard";
@@ -771,10 +772,5 @@ let unloadHooked = false;
 export function hookUnload() {
   if (unloadHooked || typeof window === "undefined") return;
   unloadHooked = true;
-  window.addEventListener("beforeunload", (e) => {
-    if (flushAllForUnload()) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
-  });
+  askBeforeLosing(flushAllForUnload);
 }

@@ -1,7 +1,7 @@
 import { type BoardItem, type BoardMeta, itemText } from "./board";
 import type { Outbox } from "./boardSync";
 import { onUnlocked } from "./lock";
-import { registerUnsaved } from "./unsaved";
+import { askBeforeLosing, registerUnsaved } from "./unsaved";
 
 /** Unsaved changes of a LOCKED board that is no longer on screen. They are never written to browser storage, so they live here,
  *  for as long as this page does: the board's screen hands them over when it closes and takes them back when it opens again. */
@@ -39,11 +39,7 @@ function guardPage() {
   onUnlocked(() => {
     for (const h of [...held.values()]) h.retry();
   });
-  window.addEventListener("beforeunload", (e) => {
-    if (!asksFirst()) return;
-    e.preventDefault();
-    e.returnValue = "";
-  });
+  askBeforeLosing(asksFirst);
 }
 
 export function holdEdits(boardId: string, edits: HeldEdits): void {

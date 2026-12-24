@@ -1,5 +1,5 @@
 import type { BoardItem } from "./board";
-import { registerUnsaved } from "./unsaved";
+import { askBeforeLosing, registerUnsaved } from "./unsaved";
 
 /** Items this tab edited that another tab deleted. The text typed there must survive until the user chooses Restore or Discard,
  *  even if the board is closed or the page reloaded first, so they are kept here (per board) until then. Nothing is removed by
@@ -16,11 +16,7 @@ function guardPage() {
   if (guarded || typeof window === "undefined") return;
   guarded = true;
   registerUnsaved(() => hasMemoryGone());
-  window.addEventListener("beforeunload", (e) => {
-    if (!hasMemoryGone()) return;
-    e.preventDefault();
-    e.returnValue = "";
-  });
+  askBeforeLosing(hasMemoryGone);
 }
 export function hasMemoryGone(): boolean {
   return [...secret.values()].some((m) => m.size > 0);

@@ -2,6 +2,7 @@
  * A screenshot from anywhere (B-151): Ctrl+V with a picture on the clipboard outside a text field, or "Paste a
  * screenshot", shows it and asks where it goes (a paste on an open board goes straight onto the board). Nothing is sent before that choice; the picture is held in memory only.
  */
+import { askBeforeLosing } from "../lib/unsaved";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -32,6 +33,8 @@ export function ShotHost({ view }: { view: ViewId }) {
   const [line, setLine] = useState("");
   const [asking, setAsking] = useState(false);
   const open = files !== null;
+  // a picture waiting in the box is in this page only
+  useEffect(() => (open ? askBeforeLosing(() => true) : undefined), [open]);
   const now = useRef({ view, open });
   now.current = { view, open };
 

@@ -1,5 +1,6 @@
 /** The Draw panel of each board: what is being written and its preview. In the memory of this page only, never in the
  *  browser's storage (the board may be locked); kept while the board is closed, so nothing written goes when you look elsewhere. */
+import { askBeforeLosing } from "../../../lib/unsaved";
 import { useSyncExternalStore } from "react";
 import type { Plan, DrawingRef } from "../../../lib/diagramBoard";
 
@@ -33,7 +34,4 @@ export function useDrawState(boardId: string): DrawState {
 }
 
 // closing or reloading the page asks first while something written here is not on a board
-if (typeof window !== "undefined")
-  window.addEventListener("beforeunload", (e) => {
-    if ([...states.values()].some((s) => s.text.trim() || (s.edit && s.edit.text !== s.edit.was))) e.preventDefault();
-  });
+askBeforeLosing(() => [...states.values()].some((s) => s.text.trim() || (s.edit && s.edit.text !== s.edit.was)));

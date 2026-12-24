@@ -280,3 +280,18 @@ test("open here, deleted for good elsewhere, a lock is set up: the page cannot t
   await giveThePassword(page);
   await expect(page.locator("[data-item]").filter({ hasText: "SECRET purged" })).toBeVisible();
 });
+
+test("locked and deleted elsewhere: after All boards a reload still asks", async ({ page, request }) => {
+  const id = await openWith(page, request, `Behind ${Date.now()}`, "SECRET only here");
+  await lockAndDelete(request, id);
+  await page.mouse.click(1500, 900);
+  await expect(gone(page)).toBeVisible({ timeout: 15_000 });
+  await gone(page).getByRole("button", { name: "All boards" }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Not saved yet" })).toBeVisible();
+  const asked = page.waitForEvent("dialog");
+  void page.evaluate(() => location.reload());
+  const d = await asked;
+  expect(d.type()).toBe("beforeunload");
+  await d.dismiss(); // stay
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Not saved yet" })).toBeVisible();
+});

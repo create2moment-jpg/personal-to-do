@@ -1,5 +1,6 @@
 /** The one Scratchpad store of this page, the browser events that keep it saved, and the panel's open state. */
 
+import { askBeforeLosing } from "./unsaved";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { scratchApi } from "./scratchApi";
@@ -22,12 +23,9 @@ export function scratchStore(): ScratchStore {
   const hide = () => s.flushOnHide();
   window.addEventListener("pagehide", hide);
   // text that is neither saved nor kept on this computer: the browser asks before the page is left
-  window.addEventListener("beforeunload", (e) => {
+  askBeforeLosing(() => {
     s.flushLocal();
-    if (s.atRisk) {
-      e.preventDefault();
-      e.returnValue = "";
-    }
+    return s.atRisk;
   });
   document.addEventListener("visibilitychange", () => (document.visibilityState === "hidden" ? hide() : void s.refresh().then(() => s.flush())));
   window.addEventListener("online", () => void s.flush());

@@ -1,3 +1,4 @@
+import { askBeforeLosing } from "../../lib/unsaved";
 import { explainUnsupported, isSvg } from "../../lib/noteImages";
 import { useEffect } from "react";
 import { toast } from "sonner";
@@ -371,6 +372,7 @@ export function useBoardEditing(board: WithConflicts) {
   /** ``line``: words that come with the picture, put under it in the same step. False: nothing was added. */
   const placeImage = async (file: Blob, at?: { x: number; y: number }, line?: string): Promise<boolean> => {
     if (isSvg(file)) return (explainUnsupported([file]), false);
+    const release = askBeforeLosing(() => true); // until the board holds it
     try {
       const { name } = await api.boardImage(boardId, file);
       // measured from the file itself: the stored picture is behind the API and needs a header to fetch
@@ -394,6 +396,8 @@ export function useBoardEditing(board: WithConflicts) {
     } catch (e) {
       toast.error((e as Error).message);
       return false;
+    } finally {
+      release();
     }
   };
   return {

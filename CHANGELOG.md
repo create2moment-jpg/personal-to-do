@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: “leave site?” for everything only the page holds
+
+- Closing or reloading now also asks while a pasted picture waits in **Add a picture**, while a picture is on its way to a
+  board, and while a picture has marks that are not saved yet.
+- One place (`lib/unsaved.ts`) now decides this for the whole app, instead of a listener per screen.
+
 ### Added: your own keyboard shortcuts (B-159)
 
 - **Settings → Shortcuts** lists every action with its key, also the commands of the command menu that had none, in groups and

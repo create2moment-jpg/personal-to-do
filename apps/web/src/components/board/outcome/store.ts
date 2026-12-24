@@ -1,3 +1,4 @@
+import { askBeforeLosing } from "../../../lib/unsaved";
 import { useSyncExternalStore } from "react";
 import type { DroppedOut, SourceOut } from "../../../lib/api.gen";
 import type { Draft } from "./model";
@@ -52,7 +53,4 @@ const written = (s: OutcomeState) => !!s.turn?.edited || Object.keys(s.kept).len
 export const hasWritten = () => [...states.values()].some(written);
 
 // closing or reloading the page asks first while something written here is neither saved nor left
-if (typeof window !== "undefined")
-  window.addEventListener("beforeunload", (e) => {
-    if (hasWritten()) e.preventDefault();
-  });
+askBeforeLosing(() => hasWritten());

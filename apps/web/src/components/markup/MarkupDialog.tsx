@@ -8,6 +8,7 @@ import { errorText } from "../../lib/errors";
 import { saveAllWindows } from "../../lib/saveTabs";
 import { changed, coverBlocks, drawMarks, type Edit, type Mark, NO_EDIT, type Point, rectOf, render, unitOf, usedByWords } from "../../lib/markup";
 import { cx } from "../../lib/util";
+import { askBeforeLosing } from "../../lib/unsaved";
 import "../../styles/markup.css";
 import { Dialog } from "../primitives";
 
@@ -37,6 +38,9 @@ export function MarkupDialog({ target, onClose }: { target: MarkupTarget; onClos
   const [unsaved, setUnsaved] = useState<string | null>(null);
   // nothing is lost by a stray Escape or a click outside once there are marks
   const close = () => (step === "saved" || !changed(edit)) && onClose();
+  // marks and placed words are in this page only until "Save"
+  const marked = step === "edit" && changed(edit);
+  useEffect(() => (marked ? askBeforeLosing(() => true) : undefined), [marked]);
   const quiet = (e: SyntheticEvent) => e.stopPropagation();
   return (
     // the dialog is drawn elsewhere, but React would still hand its events to the board or note behind

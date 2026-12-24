@@ -1,3 +1,4 @@
+import { askBeforeLosing } from "./unsaved";
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "./bind";
 import { friendlyMessage } from "./errors";
@@ -907,9 +908,8 @@ export function runVault(): () => void {
     if (clip && clip.state !== "cleared") void navigator.clipboard?.writeText("").catch(() => undefined); // may come too late: nothing more can be done
     vault.close();
   };
-  const onLeave = (e: BeforeUnloadEvent) => {
-    if (Object.values(vault.get().drafts).some((d) => d.state === "saving" || isDirty(d))) e.preventDefault(); // the browser asks: it is in memory only
-  };
+  // the browser asks: a draft is in memory only
+  const offLeave = askBeforeLosing(() => Object.values(vault.get().drafts).some((d) => d.state === "saving" || isDirty(d)));
   const timer = window.setInterval(second, 1000);
   channel?.addEventListener("message", onMessage);
   document.addEventListener("visibilitychange", onFront);
@@ -920,7 +920,6 @@ export function runVault(): () => void {
   const uses = ["focus", "pointerdown", "keydown"] as const;
   uses.forEach((u) => window.addEventListener(u, onUse, true));
   window.addEventListener("pagehide", onHide);
-  window.addEventListener("beforeunload", onLeave);
   return () => {
     window.clearInterval(timer);
     channel?.removeEventListener("message", onMessage);
@@ -931,7 +930,7 @@ export function runVault(): () => void {
     window.removeEventListener("blur", onAway);
     uses.forEach((u) => window.removeEventListener(u, onUse, true));
     window.removeEventListener("pagehide", onHide);
-    window.removeEventListener("beforeunload", onLeave);
+    offLeave();
   };
 }
 
