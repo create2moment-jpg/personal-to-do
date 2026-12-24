@@ -208,3 +208,39 @@ def test_the_row_is_in_no_export_and_no_settings_answer(
         everything = b"".join(z.read(n) for n in z.namelist())
     assert b"Alpha" in everything  # the export holds the notes
     assert b"kept_links" not in everything and b'"doubt"' not in everything
+
+
+@pytest.mark.parametrize(
+    "damaged",
+    [
+        '{"of": [], "doubt": 7}',
+        '{"of": {"x": 1}, "doubt": []}',
+        '{"of": {"x": {"Alpha": "y"}}}',
+        '{"of": {}, "doubt": {"alpha": {"had": ["x"]}}}',
+        "[1, 2]",
+        '"text"',
+        "null",
+        "not json",
+    ],
+)
+def test_a_damaged_row_never_keeps_a_note_from_being_saved(
+    container: Container, damaged: str
+) -> None:
+    c = container
+    c.locks.setup(PASSWORD)
+    a, source = kept_badly(c)
+    with c.uow() as uow:
+        done = uow.conn.execute(  # type: ignore[attr-defined]
+            "UPDATE workspace_settings SET value = ? WHERE value LIKE ?", (damaged, f"%{source}%")
+        )
+        assert done.rowcount == 1
+        uow.commit()
+    c.notes.update(source, {"body": "[[Alpha]] and more"})
+    made = c.notes.create(title="Alpha", body="new").id
+    c.boards.create(title="Plan")
+    c.notes.update(a, {"title": "Gamma"})
+    c.notes.lock(made)
+    c.notes.remove_lock(made)
+    c.notes.delete(made)
+    assert c.notes.get(source).body == "[[Alpha]] and more"
+    assert row(c) == "{'of': {}, 'doubt': []}"

@@ -24,16 +24,34 @@ from ppos.domain.wikilinks import title_key
 DRAWN = "drawn"  # as a source of a board's name: the note that board is drawn in, not named
 
 
+def _ids(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(i, str) for i in value)
+
+
+def _read(data: object) -> tuple[dict[str, dict[str, list[str]]], set[str]] | None:
+    """What the row says; None for any other shape. It is a comfort for links: a damaged one is
+    dropped, it must never keep a note from being saved."""
+    if not isinstance(data, dict):
+        return None
+    of, doubt = data.get("of", {}), data.get("doubt", [])
+    if not isinstance(of, dict) or not _ids(doubt):
+        return None
+    if not all(isinstance(n, dict) and all(_ids(i) for i in n.values()) for n in of.values()):
+        return None
+    return of, set(doubt)
+
+
 class KeptLinks:
     def __init__(self, uow: UnitOfWork) -> None:
         self._uow = uow
-        data = uow.settings.kept_links()
         # item -> name -> the sources whose link meant the item
-        self._of: dict[str, dict[str, list[str]]] = data.get("of", {})
+        self._of: dict[str, dict[str, list[str]]]
         # sources with a link that meant another item than the one holding its name after it:
         # they are taken along by no later holder
-        self._doubt: set[str] = set(data.get("doubt", []))
-        self._changed = False
+        self._doubt: set[str]
+        read = _read(uow.settings.kept_links())
+        self._of, self._doubt = read or ({}, set())
+        self._changed = read is None
 
     def of(self, item: str) -> dict[str, set[str]]:
         return {name: set(ids) for name, ids in self._of.get(item, {}).items()}

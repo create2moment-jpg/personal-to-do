@@ -43,11 +43,15 @@ class SqliteSettingsRepository:
             )
         }
 
-    def kept_links(self) -> dict[str, Any]:
+    def kept_links(self) -> Any:
+        """As stored, unchecked (``application/kept_links.py`` reads any other shape as empty)."""
         row = self._c.execute(
             "SELECT value FROM workspace_settings WHERE key = ?", (_KEPT_LINKS,)
         ).fetchone()
-        return json.loads(row["value"]) if row else {}
+        try:
+            return json.loads(row["value"]) if row else {}
+        except ValueError:
+            return None
 
     def set_kept_links(self, value: dict[str, Any]) -> None:
         self.set_many({_KEPT_LINKS: value})
