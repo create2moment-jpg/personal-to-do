@@ -395,3 +395,16 @@ def test_a_copy_that_is_a_link_is_listed_and_not_deleted_through(
     assert (real / backup.DB_REL).is_file() and aside.is_symlink()
     put_back_previous_copy(settings, aside.name)
     assert root.is_symlink() and root.resolve() == real
+
+
+def test_a_damaged_marker_does_not_break_the_backup_page(workspace: tuple[Settings, Path]) -> None:
+    settings, archive = workspace
+    restore_backup(settings, archive, force=True)
+    (kept, _), *_ = previous_copies(settings)
+    with _app(settings) as c:
+        for text in ("[" * 200_000, "{", '{"kept_for": 7, "safety_backup": []}', "\x00"):
+            (kept / backup.PREVIOUS_MARKER).write_text(text)
+            r = c.get("/api/backup")
+            assert r.status_code == 200, r.text
+            assert kept.name in r.text
+            assert backup.checked_backup_for(settings, kept.name) is None
