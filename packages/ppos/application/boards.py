@@ -8,7 +8,7 @@ import logging
 import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from typing import Any, Protocol
 
@@ -297,6 +297,14 @@ class BoardView:
 
 
 MAX_KEPT_SKETCHES = 500
+
+
+def _record_edit(uow: UnitOfWork, board_id: str) -> None:
+    """That something on the board was changed, for "Activity by week" (B-179): a board itself
+    keeps only its last change. Not every save: at most one in ten minutes."""
+    since = datetime.now(timezone.utc) - timedelta(minutes=10)  # the log keeps the real time
+    if not uow.audit.recorded_after("board", board_id, "edit", since):
+        uow.audit.record("board", board_id, "edit")
 
 
 class BoardService:
@@ -1091,6 +1099,7 @@ class BoardService:
                 board.updated_at = now
                 uow.boards.update(board)
                 uow.boards.reindex(board.id)
+                _record_edit(uow, board.id)
             uow.commit()
             result.version = board.version
             result.base_version = base_version

@@ -275,6 +275,7 @@ export interface BackupMadeOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -309,6 +310,7 @@ export interface BackupRestoredOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -336,6 +338,7 @@ export interface BackupStatusOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
+  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -383,7 +386,6 @@ export interface BoardIn {
   template?: string;
   emoji?: string | null;
   locked?: boolean;
-  project_id?: string | null;
 }
 
 export interface BoardItemOut {
@@ -610,7 +612,6 @@ export interface CallCreate {
   note?: string;
   rating?: number | null;
   kind?: string;
-  project_id?: string | null;
 }
 
 export interface CapacityOut {
@@ -1787,7 +1788,6 @@ export interface MeetingOut {
   note: string;
   topic: string | null;
   people: string[];
-  project_id: string | null;
   series_default_status: "attending" | "skipped" | null;
   cadence: string | null;
   source_cancelled: boolean;
@@ -1821,7 +1821,6 @@ export interface MeetingUpdate {
   start_at?: string | null;
   minutes?: number | null;
   kind?: string | null;
-  project_id?: string | null;
   clear_status?: boolean;
 }
 
@@ -2109,6 +2108,18 @@ export interface NotePointsOut {
   updated_at: string;
   project_id: string | null;
   points: OpenPointOut[];
+}
+
+export interface NotePromptIn {
+  note_id: string;
+  prompt_id: string;
+  values?: Record<string, string>;
+  text: string;
+}
+
+export interface NotePromptsOut {
+  pages: PromptPageOut[];
+  why: string;
 }
 
 export type NoteSort = "updated" | "created" | "title";
@@ -2660,6 +2671,13 @@ export interface ProjectUpdate {
   next_step?: string | null;
 }
 
+export interface PromptPageOut {
+  id: string;
+  title: string;
+  book: string;
+  rated: boolean;
+}
+
 export interface ProposalOut {
   day: string;
   placements: TaskBlockOut[];
@@ -2886,7 +2904,6 @@ export interface SchemasScheduleIn {
   note?: string;
   kind?: string;
   recurrence?: RecurrenceIn | null;
-  project_id?: string | null;
 }
 
 export interface ScopeIn {
@@ -2972,7 +2989,6 @@ export interface SeriesOut {
   minutes_per_month: number;
   next_start: string | null;
   last_start: string | null;
-  project_id: string | null;
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
@@ -2988,7 +3004,6 @@ export interface SeriesPlanPatch {
   topic?: string | null;
   location?: string | null;
   kind?: string | null;
-  project_id?: string | null;
 }
 
 export interface SeriesPlanSavedOut {
@@ -3020,7 +3035,6 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
-  project_id?: string | null;
   template_id?: string | null;
 }
 

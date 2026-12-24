@@ -423,7 +423,7 @@ def build_container(
         uow=uow,
         tasks=tasks,
         projects=ProjectService(uow, clock),
-        project_page=ProjectPageService(uow, clock),
+        project_page=ProjectPageService(uow, clock, workspace.tz),
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
         note_restructure=NoteRestructureService(uow, clock),

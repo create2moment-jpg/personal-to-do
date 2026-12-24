@@ -79,6 +79,7 @@ from ppos.infrastructure.sqlite_planning import (
     SqliteTopicRepository,
     SqliteWeeklyPlanRepository,
 )
+from ppos.infrastructure.sqlite_project_activity import SqliteProjectActivity
 from ppos.infrastructure.sqlite_project_pages import SqliteProjectPages
 from ppos.infrastructure.sqlite_references import SqliteReferences
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
@@ -801,18 +802,25 @@ class SqliteNoteRepository:
         self._c.execute("DELETE FROM upgrade_steps WHERE name = 'note_points'")
         return len(ids)
 
-    def open_points(self) -> list[PointRow]:
+    def open_points(self, only: set[str] | None = None) -> list[PointRow]:
         """Checklist lines that may be open (unticked, or tied to a task, which then decides), of
         notes that count: not locked, not archived, not a template. Newest note first."""
+        chosen = ""
+        args: tuple[str, ...] = ()
+        if only is not None:
+            chosen, args = " AND id IN (SELECT value FROM json_each(?))", (json.dumps(list(only)),)
         notes = self._c.execute(
             "SELECT id, title, project_id, updated_at, rev FROM notes"
-            " WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'"
-            " ORDER BY updated_at DESC, rowid DESC"
+            f" WHERE locked = 0 AND home <> 'archive' AND kind <> 'template'{chosen}"
+            " ORDER BY updated_at DESC, rowid DESC",
+            args,
         ).fetchall()
         lines: dict[str, list[sqlite3.Row]] = {}
         for r in self._c.execute(
             "SELECT note_id, position, heading, text, done, task, digest, names FROM note_points"
-            " WHERE position >= 0 AND (done = 0 OR task IS NOT NULL) ORDER BY note_id, position"
+            " WHERE position >= 0 AND (done = 0 OR task IS NOT NULL)"
+            f"{chosen.replace(' id ', ' note_id ')} ORDER BY note_id, position",
+            args,
         ):
             lines.setdefault(r[0], []).append(r)
         out: list[PointRow] = []
@@ -1376,6 +1384,16 @@ class SqliteAuditLog:
              json.dumps(details or {}, default=str)),
         )  # fmt: skip
 
+    def recorded_after(
+        self, entity_type: str, entity_id: str, action: str, since: datetime
+    ) -> bool:
+        r = self._c.execute(
+            "SELECT 1 FROM audit_log WHERE entity_type = ? AND entity_id = ? AND at >= ?"
+            " AND action = ? LIMIT 1",
+            (entity_type, entity_id, since.isoformat(), action),
+        ).fetchone()
+        return r is not None
+
     def made_from(self, board_id: str) -> list[str]:
         rows = self._c.execute(
             "SELECT entity_id FROM audit_log WHERE entity_type = 'board' AND action = 'create'"
@@ -1466,6 +1484,7 @@ class SqliteUnitOfWork:
         self.tasks = SqliteTaskRepository(conn)
         self.projects = SqliteProjectRepository(conn)
         self.project_pages = SqliteProjectPages(conn)
+        self.project_activity = SqliteProjectActivity(conn)
         self.notes = SqliteNoteRepository(conn, self.pictures.opened)
         self.note_homes = SqliteNoteHomeRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)

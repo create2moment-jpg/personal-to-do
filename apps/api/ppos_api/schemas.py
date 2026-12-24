@@ -224,6 +224,77 @@ class ProjectColumnOut(Out):
     last_activity: datetime | None
 
 
+class PageMeetingOut(Out):
+    id: str
+    title: str
+    kind: str
+    start_at: datetime
+    all_day: bool
+    series: bool
+    note_id: str | None
+    note_locked: bool
+    open_points: list[str]  # of its note; none of a locked one
+    open_total: int
+
+
+class MetOut(Out):
+    id: str
+    name: str
+    meetings: int
+    last_at: datetime
+
+
+class WeekCountOut(BaseModel):
+    week: date  # its Monday
+    tasks: int  # done
+    files: int  # notes and boards worked on
+    meetings: int  # held
+    logged_minutes: int  # time entered on tasks
+
+
+class DoneTaskOut(Out):
+    id: str
+    title: str
+    at: datetime
+
+
+class WorkedOnOut(Out):
+    kind: Literal["note", "board"]
+    id: str
+    title: str
+    locked: bool
+
+
+class HeldMeetingOut(Out):
+    id: str
+    title: str
+    start_at: datetime
+    all_day: bool
+    minutes: int
+    people: list[str]
+
+
+class LoggedTimeOut(Out):
+    id: str
+    title: str
+    minutes: int
+
+
+class ActivityWeekOut(Out):
+    week: date
+    tasks: list[DoneTaskOut]
+    files: list[WorkedOnOut]
+    meetings: list[HeldMeetingOut]
+    logged: list[LoggedTimeOut]
+
+
+class ActivityOut(Out):
+    """What happened in a project, week by week, oldest first."""
+
+    weeks: list[ActivityWeekOut]
+    boards_from: date | None  # changes to boards are recorded from this day on
+
+
 class ProjectPageOut(Out):
     """A project's page. Notes and boards come with their titles only, never their text."""
 
@@ -243,6 +314,11 @@ class ProjectPageOut(Out):
     notes_total: int
     boards: list[PageItemOut]
     boards_total: int
+    meetings_next: list[PageMeetingOut]
+    meetings_last: list[PageMeetingOut]
+    people: list[MetOut]  # met in its meetings, the latest first
+    people_total: int
+    weeks: list[WeekCountOut]  # the last twelve, this one last
 
 
 class ProjectCreate(BaseModel):

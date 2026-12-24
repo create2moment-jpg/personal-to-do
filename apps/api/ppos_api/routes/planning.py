@@ -19,6 +19,7 @@ from ppos_api.answers.planning import (
 )
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
+    ActivityOut,
     BlockedTaskOut,
     CapacityOut,
     CaptureOut,
@@ -29,8 +30,10 @@ from ppos_api.schemas import (
     DailyReviewUpdate,
     DatesParseOut,
     DatesParseRequest,
+    MetOut,
     NoteOut,
     PageItemOut,
+    PageMeetingOut,
     ParsedWhenOut,
     PictureHitOut,
     ProjectColumnOut,
@@ -45,6 +48,7 @@ from ppos_api.schemas import (
     TaskOut,
     TodayOut,
     TouchedOut,
+    WeekCountOut,
 )
 from ppos_api.serializers import MeetingSerializer, day_time_out
 
@@ -313,7 +317,27 @@ def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> Pr
         notes_total=page.notes_total,
         boards=[PageItemOut.model_validate(b) for b in page.boards],
         boards_total=page.boards_total,
+        meetings_next=[PageMeetingOut.model_validate(m) for m in page.meetings_next],
+        meetings_last=[PageMeetingOut.model_validate(m) for m in page.meetings_last],
+        people=[MetOut.model_validate(p) for p in page.people],
+        people_total=page.people_total,
+        weeks=[
+            WeekCountOut(
+                week=w.week,
+                tasks=len(w.tasks),
+                files=len(w.files),
+                meetings=len(w.meetings),
+                logged_minutes=sum(x.minutes for x in w.logged),
+            )
+            for w in page.activity.weeks
+        ],
     )
+
+
+@router.get("/api/projects/{project_id}/activity", response_model=ActivityOut)
+def project_activity(project_id: str, c: ContainerDep, week: date | None = None) -> ActivityOut:
+    """What happened: the last twelve weeks, or the one of them ``week`` is in."""
+    return ActivityOut.model_validate(c.project_page.activity(project_id, week))
 
 
 @router.delete("/api/projects/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
