@@ -49,7 +49,7 @@ export function PromptPicker({ what, length, onRun, close }: { what: "selection"
         key={chosen.id}
         text={page.data.body}
         title={chosen.title}
-        act={{ label: "Run", icon: <Sparkles />, hint: `Goes to the model on this computer: the prompt and ${goes}.` }}
+        act={{ label: "Run", icon: <Sparkles />, cancel: close, hint: `Goes to the model on this computer: the prompt and ${goes}.` }}
         onCopy={(_, values) => onRun({ ...chosen, values })}
       />
     );

@@ -5,7 +5,7 @@
 import { closeHistory } from "@tiptap/pm/history";
 import type { Editor } from "@tiptap/react";
 import { Copy, Loader2, RotateCcw, Square, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { cx } from "../../lib/util";
@@ -18,6 +18,8 @@ import { copyText } from "../blanks/BlankForm";
 import { insertInline, markdownOfRange } from "../NoteAssist";
 import { Dialog } from "../primitives";
 import { PromptPicker, type Picked } from "./PromptPicker";
+import { ProposalText } from "./ProposalText";
+import { usePlace } from "./usePlace";
 import "../../styles/prompt-run.css";
 
 const markdownOf = (editor: Editor) => (editor.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
@@ -43,40 +45,14 @@ function unchanged(editor: Editor, s: PromptRun["source"]): boolean {
   return from < to && to <= editor.state.doc.content.size && markdownOfRange(editor, from, to) === s.md;
 }
 
-/** The panel's width with the space around it, in rem. */
-const SIDE = 23;
-
-/** Where the proposal stands: right of the text, else left of it (over the lists), else along the bottom (null). */
-export function besideText(text: { left: number; right: number }, width: number, rem: number): number | null {
-  const need = SIDE * rem;
-  if (width - text.right >= need) return text.right + rem / 2;
-  return text.left >= need ? text.left - need + rem / 2 : null;
-}
-
-function useBeside(editor: Editor, shown: boolean): number | null {
-  const [left, setLeft] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const place = () => !editor.isDestroyed && setLeft(besideText(editor.view.dom.getBoundingClientRect(), window.innerWidth, parseFloat(getComputedStyle(document.documentElement).fontSize) || 16));
-    place();
-    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
-    watch?.observe(editor.view.dom);
-    window.addEventListener("resize", place);
-    return () => {
-      watch?.disconnect();
-      window.removeEventListener("resize", place);
-    };
-  }, [editor, shown]);
-  return left;
-}
-
 /** A title a `[[link]]` can hold. */
 const linkable = (title: string) => !!title.trim() && !/[[\]|#\n\\]/.test(title);
 
 export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { editor: Editor; noteId: string; title: string; locked: boolean; saveVersion: (reason?: string) => Promise<boolean> }) {
   const ui = useUi();
   const run = usePromptRun(noteId);
-  const beside = useBeside(editor, !!run);
+  const panel = useRef<HTMLElement>(null);
+  const place = usePlace(editor, panel, !!run);
   const [asking, setAsking] = useState<PromptRun["source"] | null>(null);
 
   const open = useCallback(() => {
@@ -114,13 +90,33 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     return () => void editor.off("transaction", follow);
   }, [editor, noteId]);
 
-  const start = (picked: Picked, source: PromptRun["source"]) => {
+  // after a dialog or the panel has gone: once it has given the focus back to whatever had it before
+  // Not out of a field taken up in the meantime (Ctrl+K pressed right away). A command menu that is fading out may have
+  // been given the focus back: that is not a field.
+  const toNote = () => void setTimeout(() => !editor.isDestroyed && !document.activeElement?.matches("input, textarea, select") && editor.view.focus(), 30);
+  const discard = () => {
+    dropRun(noteId);
+    toNote();
+  };
+  const close = () => {
     setAsking(null);
+    toNote();
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    editor.view.focus();
+  };
+
+  const start = (picked: Picked, source: PromptRun["source"]) => {
+    close();
     rememberPrompt(picked.id);
     startRun(noteId, { promptId: picked.id, title: picked.title, values: picked.values, source, text: words(source) });
   };
   const again = () => {
     if (!run) return;
+    panel.current?.focus();
     // the same passage, or the whole note again: what goes along never widens on its own
     let source = run.source;
     if (!source.range) source = { ...source, md: markdownOf(editor) };
@@ -151,6 +147,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
       const at = $to && $to.depth ? $to.after(1) : size;
       editor.chain().focus().insertContentAt(at, guardMarkdown(run.answer)).scrollIntoView().run();
     }
+    toNote();
     toast.success("Applied — Undo takes it back; the text before is in History");
     dropRun(noteId);
   };
@@ -160,7 +157,7 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
     try {
       const from = linkable(title) ? `\n\nFrom [[${title}]]` : "";
       const made = await api.createNote({ title: `${run.title} — ${title || "Untitled"}`.slice(0, 200), body: run.answer + from });
-      dropRun(noteId);
+      discard();
       toast.success("Saved as a new note", { action: { label: "Open", onClick: () => ui.navigate("notes", made.id) } });
     } catch (e) {
       toast.error(errorText(e));
@@ -169,19 +166,26 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
 
   const copy = () => run && void copyText(run.answer, () => toast.success("Copied"), () => toast("Copy blocked by the browser", { description: "Select the text and copy it manually." }));
 
+  const answered = run?.status === "done";
+  const canReplace = answered && !!run.source.range && !run.part?.cut;
+  const stop = () => {
+    stopRun(noteId);
+    panel.current?.focus();
+  };
+
   return (
     <>
-      <Dialog open={!!asking} onClose={() => setAsking(null)} label="Run a prompt on this note" width={640}>
-        {asking && <PromptPicker what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={() => setAsking(null)} />}
+      <Dialog open={!!asking} onClose={close} label="Run a prompt on this note" width={640}>
+        {asking && <PromptPicker what={asking.range ? "selection" : "note"} length={words(asking).length} onRun={(p) => start(p, asking)} close={close} />}
       </Dialog>
       {run && (
-        <aside className={cx("prompt-proposal", beside !== null && "side")} style={beside === null ? undefined : { left: beside }} aria-label="Proposal from a prompt">
+        <aside ref={panel} tabIndex={-1} onKeyDown={onKeyDown} className={cx("prompt-proposal", place.side && "side")} style={place.style} aria-label="Proposal from a prompt">
           <header>
             <div>
               <div className="section-label">Proposal · {run.source.range ? "from the selected text" : "from the whole note"}</div>
               <strong>{run.title}</strong>
             </div>
-            <button className="btn icon sm ghost" aria-label="Discard the proposal" title="Discard" onClick={() => dropRun(noteId)}>
+            <button className="btn icon sm ghost" aria-label="Discard the proposal" title="Discard" onClick={discard}>
               <X />
             </button>
           </header>
@@ -190,31 +194,35 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
               Only the first {run.part.sent.toLocaleString()} of {run.part.total.toLocaleString()} characters were sent.
             </p>
           )}
-          <pre className="prompt-answer" aria-live="polite" aria-busy={run.status === "running"}>
-            {run.answer}
-          </pre>
-          {run.status === "running" && (
-            <div className="prompt-foot">
-              <span className="faint">
-                <Loader2 className="spin" /> Writing…
-              </span>
-              <button className="btn" onClick={() => stopRun(noteId)}>
-                <Square /> Stop
-              </button>
+          {run.answer && (
+            <div className="prompt-answer" tabIndex={0} aria-label="Proposed text" aria-busy={run.status === "running"}>
+              <ProposalText markdown={run.answer} />
             </div>
           )}
           {run.status === "stopped" && <p className="faint">Stopped: this is what was written so far.</p>}
           {run.note && <p className={run.status === "error" ? "prompt-error" : "faint"} role={run.status === "error" ? "alert" : undefined}>{run.note}</p>}
-          {run.status !== "running" && (
+          <span className="sr-only" role="status">
+            {run.status === "running" ? "The model is writing" : answered ? "The proposal is ready" : ""}
+          </span>
+          {run.status === "running" ? (
+            <div className="prompt-foot prompt-running">
+              <span className="faint">
+                <Loader2 className="spin" /> {run.answer ? "Writing…" : "Waiting for the model…"}
+              </span>
+              <button className="btn" onClick={stop}>
+                <Square /> Stop
+              </button>
+            </div>
+          ) : (
             <div className="prompt-foot">
-              {run.status === "done" && run.source.range && !run.part?.cut && (
+              {canReplace && (
                 <button className="btn primary" onClick={() => void apply("replace")}>
                   Replace the selection
                 </button>
               )}
-              {run.status === "done" && (
+              {answered && (
                 <>
-                  <button className="btn" onClick={() => void apply("below")}>
+                  <button className={cx("btn", !canReplace && "primary")} onClick={() => void apply("below")}>
                     Insert below
                   </button>
                   <button className="btn" onClick={() => void asNote()}>
@@ -227,10 +235,10 @@ export function NotePrompt({ editor, noteId, title, locked, saveVersion }: { edi
                   <Copy /> Copy
                 </button>
               )}
-              <button className="btn ghost" onClick={again}>
-                <RotateCcw /> Run again
+              <button className={cx("btn", answered ? "ghost" : "primary")} onClick={again}>
+                <RotateCcw /> Try again
               </button>
-              <button className="btn ghost" onClick={() => dropRun(noteId)}>
+              <button className="btn ghost" onClick={discard}>
                 Discard
               </button>
             </div>
