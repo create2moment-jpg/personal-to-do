@@ -3,6 +3,7 @@
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -358,6 +359,10 @@ def test_a_new_kind_of_private_text_is_not_a_source(
             self._real = uow
 
         def __getattr__(self, name: str) -> Any:
+            if (
+                name == "dialogues"
+            ):  # which notes are their pages, to leave them out: no word of them
+                return SimpleNamespace(pages=self._real.dialogues.pages)
             if name not in ("commit", "rollback"):
                 used.add(name)
             return getattr(self._real, name)

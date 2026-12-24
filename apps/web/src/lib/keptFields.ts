@@ -16,6 +16,7 @@ import { api, type SaveKeys } from "./api";
 import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
+import { ensureUnlocked } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { afterComposition, quiet } from "./takeover";
 import { OWN_TEXT } from "./ownLines";
@@ -427,7 +428,8 @@ export class Kept {
               duration: Infinity,
               closeButton: true,
               description: !e.kept && (this.secret || this.closed) ? (kind === "board.title" ? "The name of a locked board is not kept in this browser: leave this page open, unlock, and it is saved (or choose Retry)." : "It is locked, so this is not kept in this browser: leave this window open, unlock, and it is saved (or choose Retry).") : !e.kept ? NOT_KEPT : e.status === 422 ? "What you typed is kept on this device." : "What you typed is kept on this device and sent again.",
-              action: { label: "Retry", onClick: e.retry },
+              // a dialogue's save asks nothing by itself: this press is where the password is asked for
+              action: { label: "Retry", onClick: e.status === 423 && kind.startsWith("dialogue.") ? () => void ensureUnlocked("Unlock to save what you typed").then((ok) => void (ok && e.retry())) : e.retry },
             });
             return;
           }

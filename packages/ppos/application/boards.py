@@ -816,6 +816,7 @@ class BoardService:
         """What the cards on it show: their tasks and notes as they are now."""
         refs: dict[str, dict[str, Any]] = {}
         shown = [(i["ref_type"], i["ref_id"]) for i in items if i["kind"] == "card" and i["ref_id"]]
+        pages = uow.dialogues.pages()  # what is for one conversation is not for a shown board
         made = [i["style"].get(MADE_NOTE) for i in items]  # the small links to notes
         shown += [("note", n) for n in made if isinstance(n, str) and n]
         for ref_type, ref_id in dict.fromkeys(shown):
@@ -839,7 +840,7 @@ class BoardService:
                     {
                         "title": n.title,
                         "kind": n.kind.value,
-                        "excerpt": words_only(n.body)[:160],
+                        "excerpt": "" if n.id in pages else words_only(n.body)[:160],
                         "locked": n.locked,
                     }
                     if n

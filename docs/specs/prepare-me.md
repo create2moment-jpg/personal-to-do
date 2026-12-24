@@ -169,6 +169,9 @@ As built:
   | "Turn into" in the small window (task, prompt), also with words selected | not offered | a prompt is for the model, and a task is read by it |
   | A task from a line, a selection or a checklist line | only a line under "Agreed", with its words alone (no title of the page, no link) | an agreement is the owner's to act on |
   | A task from an open point in the list | only an open point under "Agreed", with its words alone | the same |
+  | The page dragged onto the Prompt Book | refused, like a locked note | a prompt page is for the model, and it is in search |
+  | A template insert, when the page is made a template | allowed; a new note made from it is a page too | putting it into a note that is there is the owner's own choice |
+  | A card of the page on a board | the title only, also in the board's versions, when presented and for the model | a board is shown to others |
   | A mind map on a board | refused, and not offered on the note | what is on a board is read by the model and can be presented |
   | Writing help, prompts on the note, "ask", minutes' summary, brainstorm cards, tidy | refused (below) | a model would read it |
   | Scratchpad, workflow, evidence, decision, meeting | nothing needed: the app makes none of these from a note | |
@@ -195,7 +198,9 @@ As built:
   server is then only on the open window, and is lost if that window is closed before the lock is opened. Backups made
   before the page was locked hold the text as it was. The title of the occasion stays readable, as a note's title does.
   Text that was refused stays in a field on that window, marked "Not saved: this page is locked", with Copy, and
-  leaving the page asks first. When the lock is removed the message goes and the text is back in its field, sent and
+  leaving the page asks first. The app never asks for the lock password by itself on the dialogue or the preparation
+  sheet: a save or a retry it makes on its own is refused quietly, and only a press by the owner ("Retry", "Unlock")
+  brings up the question. When the lock is removed the message goes and the text is back in its field, sent and
   kept as before. A half-typed own line is kept for each window by itself; what a closed window left fills an empty
   box or is offered ("Add as a line", "Remove"). If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
