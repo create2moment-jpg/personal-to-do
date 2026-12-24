@@ -1,0 +1,285 @@
+"""The preparation sheet (B-180, step 2): every line with its source, nothing of a locked item,
+and the chosen lines written into the note without a line lost or doubled."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ppos.application.preparation import Sheet
+from ppos.bootstrap import Container
+from ppos.domain.tasks import TaskStatus
+from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
+from tests.conftest import NOW
+
+PASSWORD = "correct horse battery"
+
+
+def meet(
+    c: Container, days: float, title: str = "1:1", people: Any = ("Ana Lee",), **kw: Any
+) -> str:
+    start = NOW + timedelta(days=days)
+    return c.meetings.log_call(title, start, 30, people=list(people), rating=None, **kw).id
+
+
+def pid(c: Container, name: str = "Ana Lee") -> str:
+    return next(p.id for p in c.meetings.people() if p.name == name)
+
+
+def lines(sheet: Sheet, section: str | None = None) -> list[str]:
+    return [x.text for s in sheet.sections if section in (None, s.key) for x in s.lines]
+
+
+def keys(sheet: Sheet) -> list[str]:
+    return [x.key for s in sheet.sections for x in s.lines]
+
+
+def all_of_it(c: Container) -> tuple[str, str, str]:
+    """A 1:1 that has something of every sort: last time, a next one, a person, a person's id."""
+    last = meet(c, -7, note="box words")
+    note = c.meeting_notes.open(last).note_id
+    body = c.notes.get(note).body.replace("## Decisions\n", "## Decisions\n\n- ship on Friday\n")
+    c.notes.update(
+        note, {"body": body.replace("## Open points\n", "## Open points\n\n- [ ] budget\n")}
+    )
+    coming = meet(c, 2)
+    ana = pid(c)
+    c.people.update(ana, None, "- ask about the plan")
+    handed = c.tasks.create("Draft the plan", with_person_id=ana)
+    c.tasks.create("Send Ana Lee the slides")
+    done = c.tasks.create("Old thing", with_person_id=ana)
+    c.tasks.move(done.id, status=TaskStatus.DONE)
+    c.notes.create(title="Minutes", body="- [ ] [[Ana Lee]] books the room\n")
+    assert handed and coming
+    return last, coming, ana
+
+
+def opens(c: Container, kind: str, ident: str) -> bool:
+    with c.people._uow.read() as uow:
+        found = {
+            "task": uow.tasks.get,
+            "note": uow.notes.get,
+            "meeting": uow.meetings.get,
+            "person": uow.people.get,
+            "project": uow.projects.get,
+            "board": uow.boards.get,
+        }[kind](ident)
+    return found is not None
+
+
+def test_a_one_to_one_has_its_parts_and_every_line_opens_its_source(container: Container) -> None:
+    c = container
+    last, coming, ana = all_of_it(c)
+    sheet = c.preparation.sheet(person_id=ana)
+    assert (sheet.kind, sheet.meeting and sheet.meeting.id) == ("one", coming)
+    assert [s.key for s in sheet.sections] == ["last", "open", "since", "say"]
+    assert lines(sheet, "last")[0].startswith("1:1, 2026-11-17")
+    assert {"box words", "ship on Friday", "budget"} <= set(lines(sheet, "last"))
+    assert lines(sheet, "open") == [
+        "Draft the plan",
+        "Send Ana Lee the slides",
+        "Ana Lee books the room",
+    ]
+    assert lines(sheet, "since") == ["Old thing"]
+    assert lines(sheet, "say") == ["ask about the plan"]
+    for s in sheet.sections:
+        for line in s.lines:
+            assert line.id and opens(c, line.kind, line.id), line
+    assert len(keys(sheet)) == len(set(keys(sheet)))
+    assert c.preparation.sheet(meeting_id=coming).sections == sheet.sections and last
+
+
+def test_a_first_meeting_ever_and_a_meeting_without_people(container: Container) -> None:
+    c = container
+    first = meet(c, 1)
+    sheet = c.preparation.sheet(meeting_id=first)
+    assert sheet.last_day is None and lines(sheet) == []
+    assert sheet.sections[2].title == "In the last two weeks"
+    nobody = meet(c, 2, "Focus", people=())
+    empty = c.preparation.sheet(meeting_id=nobody)
+    assert (empty.people, lines(empty), empty.kind) == ([], [], "one")
+    with pytest.raises(ValidationError):
+        c.preparation.put(nobody, None, [], [])
+    written = c.preparation.put(nobody, None, [], ["  one   thing "])
+    assert "## To say\n- one thing" in written.note.body
+    with pytest.raises(ValidationError):
+        c.preparation.sheet()
+
+
+def test_two_people_with_the_same_first_name_and_a_person_renamed_and_deleted(
+    container: Container,
+) -> None:
+    c = container
+    c.people.add("Sam Miller")
+    c.people.add("Sam Lee")
+    a, b = pid(c, "Sam Miller"), pid(c, "Sam Lee")
+    c.tasks.create("Call Sam Lee")
+    c.tasks.create("Report", with_person_id=a)
+    assert lines(c.preparation.sheet(person_id=a), "open") == ["Report"]
+    assert lines(c.preparation.sheet(person_id=b), "open") == ["Call Sam Lee"]
+    c.people.update(a, None, None, "Samuel Miller")
+    assert c.preparation.sheet(person_id=a).title == "1:1 with Samuel Miller"
+    assert lines(c.preparation.sheet(person_id=a), "open") == ["Report"]
+    meeting = meet(c, 1, people=("Samuel Miller",))
+    c.meetings.forget_person(a)
+    gone = c.preparation.sheet(meeting_id=meeting)
+    assert gone.people == [] and lines(gone) == []
+
+
+def test_a_team_meeting_goes_by_project_and_then_by_person(container: Container) -> None:
+    c = container
+    project = c.projects.create("Harbour")
+    c.projects.update(project.id, {"next_step": "order the gravel"})
+    c.people.add("Ana Lee")
+    c.people.add("Bo Kim")
+    ana, bo = pid(c), pid(c, "Bo Kim")
+    team = meet(c, 1, "Team", people=("Ana Lee", "Bo Kim"))
+    c.meetings.update(team, {"project_id": project.id})
+    c.tasks.create("Draft the plan", with_person_id=ana, project_id=project.id)
+    c.tasks.create("Tidy the shed", with_person_id=bo)
+    c.people.update(bo, None, "- holidays")
+    sheet = c.preparation.sheet(meeting_id=team)
+    assert sheet.kind == "team"
+    assert [s.title for s in sheet.sections] == ["Last time", "Harbour", "Ana Lee", "Bo Kim"]
+    assert lines(sheet, f"project:{project.id}") == ["order the gravel", "Draft the plan"]
+    assert lines(sheet, f"person:{ana}") == []
+    assert lines(sheet, f"person:{bo}") == ["holidays", "Tidy the shed"]
+    body = c.preparation.put(team, None, keys(sheet), []).note.body
+    assert "## Harbour\n- order the gravel\n- Draft the plan (Ana Lee)" in body
+
+
+def test_only_the_chosen_lines_are_written_and_only_new_ones_the_second_time(
+    container: Container,
+) -> None:
+    c = container
+    _, coming, _ana = all_of_it(c)
+    sheet = c.preparation.sheet(meeting_id=coming)
+    left_out = {
+        x.key for s in sheet.sections for x in s.lines if x.text == "Send Ana Lee the slides"
+    }
+    chosen = [k for k in keys(sheet) if k not in left_out]
+    first = c.preparation.put(coming, None, chosen, ["my own line"])
+    body = first.note.body
+    assert "Draft the plan" in body and "slides" not in body and "- my own line" in body
+    assert not first.added and first.undo is None  # the note was made just now
+    again = c.preparation.put(coming, None, chosen, ["my own line"])
+    assert (again.note.body, again.added, again.note.rev) == (body, False, first.note.rev)
+    # the owner writes in it, and takes a line out
+    mine = body.replace("- budget\n", "") + "\ntyped by me\n"
+    c.notes.update(first.note.id, {"body": mine})
+    c.tasks.create("Book the hall for Ana Lee")
+    third = c.preparation.put(
+        coming, None, keys(c.preparation.sheet(meeting_id=coming)), ["another"]
+    )
+    new = third.note.body
+    assert all(line in new.split("\n") for line in mine.split("\n"))
+    assert "- budget\n" not in new  # taken out by the owner: not news
+    for text in ("Book the hall", "slides", "another", "my own line", "Draft the plan"):
+        assert new.count(text) == 1, text
+    assert third.added and third.undo
+    c.people.undo_prep(third.note.id, third.note.rev, third.undo)
+    assert c.notes.get(third.note.id).body == mine
+
+
+def test_a_choice_of_lines_never_writes_an_untouched_note_again(container: Container) -> None:
+    c = container
+    _, coming, _ana = all_of_it(c)
+    sheet = c.preparation.sheet(meeting_id=coming)
+    one, two = [x.key for x in sheet.sections[1].lines][:2]
+    first = c.preparation.put(coming, None, [one], [])
+    second = c.preparation.put(coming, None, [two], [])
+    assert first.note.id == second.note.id
+    assert "Draft the plan" in second.note.body and "Send Ana Lee the slides" in second.note.body
+
+
+def test_two_windows_at_once_make_one_note_with_each_line_once(container: Container) -> None:
+    c = container
+    from concurrent.futures import ThreadPoolExecutor
+
+    c.people.add("Ana Lee")
+    ana = pid(c)
+    c.tasks.create("Draft the plan", with_person_id=ana)
+    chosen = keys(c.preparation.sheet(person_id=ana))
+    with ThreadPoolExecutor(4) as pool:
+        made = list(pool.map(lambda _: c.preparation.put(None, ana, chosen, ["hello"]), range(4)))
+    assert len({m.note.id for m in made}) == 1
+    body = c.notes.get(made[0].note.id).body
+    assert body.count("Draft the plan") == 1 and body.count("hello") == 1
+    assert body.startswith("Prep for a 1:1 with [[Ana Lee]] on 2026-11-24.")
+
+
+def test_nothing_of_a_locked_item_is_on_the_sheet_or_in_the_note(container: Container) -> None:
+    c = container
+    last, coming, _ana = all_of_it(c)
+    c.locks.setup(PASSWORD)
+    last_note = c.meeting_notes.open(last).note_id
+    c.notes.lock(last_note)
+    secret = c.notes.create(title="Pay", body="- [ ] [[Ana Lee]] salary SECRET\n")
+    c.notes.lock(secret.id)
+    for unlocked in (True, False):
+        if not unlocked:
+            c.locks.lock()
+        sheet = c.preparation.sheet(meeting_id=coming)
+        said = repr(sheet.sections)
+        for hidden in ("SECRET", "budget", "ship on Friday", "box words"):
+            assert hidden not in said, hidden
+        assert any(x.tag == "locked" and x.text.startswith("1:1") for x in sheet.sections[0].lines)
+    body = c.preparation.put(coming, None, keys(sheet), []).note.body
+    assert "SECRET" not in body and "budget" not in body
+
+
+def test_a_locked_or_trashed_note_of_the_meeting(container: Container) -> None:
+    c = container
+    _, coming, ana = all_of_it(c)
+    note = c.meeting_notes.open(coming).note_id
+    c.locks.setup(PASSWORD)
+    c.notes.lock(note)
+    sheet = c.preparation.sheet(meeting_id=coming)
+    assert sheet.note.state == "locked"
+    with pytest.raises(LockedError):
+        c.preparation.put(coming, None, keys(sheet), [])
+    # from the person: a note of its own, as "Prepare 1:1" has it
+    assert c.preparation.put(None, ana, keys(sheet), []).note.title == "1:1 Ana Lee 2026-11-24"
+    c.notes.remove_lock(note)
+    c.notes.delete(note)
+    assert c.preparation.sheet(meeting_id=coming).note.state == "trash"
+    with pytest.raises(ConflictError):
+        c.preparation.put(coming, None, keys(sheet), [])
+    back = c.preparation.put(coming, None, keys(sheet), [], deleted="restore")
+    assert back.note.id == note and "Draft the plan" in back.note.body
+
+
+def test_the_api(container: Container, client: TestClient) -> None:
+    c = container
+    _, coming, ana = all_of_it(c)
+    got = client.get(f"/api/prepare?meeting={coming}")
+    assert got.status_code == 200, got.text
+    sheet = got.json()
+    assert sheet["note"]["state"] == "none" and sheet["last_day"] == "2026-11-17"
+    chosen = [x["key"] for s in sheet["sections"] for x in s["lines"]]
+    body = {"meeting_id": coming, "keys": chosen, "lines": ["from me"]}
+    out = client.post("/api/prepare/note", json=body).json()
+    assert client.post("/api/prepare/note", json=body).json()["rev"] == out["rev"]
+    assert client.get(f"/api/prepare?person={ana}").json()["note"]["id"] == out["id"]
+    assert client.get("/api/prepare").status_code == 422
+    assert client.get("/api/prepare?meeting=nothing").status_code == 404
+
+
+def test_own_lines_are_kept_and_go_with_their_meeting_or_person(container: Container) -> None:
+    c = container
+    _, coming, ana = all_of_it(c)
+    assert c.preparation.sheet(person_id=ana).draft_key == f"meeting:{coming}"
+    c.preparation.keep_lines(f"meeting:{coming}", "first\nsecond", "")
+    with pytest.raises(ConflictError):
+        c.preparation.keep_lines(f"meeting:{coming}", "other", "")  # typed over an older text
+    assert c.preparation.sheet(meeting_id=coming).own == "first\nsecond"
+    with pytest.raises(NotFoundError):
+        c.preparation.keep_lines("person:nobody", "x")
+    c.preparation.keep_lines(f"person:{ana}", "for Ana")
+    token = c.meetings.forget_person(ana)
+    assert c.preparation.own_lines(f"person:{ana}") == ""
+    c.meetings.undo_forget_person(token)
+    assert c.preparation.own_lines(f"person:{ana}") == "for Ana"

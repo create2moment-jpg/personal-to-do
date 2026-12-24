@@ -1,6 +1,6 @@
 import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag, Mic, FolderKanban } from "lucide-react";
+import { BookOpenText, CalendarPlus, ClipboardList, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag, Mic, FolderKanban } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -23,6 +23,7 @@ import type { Task, TaskStatus } from "../lib/types";
 import { DARK_PALETTES, type DarkPalette } from "../lib/theme";
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
+import { openPrepare } from "../lib/prepareStore";
 import { showBoardPicture, showPicture } from "../lib/readPicture";
 import { openShare } from "../lib/shareView";
 import { openSmallWindow, targetHere } from "../lib/smallWindow";
@@ -122,6 +123,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   }, [q, stored]);
 
   const { data: projects = [] } = useProjects();
+  // "prepare …": the meetings of the coming week and the people
+  const preparing = /^prep/i.test(q.trim());
+  const { data: everyone = [] } = useQuery({ queryKey: ["people"], queryFn: api.people, enabled: preparing });
+  const { data: week = [] } = useQuery({ queryKey: ["meetings", "prepare"], queryFn: () => api.meetings(isoDay(), isoDay(new Date(Date.now() + 7 * 86400_000))), enabled: preparing, staleTime: 15_000 });
+  const coming = preparing ? week.filter((m) => !m.source_cancelled && new Date(m.end_at) > new Date()).slice(0, 8) : [];
   const qc = useQueryClient();
   const does = (id: string) => runCommand(id, { ui, qc });
   useKeymap();
@@ -327,6 +333,22 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Group>
         )}
 
+        {preparing && (
+          <Command.Group heading="Prepare">
+            {coming.map((m) => (
+              <Command.Item key={m.id} value={`prepare meeting ${m.title} ${m.people.join(" ")} ${m.id}`} onSelect={run(() => openPrepare({ meetingId: m.id }))}>
+                <ClipboardList /> {m.title}
+                <span className="cmd-hint">{friendlyDate(isoDay(new Date(m.start_at)))}</span>
+              </Command.Item>
+            ))}
+            {everyone.map((p) => (
+              <Command.Item key={p.id} value={`prepare 1:1 one-to-one with ${p.name} ${p.id}`} onSelect={run(() => openPrepare({ personId: p.id }))}>
+                <ClipboardList /> 1:1 with {p.name}
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+
         {question && (
           <Command.Group heading="Ask">
             <Command.Item value={`ask ${q}`} onSelect={run(() => (askStore.later(question), ui.navigate("ai")))} className="cmd-do">
@@ -399,6 +421,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         )}
 
         <Command.Group heading="Actions">
+          <Command.Item value="prepare for a meeting or one-to-one 1:1" onSelect={() => setQ("prepare ")}>
+            <ClipboardList /> Prepare for a meeting…
+          </Command.Item>
           <Command.Item value="new task capture" onSelect={run(() => ui.openCapture())}>
             <Plus /> New task or capture <Hint id="app.capture" />
           </Command.Item>

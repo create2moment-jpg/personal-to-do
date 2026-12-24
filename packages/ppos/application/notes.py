@@ -522,17 +522,20 @@ class NoteService:
             NoteVersion(note.id, note.version, note.title, body, now, OVERWRITTEN)
         )
 
-    def bring_up_to_date(self, note: Note, fresh: Fresh, nothing: Sequence[str] = ()) -> Note:
+    def bring_up_to_date(
+        self, note: Note, fresh: Fresh, nothing: Sequence[str] = (), whole: bool = True
+    ) -> Note:
         """A note the app wrote (``write(fresh)``) with what is new since. Text nobody touched is
         written again; in any other text every line stays and only news is added. Without news
-        nothing is saved. The text before is always kept in History."""
+        nothing is saved. The text before is always kept in History. ``whole=False``: ``fresh`` is
+        only a choice of lines, so nothing that is there is ever written again."""
         for attempt in range(3):
             note = self.get(note.id)
             if note.sealed:
                 raise LockedError(f"the note “{note.title}” is locked: unlock it first")
             held = [v for v in self.versions(note.id) if v.reason in _KEPT_AS_WRITTEN]
             untouched = any(v.body == note.body for v in held if v.reason in _WHOLLY_THE_APPS)
-            if untouched:
+            if untouched and whole:
                 body, reason = write(fresh), REFRESHED
             else:
                 body = add_news(note.body, fresh, [v.body for v in held], nothing)

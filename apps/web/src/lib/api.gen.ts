@@ -1661,6 +1661,18 @@ export interface LevelOut {
   rows: CareerRowOut[];
 }
 
+export interface LinesIn {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  key: string;
+  text: string;
+}
+
+export interface LinesOut {
+  text: string;
+}
+
 export interface LinkCreate {
   source_type: EntityType;
   source_id: string;
@@ -2759,6 +2771,14 @@ export interface PutBackIn {
   confirm?: boolean;
 }
 
+export interface PutIn {
+  meeting_id?: string | null;
+  person_id?: string | null;
+  keys?: string[];
+  lines?: string[];
+  deleted?: "restore" | "new" | null;
+}
+
 export interface QueuedOut {
   queued: number;
 }
@@ -3115,6 +3135,50 @@ export interface SetupIn {
 
 export interface SheetIn {
   passphrase: string;
+}
+
+export interface SheetLineOut {
+  key: string;
+  text: string;
+  kind: "task" | "note" | "board" | "meeting" | "project" | "person";
+  id: string;
+  tag: string;
+  who: string;
+  since: string | null;
+  due: string | null;
+  done_at: string | null;
+}
+
+export interface SheetNoteOut {
+  id: string | null;
+  title: string;
+  state: "none" | "live" | "locked" | "trash";
+}
+
+export interface SheetOut {
+  title: string;
+  kind: "one" | "team";
+  meeting_id: string | null;
+  start_at: string | null;
+  day: string | null;
+  person_id: string | null;
+  people: SheetPersonOut[];
+  note: SheetNoteOut;
+  last_day: string | null;
+  sections: SheetSectionOut[];
+  draft_key: string;
+  own: string;
+}
+
+export interface SheetPersonOut {
+  id: string;
+  name: string;
+}
+
+export interface SheetSectionOut {
+  key: string;
+  title: string;
+  lines: SheetLineOut[];
 }
 
 export interface ShownBoard {

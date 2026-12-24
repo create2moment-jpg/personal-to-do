@@ -187,6 +187,8 @@ QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/tasks/refs": "ids={task_id}",
     "/api/meetings": "start=2026-11-23&end=2026-11-30",
     "/api/book-trash": "book_id={book_id}",
+    "/api/prepare": "person={person_id}",
+    "/api/prepare/lines": "key=person:{person_id}",
 }
 PNG = bytes.fromhex(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"

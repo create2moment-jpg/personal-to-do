@@ -350,6 +350,54 @@ class SqliteMeetingRepository:
                 out.setdefault(r[0], []).append(r[1])
         return out
 
+    def prepare_draft(self, column: str, ident: str) -> str:
+        """The owner's own lines on a preparation sheet; ``column``: meeting_id or person_id."""
+        assert column in ("meeting_id", "person_id")
+        r = self._c.execute(
+            f"SELECT text FROM prepare_drafts WHERE {column} = ?", (ident,)
+        ).fetchone()
+        return str(r[0]) if r else ""
+
+    def set_prepare_draft(self, column: str, ident: str, text: str, at: datetime) -> None:
+        assert column in ("meeting_id", "person_id")
+        self._c.execute(f"DELETE FROM prepare_drafts WHERE {column} = ?", (ident,))
+        if text:
+            self._c.execute(
+                f"INSERT INTO prepare_drafts ({column}, text, updated_at) VALUES (?, ?, ?)",
+                (ident, text, _ts(at)),
+            )
+
+    def earlier(
+        self,
+        before: datetime,
+        series_key: str | None = None,
+        person_id: str | None = None,
+        project_id: str | None = None,
+        limit: int = 100,
+    ) -> list[Meeting]:
+        """Meetings that began before ``before``, newest first, of one series, with one person, or
+        of one project (its series' project counts)."""
+        if series_key:
+            where, args = "series_key = ?", [series_key]
+        elif person_id:
+            where = "id IN (SELECT meeting_id FROM meeting_people WHERE person_id = ?)"
+            args = [person_id]
+        elif project_id:
+            where = (
+                "((project_own AND project_id = ?) OR (NOT project_own AND series_key IN"
+                " (SELECT series_key FROM meeting_series WHERE project_id = ?)))"
+            )
+            args = [project_id, project_id]
+        else:
+            return []
+        rows = self._c.execute(
+            f"SELECT {_MEETING_SELECT} FROM meetings WHERE {where} AND start_at < ?"
+            " AND cancelled = 0 AND source_cancelled = 0 ORDER BY start_at DESC LIMIT ?",
+            [*args, _ts(before), limit],
+        ).fetchall()
+        people = self._people_for([r["id"] for r in rows])
+        return [self._from(r, people) for r in rows]
+
     def add(self, m: Meeting) -> None:
         self._c.execute(
             f"INSERT INTO meetings ({_MEETING_COLS}, project_id, project_own)"

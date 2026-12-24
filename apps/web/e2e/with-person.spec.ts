@@ -49,8 +49,14 @@ test("with somebody: asked in quick capture, shown on the card, set from the car
   await expect(dialog).toHaveCount(0);
   await expect(gravel.locator(".t-with")).toContainText("Orla Quist");
 
+  const loose = await (await request.post("/api/tasks", { data: { title: "Sweep the yard alone" } })).json();
+  await page.reload();
+  await expect(page.locator(".task-card", { hasText: "Sweep the yard alone" })).toBeVisible();
   await page.getByRole("button", { name: "With somebody" }).click();
-  await expect(page.locator(".task-card")).toHaveCount(2);
+  await expect(page.locator(".task-card", { hasText: "Sweep the yard alone" })).toHaveCount(0);
+  await expect(gravel).toHaveCount(1);
+  await expect(card).toHaveCount(1);
+  await request.delete(`/api/tasks/${loose.id}`);
 
   await page.goto(`/#/people/${sam.id}`);
   const with_ = page.getByRole("region", { name: "With Orla" });

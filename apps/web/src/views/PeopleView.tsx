@@ -7,13 +7,13 @@ import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { EmptyState } from "../components/primitives";
 import { api, type PersonDetail } from "../lib/api";
-import { hasUnsavedText } from "../lib/unsavedNote";
 import { useUi } from "../lib/ui-store";
 import { useKeptField } from "../lib/useKeptField";
 import { useFieldSaver } from "../lib/useFieldSaver";
 import { invalidateTasks } from "../lib/queries";
 import type { Task } from "../lib/types";
 import "../styles/prepare.css";
+import { openPrepare } from "../lib/prepareStore";
 import { cx, formatMinutes, friendlyDate, isoDay, relativeDay, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
 import { tryUndo } from "../lib/tryUndo";
@@ -119,26 +119,6 @@ function PersonPage({ id }: { id: string }) {
     limit: 20_000,
   });
   const role = useKeptField("person.role", id, p?.role ?? "");
-  /** Prepare 1:1: never on top of text not saved yet; what it added can be taken back. */
-  const prepare = async () => {
-    const target = (await api.prepTarget(id)).note_id;
-    if (target && hasUnsavedText(target)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was added. Try again in a moment." });
-    const made = await api.prepNote(id);
-    const fresh = () => {
-      qc.removeQueries({ queryKey: ["note", made.id] });
-      for (const k of ["notes", "open-points", "meetings", "today", "week"]) void qc.invalidateQueries({ queryKey: [k] });
-    };
-    fresh();
-    const show = { label: "Open", onClick: () => ui.navigate("notes", made.id) };
-    if (!made.added || made.undo === null) return void toast.success(made.added || !target ? `Prepared “${made.title}”` : `“${made.title}” is up to date`, { action: show });
-    const version = made.undo;
-    const undo = async () => {
-      if (hasUnsavedText(made.id)) return void toast.error("The note has text that is not saved yet", { description: "Nothing was taken back." });
-      await api.undoPrep(id, { note_id: made.id, rev: made.rev, version });
-      fresh();
-    };
-    toast.success(`Added to “${made.title}”`, { duration: 10_000, action: { label: "Undo", onClick: () => tryUndo(() => undo()) }, cancel: show });
-  };
   if ((isError && !p) || deletedPeople.has(id))
     return (
       <div className="wg-notfound">
@@ -175,11 +155,11 @@ function PersonPage({ id }: { id: string }) {
             onClick={async () => {
               await Promise.all([points.flush(), role.flush()]); // the latest text first
               if (points.saver.dirty) return toast.error("Talking points are not saved yet — try again in a moment");
-              await prepare().catch((e: Error) => toast.error(e.message));
+              openPrepare({ personId: id });
             }}
-            title="A note with talking points, open follow-ups and what you noted last time"
+            title="What was agreed, what is open, and what you want to say"
           >
-            <ClipboardList /> Prep 1:1
+            <ClipboardList /> Prepare
           </button>
         </div>
       </header>

@@ -14,7 +14,8 @@ test("people: a page per person with time together, follow-ups, notes and 1:1 pr
   await expect(page.locator(".person-card", { hasText: "Notes that mention" })).toContainText("Quill sync notes");
 
   await page.getByLabel("Talking points").fill("- Promotion packet");
-  await page.getByRole("button", { name: "Prep 1:1" }).click();
+  await page.getByRole("button", { name: "Prepare", exact: true }).click();
+  await page.getByRole("dialog", { name: "Prepare" }).getByRole("button", { name: "Put into the note" }).click();
   await expect(page.locator("[data-sonner-toast]", { hasText: "Prepared “1:1 Quill Rivera" })).toBeVisible();
   await page.locator("[data-sonner-toast]").getByRole("button", { name: "Open" }).click();
   await expect(page.locator(".doc-title")).toHaveValue(/^1:1 Quill Rivera/);
