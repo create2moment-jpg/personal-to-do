@@ -191,7 +191,7 @@ export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: 
 
 /** The fields where an item sent whole and the server's copy must agree for the copy to be our own earlier send. */
 const CONTENT_ONLY = ["kind", "text", "ref_type", "ref_id", "from_id", "to_id"] as const;
-const kindRank = (i: BoardItem | undefined) => (i?.kind === "connector" ? 1 : i?.kind === "comment" ? 2 : 0);
+export const kindRank = (i: BoardItem | undefined) => (i?.kind === "connector" ? 1 : i?.kind === "comment" ? 2 : 0);
 const chunked = <T>(xs: T[], n: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));

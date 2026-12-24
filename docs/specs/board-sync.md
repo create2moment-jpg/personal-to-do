@@ -50,7 +50,10 @@ shows the real state.
   for that reason is moved to the edge and saved again.
 - **Board deleted elsewhere:** the board closes with a clear message. A deleted board is in the trash (`boards.deleted_at`), so
   saves to it answer 404 and change nothing; **Restore this board** brings it back and replays what was typed here through the
-  normal merge, **Restore as a new board** re-uploads what is on screen. No retry loop. Deleting is immediate on the server;
+  normal merge, **Restore as a new board** re-uploads what is on screen. After a reload only
+  the unsaved edits are known (this tab's copy, else the newest of a closed tab), and the screen says so; the words of an item the
+  server does not take (`lib/boardRescue.ts`) come on stickies. The stored copy goes only when every unsaved edit has arrived, or by
+  **Discard my changes**, which asks once; leaving keeps it. No retry loop. Deleting is immediate on the server;
   Undo is a restore. Trashed boards are never purged by age, only by Delete forever / Empty.
 - **Outbox:** while anything is unsaved, a copy (items plus their base copies) is kept in the browser's
   local storage, refreshed on every change (throttled), when the screen is left, and before the page closes.

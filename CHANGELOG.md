@@ -20,6 +20,13 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 - Draw from words: half a stand-in for a locked title no longer leaves a stray bracket. Your own text holding `\u27e6` no longer
   makes the model's answer unreadable.
 
+### Fixed: the screen of a deleted board could lose text
+
+- "Restore as a new board" after a reload knows only what you changed since the last save, and says so. The words of an arrow or a
+  comment whose items are gone now come on stickies. This browser's copy goes only when everything has arrived; if not, that is said.
+- "All boards" on that screen keeps this browser's copy. Only the new "Discard my changes" removes it, after asking once.
+- A copy left by a tab that was closed is offered there too.
+
 ### Fixed: "(locked)" could end up in your own text
 
 - A `[[link]]` to a note that does not exist yet was shown to the model as "(locked)", and a proposal could save it that way. A link
