@@ -64,6 +64,7 @@ def open_workspace(settings: Settings, clock: Clock | None = None) -> Workspace:
         container.data_replaced()
 
     def forget() -> None:  # after a restore from outside: what the restore in the app does
+        container.locks.lock()  # the key first: nothing after it may leave it held
         with container.assistant.index_held():
             reload()
         leftovers.start()  # the restored data can be from before it was cleaned

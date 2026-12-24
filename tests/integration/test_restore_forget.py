@@ -351,3 +351,62 @@ def test_no_readable_copy_is_put_into_restored_data(
     _finish()
     assert done and not original.exists()
     assert not list(settings.local_data_dir.rglob("*.part"))
+
+
+def test_forgetting_drops_the_key_before_anything_can_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings = _client(tmp_path)
+    c = _container(client)
+    _, archive = _data(c, "no lock")
+    client.post("/api/lock/setup", json={"password": PW})
+    _outside(settings, archive)
+
+    def broken() -> None:
+        raise OSError("no")
+
+    monkeypatch.setattr(c.assistant, "index_held", broken)
+    assert client.get("/api/tasks").status_code == 503
+    assert not c.locks.is_unlocked()
+
+
+def test_reading_the_lock_again_drops_the_key_first(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    container.locks.setup(PW)
+
+    def broken() -> None:
+        raise OSError("no")
+
+    monkeypatch.setattr(container.locks, "_keys", broken)
+    with pytest.raises(OSError):
+        container.locks.reload()
+    assert not container.locks.is_unlocked()
+
+
+@pytest.mark.parametrize("state", ["forgetting failed", "a swap runs", "a page from before"])
+def test_lock_now_always_locks(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str) -> None:
+    client, settings = _client(tmp_path)
+    c = _container(client)
+    client.post("/api/lock/setup", json={"password": PW})
+    headers = {}
+    other = None
+    if state == "forgetting failed":
+        client.app.state.workspace.maintenance._failed = True  # type: ignore[attr-defined]
+        monkeypatch.setattr(c, "data_replaced", lambda: 1 / 0)
+    elif state == "a swap runs":
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+        journal = {"phase": "staged", "pid": other.pid, "tag": backup._process_tag(other.pid)}
+        name = f".{settings.local_data_dir.name}.restore-journal.json"
+        (tmp_path / name).write_text(json.dumps(journal))
+    else:
+        headers = {"X-PPOS-Build": "old", "X-PPOS-Data": "0"}
+    try:
+        assert c.locks.is_unlocked()
+        r = client.post("/api/lock/lock", headers=headers)
+        assert r.status_code == 204, r.text
+        assert not c.locks.is_unlocked()
+    finally:
+        if other:
+            other.kill()
+            other.wait()
