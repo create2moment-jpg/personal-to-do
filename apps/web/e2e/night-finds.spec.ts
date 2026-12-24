@@ -42,8 +42,8 @@ test("sizes and part numbers stay as typed, and are found with either sign", asy
 async function watchRestore(page: Page) {
   let epoch = 7;
   await page.route("**/api/health", async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), restore_epoch: epoch } });
+    const body = await route.fetch().then((r) => r.json(), () => null).catch(() => null); // null: the page went away meanwhile
+    if (body) await route.fulfill({ json: { ...body, restore_epoch: epoch } }).catch(() => undefined);
   });
   return async () => {
     epoch++;
@@ -65,8 +65,8 @@ const lockOpen = async (request: APIRequestContext) => {
 test("typing after a restore from elsewhere says what is true, and the text is there after the reload", async ({ page, request }) => {
   let epoch = 7;
   await page.route("**/api/health", async (route) => {
-    const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), restore_epoch: epoch } });
+    const body = await route.fetch().then((r) => r.json(), () => null).catch(() => null); // null: the page went away meanwhile
+    if (body) await route.fulfill({ json: { ...body, restore_epoch: epoch } }).catch(() => undefined);
   });
   const note = await make(request, `Restored ${Date.now()}`, "Start here");
   await open(page, note.id, "Start here");
@@ -160,6 +160,8 @@ test("a locked board or note says that its text is only on this page, and it is 
 
 test("the Prompt Book and the Scratchpad say the same after a restore, and their text comes back", async ({ page, request }) => {
   const stamp = Date.now();
+  // pads of other tests are not on screen: which one is open, and what a restore puts together, would depend on them
+  for (const p of (await (await request.get("/api/scratch")).json()) as { id: string }[]) await request.post(`/api/scratch/${p.id}/archive`);
   const restored = await watchRestore(page);
   await page.goto("/#/scratch");
   const pad = page.getByRole("textbox", { name: /Scratchpad text/ });
