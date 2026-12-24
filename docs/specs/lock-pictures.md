@@ -24,6 +24,12 @@ A picture is **used openly** if any text in the database that is not encrypted h
 book pages and scratch pads count), or if it is on a board that is not locked. It is **used under the lock** if a locked note (text, versions,
 trash) has its address or it is on a locked board.
 
+**Which addresses count.** Every way of writing one that would still open the file, in a locked text as in an open one:
+backslash escapes, HTML entities, percent signs, capitals, `./` and `../`, a full or relative address, raw HTML (also broken
+over a line). A text is read once as written and once decoded; where the folder is then not plain (`%2F`, `../`) the name counts
+for notes and boards both. One recognition (`domain/pictures.py`) serves locking, "Free up space", removing an original, the words
+read from pictures and the export. Testing it takes time that grows with the length of the text.
+
 - Under the lock only: encrypted. Used openly as well: stays open, and locking says "2 pictures are also used in things that are not locked and stay readable".
 - Used by nothing (an upload not saved yet, a leftover) or a file whose content does not fit its name: left as it is.
 - Used openly but only there encrypted (text copied out of a locked note, a lock that was removed): put back in the open.
@@ -50,12 +56,19 @@ At start, half-written `<hash>.<ending>.part` files of a killed upload are remov
 - While a locked note is being edited, a picture seen in open use is not looked up again for five minutes (looking through 25,000 items takes
   about 0.14 s); an unlock, a lock and a "delete for good" always look.
 - One process-wide lock for moving files. The text is saved first: a failure (a full disk) never undoes or blocks a save; it is tried again.
+- A run looks at all text once before it moves files. Inside the write step, where saves wait, it looks again and works out only
+  what is new or changed. A text that cannot hold a name (no 64 hex digits, however written) is not decoded. When the lock closes,
+  the run stops after the picture it is on.
 
 ## Existing locked notes and boards
 
 At the first unlock, in the background: a normal backup (`...-pre-lock-pictures.tar.gz`), then the encryption, then a quiet message. Without the
 backup nothing is touched. If it fails after the backup, that backup is used again for a day instead of making one at each unlock. The mark that
 it is done is in the audit log, inside the database, so a restored older backup is handled again. Older backups stay.
+
+When the app learns to recognise more, the mark has a new name, so the first run happens once more: what was locked until then and
+left open is encrypted at the next unlock, after a backup. Until that unlock it stays readable, and backups made before (that one
+too) keep it readable.
 
 ## The rest
 

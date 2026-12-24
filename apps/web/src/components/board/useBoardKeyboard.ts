@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useContext, useEffect } from "react";
 import { inShareView } from "../../lib/shareView";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
@@ -8,6 +8,7 @@ import { type Dir, neighbour, stepStop } from "../../lib/boardKeys";
 import { explainUnsupported, isSvg } from "../../lib/noteImages";
 import { offerBoard } from "../../lib/pictureTarget";
 import { isTypingTarget } from "../../lib/util";
+import { InPlace } from "../drawing/inPlace";
 import { TOOLS } from "./tools";
 import type { WithActions } from "./useBoardActions";
 import { boardClip, boardClipFrom, boardClipLocked } from "./useBoardState";
@@ -19,6 +20,24 @@ export function useBoardKeyboard(board: WithActions) {
     liveView, setFinder, present, screen, presentingRef, stopPresent, toWorld, zoomAt, fit, kbdItem, focusItem, focusStop, commit, drag, cancelDrag, setRoomKey, roomKey, copyAsPicture, copyLook, pasteLook, overview, setOverview, typedRef, type, goToTyped, openPresenter, zoomedRef, zoomTo,
     update, removeSelection, toggleVoting, addLinked, groupSelected, ungroupSelected, mindAdd, undo, redo, topZ, add, startEdit, duplicate, placeImage, versionsOpen,
   } = board;
+  // Over a note (B-157): Escape ends typing or a tool first; with neither it closes, wherever the focus is.
+  const inPlace = useContext(InPlace);
+  useEffect(() => {
+    if (!inPlace) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      const popup = [...document.querySelectorAll('[role="dialog"], [role="menu"], [role="listbox"], .speak-panel, .speak-mic.on, .b-smart-chip')].some((el) => !el.closest("[inert]"));
+      const typing = isTypingTarget(e.target) ? (e.target as HTMLElement) : null;
+      // a field with no Escape of its own is left (and so saved), once the field has had the key
+      if (typing) window.addEventListener("keydown", (after) => after === e && typing.blur(), { once: true });
+      if (typing || popup || editing || board.cell || board.openComment || board.tool !== "select" || board.finder !== null || presentingRef.current !== null || votingRef.current || versionsOpen || drag) return;
+      e.preventDefault();
+      e.stopPropagation();
+      board.leaveToBoards();
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  });
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

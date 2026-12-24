@@ -33,8 +33,9 @@ export const mindMapPlan = (body: MindMapPlanIn) => request<MindMapPlanOut>("POS
 export const undoOutcome = (undo: string) => request<UndoOut>("POST", "/api/boards/outcomes/undo", { undo });
 
 export type Scope = { frame_id?: string; item_ids?: string[] };
+const proposal = <T>(id: string, what: string, body: object, signal: AbortSignal) => request<T>("POST", `/api/boards/${id}/brainstorm/${what}`, body, false, true, signal);
 export const propose = {
-  themes: (id: string, s: Scope) => request<ThemesOut>("POST", `/api/boards/${id}/brainstorm/themes`, s),
-  ideas: (id: string, s: Scope) => request<IdeasOut>("POST", `/api/boards/${id}/brainstorm/ideas`, { ...s, count: 6 }),
-  summary: (id: string, s: Scope) => request<SummaryOut>("POST", `/api/boards/${id}/brainstorm/summary`, s),
+  themes: (id: string, s: Scope, signal: AbortSignal) => proposal<ThemesOut>(id, "themes", s, signal),
+  ideas: (id: string, s: Scope, signal: AbortSignal) => proposal<IdeasOut>(id, "ideas", { ...s, count: 6 }, signal),
+  summary: (id: string, s: Scope, signal: AbortSignal) => proposal<SummaryOut>(id, "summary", s, signal),
 };

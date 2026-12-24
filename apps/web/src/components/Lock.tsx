@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "../lib/api";
 import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, picturesEncrypted, requestUnlock, useLockStatus, useLocksElsewhere } from "../lib/lock";
 import { recoverLockedEntries } from "../lib/lockedCopy";
+import { tellMarked } from "../lib/markedAway";
 import { Dialog } from "./primitives";
 
 /** One global dialog: unlock with the password (or recovery key), or set the password the first time. */
@@ -22,7 +23,8 @@ export function UnlockDialog() {
   const [recovery, setRecovery] = useState<string | null>(null);
   const encryptedBefore = useRef(0);
 
-  useLocksElsewhere(); // this dialog is always there
+  // this dialog is always there; a marked-up picture not yet said is said at the start and when the lock opens, here or elsewhere
+  useLocksElsewhere(() => void tellMarked());
   useEffect(
     () =>
       onUnlockAsked((why) => {
@@ -59,6 +61,7 @@ export function UnlockDialog() {
   const unlocked = () => {
     for (const k of ["lock", "notes", "note", "boards"]) void qc.invalidateQueries({ queryKey: [k] }); // locked views reload themselves
     announceUnlocked();
+    void tellMarked();
     void recoverLockedEntries((id) => void qc.invalidateQueries({ queryKey: ["note", id] })); // readable copies of locked notes left from before
   };
   const submit = async () => {

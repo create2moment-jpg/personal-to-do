@@ -17,8 +17,8 @@ export interface MarkupTarget {
   name: string;
   /** The note or board it is in. */
   owner: string;
-  /** Store the new picture and put it where the old one was. */
-  save: (picture: Blob, size: { w: number; h: number; was: { w: number; h: number } }) => Promise<void>;
+  /** Store the new picture and put it where the old one was. Returns why the note or board holding it is not saved yet. */
+  save: (picture: Blob, size: { w: number; h: number; was: { w: number; h: number } }) => Promise<string | void>;
 }
 
 const TOOLS = [
@@ -34,6 +34,7 @@ type Tool = (typeof TOOLS)[number][0];
 export function MarkupDialog({ target, onClose }: { target: MarkupTarget; onClose: () => void }) {
   const [edit, setEdit] = useState<Edit>(NO_EDIT);
   const [step, setStep] = useState<"edit" | "saved">("edit");
+  const [unsaved, setUnsaved] = useState<string | null>(null);
   // nothing is lost by a stray Escape or a click outside once there are marks
   const close = () => (step === "saved" || !changed(edit)) && onClose();
   const quiet = (e: SyntheticEvent) => e.stopPropagation();
@@ -41,13 +42,13 @@ export function MarkupDialog({ target, onClose }: { target: MarkupTarget; onClos
     // the dialog is drawn elsewhere, but React would still hand its events to the board or note behind
     <div className="markup-host" onPointerDown={quiet} onPointerMove={quiet} onPointerUp={quiet} onClick={quiet} onDoubleClick={quiet} onContextMenu={quiet} onDrop={quiet} onPaste={quiet} onKeyDown={(e) => e.key !== "Escape" && e.stopPropagation()}>
       <Dialog open onClose={close} label="Mark up picture" width={1200}>
-        {step === "edit" ? <Editor target={target} edit={edit} setEdit={setEdit} onCancel={onClose} onSaved={() => setStep("saved")} /> : <Original target={target} onClose={onClose} />}
+        {step === "edit" ? <Editor target={target} edit={edit} setEdit={setEdit} onCancel={onClose} onSaved={(why) => (setUnsaved(why), setStep("saved"))} /> : <Original target={target} unsaved={unsaved} onClose={onClose} />}
       </Dialog>
     </div>
   );
 }
 
-function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTarget; edit: Edit; setEdit: (e: Edit) => void; onCancel: () => void; onSaved: () => void }) {
+function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTarget; edit: Edit; setEdit: (e: Edit) => void; onCancel: () => void; onSaved: (unsaved: string | null) => void }) {
   const [source, setSource] = useState<ImageBitmap | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>("black");
@@ -121,8 +122,7 @@ function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTa
     try {
       const picture = await render(source, edit, /\.jpg$/.test(target.name));
       const made = await createImageBitmap(picture);
-      await target.save(picture, { w: made.width, h: made.height, was: { w: source.width, h: source.height } });
-      onSaved();
+      onSaved((await target.save(picture, { w: made.width, h: made.height, was: { w: source.width, h: source.height } })) || null);
     } catch (e) {
       setFailed(errorText(e));
       setBusy(false);
@@ -195,7 +195,7 @@ function Editor({ target, edit, setEdit, onCancel, onSaved }: { target: MarkupTa
 }
 
 /** After saving: the original is still there, and can be removed for good. */
-function Original({ target, onClose }: { target: MarkupTarget; onClose: () => void }) {
+function Original({ target, unsaved, onClose }: { target: MarkupTarget; unsaved: string | null; onClose: () => void }) {
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [stays, setStays] = useState<string | null>(null);
@@ -223,6 +223,18 @@ function Original({ target, onClose }: { target: MarkupTarget; onClose: () => vo
     }
   };
 
+  if (unsaved)
+    return (
+      <div className="markup">
+        <h3>Not saved yet</h3>
+        <p role="alert">{unsaved}</p>
+        <div className="markup-foot">
+          <button type="button" className="btn" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </div>
+    );
   return (
     <div className="markup">
       <h3>Saved</h3>

@@ -23,10 +23,24 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A restore that fails and is undone no longer makes open pages ask for a reload for good.
 - A captured line that was refused because of a restore is offered as "not saved" instead of "may not have been saved".
 
+### Fixed: a locked note's picture or file could stay readable
+A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
+pasted) was not seen when locking: it stayed readable with the lock closed, and locking did not say so. Every way of writing that
+opens the file now counts, for open notes too (so what they show stays open). At the next unlock, what was locked before is
+encrypted, after a backup. Until then it stays readable, and older backups and that one keep it so.
+
 ### Fixed: a row of stars in a note could stop the app
 
 - A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
   the notes list, a save or the open points read it. Such a line is now read at once.
+
+### Fixed: Stop now stops the model
+
+- **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two
+  seconds, also while it is only thinking and for answers that arrive in one piece. Before, a model could go on for up to an hour.
+- While the model is at work the seconds are shown (Ask, Draw from words, Ideas, minutes, Improve).
+- Draw from words: half a stand-in for a locked title no longer leaves a stray bracket. Your own text holding `\u27e6` no longer
+  makes the model's answer unreadable.
 
 ### Fixed: the screen of a deleted board could lose text
 
@@ -93,7 +107,28 @@ migrations (`ppos migrate up`); a backup is taken first.
   model that is not on this computer is refused. One switch in Settings → Local AI turns it off. So far tried with the test stand-in
   only, not with a real model.
 
+### Fixed: Undo of a line added to a note answers at once
+
+- "Undo" on "Line added" took the message away and showed nothing until the server had answered, which could take
+  several seconds. "Taking the line out…" is there at once now and becomes the answer.
+- When the answer is lost it no longer says "Not undone": the line may have been taken out, and the message says so.
+- "Undo" after adding text to a note says when the app is not answering, instead of staying silent.
+- The other Undos that can take a while do the same now: moved text, added text, what a board's stickies made, and a
+  mark set back (which also says when it worked). Their answers offer "Open" where there is something to look at, and
+  a lost answer is never called "not undone".
+- After about eight seconds the waiting message has a "Close" button; the answer then comes as a new message.
+
 ### Fixed
+
+- Free up space: a picture whose name stands behind an invisible NUL sign in a text (only pasted data or the API can
+  bring one) counts as used.
+
+- The lock closing (idle time, “Lock now”) no longer disturbs typing in an ordinary note: it was made
+  anew mid-word, the cursor was lost and the next keys acted as shortcuts. Only locked things leave
+  the screen. A conflict's banner and choice stay, and a copy of kept text has the note's name.
+- “Not locked” goes once the lock closes or the note is locked, and shows no picture addresses. With a
+  conflict open, Lock says that a choice is needed first.
+- On a phone-sized screen messages stand above the bottom bar; they covered its buttons.
 
 - **What you said is no longer lost without a word.** Words you did not insert yet wait for their note, pad, capture box
   or board: click another note, or leave while it records or while the words are being made, and a message says so, with
@@ -113,10 +148,44 @@ migrations (`ppos migrate up`); a backup is taken first.
 - After a backup was restored in another window, an open note says so and that your text is kept, not that Personal OS
   could not be reached.
 - Locking a note names every line that was kept as a locked copy, also when there are several or the lock then failed.
+
+- A marked-up picture that did not get into its note (the lock closed, or you kept your text as a
+  copy) is now said in a message that stays until you close it, with Open: the note still shows the
+  unmarked one. It is said again after a reload; for a locked note, once it is unlocked.
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
+
+- A locked note whose lock closed while “This note changed somewhere else” was showing: “Load the new
+  version” no longer empties the note (a marked-up picture could then be saved as its whole text). Your
+  text and the choice stay, and it asks you to unlock. “Compare” asks too.
+- A picture marked up more than once before loading the other text: the original no longer stays in
+  sight. With the same picture twice in a note, the one you marked is replaced, not the first.
 - “Lock now” in one window takes a locked note that is open in another window off the screen at once.
   It could stay readable there for up to 15 seconds.
+
+### Added: free up space
+
+- **Settings → Backup & Data → Free up space**: where the space goes, and on request the pictures and files that nothing
+  uses, with previews. Nothing is ticked and nothing is removed by itself; what you tick is removed after a second
+  question, and whatever is used again by then stays and is named. A file is offered only when nothing has used it at two
+  looks at least a day apart and at most two days apart; the app looks by itself once a day when idle, after the daily backup. A long removal goes in
+  portions, so saving goes on meanwhile, and a file that cannot be deleted is named and does not stop the others.
+
+### Fixed
+
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
+### Fixed
+
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for
   “the passphrase of the other computer” again and again. The new one is now sent. Nothing was lost.
 - Settings → Backup & Data on a narrow screen: the text about daily backups has the full width. Week
@@ -146,11 +215,33 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Closing or reloading a page while it was still loading could write `RuntimeError: No response returned.` with a long
   traceback into the server log. It is one short line now. Other errors are logged as before.
 
+- Boards renamed (B-157): a name is saved when the field is left or with Enter, so a half-typed one
+  never strands a link; links that could not follow do at the next rename, and the message says why.
+  An open note takes a rename without a conflict, with unsaved words and Undo kept. Links in code
+  stay as typed. A drawing restored under a locked note is locked, or said not to be.
+- Locked notes that may hold an old board name are mentioned once. A locked board's unsaved name
+  says why it is not kept in the browser. "Mark up picture" no longer says "Saved" when the note was
+  not, and loading the other text keeps the new picture.
+
+### Fixed
+
+- Drawings in notes (B-157): locking a note asks about its drawing and says what stays open; a
+  renamed board keeps its links in notes, however the drawing was left; a selection made while the
+  board is being created is not replaced; a save that never answers no longer keeps the drawing
+  open; Escape closes it after drawing too; a lost answer makes no second empty board.
+
+
 ### Fixed: what goes to the local model never passes a proxy
 
 - With a proxy set for the whole computer (`http_proxy`, common in offices) and no exception for `127.0.0.1`, the text sent to the
   local AI went to that proxy. Now the app talks to a model on this computer directly, always. If a model server sends to another
   address, this is not followed any more: the API key would go along.
+
+### Added: a drawing inside a note
+
+- **/ → Drawing** in a note makes a board, puts a link to it in the text and opens it right there; "Back to the note" or Esc
+  closes it. The note shows its picture, and the board says which note and home it comes from.
+- In a locked note the board is locked from the start. Taking the link out of the note never deletes the board.
 
 ### Added: mark up a screenshot (notes and boards)
 

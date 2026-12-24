@@ -18,6 +18,7 @@ import { addNoteLine, undoNoteLine } from "./noteLine";
 import { randomId } from "./noteSaver";
 import { isRestoredError } from "./restoreGuard";
 import { holdUnload, saveInTurn } from "./saveInTurn";
+import { answerLost, sayAtOnce } from "./sayAtOnce";
 import { isoDay } from "./util";
 
 const LANE = "note-line";
@@ -362,19 +363,24 @@ export function offer(line: Line, message: string, reopen: () => void, round = 0
   });
 }
 
-/** Undo waits its turn and for the editor's save; when it fails, the way to try again stays. */
+/** Undo waits its turn, for the editor's save and for the server. When it fails, the way to try again stays. */
 export function undoLine(qc: QueryClient, added: AddedLineOut) {
+  const said = sayAtOnce("Taking the line out…");
+  const look = openNoteAction(added.note.id);
   void saveInTurn({
     lane: LANE,
     text: added.line,
     putBack: () => true,
     save: async () => {
+      let sent = false;
       try {
-        const gone = await undoNoteLine(qc, added);
-        toast.success(gone ? "Line taken out, and the note made for it is in the trash" : "Line taken out again");
+        const gone = await undoNoteLine(qc, added, () => (sent = true));
+        if (gone) said.done("Line taken out, and the note made for it is in the trash");
+        else said.done("Line taken out again", { action: look });
         return true;
       } catch (e) {
-        toast.error(`Not undone: ${errorText(e)}`, { duration: Infinity, closeButton: true, action: { label: "Undo again", onClick: () => undoLine(qc, added) } });
+        if (sent && answerLost(e)) said.failed("No answer came: the line may have been taken out. Look at the note.", { action: look });
+        else said.failed(`Not undone: ${errorText(e)}`, { action: { label: "Undo again", onClick: () => undoLine(qc, added) }, cancel: look });
         return false;
       }
     },

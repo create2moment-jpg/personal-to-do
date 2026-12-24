@@ -1,7 +1,8 @@
 import { onLockSignal, sendLockSignal } from "./lockSignal";
-import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type Query, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { api } from "./api";
+import { isSecretNote } from "./noteSaver";
 
 export interface LockStatus {
   configured: boolean;
@@ -70,13 +71,36 @@ export const onUnlocked = (fn: () => void) => {
 };
 export const announceUnlocked = () => window.dispatchEvent(new Event(UNLOCKED));
 
-/** Forget decrypted content held in the page's cache (after "Lock now" or the idle timeout). */
+/** The queries that hold what a note or board says. */
+const CONTENT = ["note", "versions", "board", "picture-last"];
+type NoteData = { id: string; locked?: boolean; sealed?: boolean };
+type BoardData = { board: { locked?: boolean }; refs: Record<string, { locked?: boolean }> };
+
+/** Is what this query holds certainly of nothing locked? Not knowing counts as locked. */
+function surelyOpen(qc: QueryClient, q: Query, locked: Set<string>): boolean {
+  const open = (n: NoteData | undefined) => !!n && n.locked === false && !n.sealed && !locked.has(n.id) && !isSecretNote(n.id);
+  const [kind, id] = q.queryKey as [string, string?];
+  if (kind === "versions") return open(qc.getQueryData<NoteData>(["note", id]));
+  if (kind !== "board") return open(q.state.data as NoteData | undefined);
+  const b = q.state.data as BoardData | undefined;
+  // a card of a note shows its words: one of a note that is locked (by now) takes the board's copy with it
+  return !!b && b.board.locked === false && Object.entries(b.refs).every(([k, r]) => !k.startsWith("note:") || (!r.locked && !locked.has(k.slice(5)) && !isSecretNote(k.slice(5))));
+}
+
+/**
+ * Forget decrypted content held in the page's cache (after "Lock now" or the idle timeout). Only what is locked, or may
+ * be: an ordinary note that is being typed into stays as it is, with its cursor and undo.
+ */
 export function forgetLockedContent(qc: QueryClient) {
   sendLockSignal({ type: "lock-closed" });
+  const locked = new Set([...(lockedBefore ?? []), ...["lock", "locked-notes"].flatMap((k) => qc.getQueryData<LockStatus>([k])?.locked_notes ?? [])]);
+  const content = (q: Query) => CONTENT.includes(String(q.queryKey[0]));
+  // decided before anything is reset: the versions of a note are judged by the note
+  const kept = new Set(qc.getQueryCache().findAll({ predicate: (q) => content(q) && q.getObserversCount() > 0 && surelyOpen(qc, q, locked) }));
   // reset (not just invalidate): drops decrypted data, and open views fetch again
-  void qc.resetQueries({
-    predicate: (q) => ["note", "versions", "board"].includes(String(q.queryKey[0])),
-  });
+  void qc.resetQueries({ predicate: (q) => content(q) && !kept.has(q) });
+  // what stays is read again, without leaving the screen: locked a moment ago elsewhere, it comes back sealed (or refused)
+  void qc.invalidateQueries({ predicate: (q) => kept.has(q) }).then(() => qc.resetQueries({ predicate: (q) => kept.has(q) && q.queryKey[0] === "board" && q.state.status === "error" }));
   for (const k of ["notes", "boards", "note-connections", "lock"]) void qc.invalidateQueries({ queryKey: [k] });
 }
 
@@ -90,7 +114,7 @@ function noticeLocks(ids: string[]): void {
 
 const askIfOpen = (qc: QueryClient) => void (qc.getQueryData<LockStatus>(["lock"])?.unlocked && qc.invalidateQueries({ queryKey: ["lock"] }));
 /** Asked often, also in a tab nobody looks at. What it finds about the lock is only passed on: `useLockStatus` asks itself and acts. */
-export function useLocksElsewhere() {
+export function useLocksElsewhere(onOpenOrClosed?: () => void) {
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus, refetchInterval: 3_000, refetchIntervalInBackground: true });
   useEffect(() => {
@@ -98,6 +122,7 @@ export function useLocksElsewhere() {
     // closed or opened elsewhere: only passed on
     if (q.data && q.data.unlocked !== qc.getQueryData<LockStatus>(["lock"])?.unlocked) void qc.invalidateQueries({ queryKey: ["lock"] });
   }, [q.data, qc]);
+  useEffect(() => onOpenOrClosed?.(), [q.data?.unlocked]); // eslint-disable-line react-hooks/exhaustive-deps
   // closed in another window of this browser: what is open here goes at once, not at the next look
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && askIfOpen(qc))), [qc]);
 }

@@ -7,10 +7,11 @@ import { afterComposition, replaceFocusedText } from "./takeover";
  * server has. A `required` field is never saved empty: emptied, it shows the old text again when you leave it.
  * A `hold` field is sent only when it is left (where saving moves the field about), and kept as you type.
  */
-export function useKeptField(kind: KindName, id: string, server: string, opts: { required?: boolean; hold?: boolean; onSaved?: (value: string) => void } = {}) {
+export function useKeptField(kind: KindName, id: string, server: string, opts: { required?: boolean; hold?: boolean; secret?: boolean; onSaved?: (value: string) => void } = {}) {
   const ref = useRef<Kept | null>(null);
   if (!ref.current || ref.current.id !== id || ref.current.kind !== kind) ref.current = keptField(kind, id, server);
   const kept = ref.current;
+  kept.keepSecret(!!opts.secret);
   const [value, setValue] = useState(() => kept.saver.value);
 
   useEffect(() => {

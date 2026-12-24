@@ -27,7 +27,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Password for a section | 5 | yes | Lock for single notes and boards, and a separate vault for passwords |
 | Page versions | 4 | yes | History in each note |
 | Text formatting, fonts, colours, highlight | 4 | yes | |
-| Drawing by hand in a page | 3 | partly | A board can be shown inside a note; `/` → "Drawing" that makes and places one: B-157 |
+| Drawing by hand in a page | 3 | yes | `/` → Drawing makes a board in the note and opens it there |
 | Sums while typing (`12*8=`) | 2 | no | B-160 |
 | Print, save as PDF | 3 | partly | Printing from the browser works; a button and a tidy page: part of B-138 |
 | Import from OneNote | 2 | no | B-161; only if old notebooks are to come along |

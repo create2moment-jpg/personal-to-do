@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import re
+import stat
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 
@@ -117,6 +119,16 @@ class DocumentStore:
             raise PermissionError("path escapes the document store")
         return p
 
+    def listing(self) -> Iterator[tuple[str, int, float]]:
+        """(path in the data folder, bytes, when written) of every finished file in the folder."""
+        for path in [*self.base.glob("??/*"), *self.base.glob("locked/??/*.enc")]:
+            if path.suffix == ".part" or path.is_symlink():
+                continue
+            with suppress(FileNotFoundError):  # moved meanwhile
+                st = path.stat()
+                if path.is_file():
+                    yield path.relative_to(self.root).as_posix(), st.st_size, st.st_mtime
+
     def modified(self, rel: str) -> float | None:
         """When the file was last written or touched; None when it is not there."""
         try:
@@ -127,5 +139,18 @@ class DocumentStore:
     def set_modified(self, rel: str, when: float) -> None:
         os.utime(self.path(rel), (when, when))
 
-    def delete(self, rel: str) -> None:
-        self.path(rel).unlink(missing_ok=True)
+    def size(self, rel: str) -> tuple[int, float] | None:
+        """(bytes, when written) of the file itself; None for anything else, a link included."""
+        try:
+            st = (self.root / rel).lstat()
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        return (st.st_size, st.st_mtime) if stat.S_ISREG(st.st_mode) else None
+
+    def delete(self, rel: str) -> bool:
+        """Whether there was something to remove."""
+        try:
+            self.path(rel).unlink()
+        except FileNotFoundError:
+            return False
+        return True

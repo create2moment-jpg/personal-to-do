@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { api } from "./api";
 import { onUnlocked, requestUnlock } from "./lock";
 import { createNoteCopy } from "./lockedCopy";
-import { type Changes, NoteSaver, saverFor } from "./noteSaver";
+import { allSavers, type Changes, isSecretNote, NoteSaver, saverFor } from "./noteSaver";
 import { keys } from "./queries";
 import { copyKey } from "./recoveryCopy";
 import type { Note } from "./types";
@@ -37,10 +37,12 @@ export function noteSaverFor(noteId: string, qc: QueryClient): NoteSaver<Note> {
 /** The editor is closed and its text could not go into the note: it is kept as a note of its own. */
 export function rescueNote(noteId: string, qc: QueryClient) {
   return (unsaved: Changes, why: "conflict" | "deleted") => {
-    const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? "Note";
+    // the cache may have dropped the note (the lock closed): the saver still knows its title
+    const was = qc.getQueryData<Note>(keys.note(noteId))?.title ?? allSavers().find((s) => s.noteId === noteId)?.label ?? "Note";
     return createNoteCopy(noteId, { title: unsaved.title ?? was, copy_label: "unsaved copy", body: unsaved.body ?? "", client_key: copyKey(`rescue:${noteId}`, unsaved.title ?? was, unsaved.body ?? "") }).then(() => {
       void qc.invalidateQueries({ queryKey: ["notes"] });
-      toast.warning(`“${was}” was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
+      const which = isSecretNote(noteId) ? "A locked note" : `“${was}”`; // its name is only in the locked copy
+      toast.warning(`${which} was ${why === "deleted" ? "deleted" : "changed"} elsewhere; your latest text was kept as a new note`, { duration: 10_000 });
     });
   };
 }

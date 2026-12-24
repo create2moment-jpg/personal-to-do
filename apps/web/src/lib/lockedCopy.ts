@@ -8,6 +8,7 @@ import { lineGone, tellGone } from "./lineQueue";
 import { requestUnlock } from "./lock";
 import { onLockSignal } from "./lockSignal";
 import { askOlder } from "./askOlder";
+import { keptElsewhere } from "./markedAway";
 import { planRecovery } from "./noteRecover";
 import { allSavers, type Changes, claimOutboxes, isSecretNote, peekOutboxes, setSecretNote, wasLockedNote } from "./noteSaver";
 import { copyKey, retryKeeping } from "./recoveryCopy";
@@ -35,11 +36,16 @@ export type NewCopy = Parameters<typeof api.createNote>[0];
 /** Keep text of the note `sourceId` as a new note. `ask`: a person is waiting, so open the unlock dialog if needed. */
 export async function createNoteCopy(sourceId: string, data: NewCopy, opts: { ask?: boolean } = {}): Promise<Note> {
   const locked = await noteIsLocked(sourceId);
-  if (!locked) return api.createNote(data);
+  const create = async (d: NewCopy) => {
+    const copy = await api.createNote(d);
+    keptElsewhere(sourceId, d.body, copy.id); // a marked-up picture that only the copy holds is said so
+    return copy;
+  };
+  if (!locked) return create(data);
   if (opts.ask && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to keep this text as a locked note."))) {
     throw new Error("The lock is closed. Your text is kept here — unlock and try again.");
   }
-  return api.createNote({ ...data, locked: true });
+  return create({ ...data, locked: true });
 }
 
 /**
@@ -153,13 +159,21 @@ export function keptEntries(keys: string[]): Kept[] {
   return out;
 }
 
+/** Text as a message may quote it: a picture or file is named, its address is not shown. */
+export const quotable = (text: string) =>
+  text
+    .replace(/<img\b[^>]*>/gi, "(picture)")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "(picture)")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\/api\/notes\/files\/[^\s)"']+/g, "(file)");
+
 const SHOWN_LINES = 3;
 function describeKept({ title, tags, kind, body }: Changes): string {
   const parts: string[] = [];
   if (title !== undefined) parts.push(`title “${title}”`);
   if (tags !== undefined) parts.push(tags.length ? `tags ${tags.join(", ")}` : "no tags");
   if (kind !== undefined) parts.push(`type ${kind}`);
-  const lines = (body ?? "").split("\n").filter((l) => l.trim());
+  const lines = quotable(body ?? "").split("\n").filter((l) => l.trim());
   if (lines.length) {
     const head = lines.slice(0, SHOWN_LINES).join(" / ");
     const more = lines.length - SHOWN_LINES;

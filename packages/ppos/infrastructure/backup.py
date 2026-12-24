@@ -49,6 +49,7 @@ from ppos.infrastructure.restore_count import (
     read_restore_epoch,
     set_restore_epoch,
 )
+from ppos.infrastructure.unused_record import RECORD as UNUSED_RECORD
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
 
@@ -1427,6 +1428,8 @@ def _restore_backup(
         (stage / MANIFEST).unlink()
         _drop_foreign(stage)
         _keep_live_secrets(root, stage)
+        # since when files were unused says nothing about other data: it starts again (B-093)
+        (stage / UNUSED_RECORD).unlink(missing_ok=True)
         if settings.db_path.exists() and not force:
             raise BackupError(
                 f"{root} already contains a database; re-run with --force to replace it "
@@ -1440,6 +1443,7 @@ def _restore_backup(
 
     if not settings.db_path.exists():  # nothing to lose: fill the (new or empty) folder
         root.mkdir(parents=True, exist_ok=True)
+        (root / UNUSED_RECORD).unlink(missing_ok=True)
         with live_vault_kept(root, stage):
             pass  # a vault without a database: it stays as well (the copy below brings the same)
         for item in stage.iterdir():
@@ -1713,6 +1717,7 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     safety = create_backup(settings, label="before-put-back", damaged="keep")
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
+    (match / UNUSED_RECORD).unlink(missing_ok=True)  # as after a restore
     _keep_live_secrets(root, match, (*COPY_FILES, "config/server.json"))
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))

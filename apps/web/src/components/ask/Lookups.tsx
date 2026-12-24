@@ -9,6 +9,7 @@ import { ask, type AskAnswer, type AskEvent, askStore, NOTHING_KEPT, type Picked
 import { errorText } from "../../lib/errors";
 import { cx, formatMinutes, isoDay } from "../../lib/util";
 import "../../styles/ask.css";
+import { Waited } from "../Waited";
 
 const dayName = (iso: string) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 
@@ -94,6 +95,7 @@ export function Progress({ busy }: { busy: boolean }) {
         {busy && (
           <li>
             <Loader2 size={13} className="spin" /> {stepWords(kept.step, kept.question !== "")}
+            <Waited key={kept.step} />
           </li>
         )}
       </ul>

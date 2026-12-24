@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from functools import partial
 from typing import Any, Protocol
 
 from ppos.application.bases import refuse_stale
@@ -35,6 +37,7 @@ from ppos.domain.boards import (
     image_ext,
 )
 from ppos.domain.locks import SEALED_PREFIX
+from ppos.domain.notes import EntityType
 from ppos.domain.pictures import SEALED_PICTURE, Picture, on_board
 from ppos.domain.text_format import words_only
 from ppos.shared.clock import Clock, new_id
@@ -52,7 +55,7 @@ class FileStore(Protocol):
 
     def save(self, sha256: str, ext: str, data: bytes) -> str: ...
     def read(self, rel: str) -> bytes: ...
-    def delete(self, rel: str) -> None: ...
+    def delete(self, rel: str) -> object: ...
 
 
 ITEM_FIELDS = (
@@ -317,6 +320,8 @@ class BoardService:
             pictures.boards = self
         # told after a board's words changed (saved, imported, restored, unlocked); must be quick
         self.on_change: Callable[[str], None] = lambda board_id: None
+        # links in notes follow a rename, in its transaction; says how many could not
+        self.on_retitle: Callable[[UnitOfWork, Board, str], None] = lambda *_: None
         self.versions = BoardVersions(self, uow, clock, locks, pictures)
 
     # ---------------------------------------------------------------- locking
@@ -444,6 +449,27 @@ class BoardService:
         names = {i.text for i in shown}
         return {on_board(n) for n in names | self.versions.pictures(uow, board_id, names)}
 
+    def texts(self, uow: UnitOfWork, key: bytes | None) -> Iterator[tuple[str, str]]:
+        """(board, words) for what no table holds readably: each earlier version of each board,
+        which is stored packed, and the items of locked boards. Encrypted ones need ``key``. A
+        damaged version is left out: it cannot be brought back either."""
+        boards = [b for trashed in (False, True) for b, _ in uow.boards.all(trashed=trashed)]
+        for board in boards:
+            if board.locked and key is not None:
+                opened = partial(self._opened, key)
+                for item in uow.boards.items(board.id):
+                    item = self._sealed(board, item, opened)
+                    yield board.id, json.dumps([item.text, item.style])
+            for meta in uow.board_versions.all(board.id):
+                content = self.versions.content(uow, board.id, meta.number, key)
+                if content is not None:
+                    yield board.id, content
+
+    def _opened(self, key: bytes, label: str, text: str) -> str:
+        if not text.startswith(SEALED_PREFIX):
+            return text
+        return self._lock_service().crypto.open(key, label, text)
+
     def has_open_names(self, uow: UnitOfWork, board_id: str) -> bool:
         items = uow.boards.items(board_id)
         return any(i.kind == "image" and SEALED_PICTURE not in i.style for i in items)
@@ -518,6 +544,8 @@ class BoardService:
             uow.boards.update(board)
             uow.boards.reindex(board.id)
             if locked:
+                uow.boards.set_links_name(board.id, None)  # an earlier name, readable
+                board.links_name = None
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
@@ -807,12 +835,15 @@ class BoardService:
             if b.locked:
                 self._lock_service().key()
             refuse_stale(uow, f"board:{board_id}", base, changes, b, {"title": board_title})
+            old_title = b.title
             for k, v in changes.items():
                 setattr(b, k, v)
             b.updated_at = self._clock.now()
             Board.__post_init__(b)
             uow.boards.update(b)
             uow.boards.reindex(b.id)
+            if b.title != old_title:
+                self.on_retitle(uow, b, old_title)
             if b.locked and "title" in changes:
                 self._forget_old_titles(uow, b)
             uow.commit()
@@ -864,8 +895,21 @@ class BoardService:
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
             if b.locked:
                 self._forget_old_titles(uow, b)
+            drawn = not b.locked and any(
+                k.source_type is EntityType.NOTE
+                and (note := uow.notes.get(k.source_id)) is not None
+                and note.locked
+                for k in uow.links.for_entity(EntityType.BOARD, board_id)
+            )
             uow.commit()
         self.on_change(board_id)
+        # its note was locked while this one lay in the trash
+        if drawn:
+            if self._locks is None or self._locks.key_if_open() is None:
+                b.note_locked = "open"
+            else:
+                b = self.lock(board_id)
+                b.note_locked = "locked"
         return b
 
     def purge_deleted(self, shown: Sequence[tuple[str, datetime]]) -> tuple[list[str], list[str]]:

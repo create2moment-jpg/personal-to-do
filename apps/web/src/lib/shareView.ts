@@ -61,6 +61,9 @@ export function offerSettle(fn: () => Promise<unknown>): () => void {
   return () => void (settleBoard === fn && (settleBoard = null));
 }
 
+/** Send what the open board still holds. */
+export const settleOpenBoard = () => settleBoard?.();
+
 const address = (board: string) => `${window.location.pathname}?${PARAM}=${encodeURIComponent(board)}`;
 
 /** Show a board (null: a new empty one) on its own. Call it straight from the click or key press, or the window is blocked. */

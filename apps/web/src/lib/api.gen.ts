@@ -202,6 +202,10 @@ export interface BoardIn {
   locked?: boolean;
 }
 
+export interface BoardOriginOut {
+  origin: OriginOut | null;
+}
+
 export interface BoardOut {
   id: string;
   title: string;
@@ -217,6 +221,16 @@ export interface BoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
+}
+
+export interface BoardOutcomesKeptOut {
+  kind: "task" | "note" | "item" | "project";
+  id: string;
+  title: string;
+  reason: string;
 }
 
 export interface BoardOutcomesUndoIn {
@@ -631,6 +645,9 @@ export interface DeletedBoardOut {
   created_at: string;
   updated_at: string;
   item_count: number;
+  links_left: number;
+  links_why: string;
+  note_locked: string;
   deleted_at: string;
 }
 
@@ -711,6 +728,15 @@ export interface DrawTextOut {
   text: string;
   model: string;
   locked: number;
+}
+
+export interface DrawingIn {
+  client_key?: string | null;
+}
+
+export interface DrawingOut {
+  board_id: string;
+  title: string;
 }
 
 export interface DrawnIn {
@@ -1144,13 +1170,6 @@ export interface ItemsOut {
   left_out: Record<string, number>;
 }
 
-export interface KeptOut {
-  kind: "task" | "note" | "item" | "project";
-  id: string;
-  title: string;
-  reason: string;
-}
-
 export interface LevelOut {
   level: string;
   total: number;
@@ -1185,6 +1204,14 @@ export interface LockIdleIn {
 export interface LockUnlockIn {
   password?: string | null;
   recovery_key?: string | null;
+}
+
+export interface LookOut {
+  closed: boolean;
+  items: UnusedOut[];
+  waiting: number;
+  unknown: number;
+  unreadable: boolean;
 }
 
 export interface MadeFromOut {
@@ -1666,6 +1693,12 @@ export interface OpenTaskOut {
   scheduled_date: string | null;
 }
 
+export interface OriginOut {
+  note_id: string;
+  title: string;
+  home: string;
+}
+
 export interface OriginalIn {
   where: "notes" | "boards";
   name: string;
@@ -2001,8 +2034,18 @@ export interface RemovableMeetingOut {
   keeps_notes: boolean;
 }
 
+export interface RemoveIn {
+  items: StoredIn[];
+}
+
 export interface RemoveVersionsIn {
   before: string;
+}
+
+export interface RemovedOut {
+  removed: number;
+  bytes: number;
+  kept: StorageKeptOut[];
 }
 
 export interface ResetIn {
@@ -2355,6 +2398,17 @@ export interface SourceOut {
   text: string;
 }
 
+export interface SpaceOut {
+  database: number;
+  pictures: number;
+  files: number;
+  encrypted: number;
+  documents: number;
+  board_versions: number;
+  backups: number;
+  backup_count: number;
+}
+
 export interface SpanOut {
   start: string;
   end: string;
@@ -2468,6 +2522,19 @@ export interface StepIn {
 export interface StepLeft {
   title: string;
   why: string;
+}
+
+export interface StorageKeptOut {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed: boolean;
+  why: string[];
+}
+
+export interface StoredIn {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed?: boolean;
 }
 
 export interface SuggestIn {
@@ -2793,7 +2860,15 @@ export interface TrendsOut {
 export interface UndoOut {
   board_id: string;
   undone: number;
-  kept: KeptOut[];
+  kept: BoardOutcomesKeptOut[];
+}
+
+export interface UnusedOut {
+  folder: "note-files" | "boards";
+  name: string;
+  sealed: boolean;
+  size: number;
+  added: string;
 }
 
 export interface UpdateChangeOut {
