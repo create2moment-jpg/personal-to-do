@@ -555,6 +555,7 @@ export const api = {
       if (res.status === 423) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
       throw err;
     }
+    window.dispatchEvent(new Event(WROTE_EVENT));
     return (await res.json()) as ChangesResult;
   },
   boardVersions: (id: string) => request<BoardVersion[]>("GET", `/api/boards/${id}/versions`),
