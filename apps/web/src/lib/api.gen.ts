@@ -2637,6 +2637,7 @@ export interface PreviousCopyOut {
   name: string;
   path: string;
   size: number;
+  own_files: string[];
 }
 
 export interface ProgressOut {

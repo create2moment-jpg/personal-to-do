@@ -20,11 +20,12 @@ import re
 import shutil
 import socket
 import sqlite3
+import stat
 import tarfile
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -84,6 +85,7 @@ LIVE_SECRETS = (
     "config/vault_attempts.tmp",
     "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
 )
+IMPORT_RECORD = "import/ledger.json"  # import_ledger.py
 MANIFEST = "manifest.json"
 DB_REL = "db/ppos.sqlite3"
 PARTIAL = ".partial"
@@ -384,6 +386,132 @@ def _data_files(root: Path) -> list[Path]:
                 if path.is_file() and not path.is_symlink():
                     found.append(path)
     return found
+
+
+# ------------------------------------------------------------- what only a moved-aside folder has
+# A backup carries the app's own regular files. Whatever else the owner keeps in the data folder is
+# only in the folder a restore moves aside: it goes back into the live folder (by rename, never over
+# anything), and a folder that still holds something of its own is not deleted.
+_VAULT_TEMP = re.compile(r"\.lock|\.tmp-[0-9a-f]{16}")  # vault_store.py
+
+
+def _remade_by_the_app(rel: str) -> bool:
+    first, name = rel.split("/", 1)[0], rel.rsplit("/", 1)[-1]
+    return (
+        first == "cache"
+        or rel == IMPORT_RECORD  # of the data it was made with: an import can be done again
+        or first.startswith(STAGING_PREFIX)
+        or rel in (RESTORE_EPOCH_FILE, PREVIOUS_MARKER, INNER_JOURNAL, f"{INNER_JOURNAL}.tmp")
+        or rel in (f"{DB_REL}-wal", f"{DB_REL}-shm", f"{DB_REL}-journal")
+        or (first == VAULT_DIR and _VAULT_TEMP.fullmatch(name) is not None)
+    )
+
+
+def _in_backup(rel: str, path: Path, files: Mapping[str, str] | None) -> bool:
+    """Is this regular file in the backup with the list ``files``? None: would a backup take it?"""
+    top = rel.split("/", 1)[0]
+    if top not in OWN_TOP_LEVEL or top in EXCLUDED_TOP_LEVEL or path.is_symlink():
+        return False
+    if (top == VAULT_DIR and path.name.startswith(".")) or not path.is_file():
+        return False
+    if files is None or (rel == DB_REL and rel in files):  # its copy, not the file itself
+        return True
+    return rel in files and files[rel] == _sha256(path)
+
+
+def _holds_backed(folder: Path, rel: str, files: Mapping[str, str] | None) -> bool:
+    for path in folder.iterdir():
+        inner = f"{rel}/{path.name}"
+        if inner == IMPORT_RECORD:  # stays behind, so its folder is not moved as a whole
+            return True
+        if path.is_dir() and not path.is_symlink():
+            if _holds_backed(path, inner, files):
+                return True
+        elif _in_backup(inner, path, files):
+            return True
+    return False
+
+
+def _same(one: Path, other: Path) -> bool:
+    if one.is_symlink() or other.is_symlink():
+        return one.is_symlink() and other.is_symlink() and one.readlink() == other.readlink()
+    return one.is_file() and other.is_file() and filecmp.cmp(one, other, shallow=False)
+
+
+def _mount_points() -> set[str]:
+    """Also a bind mount of the same disk, which looks like any folder (Linux)."""
+    try:
+        lines = Path("/proc/self/mountinfo").read_bytes().splitlines()
+    except OSError:
+        return set()
+    escaped = re.compile(rb"\\([0-7]{3})")
+    return {
+        os.fsdecode(escaped.sub(lambda m: bytes([int(m[1], 8)]), line.split()[4])) for line in lines
+    }
+
+
+def only_in(
+    folder: Path, root: Path, files: Mapping[str, str] | None = None, *, move: bool = False
+) -> list[str]:
+    """What only ``folder`` holds: not the same in ``root``, not the app's to make again, and not in
+    the backup with the list ``files`` (None: what a backup never takes). With ``move`` what has no
+    namesake in ``root`` goes there first. Nothing is ever deleted or written over, links are moved
+    as links, and a mounted disk is not looked into."""
+    base = folder.resolve()
+    mounts, device = _mount_points(), base.stat().st_dev
+    left: list[str] = []
+
+    def walk(rel: str) -> None:
+        try:
+            names = sorted(p.name for p in (base / rel).iterdir())
+        except OSError:
+            left.append(rel or ".")
+            return
+        for name in names:
+            item = f"{rel}/{name}" if rel else name
+            source, target = base / item, root / item
+            try:
+                info = source.lstat()
+                if not stat.S_ISLNK(info.st_mode) and _remade_by_the_app(item):
+                    continue
+                there = os.path.lexists(target)
+                if stat.S_ISDIR(info.st_mode):
+                    if str(source) in mounts or info.st_dev != device:
+                        left.append(item)
+                    elif not there and not _holds_backed(source, item, files):
+                        put(item, source, target)
+                    elif there and (target.is_symlink() or not target.is_dir()):
+                        left.append(item)
+                    else:
+                        walk(item)
+                elif _in_backup(item, source, files):
+                    continue
+                elif there:  # this install's credentials were kept in the live folder
+                    if item not in LIVE_SECRETS and not _same(source, target):
+                        left.append(item)
+                else:
+                    put(item, source, target)
+            except OSError:
+                left.append(item)
+
+    def put(item: str, source: Path, target: Path) -> None:
+        if not move:
+            left.append(item)
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        source.rename(target)
+
+    walk("")
+    return left
+
+
+def _say_kept(folder: Path, names: list[str], notes: list[str] | None) -> None:
+    if names and notes is not None:
+        shown = ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
+        notes.append(
+            f"The folder with your previous data stays at {folder}: it holds files of yours that "
+            f"could not be put back ({shown})."
+        )
 
 
 def space_for_backup(settings: Settings) -> int:
@@ -970,6 +1098,8 @@ def restore_backup(
     raise_restore_epoch(settings.local_data_dir, was + 1)
     if damaged and aside is not None and notes is not None:
         notes.append(_damaged_note("you had until now", aside / "db" / damaged))
+    if aside is not None:
+        _say_kept(aside, only_in(aside, settings.local_data_dir), notes)
     return aside
 
 
@@ -1070,6 +1200,10 @@ def _finish_swap(
     root = settings.local_data_dir
     _carry_backups(aside, root)
     _carry_vault_sync(aside, root)
+    try:
+        only_in(aside, root, move=True)  # the owner's own files; what cannot go stays there
+    except OSError:
+        logging.getLogger("ppos.backup").warning("files stay in %s", aside, exc_info=True)
     if leftover is not None and leftover.exists():  # contents swap: what the new folder still holds
         _carry_backups(leftover, root)
         for folder in (leftover / "backups", leftover):
@@ -1766,9 +1900,18 @@ def _after_swap(
     kept = aside
     # A database that could not be read is kept too: the bare file lacks its newest changes.
     proven = aside is not None and not (notes or made.raw_database)
-    if aside is not None and proven and _safety_is_good(safety, settings):
-        shutil.rmtree(aside, ignore_errors=True)
-        kept = aside if aside.exists() else None
+    files = _safety_is_good(safety, settings) if aside is not None and proven else None
+    if aside is not None and files:
+        root = settings.local_data_dir
+        try:
+            left = only_in(aside, root, files, move=True)
+        except OSError:
+            left = ["."]
+        if not left:
+            shutil.rmtree(aside, ignore_errors=True)
+            kept = aside if aside.exists() else None
+        elif not any(str(aside) in n for n in notes):
+            _say_kept(aside, left, notes)
     if kept is not None:
         _mark_previous(kept, safety.name)
     pending.unlink(missing_ok=True)
@@ -1779,8 +1922,8 @@ def _after_swap(
     }
 
 
-def _safety_is_good(archive: Path, settings: Settings | None = None) -> bool:
-    """Every file in the (unencrypted) safety backup matches its checksum."""
+def _safety_is_good(archive: Path, settings: Settings | None = None) -> dict[str, str] | None:
+    """The list of files of the (unencrypted) safety backup, when every one matches its checksum."""
     try:
         with tarfile.open(archive, "r:gz") as tar, _scratch(settings) as tmp_name:
             tmp = Path(tmp_name)
@@ -1790,14 +1933,15 @@ def _safety_is_good(archive: Path, settings: Settings | None = None) -> bool:
             else:
                 tar.extractall(tmp, members=members)  # noqa: S202 - members validated above
             manifest = json.loads((tmp / MANIFEST).read_text(encoding="utf-8"))
-            return all(
-                (tmp / rel).is_file() and _sha256(tmp / rel) == want
-                for rel, want in manifest["files"].items()
+            files: dict[str, str] = manifest["files"]
+            good = all(
+                (tmp / rel).is_file() and _sha256(tmp / rel) == want for rel, want in files.items()
             )
+            return files if good else None
     # PposError: no room for temporary files. The data is swapped by then, so this is no failure
     # of the restore: nothing is proven, and the folder moved aside stays.
     except (tarfile.TarError, EOFError, OSError, KeyError, ValueError, PposError):
-        return False
+        return None
 
 
 @contextmanager
@@ -1828,6 +1972,11 @@ def previous_copies(settings: Settings) -> list[tuple[Path, int]]:
 def delete_previous_copy(settings: Settings, name: str) -> None:
     for p, _ in previous_copies(settings):
         if p.name == name:
+            if any(m.startswith(f"{p.resolve()}/") for m in _mount_points()):
+                raise BackupError(
+                    "A disk or folder is mounted inside that folder, so deleting it would delete "
+                    "what is on the disk. Unmount it first. Nothing was deleted."
+                )
             shutil.rmtree(p)
             return
     raise BackupError("no such previous-data folder")
@@ -1929,6 +2078,8 @@ def undo_restore(settings: Settings, folder: Path, notes: list[str]) -> Path | N
         notes.append(_damaged_note("you brought back", root / "db" / set_log))
     if live_log and aside is not None:
         notes.append(_damaged_note("you had until now", aside / "db" / live_log))
+    if aside is not None:
+        _say_kept(aside, only_in(aside, root), notes)
     return aside
 
 
@@ -1953,25 +2104,29 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
     (match / UNUSED_RECORD).unlink(missing_ok=True)  # as after a restore
-    _keep_live_secrets(root, match, (*COPY_FILES, "config/server.json"))
+    _keep_live_secrets(root, match)  # a browser removed since stays removed, as after a restore
     inner = swaps_contents(settings) or match.parent == root
     aside = _free_name(_previous_path(settings, inner))
     if inner and match.parent != root:
         # a folder beside a mount point cannot be renamed into it: copy it in, then drop it
         copy = stage_dir(settings, "put-back")
         try:
-            shutil.copytree(match, copy, dirs_exist_ok=True)
+            shutil.copytree(match, copy, dirs_exist_ok=True, symlinks=True)
             _swap_in(settings, copy, aside, staged=True, **swap)
         except BaseException:
             shutil.rmtree(copy, ignore_errors=True)
             raise
-        shutil.rmtree(match, ignore_errors=True)
+        # it goes only when all of it arrived (its vault: live_vault_kept joined it, loses none)
+        arrived = only_in(match, root, {DB_REL: ""})
+        if not [n for n in arrived if n.split("/")[0] != VAULT_DIR]:
+            shutil.rmtree(match, ignore_errors=True)
     else:
         _swap_in(settings, match, aside, staged=False, **swap)
     if put_back_log:
         notes.append(_damaged_note("you put back", root / "db" / put_back_log))
     if live_log:
         notes.append(_damaged_note("you had until now", aside / "db" / live_log))
+    _say_kept(aside, only_in(aside, root), notes)
     result = _after_swap(settings, None, safety, aside, notes)
     if notes:
         result["note"] = " ".join(notes)
