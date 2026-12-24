@@ -14,7 +14,7 @@ from typing import Any, Protocol
 
 from ppos.application.bases import refuse_stale
 from ppos.application.board_versions import BoardVersions
-from ppos.application.kept_links import KeptLinks, name_taken
+from ppos.application.kept_links import name_taken, something_locked
 from ppos.application.kept_links import purged as links_gone
 from ppos.application.locking import LockService
 from ppos.application.pictures import LockedPictures
@@ -522,7 +522,7 @@ class BoardService:
     def add_in(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
         """A new board with these items."""
         uow.boards.add(board)
-        name_taken(uow, f"board:{board.title}", board.id, board.locked)
+        name_taken(uow, f"board:{board.title}", board.id)
         for item in items:
             self._store(uow, board, item)
         uow.boards.reindex(board.id)
@@ -548,9 +548,7 @@ class BoardService:
             uow.boards.reindex(board.id)
             if locked:
                 uow.boards.drop_links_name(board.id)
-                kept = KeptLinks(uow)
-                kept.locked(board.id)  # its earlier names are readable there
-                kept.save()
+                something_locked(uow)
                 uow.embeddings.delete_board(board.id)  # search by meaning forgets it at once
                 self._forget_old_titles(uow, board)
             uow.audit.record("board", board.id, "lock" if locked else "unlock")
@@ -738,7 +736,7 @@ class BoardService:
                     )
                 )
             uow.boards.reindex(board.id)
-            name_taken(uow, f"board:{board.title}", board.id, board.locked)
+            name_taken(uow, f"board:{board.title}", board.id)
             uow.audit.record("board", board.id, "create", details={"template": template})
             uow.commit()
         self.on_change(board.id)
@@ -886,7 +884,7 @@ class BoardService:
             b.updated_at = self._clock.now()
             uow.boards.update(b)
             uow.boards.reindex(b.id)
-            name_taken(uow, f"board:{b.title}", board_id, b.locked)
+            name_taken(uow, f"board:{b.title}", board_id)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
             if b.locked:
                 self._forget_old_titles(uow, b)

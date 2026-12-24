@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import io
+import random
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
+from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
 
 PASSWORD = "correct horse"
 
@@ -17,9 +20,9 @@ def row(c: Container) -> str:
         return str(uow.settings.kept_links())
 
 
-def doubts(c: Container) -> set[str]:
+def doubts(c: Container) -> list[str]:
     with c.uow.read() as uow:
-        return set(uow.settings.kept_links().get("doubt", {}))
+        return list(uow.settings.kept_links().get("doubt", []))
 
 
 def kept_badly(c: Container) -> tuple[str, str]:
@@ -82,62 +85,113 @@ def test_opened_again_the_drawings_note_is_a_source_like_any(container: Containe
     assert c.notes.get(note).body == f"new [[board:{board.title}]]"
 
 
-def test_an_earlier_title_stays_as_doubt_only_while_an_open_note_needs_it(
-    container: Container,
+def test_the_doubt_names_nothing_and_no_locked_note(container: Container) -> None:
+    c = container
+    c.locks.setup(PASSWORD)
+    a, source = kept_badly(c)
+    c.notes.create(title="Alpha", body="b")
+    assert doubts(c) == [source]  # the ids of open notes alone
+    c.notes.lock(source)
+    assert doubts(c) == []
+    assert "alpha" not in row(c).casefold()
+
+
+@pytest.mark.parametrize("how", ["before", "after"])
+def test_nobody_follows_where_the_name_had_an_earlier_holder(
+    container: Container, how: str
 ) -> None:
     c = container
     c.locks.setup(PASSWORD)
-    a, _ = kept_badly(c)
+    a, source = kept_badly(c)
     b = c.notes.create(title="Alpha", body="b").id
-    assert doubts(c) == {"alpha"}
-    c.notes.lock(a)
-    assert doubts(c) == {"alpha"}  # B is open and has the name
-    c.notes.lock(b)
-    assert "alpha" not in row(c).casefold()
-
-
-def test_the_doubt_goes_with_the_lock_when_nobody_has_the_name(container: Container) -> None:
-    c = container
-    c.locks.setup(PASSWORD)
-    a, _ = kept_badly(c)
-    b = c.notes.create(title="Alpha", body="b").id
-    c.notes.update(b, {"title": "Bravo ["})  # B keeps nothing: the only link was A's
-    c.notes.lock(a)
-    assert "alpha" not in row(c).casefold()
-
-
-def test_the_doubt_goes_when_the_other_note_leaves_the_name(container: Container) -> None:
-    c = container
-    c.locks.setup(PASSWORD)
-    a, _ = kept_badly(c)
-    b = c.notes.create(title="Alpha", body="b").id
-    c.notes.lock(a)
-    c.notes.update(b, {"title": "Bravo ["})
-    assert "alpha" not in row(c).casefold()
-
-
-def test_the_other_note_locked_first(container: Container) -> None:
-    c = container
-    c.locks.setup(PASSWORD)
-    kept_badly(c)
-    b = c.notes.create(title="Alpha", body="b").id
-    c.notes.lock(b)
+    if how == "before":
+        c.notes.lock(a)
+    c.notes.update(b, {"title": "Bravo ["})  # its bad rename takes no link that meant A
+    if how == "after":
+        c.notes.lock(a)
     c.notes.update(b, {"title": "Bravo"})
-    assert "alpha" not in row(c).casefold()
+    third = c.notes.create(title="Alpha", body="c").id
+    c.notes.update(third, {"title": "Charlie ["})
+    c.notes.update(third, {"title": "Charlie"})
+    assert c.notes.get(source).body == "[[Alpha]]"
 
 
-def test_the_same_for_a_boards_earlier_title(container: Container) -> None:
+def test_a_locked_board_keeps_no_earlier_name(container: Container) -> None:
     c = container
     c.locks.setup(PASSWORD)
     a = c.boards.create(title="Alpha").id
-    c.notes.create(title="Source", body="[[board:Alpha]]")
+    source = c.notes.create(title="Source", body="[[board:Alpha]]").id
     c.boards.update(a, {"title": "Alpha ["})
-    b = c.boards.create(title="Alpha").id
-    assert doubts(c) == {"board:alpha"}
     c.boards.lock(a)
-    assert doubts(c) == {"board:alpha"}
-    c.boards.lock(b)
-    assert "alpha" not in row(c).casefold()
+    assert "alpha" not in row(c).casefold() and a not in row(c)
+    c.boards.update(a, {"title": "Beta ["})  # renamed while locked: nothing is kept either
+    assert "alpha" not in row(c).casefold() and a not in row(c)
+    c.boards.update(a, {"title": "Gamma"})
+    assert c.notes.get(source).body == "[[board:Alpha]]"  # corrected by hand
+
+
+def test_no_order_of_steps_puts_anything_locked_in_the_row(container: Container) -> None:
+    """A small random run: notes, boards and drawings renamed, locked, opened and trashed."""
+    c = container
+    c.locks.setup(PASSWORD)
+    names = [f"T{i}" for i in range(4)]
+    for seed in range(8):
+        rng = random.Random(seed)
+        items: dict[str, tuple[str, set[str]]] = {}  # id -> (kind, the names it had)
+        locked: set[str] = set()
+        trashed: set[str] = set()
+
+        def links(rng: random.Random) -> str:
+            return " ".join(f"[[{n}]] [[board:{n}]]" for n in rng.sample(names, 2))
+
+        def make(kind: str, rng: random.Random, items: dict[str, tuple[str, set[str]]]) -> None:
+            title = rng.choice(names)
+            if kind == "board":
+                items[c.boards.create(title=title).id] = (kind, {title})
+            else:
+                items[c.notes.create(title=title, body=links(rng)).id] = ("note", {title})
+
+        for kind in ("note", "board", "note", "board"):
+            make(kind, rng, items)
+        for _ in range(40):
+            item = rng.choice(list(items))
+            kind, had = items[item]
+            op = rng.choice(["bad", "good", "lock", "unlock", "trash", "make", "edit", "draw"])
+            svc = c.notes if kind == "note" else c.boards
+            try:
+                if item in trashed:
+                    svc.restore_deleted(item)
+                    trashed.discard(item)
+                elif op in ("bad", "good"):
+                    title = rng.choice(names) + (" [x]" if op == "bad" else "")
+                    svc.update(item, {"title": title})
+                    had.add(title)
+                elif op == "lock" and item not in locked:
+                    svc.lock(item)
+                    locked.add(item)
+                elif op == "unlock" and item in locked:
+                    svc.remove_lock(item)
+                    locked.discard(item)
+                elif op == "trash":
+                    svc.delete(item)
+                    trashed.add(item)
+                elif op == "make":
+                    make(rng.choice(["note", "board"]), rng, items)
+                elif op == "edit" and kind == "note":
+                    c.notes.update(item, {"body": links(rng)})
+                elif op == "draw" and kind == "note":
+                    board = c.drawings.create(item)
+                    items[board.id] = ("board", {board.title})
+                    c.notes.update(item, {"body": f"[[board:{board.title}]] {links(rng)}"})
+            except (ConflictError, LockedError, NotFoundError, ValidationError):
+                continue
+            with c.uow.read() as uow:
+                data = uow.settings.kept_links()
+            said = str(data)
+            assert not [i for i in locked if i in said], (seed, said)
+            for owner, kept in data.get("of", {}).items():
+                prefix = "board:" if items[owner][0] == "board" else ""
+                assert set(kept) <= {prefix + n for n in items[owner][1]}, (seed, said)
 
 
 def test_the_row_is_in_no_export_and_no_settings_answer(
