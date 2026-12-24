@@ -140,8 +140,19 @@ def test_plus_project_in_quick_capture(client: TestClient) -> None:
     got = made(client, "/api/capture", {"text": "meeting: Retro +data-platform weekly 3 times"})
     assert projects_of(client, got["series"]["series_key"]) == [pid] * 3
     got = made(client, "/api/capture", {"text": "call: Priya / ring +49 30 12 +nowhere"})
-    assert got["meeting"]["project_id"] is None and got["meeting"]["title"] == "ring +49 30 12"
+    assert (
+        got["meeting"]["project_id"] is None
+        and got["meeting"]["title"] == "ring +49 30 12 +nowhere"
+    )
     assert any("nowhere" in w for w in got["warnings"])
+    # "+Ben" is not a project: it stays where it was typed, and a real project is still taken
+    got = made(client, "/api/capture", {"text": "call: Priya +Ben"})
+    assert (got["meeting"]["people"], got["meeting"]["title"]) == (["Priya"], "+Ben")
+    got = made(client, "/api/capture", {"text": "meeting: Plan +Ben +data-platform +data-platform"})
+    assert got["meeting"]["project_id"] == pid
+    assert got["meeting"]["title"] == "Plan +Ben +data-platform"
+    seen = client.post("/api/capture/preview", json={"text": "call: Priya +Ben"}).json()
+    assert (seen["project_hint"], seen["project_name"], seen["title"]) == ("Ben", None, "+Ben")
 
 
 def test_export_carries_the_project_and_import_reads_it(

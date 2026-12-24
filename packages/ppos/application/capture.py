@@ -62,7 +62,7 @@ class CaptureService:
         Returns the parsed capture and the resolved project name, if any.
         """
         parsed = self.meeting_defaults(
-            parse_capture(text, self._clock.today(), self._last_workday())
+            parse_capture(text, self._clock.today(), self._last_workday(), self._known_project)
         )
         if parsed.kind == CaptureKind.TASK:
             parsed.scheduled_date = self.task_day(parsed)
@@ -208,7 +208,7 @@ class CaptureService:
         list_project: str | None,
         request: Request | None,
     ) -> CaptureResult:
-        parsed = parse_capture(text, self._clock.today(), self._last_workday())
+        parsed = parse_capture(text, self._clock.today(), self._last_workday(), self._known_project)
         warnings: list[str] = []
         if parsed.kind in (CaptureKind.CALL, CaptureKind.MEETING):
             project_id = self._hinted(parsed, warnings) or list_project
@@ -248,6 +248,10 @@ class CaptureService:
         )
         return CaptureResult(parsed, task=task, warnings=warnings)
 
+    def _known_project(self, name: str) -> bool:
+        with self._uow.read() as uow:
+            return uow.projects.find_by_name(name) is not None
+
     def _hinted(self, parsed: ParsedCapture, warnings: list[str]) -> str | None:
         """The project ``+name`` means, if there is one; else it is said."""
         if not parsed.project_hint:
@@ -255,7 +259,9 @@ class CaptureService:
         with self._uow.read() as uow:
             project = uow.projects.find_by_name(parsed.project_hint)
         if project is None:
-            warnings.append(f"unknown project {parsed.project_hint!r}; captured without it")
+            kept = parsed.kind in (CaptureKind.CALL, CaptureKind.MEETING)
+            said = "it stays in the text" if kept else "captured without it"
+            warnings.append(f"unknown project {parsed.project_hint!r}; {said}")
             return None
         return project.id
 
