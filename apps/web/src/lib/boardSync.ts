@@ -191,7 +191,7 @@ export function conflictCopy(mine: BoardItem, theirs: BoardItem, id: string, z: 
 
 /** The fields where an item sent whole and the server's copy must agree for the copy to be our own earlier send. */
 const CONTENT_ONLY = ["kind", "text", "ref_type", "ref_id", "from_id", "to_id"] as const;
-const kindRank = (i: BoardItem | undefined) => (i?.kind === "connector" ? 1 : i?.kind === "comment" ? 2 : 0);
+export const kindRank = (i: BoardItem | undefined) => (i?.kind === "connector" ? 1 : i?.kind === "comment" ? 2 : 0);
 const chunked = <T>(xs: T[], n: number): T[][] => {
   const out: T[][] = [];
   for (let i = 0; i < xs.length; i += n) out.push(xs.slice(i, i + n));
@@ -743,26 +743,28 @@ export async function restoreMirror(boardId: string, store: Store = localStorage
   return n;
 }
 
-/** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind). */
-export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()) {
+/** Write this tab's outbox, or remove it when there is nothing unsaved (or it is too big to keep: never leave an older one behind).
+ *  False: there is something unsaved, and the browser did not take it. */
+export function saveOutbox(boardId: string, box: Outbox | null, store: Store = localStorage, tab: string = tabId()): boolean {
   const key = outboxKey(boardId, tab);
   const mirrored = store === globalThis.localStorage;
   try {
     if (!box || (!box.up.length && !box.del.length)) {
       store.removeItem(key);
       if (mirrored) mirrorDelete(key);
-      return;
+      return true;
     }
     const raw = JSON.stringify(box);
     if (raw.length > OUTBOX_MAX) {
       store.removeItem(key);
       if (mirrored) mirrorDelete(key);
-    } else {
-      store.setItem(key, raw);
-      if (mirrored) mirrorPut(key, raw);
+      return false;
     }
+    store.setItem(key, raw);
+    if (mirrored) mirrorPut(key, raw);
+    return true;
   } catch {
-    /* storage unavailable or full: the network save is still tried */
+    return !box || (!box.up.length && !box.del.length); // storage unavailable or full: the network save is still tried
   }
 }
 

@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isOutdated, seeBuild, subscribeOutdated } from "../lib/appVersion";
 import { UpdatedBar } from "./UpdatedBar";
-import { markRestored } from "../lib/restoreGuard";
+import { isRestored, markRestored, subscribeRestored } from "../lib/restoreGuard";
 import { onLockSignal } from "../lib/lockSignal";
 import { RestoredHeld } from "./RestoredHeld";
 import { apiFetch } from "../lib/bind";
@@ -67,7 +67,9 @@ function WhatHelps({ text }: { text: string }) {
  *  and comes back by itself when `ppos serve` is running again. */
 export function ConnectionBanner({ quiet = false }: { /** Only what stops the work (no notices about backups): the share view. */ quiet?: boolean }) {
   const qc = useQueryClient();
-  const [state, setState] = useState<State>("ok");
+  const [reached, setState] = useState<State>("ok");
+  const restored = useSyncExternalStore(subscribeRestored, isRestored);
+  const state = restored && reached === "ok" ? "restored" : reached; // any answer can tell, not only the one asked for here
   const outdated = useSyncExternalStore(subscribeOutdated, isOutdated); // the app was updated since this page loaded
   const [first, setFirst] = useState(true); // nothing has loaded yet: show a full screen
   const was = useRef<State>("ok");
@@ -122,7 +124,7 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
         next = "down";
       }
       if (stop) return;
-      if (was.current === "restored" && next === "ok") next = "restored"; // stays until reloaded
+      if (isRestored() && next === "ok") next = "restored"; // stays until reloaded
       if (next === "ok" && was.current !== "ok") void qc.invalidateQueries(); // back: refresh what is on screen
       was.current = next;
       setState(next);
@@ -217,7 +219,7 @@ export function ConnectionBanner({ quiet = false }: { /** Only what stops the wo
   if (state === "restored")
     return (
       <div className="conn-banner" role="alert">
-        Data was restored (in another tab or window) — reload to see it. Saving is paused here so older content can’t overwrite it.{" "}
+        Data was restored — reload to see it. Saving is paused here so older content can’t overwrite it.{" "}
         <button className="btn sm" onClick={() => window.location.reload()}>
           Reload
         </button>

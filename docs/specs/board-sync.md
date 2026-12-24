@@ -50,7 +50,18 @@ shows the real state.
   for that reason is moved to the edge and saved again.
 - **Board deleted elsewhere:** the board closes with a clear message. A deleted board is in the trash (`boards.deleted_at`), so
   saves to it answer 404 and change nothing; **Restore this board** brings it back and replays what was typed here through the
-  normal merge, **Restore as a new board** re-uploads what is on screen. No retry loop. Deleting is immediate on the server;
+  normal merge, **Restore as a new board** re-uploads what is on screen. After a reload only
+  the unsaved edits are known (this tab's copy, else the newest of a closed tab), and the screen says so; the words of an item the
+  server does not take (`lib/boardRescue.ts`) come on stickies. The stored copy goes only when every unsaved edit has arrived, or by
+  **Discard my changes**, which asks once; leaving keeps it. A page that was loaded after
+  the delete asks "Recently deleted" for the title and the lock: a locked board becomes a new locked board, after the password. If
+  that is not known (deleted for good, the list cannot be read) and a lock is set up, the screen says so and offers the locked
+  board first. A readable copy from before the lock stays in the browser until its text is on a board or discarded, and the
+  screen says that too. The lock is asked for whenever the
+  board turns out to be gone and again when the button is pressed, and only ever turns from open to locked; the new board is made
+  locked in one step (`POST /api/boards` with `locked`). If the browser takes no copy (full, blocked, too large) the page keeps the
+  text like that of a locked board. A kept copy is announced when the screen is left and once at each start (`lib/boardReadable.ts`).
+  No retry loop. Deleting is immediate on the server;
   Undo is a restore. Trashed boards are never purged by age, only by Delete forever / Empty.
 - **Outbox:** while anything is unsaved, a copy (items plus their base copies) is kept in the browser's
   local storage, refreshed on every change (throttled), when the screen is left, and before the page closes.

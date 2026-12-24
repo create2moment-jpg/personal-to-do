@@ -218,7 +218,7 @@ export async function request<T>(method: string, path: string, body?: unknown, k
     if (res.status === 423 && asksToUnlock) window.dispatchEvent(new CustomEvent("ppos-unlock-ask", { detail: err.message }));
     throw err;
   }
-  if (method !== "GET" && SEARCHED.test(path)) window.dispatchEvent(new Event(WROTE_EVENT));
+  if (method !== "GET" && SEARCHED.test(path) && typeof window !== "undefined") window.dispatchEvent(new Event(WROTE_EVENT));
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 /** Something that search can find was stored from this page: an open search asks again. */
@@ -520,7 +520,7 @@ export const api = {
   fileBoard: (id: string, changes: { starred?: boolean; project_id?: string | null; area_id?: string | null }) => request<BoardMeta>("PATCH", `/api/boards/${id}/home`, changes),
   boardCopies: (id: string) => request<{ id: string; title: string; is_template: boolean }[]>("GET", `/api/boards/${id}/copies`),
   copyBoard: (id: string, template: boolean) => request<BoardMeta>("POST", `/api/boards/${id}/copy`, { template }),
-  createBoard: (data: { title?: string; template?: string }) => request<BoardMeta>("POST", "/api/boards", data),
+  createBoard: (data: { title?: string; template?: string; locked?: boolean }) => request<BoardMeta>("POST", "/api/boards", data),
   board: (id: string) => request<{ board: BoardMeta; items: BoardItem[]; refs: Record<string, CardRef> }>("GET", `/api/boards/${id}`),
   updateBoard: (id: string, changes: Based<{ title?: string; emoji?: string | null; viewport?: { x: number; y: number; zoom: number } }>, keepalive = false) => request<BoardMeta>("PATCH", `/api/boards/${id}`, changes, keepalive),
   /** Where the board is looked at, saved by itself: never a reason to open the password box. */

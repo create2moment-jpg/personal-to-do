@@ -20,6 +20,33 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 - While the model is at work the seconds are shown (Ask, Draw from words, Ideas, minutes, Improve).
 - Draw from words: half a stand-in for a locked title no longer leaves a stray bracket. Your own text holding `\u27e6` no longer
   makes the model's answer unreadable.
+### Fixed: a page left open over a restore could still save into it for some seconds
+
+- A page noticed a restore done elsewhere only within about 5 seconds. Now each page tells with every save which state of the data it
+  was loaded from, and the app refuses a save from before the restore. Nothing is written; your text is kept, the page says so and
+  offers to reload, as before. This also holds for the last save of a page that is being closed, for uploads and for a restore from
+  the command line. Scripts are not affected.
+
+### Fixed: a row of stars in a note could stop the app
+
+- A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
+  the notes list, a save or the open points read it. Such a line is now read at once.
+
+### Fixed: the screen of a deleted board could lose text
+
+- "Restore as a new board" after a reload knows only what you changed since the last save, and says so. The words of an arrow or a
+  comment whose items are gone now come on stickies. This browser's copy goes only when everything has arrived; if not, that is said.
+- "All boards" on that screen keeps this browser's copy. Only the new "Discard my changes" removes it, after asking once.
+- A copy left by a tab that was closed is offered there too.
+- Text typed before a board was locked no longer lands on an ordinary new board: if the deleted board was locked, the new one is
+  locked too, after your password. When the app cannot know that (deleted for good), it says so and offers the locked board first.
+- "Restore this board" on a locked board with the lock closed goes on to the password instead of still saying "deleted".
+- The new board gets the name of the deleted one.
+- The same when the board was open here without a lock, and was locked and deleted elsewhere: the page asks about the lock when it
+  finds the board gone and again when you press the button. The new locked board is made in one step, never unlocked for a moment.
+- If this browser cannot keep a copy (storage full or blocked), the screen says so, the text waits in the page when you leave, and
+  closing the page asks first. "All boards" says how to come back to a kept copy, and the app reminds you when it starts.
+- Pictures whose file is gone are named when a new board is made.
 
 ### Fixed: "(locked)" could end up in your own text
 

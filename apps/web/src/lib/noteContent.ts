@@ -1,6 +1,6 @@
 import { ApiError, request } from "./api";
 import { placeScore } from "./noteHomes";
-import { isRestored } from "./restoreGuard";
+import { isRestored, isRestoredError } from "./restoreGuard";
 import type { Note } from "./types";
 
 /** Moving a part of a note into another one: the calls and the pure rules (no React here). */
@@ -83,6 +83,7 @@ export async function untilAnswered<T>(send: () => Promise<T>, waiting: () => vo
     try {
       return await send();
     } catch (e) {
+      if (isRestoredError(e)) throw lost ? new UnclearError() : e; // this one was refused; an earlier one may have been done
       if (!isLost(e)) {
         if (lost && [401, 403, 429].includes((e as ApiError).status)) throw new UnclearError(); // refused at the door: the step itself was not looked at
         throw e;

@@ -9,7 +9,7 @@ import { apiFetch } from "./bind";
 import { itemText, newId } from "./board";
 import { liveBoards } from "./boardHeld";
 import { allSavers, isSecretNote, releaseSaver } from "./noteSaver";
-import { isRestored, onRestored } from "./restoreGuard";
+import { isRestored, subscribeRestored } from "./restoreGuard";
 import { copyKey } from "./recoveryCopy";
 
 const saverOf = (noteId: string) => allSavers().find((s) => s.noteId === noteId);
@@ -20,7 +20,7 @@ export const holdsSecret = (noteId: string): boolean => isSecretNote(noteId) && 
 /** May an editor show it? Not after a restore, and never on a note that is not locked while the lock is closed. */
 export function useTextHeldBack(noteId: string, locked: boolean): boolean {
   const qc = useQueryClient();
-  const restored = useSyncExternalStore(onRestored, isRestored);
+  const restored = useSyncExternalStore(subscribeRestored, isRestored);
   const lockOpen = useSyncExternalStore(
     (fn) => qc.getQueryCache().subscribe(fn),
     () => !!qc.getQueryData<{ unlocked?: boolean }>(["lock"])?.unlocked,
@@ -39,7 +39,8 @@ export interface Held {
 }
 
 async function add<T>(path: string, body?: unknown): Promise<T> {
-  const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  // only ever adds something new, so it is sent without the mark by which the server refuses a page from before a restore
+  const res = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }, { addsOnly: true });
   if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { detail?: string } | null)?.detail ?? "It could not be saved.");
   return (await res.json()) as T;
 }
