@@ -8,7 +8,7 @@ is logged.
 from __future__ import annotations
 
 import shutil
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from ppos.infrastructure.config import Settings
@@ -100,15 +100,16 @@ class WhisperEngine:
         wav: bytes,
         language: str,
         stop: Callable[[], bool],
-        on_part: Callable[[str], None],
+        on_part: Callable[[str, bool], None],
+        words: Sequence[str] = (),  # not passed on: whisper.cpp runs as it always did
     ) -> str:
         program, model = self.program(), self.model()
         if not program or not model:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")
-        words = transcribe(program, Path(model), wav, language, stop)
-        if words:
-            on_part(words)
-        return words
+        heard = transcribe(program, Path(model), wav, language, stop)
+        if heard:
+            on_part(heard, False)
+        return heard
 
     def close(self) -> None:
         """Nothing stays running between two recordings."""

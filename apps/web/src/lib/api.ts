@@ -363,6 +363,8 @@ export const api = {
   settings: () => request<WorkspaceSettings>("GET", "/api/settings"),
   speechStatus: () => request<SpeechStatusOut>("GET", "/api/speech"),
   speechTest: () => request<{ seconds: number }>("POST", "/api/speech/test", {}),
+  speechInstall: () => request<SpeechStatusOut>("POST", "/api/speech/install", {}),
+  speechCancelInstall: () => request<SpeechStatusOut>("DELETE", "/api/speech/install"),
   /** The sound goes in the body of this one request and is kept nowhere. */
   speechText: async (wav: Blob, into: { noteId?: string; boardId?: string }, signal: AbortSignal) => {
     const res = await apiFetch(`/api/speech/text${qs({ note_id: into.noteId, board_id: into.boardId })}`, { method: "POST", body: wav, signal });

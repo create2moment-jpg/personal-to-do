@@ -54,10 +54,12 @@ class SpeechEngine(Protocol):
         wav: bytes,
         language: str,
         stop: Callable[[], bool],
-        on_part: Callable[[str], None],
+        on_part: Callable[[str, bool], None],
+        words: Sequence[str] = (),
     ) -> str:
-        """The words of a 16 kHz WAV. ``on_part`` is told each finished piece; ``stop`` returning
-        true ends it at once (``ReadingStoppedError``)."""
+        """The words of a 16 kHz WAV. ``on_part`` is told each finished piece and whether
+        something said in it was not understood. ``words``: names and terms to prefer.
+        ``stop`` returning true ends it at once (``ReadingStoppedError``)."""
         ...
 
     def close(self) -> None:

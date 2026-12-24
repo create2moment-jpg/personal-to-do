@@ -30,7 +30,7 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="signals and /proc")
 WAV = speech.silence(0.5)
 
 
-def NOTHING(_: str) -> None:  # noqa: N802
+def NOTHING(_words: str, _missed: bool) -> None:  # noqa: N802
     pass
 
 
@@ -48,6 +48,15 @@ def wait(what: Callable[[], object], seconds: float = 10) -> None:
 def pids(tmp_path: Path) -> list[int]:
     path = tmp_path / "mode.pids"
     return [int(p) for p in path.read_text().split()] if path.exists() else []
+
+
+def keep(into: list[str]) -> Callable[[str, bool], None]:
+    return lambda words, _: into.append(words)
+
+
+def said(seconds: int) -> str:
+    """What the stand-in library hears in this much sound."""
+    return f"piece of {seconds * 16000}" + " la" * (3 * seconds)
 
 
 @pytest.fixture
@@ -69,7 +78,7 @@ def test_pieces_are_told_and_the_child_is_kept(
     engine: speech.ParakeetEngine, tmp_path: Path
 ) -> None:
     told: list[str] = []
-    assert engine.transcribe(WAV, "auto", never, told.append) == f"Hallo {len(WAV)} bytes."
+    assert engine.transcribe(WAV, "auto", never, keep(told)) == f"Hallo {len(WAV)} bytes."
     assert told == ["Hallo", f"{len(WAV)} bytes."]  # the noise words are gone
     first = engine.running()
     assert first and engine.transcribe(WAV, "auto", never, NOTHING)
@@ -133,12 +142,42 @@ def test_the_real_worker_cuts_a_long_recording_and_keeps_its_frames(
 ) -> None:
     engine = speech.ParakeetEngine(real_worker(tmp_path, parakeet.model_dir()), silent_s=20)
     short = speech.silence(3)
-    assert engine.transcribe(short, "auto", never, NOTHING) == f"piece of {3 * 16000}"
+    assert engine.transcribe(short, "auto", never, NOTHING) == said(3)
     told: list[str] = []
-    engine.transcribe(speech.silence(31), "auto", never, told.append)
+    engine.transcribe(speech.silence(31), "auto", never, keep(told))
     # one cut, in the middle of the pause from second 15 to 17
-    assert told == [f"piece of {16 * 16000}", f"piece of {15 * 16000}"]
+    assert told == [said(16), said(15)]
     engine.close()
+
+
+def test_speech_without_words_is_said_not_dropped(
+    home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mute = tmp_path / "mute=1"  # the stand-in library hears nothing
+    model_files(mute)
+    monkeypatch.setenv("HOME", str(mute))
+    engine = speech.ParakeetEngine(real_worker(tmp_path, parakeet.model_dir()))
+    told: list[tuple[str, bool]] = []
+    engine.transcribe(speech.silence(31), "auto", never, lambda *part: told.append(part))
+    assert told == [("", True), ("", True)]
+    told.clear()
+    engine.transcribe(speech.silence(3), "auto", never, lambda *part: told.append(part))
+    assert told == []  # silence is no missed speech
+    engine.close()
+
+
+def test_small_overlapping_cuts_and_their_words() -> None:
+    second = worker.RATE
+    spoken = [(0, 3 * second), (4 * second, 15 * second)]
+    small = worker.small_cuts(spoken, 0, 16 * second, lambda lo, hi: hi - second // 2)
+    assert small[0] == (0, 3 * second + second // 5)
+    assert all(b - a <= worker.SMALL for a, b in small) and small[-1][1] > 15 * second
+    assert all(y[0] < x[1] for x, y in itertools.pairwise(small[1:]))  # they overlap
+    assert worker.joined(["the radar labels", "Radar labels, by Friday"]) == (
+        "the radar labels by Friday"
+    )
+    assert worker.thin(0, 1, 2.0) and not worker.thin(0, 0.3, 2.0)
+    assert worker.thin(13, 7, 2.0) and not worker.thin(13, 7, 0.5)
 
 
 @pytest.mark.parametrize(
@@ -166,9 +205,9 @@ def test_the_app_killed_leaves_no_child(home: Path, tmp_path: Path) -> None:
         "import json, sys\n"
         "from ppos.infrastructure import speech\n"
         "e = speech.ParakeetEngine(json.loads(sys.argv[1]))\n"
-        "e.transcribe(speech.silence(1), 'auto', lambda: False, lambda _: None)\n"
+        "e.transcribe(speech.silence(1), 'auto', lambda: False, lambda *_: None)\n"
         "print(e.running(), flush=True)\n"
-        "e.transcribe(speech.silence(31), 'auto', lambda: False, lambda _: None)\n"
+        "e.transcribe(speech.silence(31), 'auto', lambda: False, lambda *_: None)\n"
     )
     slow = tmp_path / "slow=1"  # the stand-in library takes a second a piece
     model_files(slow)
@@ -230,7 +269,7 @@ def test_nothing_of_a_piece_after_the_lock_closed(speaking: Container, tmp_path:
     (tmp_path / "mode").write_text("half-hang")
     told: list[str] = []
 
-    def heard(part: str) -> None:
+    def heard(part: str, _: bool) -> None:
         told.append(part)
         speaking.locks.lock()
 
@@ -257,7 +296,17 @@ def test_the_stream(client: TestClient, home: Path, tmp_path: Path) -> None:
         {"part": f"{len(WAV)} bytes."},
         {"text": f"Hallo {len(WAV)} bytes."},
     ]
-    assert post("/api/speech/text").json() == {"text": f"Hallo {len(WAV)} bytes."}
+    assert post("/api/speech/text").json() == {
+        "text": f"Hallo {len(WAV)} bytes.",
+        "missed": False,
+    }
+    (tmp_path / "mode").write_text("missed")
+    assert lines(post("/api/speech/text?stream=true").text) == [
+        {"part": "Hallo"},
+        {"part": "", "missed": True},
+        {"text": "Hallo", "missed": True},
+    ]
+    assert post("/api/speech/text").json() == {"text": "Hallo", "missed": True}
     (tmp_path / "mode").write_text("half-die")
     assert lines(post("/api/speech/text?stream=true").text) == [
         {"part": "Hallo"},
@@ -268,3 +317,26 @@ def test_the_stream(client: TestClient, home: Path, tmp_path: Path) -> None:
     assert post("/api/speech/text?stream=true", long).status_code == 422
     assert "text" in lines(post("/api/speech/text?stream=true&kind=voice-note", long).text)[-1]
     container.speech.close()
+
+
+def test_my_words_go_to_the_engine(speaking: Container, tmp_path: Path) -> None:
+    speaking.speech.text(WAV)
+    plain = speaking.speech.parakeet.running()
+    speaking.settings_service.update({"speaking_words": "Lidar\n\n  Lidar \nPriya Meyer\n"})
+    speaking.speech.text(WAV)
+    assert speaking.speech.parakeet.running() != plain  # the model is loaded for preferring
+    seen = [json.loads(line) for line in (tmp_path / "mode.words").read_text().splitlines()]
+    assert seen == [[[], []], [["Lidar", "Priya Meyer"], ["words"]]]
+    for bad in ("x\n" + "a" * 61, "\n".join(map(str, range(201)))):
+        with pytest.raises(ValidationError, match="My words"):
+            speaking.settings_service.update({"speaking_words": bad})
+
+
+def test_words_as_the_library_takes_them(home: Path, tmp_path: Path) -> None:
+    letters = set("Lidarlpunkt ")
+    assert worker.hotwords(["lidar", "a/b", "\u4f60", ""], letters) == "lidar/Lidar"
+    engine = speech.ParakeetEngine(real_worker(tmp_path, parakeet.model_dir()))
+    said_: list[str] = []
+    engine.transcribe(speech.silence(1), "auto", never, keep(said_), ["Li", "\u4f60"])
+    assert said_[0].endswith("preferring Li")
+    engine.close()

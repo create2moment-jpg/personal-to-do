@@ -3097,7 +3097,7 @@ export interface SpanOut {
 }
 
 export interface SpeechInstallOut {
-  state: "idle" | "fetching" | "checking" | "failed";
+  state: "idle" | "installing" | "fetching" | "checking" | "failed";
   done: number;
   total: number;
   why: string;
@@ -3112,6 +3112,7 @@ export interface SpeechStatusOut {
   engine: string;
   engines: string[];
   can_install: boolean;
+  engine_installed: boolean;
   installed: boolean;
   install: SpeechInstallOut;
 }
@@ -3122,6 +3123,7 @@ export interface SpeechTestOut {
 
 export interface SpeechTextOut {
   text: string;
+  missed: boolean;
 }
 
 export interface SprintComplete {
@@ -3822,6 +3824,7 @@ export interface WorkspaceSettingsOut {
   speaking: boolean;
   speaking_language: string;
   speaking_engine: string;
+  speaking_words: string;
   layouts: Record<string, unknown>;
   shortcuts: Record<string, string>;
   layouts_rev: string;
@@ -3844,6 +3847,7 @@ export interface WorkspaceSettingsUpdate {
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
   speaking_engine?: "auto" | "parakeet" | "whisper" | null;
+  speaking_words?: string | null;
   layouts?: Record<string, unknown> | null;
   shortcuts?: Record<string, string> | null;
   shortcut_changes?: Record<string, string | null> | null;

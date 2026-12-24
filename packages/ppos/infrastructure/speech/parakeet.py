@@ -9,7 +9,6 @@ bytes: a recording goes in as it is, JSON comes out.
 from __future__ import annotations
 
 import contextlib
-import importlib.util
 import json
 import queue
 import struct
@@ -22,11 +21,17 @@ from pathlib import Path
 from typing import Any
 
 from ppos.infrastructure import piped
-from ppos.infrastructure.speech import common
+from ppos.infrastructure.speech import common, engine_package
 from ppos.shared.errors import ReadingStoppedError, ValidationError
 
 MODEL_NAME = "parakeet-tdt-0.6b-v3-int8"
-MODEL_FILES = ("encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt")
+MODEL_FILES = (
+    "encoder.int8.onnx",
+    "decoder.int8.onnx",
+    "joiner.int8.onnx",
+    "tokens.txt",
+    "bpe.vocab",  # for "My words"
+)
 VAD_FILE = "silero_vad.onnx"
 IDLE_S = 600.0
 LOAD_S = 120.0  # to say that the model is loaded
@@ -45,21 +50,17 @@ def installed() -> bool:
     return all((folder / name).is_file() for name in (*MODEL_FILES, VAD_FILE))
 
 
-def engine_present() -> bool:
-    """Is sherpa-onnx installed? (It has no package for some systems.) Not imported here."""
-    return importlib.util.find_spec("sherpa_onnx") is not None
-
-
 _BAD = ValidationError("the speech engine answered something the app does not understand")
 
 
 class _Child:
-    def __init__(self, command: Sequence[str]) -> None:
+    def __init__(self, command: Sequence[str], with_words: bool) -> None:
+        self.with_words = with_words
         self.ready = False
         self._got = 0
         self._answers: queue.Queue[dict[str, Any] | ValidationError] = queue.Queue()
         self.proc = subprocess.Popen(  # noqa: S603 - fixed argument list
-            list(command),
+            [*command, "words"] if with_words else list(command),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,  # nothing said may end up in a log
@@ -95,16 +96,18 @@ class _Child:
             pass
         self._answers.put(ended)
 
-    def send(self, wav: bytes) -> None:
+    def send(self, words: Sequence[str], wav: bytes) -> None:
         """On a thread: a child that reads nothing must not hold the request."""
         self._got = 0
         pipe = self.proc.stdin
         assert pipe
+        header = json.dumps({"words": list(words)}).encode()
 
         def write() -> None:
             with contextlib.suppress(OSError, ValueError):
-                pipe.write(struct.pack(">I", len(wav)))
-                pipe.write(wav)
+                for frame in (header, wav):
+                    pipe.write(struct.pack(">I", len(frame)))
+                    pipe.write(frame)
                 pipe.flush()
 
         threading.Thread(target=write, daemon=True).start()
@@ -158,7 +161,7 @@ class ParakeetEngine:
         self._timer: threading.Timer | None = None
 
     def ready(self) -> bool:
-        return installed() and (self.command is not None or engine_present())
+        return installed() and (self.command is not None or engine_package.present())
 
     def running(self) -> int | None:
         """The process id of the child that holds the model, if one is there."""
@@ -170,7 +173,8 @@ class ParakeetEngine:
         wav: bytes,
         language: str,
         stop: Callable[[], bool],
-        on_part: Callable[[str], None],
+        on_part: Callable[[str, bool], None],
+        words: Sequence[str] = (),
     ) -> str:
         if not self.ready():
             raise ValidationError("the speech model is not set up (Settings → Notes)")
@@ -179,9 +183,9 @@ class ParakeetEngine:
                 self._timer.cancel()
             done = False
             try:
-                words = self._work(wav, stop, on_part)
+                heard = self._work(wav, stop, on_part, words)
                 done = True
-                return words
+                return heard
             finally:
                 if done:
                     self._timer = threading.Timer(self.idle_s, self._idle)
@@ -190,8 +194,17 @@ class ParakeetEngine:
                 else:
                     self._end()  # given up or broken: the next recording starts afresh
 
-    def _work(self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str], None]) -> str:
-        if self._child and self._child.proc.poll() is not None:
+    def _work(
+        self,
+        wav: bytes,
+        stop: Callable[[], bool],
+        on_part: Callable[[str, bool], None],
+        mine: Sequence[str],
+    ) -> str:
+        # preferring words needs another kind of model in the child: it is loaded anew then
+        if self._child and (
+            self._child.proc.poll() is not None or self._child.with_words != bool(mine)
+        ):
             self._end()
         if piped.SHUTTING_DOWN.is_set() or stop():
             raise ReadingStoppedError("stopped: nothing was kept")
@@ -204,7 +217,7 @@ class ParakeetEngine:
                 str(common.threads()),
             ]
             try:
-                self._child = _Child(command)
+                self._child = _Child(command, bool(mine))
             except OSError as exc:
                 raise ValidationError(
                     f"the speech engine could not be started: {exc.strerror}"
@@ -214,7 +227,7 @@ class ParakeetEngine:
             if child.answer(self.load_s, stop).get("ready") is not True:
                 raise ValidationError(str(_BAD))
             child.ready = True
-        child.send(wav)
+        child.send(mine, wav)
         heard: list[str] = []
         while True:
             answer = child.answer(self.silent_s, stop)
@@ -223,9 +236,12 @@ class ParakeetEngine:
             part = answer.get("part")
             if not isinstance(part, str):
                 raise ValidationError(str(_BAD))
-            if words := common.clean(part):
+            words = common.clean(part)
+            missed = answer.get("missed") is True
+            if words:
                 heard.append(words)
-                on_part(words)
+            if words or missed:  # never silently nothing
+                on_part(words, missed)
 
     def _idle(self) -> None:
         if self._lock.acquire(blocking=False):  # else it is in use again
