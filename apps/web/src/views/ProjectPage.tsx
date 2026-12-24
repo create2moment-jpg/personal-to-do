@@ -86,7 +86,7 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   if (gone) return null;
   return (
     <section className="page pp-page" aria-label={`Project ${project.name}`} style={{ "--project": color } as React.CSSProperties}>
-      <ProjectRow current={project.id} />
+      <ProjectRow current={project} />
       <header className="pp-head">
         <ProjectIcon project={project} className="pp-icon" />
         <div className="pp-title">
@@ -270,18 +270,31 @@ function Now({ page, allNext, setAllNext, autoFocus }: { page: Page; allNext: bo
   const ui = useUi();
   const qc = useQueryClient();
   const toggleDone = useToggleDone();
+  // a card that changes its group is drawn anew: whoever moved it by keyboard stays on it
+  const stay = useRef<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!stay.current || document.activeElement !== document.body) return;
+    const at = box.current?.querySelector<HTMLElement>(`[data-task-id="${stay.current}"]`) ?? box.current?.querySelector<HTMLElement>(".pp-done-line");
+    at?.focus();
+    stay.current = null;
+  }, [page]);
+  const keep = (t: Task) => void (stay.current = box.current?.contains(document.activeElement) ? t.id : null);
+  const toggle = (t: Task) => (keep(t), toggleDone(t));
   const setStatus = (t: Task, status: TaskStatus) => {
+    keep(t);
     if (status === "done") return toggleDone(t);
     api
       .moveTask(t.id, { status })
       .then(() => invalidateTasks(qc))
       .catch((e) => toast.error(errorText(e)));
   };
-  const card = (t: Task, foot?: ReactNode) => <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggleDone} onSetStatus={setStatus} onPlan={planTaskFor} showSchedule foot={foot} />;
+  const card = (t: Task, foot?: ReactNode) => <TaskCard key={t.id} task={t} onOpen={ui.openTask} onToggleDone={toggle} onSetStatus={setStatus} onPlan={planTaskFor} showSchedule foot={foot} />;
   const nothing = page.open === 0;
   const [showDone, setShowDone] = useState(false);
   return (
     <Card title="Now" className="pp-now">
+      <div ref={box}>
       <AddRow placeholder="Add a task to this project" defaults={{ project_id: page.project.id }} autoFocus={autoFocus} />
       {nothing && <p className="faint pp-none">Nothing open.</p>}
       <Group title="In progress" tone="in_progress" total={page.in_progress_total} shown={page.in_progress.length}>
@@ -313,6 +326,7 @@ function Now({ page, allNext, setAllNext, autoFocus }: { page: Page; allNext: bo
           )}
         </div>
       )}
+      </div>
     </Card>
   );
 }

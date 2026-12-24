@@ -1,12 +1,16 @@
 /** The active projects, to go from one to the next; a task dropped on one moves into it. */
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { dropProps } from "../../lib/drop";
 import { keyHint, pressed, useKeymap } from "../../lib/keymap";
 import { openProject, projectHref } from "../../lib/projects";
-import { useProjects } from "../../lib/queries";
+import { keys, useProjects } from "../../lib/queries";
+import type { Project } from "../../lib/types";
 import { cx } from "../../lib/util";
 
-export function ProjectRow({ current }: { current: string }) {
+export function ProjectRow({ current: project }: { current: Project }) {
+  const current = project.id;
+  const qc = useQueryClient();
   const { data: row = [] } = useProjects(); // by name: each keeps its place
   const [over, setOver] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -17,6 +21,9 @@ export function ProjectRow({ current }: { current: string }) {
     if (tabs && here) tabs.scrollLeft = Math.max(0, here.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - here.offsetWidth) / 2);
   }, [current, row.length]);
   useKeymap();
+  // the page reads its project again on coming back; when that shows another name, the row is read again too
+  const shown = `${project.name}\n${project.emoji}\n${project.color}\n${project.status}`;
+  useEffect(() => void qc.invalidateQueries({ queryKey: keys.projects }), [qc, current, shown]);
   // to the previous and the next one; only here, so only while a project's page is open
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

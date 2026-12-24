@@ -1,4 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 const uid = () => Math.random().toString(36).slice(2, 8);
 async function post<T = { id: string }>(page: Page, url: string, data: object): Promise<T> {
@@ -197,4 +197,128 @@ test("side by side: a column a project, every line opens its item, more than fou
   await page.goto("/#/projects/side-by-side");
   const boxes = await page.locator(".pp-sbs-col").evaluateAll((all) => all.slice(0, 2).map((e) => e.getBoundingClientRect()));
   expect(boxes[1]!.top).toBeGreaterThanOrEqual(boxes[0]!.bottom); // one below the other
+});
+
+/** Tab until it has the focus: what somebody without a mouse does. */
+async function tabTo(page: Page, target: Locator, key = "Tab") {
+  for (let i = 0; i < 90; i++) {
+    if (await target.evaluate((e) => e === document.activeElement).catch(() => false)) return;
+    await page.keyboard.press(key);
+  }
+  await expect(target).toBeFocused();
+}
+
+test("keyboard only: from the list to the page, next step, a new task, its status, the menu and back", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Keys ${s}` });
+  await post(page, "/api/tasks", { title: `First ${s}`, project_id: p.id });
+  await page.goto("/#/projects");
+  const card = page.locator(".project-card", { hasText: `Keys ${s}` });
+  await expect(card).toBeVisible();
+  await tabTo(page, card);
+  await page.keyboard.press("Enter");
+  const here = page.getByRole("region", { name: `Project Keys ${s}` });
+  const next = here.getByLabel("Next step");
+  await expect(next).toBeVisible();
+  await tabTo(page, next);
+  await page.keyboard.type("Send the draft");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).project.next_step).toBe("Send the draft");
+  const task = here.getByRole("button", { name: `First ${s}`, exact: true });
+  await tabTo(page, task);
+  await page.keyboard.press("i");
+  await expect(here.getByRole("group", { name: "In progress" }).getByRole("button", { name: `First ${s}`, exact: true })).toBeFocused();
+  await page.keyboard.press("x");
+  await expect(here.getByRole("button", { name: "Done 1" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(here.getByRole("group", { name: "Done" })).toContainText(`First ${s}`);
+  const menuButton = here.getByRole("button", { name: "Project menu" });
+  await tabTo(page, menuButton, "Shift+Tab");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog", { name: "Project menu" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menuButton).toBeFocused();
+});
+
+test("renamed elsewhere while the page is open: the new name arrives without a reload", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Before ${s}` });
+  await page.goto(`/#/project/${p.id}`);
+  await expect(page.getByRole("heading", { level: 1, name: `Before ${s}` })).toBeVisible();
+  await page.evaluate(() => ((window as unknown as { kept: boolean }).kept = true));
+  await page.request.patch(`/api/projects/${p.id}`, { data: { name: `After ${s}` } });
+  // coming back to the window
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(page.getByRole("heading", { level: 1, name: `After ${s}` })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("navigation", { name: "Your projects" })).toContainText(`After ${s}`);
+  expect(await page.evaluate(() => (window as unknown as { kept?: boolean }).kept)).toBe(true);
+});
+
+test("Lock now while the page is open: no text of a locked note in the page, the answers or the browser's storage", async ({ page }) => {
+  const password = "correct horse battery"; // the one the other lock test here sets
+  const status = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  await post(page, status.configured ? "/api/lock/unlock" : "/api/lock/setup", { password });
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Open lock ${s}` });
+  await post(page, "/api/notes", { title: `Sealed title ${s}`, body: `walruswords${s}`, project_id: p.id, locked: true });
+  const later = await post(page, "/api/notes", { title: `Locked later ${s}`, body: `narwhalwords${s}`, project_id: p.id });
+  const answers: string[] = [];
+  page.on("response", async (r) => r.url().includes("/api/projects/") && answers.push(await r.text().catch(() => "")));
+  await page.goto(`/#/project/${p.id}`);
+  const notes = page.getByRole("region", { name: "Notes" });
+  await expect(notes).toContainText(`Locked later ${s}`);
+  await post(page, `/api/notes/${later.id}/lock`, {});
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/^Search, or do/).fill("lock");
+  await page.getByRole("option", { name: "Lock now" }).click();
+  await expect.poll(async () => ((await (await page.request.get("/api/lock")).json()) as { unlocked: boolean }).unlocked).toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+  await expect(notes.getByLabel("Locked")).toHaveCount(2, { timeout: 15_000 });
+  await expect(notes).toContainText(`Sealed title ${s}`); // titles stay, as in the lists
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  for (const words of [`walruswords${s}`, `narwhalwords${s}`]) {
+    expect(await page.content()).not.toContain(words);
+    expect(answers.join("")).not.toContain(words);
+    expect(stored).not.toContain(words);
+  }
+});
+
+test("a restore while the page is open: the typed next step is not saved into the restored data, and that is said", async ({ page }) => {
+  // the page is kept from noticing, so that only the server can stop the save (as in restore-gap.spec)
+  let state: string | undefined;
+  await page.route("**/api/**", async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const res = await route.fetch().catch(() => null);
+    if (!res) return;
+    const { "x-ppos-data": now, ...headers } = res.headers();
+    state ??= now;
+    await route.fulfill({ response: res, headers: state ? { ...headers, "x-ppos-data": state } : headers }).catch(() => undefined);
+  });
+  let health: { status: number; body: string } | null = null;
+  await page.route("**/api/health", async (route) => {
+    if (!health) {
+      const res = await route.fetch();
+      health = { status: res.status(), body: await res.text() };
+    }
+    await route.fulfill({ status: health.status, contentType: "application/json", body: health.body });
+  });
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Restored ${s}`, next_step: "as backed up" });
+  const backup = (await post<{ created: string }>(page, "/api/backup", {})).created;
+  await page.goto(`/#/project/${p.id}`);
+  const next = page.getByLabel("Next step");
+  await expect(next).toHaveValue("as backed up");
+  await post(page, "/api/backup/restore", { name: backup, confirm: true });
+  await next.fill("typed after the restore");
+  await next.blur();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Next step not saved yet: Data was restored" })).toBeVisible();
+  await expect(next).toHaveValue("typed after the restore"); // still on screen
+  const stored = async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).project.next_step;
+  expect(await stored()).toBe("as backed up");
+  // after the reload the typed line is not lost: it is sent, as every kept field is
+  page.on("dialog", (d) => void d.accept());
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await page.reload();
+  await expect.poll(stored, { timeout: 20_000 }).toBe("typed after the restore");
+  await expect(next).toHaveValue("typed after the restore");
 });
