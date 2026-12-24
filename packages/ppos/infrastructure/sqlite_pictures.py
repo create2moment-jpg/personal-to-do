@@ -26,10 +26,29 @@ def has_name(values: Iterable[object], names: Sequence[str]) -> bool:
     )
 
 
+def _has_nul(column: str) -> str:
+    """SQLite's length() and lower() end at the first NUL sign; instr() reads on."""
+    return f'instr("{column}", char(0))'
+
+
 def may_show(column: str) -> str:
     """A quick look in SQL: whether ``pictures_in`` could find anything in this column."""
     signs = "".join(f" OR instr(\"{column}\", '{sign}')" for sign in OTHER_WRITING)
-    return f"(instr(lower(\"{column}\"), 'files'){signs})"
+    shown = f'length("{column}") > 64 AND (instr(lower("{column}"), \'files\'){signs})'
+    return f"({shown} OR {_has_nul(column)})"
+
+
+def _texts(table: str, row: Iterable[object]) -> Iterator[str]:
+    """The texts of a row; of a deleted note also the texts inside what was kept of it, which the
+    table holds as JSON (there a tab or line break in raw HTML reads differently)."""
+    for value in row:
+        if not isinstance(value, str):
+            continue
+        yield value
+        if table == "note_trash" and value.startswith("{"):
+            held = json.loads(value)
+            yield held["note"]["body"]
+            yield from (v["body"] for v in held["versions"])
 
 
 class SqlitePictureUses:
@@ -38,9 +57,12 @@ class SqlitePictureUses:
         self.opened: set[Picture] = set()
         self.closed: set[Picture] = set()
 
-    def used_openly(self) -> set[Picture]:
+    def used_openly(self, known: dict[str, set[Picture]] | None = None) -> set[Picture]:
         """Every table and column counts, those of later versions too. Encrypted text never has an
-        address in it, so a locked note is not an open use."""
+        address in it, so a locked note is not an open use.
+
+        ``known``: what was found in each text before, filled here. A later look with it reads
+        all that is there now and works out only the texts that are new or changed."""
         found: set[Picture] = set()
         tables = self._c.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
@@ -52,9 +74,14 @@ class SqlitePictureUses:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
             has = " OR ".join(may_show(c) for c in columns)
             for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {has}'):
-                for value in row:
-                    if isinstance(value, str):
-                        found |= pictures_in(value)
+                for text in _texts(table, row):
+                    if known is None:
+                        found |= pictures_in(text)
+                        continue
+                    seen = known.get(text)
+                    if seen is None:
+                        seen = known[text] = pictures_in(text)
+                    found |= seen
         for (name,) in self._c.execute(
             "SELECT i.text FROM board_items i JOIN boards b ON b.id = i.board_id"
             " WHERE i.kind = 'image' AND b.locked = 0"
@@ -76,11 +103,10 @@ class SqlitePictureUses:
         ).fetchall()
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
-            long = " OR ".join(f'length("{c}") > 64' for c in columns)
+            long = " OR ".join(f'length("{c}") > 64 OR {_has_nul(c)}' for c in columns)
             for row in self._c.execute(f'SELECT * FROM "{table}" WHERE {long}'):
-                for value in row:
-                    if isinstance(value, str):
-                        found |= names_in(value)
+                for text in _texts(table, row):
+                    found |= names_in(text)
         return found
 
     def sealed_notes(self, note_id: str | None = None) -> Iterator[tuple[str, str]]:
@@ -150,11 +176,11 @@ class SqlitePictureUses:
         for (table,) in tables:
             columns = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
             has = " OR ".join(f'instr("{c}", ?)' for c in columns for _ in names)
-            encoded = " OR ".join(f"instr(\"{c}\", '{sign}')" for c in columns for sign in "&%")
+            encoded = " OR ".join(f"instr(\"{c}\", '{sign}')" for c in columns for sign in "&%<")
             values = [n for _ in columns for n in names]
             query = f'SELECT * FROM "{table}" WHERE {has} OR {encoded}'
             for row in self._c.execute(query, values):
-                if has_name(row, names):
+                if has_name(_texts(table, row), names):
                     yield table, dict(row)
 
     def _named(self, kind: str, ident: object) -> str:

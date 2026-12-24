@@ -653,6 +653,20 @@ def test_an_escaped_address_in_the_trash_is_a_use(container: Container, locked: 
     assert listed(c) == set()
 
 
+def test_a_name_behind_a_nul_sign_is_a_use(container: Container) -> None:
+    """SQLite's own length() and lower() end at the first one."""
+    c = container
+    for w in ("x", "secret"):
+        c.notes.save_attachment(png(w))
+    c.locks.setup(PW)
+    c.notes.create(title="N", body="a\x00 " + link("x") + " " + link("secret"))
+    later(c)
+    assert listed(c) == set()
+    c.notes.create(title="S", body=link("secret"), locked=True)
+    with c.uow() as uow:
+        assert Picture("note-files", name_of("secret")) in uow.pictures.used_openly()
+
+
 def test_a_name_is_found_behind_any_number_of_backslashes() -> None:
     stem = "ab" * 32
     for text in (json.dumps(json.dumps(f"{stem}\\.png")), stem + "\\" * 9 + ".PNG"):
@@ -688,10 +702,12 @@ def test_a_save_need_not_wait_for_the_whole_removal(container: Container) -> Non
     store.delete = slow  # type: ignore[method-assign]
     saver = threading.Thread(target=save)
     saver.start()
+    began = time.monotonic()
     removed, _, kept = c.free_space.remove(items)
+    whole = time.monotonic() - began
     saver.join(10)
     waited, still_there = left[0]
-    assert waited < 1.2 and still_there > 100
+    assert waited < 0.75 * whole and still_there > 100
     assert (removed, [k.name for k in kept]) == (599, [name_of("m599")])
 
 

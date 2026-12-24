@@ -223,3 +223,47 @@ test("B-lock the idle time passing is not felt by somebody typing in ordinary th
     await request.patch("/api/lock", { data: { idle_minutes: 10 } });
   }
 });
+
+for (const [op, how] of [["Move", "lock closes"], ["Copy", "lock closes, found by looking"], ["Move", "note is locked"], ["Copy", "lock closes while the headings come"]] as const) {
+  test(`B-lock “${op} to note” does not keep a locked note's headings on screen (${how})`, async ({ page, request }) => {
+    await lockOpen(request);
+    const n = uid();
+    const target = await makeNote(request, `Target ${n}`, "# HEADINGWORDS\n\ntext", how !== "note is locked");
+    const id = await makeNote(request, `Source ${n}`, "Start");
+    const editor = await openNote(page, id);
+    await page.keyboard.press("Alt+Shift+M");
+    await page.getByRole("menuitem", { name: `${op} to note…` }).click();
+    const dialog = page.getByRole("dialog", { name: `${op} to note` });
+    await dialog.getByRole("combobox").fill(`target ${n}`);
+    let go = () => {};
+    const late = new Promise<void>((r) => (go = r));
+    if (how.endsWith("come")) {
+      await page.route(`**/api/notes/${target}/outline`, async (r) => {
+        const answer = await r.fetch(); // read while the lock is open, told after it closed
+        await late;
+        await r.fulfill({ response: answer });
+      });
+    }
+    const read = page.waitForResponse((r) => r.url().includes(`/notes/${target}/outline`));
+    const asked = page.waitForRequest((r) => r.url().includes(`/notes/${target}/outline`));
+    await dialog.getByRole("option", { name: `Target ${n}`, exact: true }).click();
+    if (how.endsWith("come")) {
+      await asked;
+      await page.waitForTimeout(500);
+      await lockCloses(page, request);
+      await expect(indicator(page)).toHaveCount(0);
+      go();
+      await read;
+      await page.waitForTimeout(500);
+    } else {
+      await expect(dialog.getByRole("option", { name: "HEADINGWORDS" })).toBeVisible();
+      if (how === "note is locked") {
+        expect((await request.post(`/api/notes/${target}/lock`)).ok()).toBe(true);
+        await page.evaluate((t) => new BroadcastChannel("ppos-lock").postMessage({ type: "item-locked", kind: "note", id: t }), target);
+      } else await lockCloses(page, request, how.includes("looking"));
+    }
+    await expect(page.getByText("HEADINGWORDS")).toHaveCount(0, { timeout: 20_000 });
+    await expect(dialog.getByRole("option", { name: `Target ${n}`, exact: true })).toBeVisible(); // back at the choice of the note
+    await expect(editor).toHaveText("Start");
+  });
+}

@@ -271,5 +271,15 @@ def test_little_space_is_said_before(
     assert "disk space:     LOW. Only 120 MB" in capsys.readouterr().out
 
 
-def test_nothing_is_looked_for_where_nothing_is(tmp_path: Path) -> None:
-    assert db.free_space(tmp_path / "not" / "there") == shutil.disk_usage(tmp_path).free
+def test_nothing_is_looked_for_where_nothing_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    usage = shutil.disk_usage(tmp_path)  # held still: other tests write to the same disk
+
+    def disk_usage(at: Path) -> object:
+        if at != tmp_path:
+            raise FileNotFoundError(at)
+        return usage
+
+    monkeypatch.setattr(shutil, "disk_usage", disk_usage)
+    assert db.free_space(tmp_path / "not" / "there") == usage.free

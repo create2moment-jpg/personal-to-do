@@ -31,6 +31,8 @@ _SEGMENT = re.compile(r"(?<=[/\\])[0-9a-fA-F]{64}\.[a-zA-Z0-9]{1,10}(?![0-9a-zA-
 _BEFORE = re.compile(r"api[/\\](notes|boards)[/\\]files[/\\]\Z", re.IGNORECASE)
 _BACKSLASHES = re.compile(r"(?<!\\)\\+")
 _LINE_BREAKS = re.compile(r"[\t\r\n]+")
+_HEX_IN_PERCENT = re.compile(r"%(?:3[0-9]|[46][1-6])")  # a hex digit written with a percent sign
+_HEX_DIGITS = frozenset("0123456789abcdefABCDEF")
 MAX_FILE_BYTES = 50 * 1024 * 1024  # a file kept with a note
 MIME_PICTURE_ENDINGS = ("png", "jpg", "gif", "webp")
 # endings the data folder uses itself: unfinished writes and encrypted files
@@ -74,20 +76,50 @@ def _decoded(text: str) -> str:
     return text
 
 
+def _long_hex(text: str) -> bool:
+    """64 hex digits in a row. Such a run covers one of every 64th places, so only those are
+    looked at: far quicker than a search of the whole text."""
+    for i in range(63, len(text), 64):
+        if text[i] in _HEX_DIGITS and _STEM.search(text, i - 63, i + 64):
+            return True
+    return False
+
+
+def may_hold_name(text: str) -> bool:
+    """A quick look before any decoding: a stored name, however written, needs 64 hex digits in a
+    row, or some of them written as ``&#…;`` or ``%61``, or broken up inside raw HTML. Ordinary
+    prose with ``&``, ``%``, ``<`` and backslashes has none of these."""
+    if _long_hex(text) or "&#" in text or "&percnt;" in text:
+        return True
+    if "%" in text and _HEX_IN_PERCENT.search(text):
+        return True
+    if "<" not in text:
+        return False
+    joined = text
+    for written in ("\n", "\r", "\t", "&Tab;", "&NewLine;"):  # much quicker than a pattern
+        joined = joined.replace(written, "")
+    if len(joined) == len(text):
+        return False
+    return _long_hex(joined) or ("%" in joined and _HEX_IN_PERCENT.search(joined) is not None)
+
+
 def _readings(text: str) -> list[str]:
     """``text`` as an address in it is read; plain text is its own only reading."""
-    read = _decoded(text)
-    if "<" not in text:
-        return [read]
-    joined = _LINE_BREAKS.sub("", read)  # a browser drops them inside an address in raw HTML
-    return [read] if joined == read else [read, joined]
+    found = [_decoded(text)]
+    if "<" in text:
+        # raw HTML: a browser drops tabs and line breaks inside an address, and reads a backslash
+        # as ``/`` whatever follows it. Markdown around it reads otherwise, so both count.
+        found.append(_LINE_BREAKS.sub("", found[0]))
+        markup = _LINE_BREAKS.sub("", html.unescape(text)).replace("\\", "/")
+        found.append(unquote(markup))
+    return list(dict.fromkeys(found))
 
 
 def pictures_in(text: str) -> set[Picture]:
     """The stored pictures (and kept files) that ``text`` shows or links to, however the address is
     written, wherever it would still open the file. Also used to find what must be encrypted and
     what must stay open, so where the folder is not plain it counts for both."""
-    if "files" not in text.lower() and not any(sign in text for sign in OTHER_WRITING):
+    if not may_hold_name(text):
         return set()
     found = {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
     for reading in _readings(text):
@@ -127,9 +159,10 @@ def _named(text: str) -> set[str]:
 def names_in(text: str) -> set[str]:
     """Every stored name that stands in ``text``, as an address or bare, however it is written."""
     found = _named(text)
-    for reading in _readings(text):
-        if reading != text:
-            found |= _named(reading)
+    if may_hold_name(text):
+        for reading in _readings(text):
+            if reading != text:
+                found |= _named(reading)
     return found
 
 
