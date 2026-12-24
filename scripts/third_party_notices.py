@@ -6,7 +6,8 @@
     .venv/bin/python scripts/third_party_notices.py --rust   # after a new pyrage: fetch the texts
 
 Python: the packages pinned in requirements.lock, read from the active environment
-(run it in the project's .venv); what voice set-up adds is listed from requirements-voice.lock. npm: the production packages in apps/web/package-lock.json,
+(run it in the project's .venv); what voice set-up adds is listed from
+requirements-voice.lock. npm: the production packages in apps/web/package-lock.json,
 read from apps/web/node_modules (run `npm ci` first). Identical licence texts are printed once.
 
 The wheel of pyrage holds compiled Rust libraries, listed in the SBOM inside it, but not their
@@ -191,20 +192,21 @@ def rust_packages() -> list[dict[str, object]]:
     return [{**c, "texts": [kept["texts"][k] for k in c["texts"]]} for c in kept["crates"]]
 
 
-_MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
-associated documentation files (the "Software"), to deal in the Software without restriction,
-including without limitation the rights to use, copy, modify, merge, publish, distribute,
-sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+_MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+to whom the Software is furnished to do so, subject to the following conditions:
 
 The above copyright notice and this permission notice shall be included in all copies or
 substantial portions of the Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
-NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
-DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE."""
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE."""
 
 
 def voice() -> list[str]:
@@ -223,7 +225,10 @@ def voice() -> list[str]:
         "",
         "| What | Version | Licence |",
         "|---|---|---|",
-        *(f"| {name} (https://github.com/k2-fsa/sherpa-onnx) | {v} | Apache-2.0 |" for name, v in pinned),
+        *(
+            f"| {name} (https://github.com/k2-fsa/sherpa-onnx) | {v} | Apache-2.0 |"
+            for name, v in pinned
+        ),
         "| ONNX Runtime, inside sherpa-onnx-core (https://github.com/microsoft/onnxruntime) "
         "| bundled | MIT |",
         "| Silero VAD, the file `silero_vad.onnx` (https://github.com/snakers4/silero-vad) "
