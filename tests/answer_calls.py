@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
+from ppos.ai.provider import LLMResult
 from ppos.ai.runtime import Check, TestReport
 from ppos.infrastructure import scratch
 
@@ -398,7 +399,37 @@ def _dialogues(c: TestClient) -> Answers:
     yield ("POST", f"{base}/undo"), c.post(f"{base}/undo", json=back)
 
 
+def _suggest(c: TestClient) -> Answers:
+    ai = c.app.state.container.ai  # type: ignore[attr-defined]
+    model = _Says()
+    ai._provider = model
+    object.__setattr__(ai._config, "base_url", "http://127.0.0.1:9/v1")
+    yield ("GET", "/api/suggest"), c.get("/api/suggest")
+    pid = c.post("/api/people-overview", json={"name": "Lee Moss", "role": "peer"}).json()["id"]
+    c.post("/api/tasks", json={"title": "Handed to Lee", "with_person_id": pid})
+    sheet = c.get(f"/api/prepare?person={pid}").json()
+    keys = [x["key"] for s in sheet["sections"] for x in s["lines"]]
+    model.says = '{"questions": [{"text": "How far is it?", "from": [1]}]}'
+    body = {"person_id": pid, "keys": keys}
+    yield ("POST", "/api/suggest/sheet"), c.post("/api/suggest/sheet", json=body)
+
+
+class _Says:
+    name, model = "openai-compatible", "stand-in"
+    says = ""
+
+    def generate(self, *_: Any, **__: Any) -> LLMResult:
+        return LLMResult(self.says, self.model, 1)
+
+    def reachable(self) -> bool:
+        return True
+
+
 AREAS: dict[str, Area] = {
+    "suggest": Area(
+        [("GET", "/api/suggest"), ("POST", "/api/suggest/sheet")],
+        _suggest,
+    ),
     "dialogues": Area(
         [
             ("GET", "/api/dialogues"),

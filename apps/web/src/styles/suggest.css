@@ -1,0 +1,20 @@
+/* Proposals of the local model before a conversation (B-180) */
+.sug-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; }
+.sug-ask svg { width: 1rem; height: 1rem; }
+.sug-what { font-size: 0.8571rem; color: var(--text-3); }
+.sug-working { display: inline-flex; align-items: center; gap: 0.4286rem; min-width: 0; font-size: 0.8571rem; overflow-wrap: anywhere; }
+.sug-working svg { flex: none; width: 1rem; height: 1rem; }
+.sug-told { margin: 0.3571rem 0 0; font-size: 0.8929rem; }
+.sug-failed { margin: 0.4286rem 0 0; color: var(--danger); font-size: 0.8929rem; overflow-wrap: anywhere; }
+.sug-result { margin-top: 0.5714rem; padding: 0.5714rem 0.7143rem 0.7143rem; border: 1px dashed var(--border-strong, var(--border)); border-radius: var(--radius); background: var(--surface-2); }
+.sug-result h4 { margin: 0.5714rem 0 0.1429rem; font-size: 0.8571rem; font-weight: 650; color: var(--text-2); }
+.sug-from, .sug-note { margin: 0; font-size: 0.8214rem; }
+.sug-note { margin-top: 0.4286rem; }
+.sug-list { list-style: none; margin: 0; padding: 0; }
+.sug-item { padding: 0.1429rem 0; }
+.sug-row { display: flex; align-items: flex-start; gap: 0.1429rem; }
+.sug-text { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sug-text:hover { background: var(--surface-hover); }
+.sug-of { font-size: 0.8214rem; }
+.sug-flag { margin-left: 0.4286rem; white-space: normal; height: auto; }
+.sug-sources { margin: 0.1429rem 0 0.4286rem; padding: 0 0 0 1.4286rem; font-size: 0.8929rem; color: var(--text-2); overflow-wrap: anywhere; }

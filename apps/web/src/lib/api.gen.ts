@@ -3434,6 +3434,21 @@ export interface SheetStoodOut {
   lines: number;
 }
 
+export interface SheetSuggestIn {
+  meeting_id?: string | null;
+  person_id?: string | null;
+  keys?: string[];
+}
+
+export interface SheetSuggestOut {
+  model: string;
+  sent: number;
+  not_read: number;
+  questions: SuggestProposalOut[];
+  forgotten: SuggestProposalOut[];
+  note: string;
+}
+
 export interface ShownBoard {
   id: string;
   deleted_at: string;
@@ -3686,6 +3701,22 @@ export interface StoredIn {
 export interface SuggestIn {
   current: string;
   error?: string;
+}
+
+export interface SuggestProposalOut {
+  text: string;
+  sources: SuggestSourceOut[];
+  flag: string;
+}
+
+export interface SuggestReadyOut {
+  ready: boolean;
+  model: string;
+}
+
+export interface SuggestSourceOut {
+  key: string;
+  text: string;
 }
 
 export interface SuggestionOut {

@@ -50,7 +50,7 @@ class Summary:
     dropped: list[tuple[str, str]] = field(default_factory=list)  # (text, why)
 
 
-def _entries(raw: str, key: str) -> list[Any] | None:
+def answer_list(raw: str, key: str) -> list[Any] | None:
     """The list under ``key`` in the model's answer; a bare list counts too. None: unreadable."""
     text = strip_think(raw)
     decoder = json.JSONDecoder()
@@ -67,11 +67,11 @@ def _entries(raw: str, key: str) -> list[Any] | None:
         elif isinstance(data, list) and all(isinstance(i, dict) for i in data):
             found = data
         if found is not None:
-            return found if _clean(found) else None
+            return found if storable(found) else None
     return None
 
 
-def _clean(data: list[Any]) -> bool:
+def storable(data: object) -> bool:
     """No half characters and no zero bytes: they could be neither stored nor sent."""
     try:
         text = json.dumps(data, ensure_ascii=False)
@@ -81,12 +81,12 @@ def _clean(data: list[Any]) -> bool:
     return "\\u0000" not in text
 
 
-def _line(value: Any, limit: int) -> str:
+def one_line(value: Any, limit: int) -> str:
     text = " ".join(value.split()) if isinstance(value, str) else ""
     return text if len(text) <= limit else f"{text[: limit - 1].rstrip()}…"
 
 
-def _numbers(value: Any) -> list[int]:
+def source_numbers(value: Any) -> list[int]:
     out: list[int] = []
     for v in value if isinstance(value, list) else [value]:
         if isinstance(v, bool) or not isinstance(v, (int, str)):
@@ -103,7 +103,7 @@ def _same(text: str) -> str:
 
 def parse_themes(raw: str, allowed: set[int]) -> Themes | None:
     """Each number in the first theme that names it; themes with the same name become one."""
-    entries = _entries(raw, "themes")
+    entries = answer_list(raw, "themes")
     if entries is None:
         return None
     out = Themes()
@@ -112,7 +112,7 @@ def parse_themes(raw: str, allowed: set[int]) -> Themes | None:
     for e in entries:
         if not isinstance(e, dict):
             continue
-        name, numbers = _line(e.get("name"), 80), _numbers(e.get("notes"))
+        name, numbers = one_line(e.get("name"), 80), source_numbers(e.get("notes"))
         out.unknown += sum(n not in allowed for n in numbers)
         mine = [n for n in numbers if n in allowed and n not in taken]
         if not _same(name) or not mine:
@@ -130,20 +130,34 @@ def parse_themes(raw: str, allowed: set[int]) -> Themes | None:
 
 def parse_ideas(raw: str, texts: Mapping[int, str], count: int) -> list[Idea] | None:
     """New ideas only: what is already on the board, or was suggested twice, is left out."""
-    entries = _entries(raw, "ideas")
+    entries = answer_list(raw, "ideas")
     if entries is None:
         return None
     seen = {_same(t) for t in texts.values()}
     out: list[Idea] = []
     for e in entries:
-        text = _line(e.get("text") if isinstance(e, dict) else e, 300)
+        text = one_line(e.get("text") if isinstance(e, dict) else e, 300)
         same = _same(text)
         if not same or same in seen or len(out) >= count:
             continue
         seen.add(same)
-        based = _numbers(e.get("from")) if isinstance(e, dict) else []
+        based = source_numbers(e.get("from")) if isinstance(e, dict) else []
         out.append(Idea(text, [n for n in based if n in texts]))
     return out
+
+
+def number_doubt(
+    text: str, sources: list[str], context: str = "", today: date | None = None
+) -> str:
+    """What to say beside a proposal whose numbers or dates are not in its sources, or ""."""
+    checked = check_numbers(text, sources, context, today)
+    flags = []
+    if gone := checked.missing:
+        word = "Number" if len(gone) == 1 else "Numbers"
+        flags.append(f"{word} not found in the source: {', '.join(gone)}")
+    if checked.problems:
+        flags.append(f"Check the figures: {'; '.join(checked.problems)}")
+    return ". ".join(flags)
 
 
 def parse_summary(
@@ -151,30 +165,24 @@ def parse_summary(
 ) -> Summary | None:
     """The same rules as for a drafted review: a point that names no note, or one that does not
     exist, is dropped with the reason; a figure found in none of its notes is flagged."""
-    entries = _entries(raw, "points")
+    entries = answer_list(raw, "points")
     if entries is None:
         return None
     out = Summary()
     for e in entries[:MAX_POINTS]:
         if not isinstance(e, dict):
             continue
-        text = _line(e.get("text"), 600)
-        text = _line(strip_cites(text), 600)
+        text = one_line(e.get("text"), 600)
+        text = one_line(strip_cites(text), 600)
         if not text:
             continue
-        numbers = _numbers(e.get("from"))
+        numbers = source_numbers(e.get("from"))
         unknown = [n for n in numbers if n not in texts]
         if not numbers:
             out.dropped.append((text, "names no sticky it is based on"))
         elif unknown:
             out.dropped.append((text, f"names a sticky that does not exist ({unknown[0]})"))
         else:
-            checked = check_numbers(text, [texts[n] for n in numbers], context, today)
-            flags = []
-            if gone := checked.missing:
-                word = "Number" if len(gone) == 1 else "Numbers"
-                flags.append(f"{word} not found in the source: {', '.join(gone)}")
-            if checked.problems:
-                flags.append(f"Check the figures: {'; '.join(checked.problems)}")
-            out.points.append(SummaryPoint(text, numbers, ". ".join(flags) or None))
+            flag = number_doubt(text, [texts[n] for n in numbers], context, today)
+            out.points.append(SummaryPoint(text, numbers, flag or None))
     return out
