@@ -246,7 +246,7 @@ def test_a_killed_restore_does_not_say_try_again_for_ever(
     monkeypatch.setattr("ppos_api.main.READ_WAITS", 0.1)
     other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
-        tag = backup._process_tag(other.pid) if who == "the restore" else f"{other.pid}-1"
+        tag = backup.process_tag(other.pid) if who == "the restore" else f"{other.pid}-1"
         close_connections(settings.db_path)
         root = settings.local_data_dir
         root.rename(tmp_path / "aside")  # killed between the two renames

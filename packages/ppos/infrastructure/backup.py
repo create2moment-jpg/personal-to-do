@@ -1163,7 +1163,7 @@ def _swap_folders(
         "new_is_staging": staged,
         "aside": str(aside),
         "pid": os.getpid(),
-        "tag": _process_tag(os.getpid()),  # numbers are used again: see ``swap_state``
+        "tag": process_tag(os.getpid()),  # numbers are used again: see ``swap_state``
         "started": datetime.now(timezone.utc).isoformat(),
     }
     if inner:
@@ -1275,7 +1275,7 @@ def _at_work(journal: dict[str, Any]) -> str:
     tag = journal.get("tag")
     if tag is None:
         return "maybe"
-    if tag != _process_tag(int(pid)):
+    if tag != process_tag(int(pid)):
         return "gone"
     return "maybe" if str(tag).endswith("-0") else "working"
 
