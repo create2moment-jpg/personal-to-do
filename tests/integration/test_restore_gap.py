@@ -333,8 +333,11 @@ def test_the_number_goes_back_when_the_swap_is_undone(
             raise OSError("no") if how == "fails" else Crash
 
     monkeypatch.setattr(backup_mod, "_checkpoint", checkpoint)
-    with pytest.raises(BackupError if how == "fails" else Crash):
+    if how == "fails" and step == "live":  # swapped already: finished, not reported as failed
         restore_backup(settings, archive, force=True)
+    else:
+        with pytest.raises(BackupError if how == "fails" else Crash):
+            restore_backup(settings, archive, force=True)
     monkeypatch.setattr(backup_mod, "_checkpoint", lambda _s: None)
     recover_interrupted_restore(settings)
     done = "newer" not in _titles(settings.db_path)

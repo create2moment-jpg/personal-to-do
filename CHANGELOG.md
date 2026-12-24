@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a restore cut short by a kill or a full disk
+
+- When writing fails after the folders were already swapped, the restore is finished and says that the restored data is in
+  place. Before, it said that nothing had changed.
+- After a crash during `ppos restore`, the set-aside folder is no longer marked as covered by an older safety backup.
+- Where the data folder is a mount point, recovery and Put back remove the emptied folder only when it is really empty.
+
 ### Fixed: the old setting name `LOCAL_DATA_DIR` is not passed over in silence
 
 - When only `LOCAL_DATA_DIR` is set (environment or `.env`), every `ppos` command and the installer stop and name
