@@ -282,6 +282,7 @@ test("restored: a locked board's copy keeps strokes, pictures and speaker notes,
   await held.getByRole("button", { name: "Save as a new locked board" }).click();
   await expect(dialog(page).getByRole("status")).toContainText("unsaved copy");
   await expect(dialog(page).getByRole("status")).toContainText("1 removal");
+  await expect(banner(page)).toHaveCount(0); // the removals were named: nothing is left to make a second board of
   const copies = await copiesOf(request, title);
   expect(copies.map((c) => c.locked)).toEqual([true]);
   await lockOpen(request);

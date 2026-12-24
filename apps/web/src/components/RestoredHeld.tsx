@@ -12,6 +12,7 @@ import { Dialog } from "./primitives";
 export function RestoredHeld() {
   const qc = useQueryClient();
   const opened = useRef(false); // this dialog opened the lock: closing it closes the lock again
+  const closings = useRef(0);
   const [held, setHeld] = useState<Held[]>(heldAfterRestore);
   const [open, setOpen] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -41,6 +42,7 @@ export function RestoredHeld() {
   }, [checked]);
   if (!held.length && !kept.length) return null;
   const close = () => {
+    closings.current++;
     setOpen(false);
     hide();
     setSecret("");
@@ -56,8 +58,11 @@ export function RestoredHeld() {
   const check = async () => {
     setError("");
     try {
+      const asked = closings.current;
       const before = await api.lockStatus().catch(() => null);
       await api.unlock(recovery ? { recovery_key: secret } : { password: secret });
+      // closed while it was being checked: nothing is shown, and what this opened is closed again
+      if (closings.current !== asked) return void (!before?.unlocked && lockNow(qc));
       if (!before?.unlocked) opened.current = true;
       setSecret("");
       setChecked(true);
@@ -69,7 +74,7 @@ export function RestoredHeld() {
     setError("");
     try {
       const done = await h.keep();
-      setKept((k) => [...k, done]);
+      if (done) setKept((k) => [...k, done]);
       setHeld(heldAfterRestore());
     } catch (e) {
       setError(errorText(e));
@@ -122,7 +127,7 @@ export function RestoredHeld() {
                       </button>
                     )}
                     <button className="btn" onClick={() => void keep(h)}>
-                      Save as a new locked {h.kind}
+                      {h.saves ? `Save as a new locked ${h.kind}` : "Forget these removals"}
                     </button>
                   </div>
                 </section>

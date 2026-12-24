@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { LockCover } from "../../Lock";
 
 /** A second window for the speaker. The board page draws into it, so there is one state and the notes never travel; when the
  *  show ends, the lock closes or the page goes (reload, close), the window goes with it. */
@@ -70,5 +71,10 @@ export function PresenterWindow({ win, title, onClosed, onUse, children }: { win
   useEffect(() => {
     win.document.title = `Presenter · ${title}`;
   }, [win, title, again]);
-  return root ? createPortal(children, root) : null;
+  return root ? (
+    <>
+      {createPortal(children, root)}
+      <LockCover where={win} />
+    </>
+  ) : null;
 }

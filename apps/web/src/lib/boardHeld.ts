@@ -31,7 +31,7 @@ export interface LiveBoard {
   title: string;
   items: BoardItem[];
   removed: number;
-  /** These are stored somewhere now. */
+  /** These are stored somewhere now; the removals have been named to the person and go too. */
   drop: (taken: Set<string>) => void;
 }
 const screens = new Map<string, () => LiveBoard | null>();
@@ -39,7 +39,7 @@ export function watchBoard(boardId: string, read: () => LiveBoard | null): () =>
   screens.set(boardId, read);
   return () => void (screens.get(boardId) === read && screens.delete(boardId));
 }
-export const without = (box: Outbox, taken: Set<string>): Outbox => ({ ...box, up: box.up.filter((u) => !taken.has(u.item.id)) });
+export const without = (box: Outbox, taken: Set<string>): Outbox => ({ ...box, up: box.up.filter((u) => !taken.has(u.item.id)), del: [] });
 /** Unsaved changes of locked boards, whether their screen is open or not. */
 export function liveBoards(): (LiveBoard & { id: string })[] {
   const out = [...screens].flatMap(([id, read]) => {

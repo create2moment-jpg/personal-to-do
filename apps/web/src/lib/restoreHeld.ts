@@ -39,7 +39,9 @@ export interface Held {
   /** What else it holds besides the words: strokes, pictures, removals. */
   also: string;
   /** Store it as a new locked note or board, and stop holding what arrived there. */
-  keep: () => Promise<{ title: string; notKept: string }>;
+  keep: () => Promise<{ title: string; notKept: string } | void>;
+  /** False: there is nothing to put on a new one (only removals), `keep` just lets go. */
+  saves: boolean;
 }
 
 async function add<T>(path: string, body?: unknown): Promise<T> {
@@ -101,6 +103,7 @@ export function heldAfterRestore(): Held[] {
         title,
         text,
         also: "",
+        saves: true,
         keep: async () => {
           const made = await add<{ title: string }>("/api/notes", { title, copy_label: "unsaved copy", body: text, locked: true, client_key: copyKey(`restored:${s.noteId}`, title, text) });
           s.discard();
@@ -117,7 +120,8 @@ export function heldAfterRestore(): Held[] {
       title,
       text: items.map(typedWords).filter(Boolean).join("\n\n"),
       also: [strokes.length ? `${named(strokes)}.` : "", removals(removed)].filter(Boolean).join(" "),
-      keep: () => keepBoard(`board:${id}`, title, items, removed, drop),
+      saves: items.length > 0,
+      keep: items.length ? () => keepBoard(`board:${id}`, title, items, removed, drop) : async () => drop(new Set()),
     };
   });
   return [...notes, ...boards];
