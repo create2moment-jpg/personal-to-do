@@ -69,6 +69,12 @@
 .pp-more { margin-top: 0.4286rem; align-self: center; }
 .pp-none { margin: 0.7143rem 0 0; }
 
+.pp-done { margin-top: 0.8571rem; }
+.pp-done-line { display: inline-flex; align-items: center; gap: 0.2857rem; margin-bottom: 0.4286rem; padding: 0.1429rem 0.2857rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-3); font: inherit; font-size: 0.8929rem; cursor: pointer; }
+.pp-done-line:hover { color: var(--text); }
+.pp-done-line svg { width: 1rem; height: 1rem; transition: transform 0.12s; }
+.pp-done-line[aria-expanded="true"] svg { transform: rotate(90deg); }
+
 .pp-menu { padding: 1.1429rem 1.2857rem; display: flex; flex-direction: column; gap: 1rem; }
 .pp-menu h3 { margin: 0; }
 .pp-menu-row { display: flex; align-items: center; gap: 0.7143rem; }

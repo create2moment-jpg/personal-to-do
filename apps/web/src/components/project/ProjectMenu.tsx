@@ -6,18 +6,13 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { invalidateTasks, keys, useProjects, useTaskCount } from "../../lib/queries";
-import { PROJECT_COLORS } from "../../lib/projects";
-import type { Project, ProjectKind } from "../../lib/types";
+import { PROJECT_COLORS, PROJECT_KINDS } from "../../lib/projects";
+import type { Project } from "../../lib/types";
 import { useKeptField } from "../../lib/useKeptField";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { EmojiPicker } from "../EmojiPicker";
 import { offerToArchiveNotes } from "../notes/moves";
 import { Dialog } from "../primitives";
-
-const KINDS: [ProjectKind, string, string][] = [
-  ["ongoing", "Ongoing", "A stream that goes on: the page shows activity, no percent."],
-  ["outcome", "Has an end", "The page shows how much is done."],
-];
 
 export function useProjectSave(project: Project) {
   const qc = useQueryClient();
@@ -119,13 +114,13 @@ function Settings({ project, onDelete, onClose }: { project: Project; onDelete: 
       <div className="pp-field">
         <span>Kind</span>
         <div className="segmented" role="group" aria-label="Kind of project">
-          {KINDS.map(([id, label]) => (
+          {PROJECT_KINDS.map(([id, label]) => (
             <button type="button" key={id} aria-pressed={project.kind === id} onClick={() => project.kind !== id && void save({ kind: id })}>
               {label}
             </button>
           ))}
         </div>
-        <small className="faint">{KINDS.find(([id]) => id === project.kind)![2]}</small>
+        <small className="faint">{PROJECT_KINDS.find(([id]) => id === project.kind)![2]}</small>
       </div>
       <div className="pp-menu-foot">
         <button type="button" className="btn sm" onClick={() => void setArchived(!archived)}>

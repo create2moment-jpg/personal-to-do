@@ -16,6 +16,7 @@ NEXT_SHOWN = 5
 LIST_MAX = 200  # in progress, blocked and "show all": the total says how many there are
 TOUCHED = 5
 LATEST = 5
+DONE_SHOWN = 10
 
 
 @dataclass
@@ -23,6 +24,7 @@ class ProjectPage:
     project: Project
     open: int
     done: int
+    done_latest: list[Task]  # the last ones finished
     done_week: int  # finished in the last seven days
     in_progress: list[Task]
     in_progress_total: int
@@ -73,6 +75,9 @@ class ProjectPageService:
                 project=project,
                 open=running_total + blocked_total + coming_total,
                 done=done,
+                done_latest=uow.tasks.find(
+                    _query(project_id, (TaskStatus.DONE,), None, "completed", DONE_SHOWN)
+                ),
                 done_week=pages.done_since(project_id, self._clock.now() - timedelta(days=7)),
                 in_progress=running,
                 in_progress_total=running_total,

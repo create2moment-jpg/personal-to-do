@@ -9,8 +9,9 @@ import { EmptyState } from "../components/primitives";
 import { ProjectIcon } from "../components/project/ProjectIcon";
 import { api } from "../lib/api";
 import { dropProps } from "../lib/drop";
-import { openProject, PROJECT_COLORS } from "../lib/projects";
+import { openProject, PROJECT_COLORS, PROJECT_KINDS } from "../lib/projects";
 import { keys } from "../lib/queries";
+import type { ProjectKind } from "../lib/types";
 import "../styles/planning.css";
 
 export function ProjectsView() {
@@ -26,6 +27,7 @@ export function ProjectsView() {
   const [area, setArea] = useState("");
   const [color, setColor] = useState(PROJECT_COLORS[0]!);
   const [emoji, setEmoji] = useState<string | null>(null);
+  const [kind, setKind] = useState<ProjectKind>("ongoing");
   const [overProject, setOverProject] = useState<string | null>(null);
   const areas = [...new Set(projects.map((p) => p.area ?? "Unsorted"))].sort();
 
@@ -34,7 +36,7 @@ export function ProjectsView() {
       <header className="page-head">
         <div>
           <h1 className="page-title">Projects</h1>
-          <div className="page-sub">Outcomes you’re driving, grouped by area of responsibility.</div>
+          <div className="page-sub">Your streams of work, grouped by area.</div>
         </div>
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
           <label className="check-label">
@@ -56,11 +58,12 @@ export function ProjectsView() {
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
-              await api.createProject({ name, area: area || undefined, color, emoji });
+              await api.createProject({ name, area: area || undefined, color, emoji, kind });
               void qc.invalidateQueries({ queryKey: keys.projects });
               toast.success(`Project “${name}” created`);
               setName("");
               setEmoji(null);
+              setKind("ongoing");
               setCreating(false);
             });
           }}
@@ -77,6 +80,13 @@ export function ProjectsView() {
             <div className="swatches" role="group" aria-label="Color">
               {PROJECT_COLORS.map((c) => (
                 <button type="button" key={c} className="swatch" style={{ background: c }} aria-pressed={c === color} aria-label={c} onClick={() => setColor(c)} />
+              ))}
+            </div>
+            <div className="segmented" role="group" aria-label="Kind of project">
+              {PROJECT_KINDS.map(([id, label, what]) => (
+                <button type="button" key={id} title={what} aria-pressed={kind === id} onClick={() => setKind(id)}>
+                  {label}
+                </button>
               ))}
             </div>
             <button className="btn primary" type="submit">

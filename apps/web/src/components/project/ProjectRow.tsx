@@ -1,22 +1,20 @@
 /** The active projects, to go from one to the next; a task dropped on one moves into it. */
 import { useEffect, useRef, useState } from "react";
 import { dropProps } from "../../lib/drop";
-import { inRowOrder } from "../../lib/projectOrder";
 import { projectHref } from "../../lib/projects";
 import { useProjects } from "../../lib/queries";
 import { cx } from "../../lib/util";
 
 export function ProjectRow({ current }: { current: string }) {
-  const { data: projects = [] } = useProjects();
+  const { data: row = [] } = useProjects(); // by name: each keeps its place
   const [over, setOver] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
-  const row = inRowOrder(projects);
   useEffect(() => {
     // the one on screen is in sight, without moving the page
     const tabs = list.current;
     const here = tabs?.querySelector<HTMLElement>('[aria-current="page"]');
     if (tabs && here) tabs.scrollLeft = Math.max(0, here.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - here.offsetWidth) / 2);
-  }, [current, projects.length]);
+  }, [current, row.length]);
   if (row.length < 2 && row[0]?.id === current) return null;
   return (
     <nav className="pp-switch" aria-label="Your projects">

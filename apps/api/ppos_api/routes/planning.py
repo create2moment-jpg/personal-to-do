@@ -292,6 +292,7 @@ def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> Pr
         project=ProjectOut.model_validate(page.project),
         open=page.open,
         done=page.done,
+        done_latest=[TaskOut.model_validate(t) for t in page.done_latest],
         done_week=page.done_week,
         in_progress=[TaskOut.model_validate(t) for t in page.in_progress],
         in_progress_total=page.in_progress_total,

@@ -292,6 +292,7 @@ class SqliteTaskRepository:
         "priority": "priority, position, created_at",
         "due": "due_date IS NULL, due_date, priority, position",
         "newest": "created_at DESC",
+        "completed": "completed_at DESC",
         # what comes next: the planned ones (by their day), then the backlog by priority
         "next": (
             "status <> 'planned', scheduled_date IS NULL, scheduled_date, priority, created_at DESC"

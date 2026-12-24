@@ -205,3 +205,24 @@ def test_export_and_import_carry_the_new_fields(client: TestClient) -> None:
         name = next(n for n in archive.namelist() if n.lower().endswith("projects.csv"))
         table = archive.read(name).decode("utf-8-sig")
     assert "Next step" in table and "ongoing" in table and "Read the log" in table
+
+
+def test_the_last_done_are_listed_and_looking_at_a_board_is_no_edit(
+    client: TestClient, clock: FixedClock
+) -> None:
+    pid = project(client)["id"]
+    for i in range(12):
+        task(client, pid, f"Finished {i}", status="done")
+        clock.advance(minutes=2)
+    board = made(client, "/api/boards", {"title": "Sketch"})
+    r = client.patch(f"/api/boards/{board['id']}/home", json={"project_id": pid})
+    assert r.status_code == 200, r.text
+    clock.advance(hours=3)
+    before = page(client, pid)
+    assert titles(before["done_latest"]) == [f"Finished {i}" for i in range(11, 1, -1)]
+    assert before["done"] == 12
+    view = {"viewport": {"x": 40, "y": 2, "zoom": 2}}
+    assert client.patch(f"/api/boards/{board['id']}", json=view).status_code == 200
+    after = page(client, pid)
+    assert after["recent"] == before["recent"] and after["boards"] == before["boards"]
+    assert [r["what"] for r in after["recent"] if r["kind"] == "board"] in ([], ["added"])

@@ -2605,6 +2605,7 @@ export interface ProjectPageOut {
   project: ProjectOut;
   open: number;
   done: number;
+  done_latest: TaskOut[];
   done_week: number;
   in_progress: TaskOut[];
   in_progress_total: number;

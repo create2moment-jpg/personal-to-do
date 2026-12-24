@@ -214,6 +214,7 @@ class ProjectPageOut(Out):
     project: ProjectOut
     open: int
     done: int
+    done_latest: list[TaskOut]
     done_week: int
     in_progress: list[TaskOut]
     in_progress_total: int

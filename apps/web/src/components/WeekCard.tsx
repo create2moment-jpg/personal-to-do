@@ -57,8 +57,9 @@ export function StateGlyph({ state, size = 14 }: { state: CardState | "new"; siz
 }
 
 /** Small menu on a card that sets Planned / In progress / Blocked / Done. Positioned fixed so no scroll container clips it. */
-export function StatusMenu({ task, state, onSet }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void }) {
+export function StatusMenu({ task, state, onSet, onPlan }: { task: Task; state: CardState; onSet: (t: Task, s: TaskStatus) => void; onPlan?: (t: Task, day: string) => void }) {
   const [open, setOpen] = useState(false);
+  const [later, setLater] = useState(false); // the further days of "Plan for"
   const [pos, setPos] = useState({ top: 0, left: 0 });
   const btn = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -67,8 +68,12 @@ export function StatusMenu({ task, state, onSet }: { task: Task; state: CardStat
     if (!open || !btn.current) return;
     const r = btn.current.getBoundingClientRect();
     const w = 168;
-    setPos({ top: Math.min(r.bottom + 4, window.innerHeight - 170), left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
-    menu.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    const h = menu.current?.offsetHeight ?? 170;
+    setPos({ top: Math.max(8, Math.min(r.bottom + 4, window.innerHeight - h - 8)), left: Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8)) });
+  }, [open, later]);
+  useLayoutEffect(() => {
+    if (open) menu.current?.querySelector<HTMLElement>('[tabindex="0"]')?.focus();
+    else setLater(false);
   }, [open]);
   useEffect(() => {
     if (!open) return;
@@ -82,7 +87,7 @@ export function StatusMenu({ task, state, onSet }: { task: Task; state: CardStat
   const stop = { onPointerDown: (e: React.PointerEvent) => e.stopPropagation() };
   const key = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
-    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])];
+    const items = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]') ?? [])];
     const i = items.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Escape") {
       e.preventDefault();
@@ -133,6 +138,34 @@ export function StatusMenu({ task, state, onSet }: { task: Task; state: CardStat
               {STATE_LABEL[s]}
             </button>
           ))}
+          {onPlan && (
+            <div role="group" aria-label="Plan for" className="wk-status-plan">
+              <span aria-hidden>Plan for</span>
+              {Array.from({ length: later ? 8 : 2 }, (_, i) => addDays(isoDay(), i)).map((d, i) => (
+                <button
+                  key={d}
+                  type="button"
+                  role="menuitem"
+                  tabIndex={-1}
+                  className="wk-status-item"
+                  onClick={() => {
+                    setOpen(false);
+                    onPlan(task, d);
+                    btn.current?.focus();
+                  }}
+                >
+                  <CalendarClock />
+                  {i === 0 ? "Today" : i === 1 ? "Tomorrow" : friendlyDate(d)}
+                </button>
+              ))}
+              {!later && (
+                <button type="button" role="menuitem" tabIndex={-1} className="wk-status-item" onClick={() => setLater(true)}>
+                  <ChevronDown />
+                  Another day…
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </>

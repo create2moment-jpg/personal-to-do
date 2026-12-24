@@ -98,3 +98,41 @@ test("the lock closes while the page is open: no locked text in the page or the 
   expect(await page.content()).not.toContain(`zebrawords${s}`);
   expect(answers.join("")).not.toContain(`zebrawords${s}`);
 });
+
+test("a task is planned from its status menu, and done ones open from one quiet line", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Planner ${s}` });
+  const t = await post(page, "/api/tasks", { title: `Plan me ${s}`, project_id: p.id });
+  await post(page, "/api/tasks", { title: `Old work ${s}`, project_id: p.id, status: "done" });
+  await page.goto(`/#/project/${p.id}`);
+  const here = page.getByRole("region", { name: `Project Planner ${s}` });
+  const planned = async () => ((await (await page.request.get(`/api/tasks/${t.id}`)).json()) as { scheduled_date: string | null }).scheduled_date;
+
+  const menuButton = here.getByRole("button", { name: new RegExp(`Change status of Plan me ${s}`) });
+  await menuButton.focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: "Today" }).click();
+  await expect.poll(planned).not.toBeNull();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Planned for" })).toBeVisible();
+  await menuButton.click();
+  await page.getByRole("menuitem", { name: "Another day…" }).click();
+  await expect(page.getByRole("group", { name: "Plan for" }).getByRole("menuitem")).toHaveCount(8);
+  await page.keyboard.press("Escape");
+
+  await expect(here.getByText(`Old work ${s}`)).toHaveCount(1); // only in "where I left off"
+  const line = here.getByRole("button", { name: "Done 1" });
+  await line.click();
+  await expect(here.getByRole("group", { name: "Done" }).getByRole("button", { name: `Old work ${s} (done)` })).toBeVisible();
+});
+
+test("a new project is ongoing unless said otherwise", async ({ page }) => {
+  const s = uid();
+  await page.goto("/#/projects");
+  await expect(page.getByText("Your streams of work, grouped by area.")).toBeVisible();
+  await page.getByRole("button", { name: "New project" }).click();
+  await expect(page.getByRole("button", { name: "Ongoing" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByPlaceholder("Project name").fill(`Stream ${s}`);
+  await page.getByRole("button", { name: "Create" }).click();
+  const kind = async () => ((await (await page.request.get("/api/projects")).json()) as { name: string; kind: string }[]).find((x) => x.name === `Stream ${s}`)?.kind;
+  await expect.poll(kind).toBe("ongoing");
+});
