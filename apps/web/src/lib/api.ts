@@ -100,6 +100,7 @@ import type { BoardVersion, Keep } from "./boardVersions";
 import type { LockStatus } from "./lock";
 import { friendlyMessage } from "./errors";
 import { apiFetch } from "./bind";
+import { coverLifted, getCover } from "./lockCover";
 import { wellFormed } from "./titleFit";
 
 /** What a vault import did (or, for a preview, would do). */
@@ -190,6 +191,8 @@ export async function request<T>(method: string, path: string, body?: unknown, k
   // Unlocking and locking change no data: closing must always work, and after a restore unlocking is how held text of a
   // locked note is read (components/RestoredHeld).
   if (method !== "GET" && isRestored() && !path.startsWith("/api/backup") && path !== "/api/lock/unlock" && path !== "/api/lock/lock") throw new Error(RESTORED_MESSAGE);
+  // nothing is read into a covered page (what is typed goes on being saved)
+  if (method === "GET" && getCover() && path !== "/api/health" && !path.startsWith("/api/lock")) await coverLifted();
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,

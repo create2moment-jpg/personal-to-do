@@ -8,6 +8,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed: Enter in “Add a picture” is never dropped
 
+- While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.
 - **Enter** or **Add** pressed while the box still looks up where the picture can go is remembered: it says “Adding…” and adds
   when it knows. **Escape** gives that up. If the chosen place changes while the rest arrives, nothing is added until you
   press Enter again.

@@ -28,6 +28,7 @@ import { useBoxFollows } from "../../lib/useBoxFollows";
 import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import { ScratchMenu } from "../scratch/ScratchMenu";
+import { LockCover } from "../Lock";
 import "../../styles/small.css";
 
 export function SmallWindowHost() {
@@ -60,7 +61,10 @@ export function SmallWindowHost() {
   if (!small) return null;
   const { target } = small;
   return createPortal(
-    <div className="small-win">{target.kind === "scratch" ? <SmallScratch small={small} /> : <SmallNote key={target.id} noteId={target.id} small={small} />}</div>,
+    <>
+      <div className="small-win">{target.kind === "scratch" ? <SmallScratch small={small} /> : <SmallNote key={target.id} noteId={target.id} small={small} />}</div>
+      <LockCover where={small.win} />
+    </>,
     small.win.document.body,
   );
 }

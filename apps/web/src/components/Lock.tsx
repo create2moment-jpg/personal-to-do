@@ -190,9 +190,13 @@ export async function lockNow(qc: ReturnType<typeof useQueryClient>): Promise<vo
   try {
     await api.lockNow();
   } catch (e) {
-    setCover({ failed: errorText(e) });
+    setCover({ failed: e instanceof Error && e.name === "TimeoutError" ? "The app did not answer in time." : errorText(e) });
     return;
   }
+  lifted(qc);
+}
+
+function lifted(qc: ReturnType<typeof useQueryClient>) {
   forgetLockedContent(qc); // what was read again while the lock was still open
   setCover(null);
   toast("Locked", {
@@ -200,13 +204,52 @@ export async function lockNow(qc: ReturnType<typeof useQueryClient>): Promise<vo
   });
 }
 
-/** Lies over the page while locking, and stays when it did not work. */
-export function LockCover() {
+/** Lies over the page while locking, and stays when it did not work. `where`: another window of this page, covered as well. */
+export function LockCover({ where }: { where?: Window }) {
   const qc = useQueryClient();
   const cover = useSyncExternalStore(subscribeCover, getCover);
+  const box = useRef<HTMLDivElement>(null);
+  const win = where ?? window;
+  const up = !!cover;
+  // beneath the cover nothing takes the focus, a click or a key
+  useEffect(() => {
+    if (!up) return;
+    const body = win.document.body;
+    const made = new Set<Element>();
+    const shut = () => {
+      for (const el of body.children)
+        if (el !== box.current && !el.hasAttribute("inert")) {
+          el.setAttribute("inert", "");
+          made.add(el);
+        }
+    };
+    shut();
+    const watch = new MutationObserver(shut);
+    watch.observe(body, { childList: true });
+    const stop = (e: Event) => e.stopImmediatePropagation(); // no shortcut works on what cannot be seen
+    win.addEventListener("keydown", stop, true);
+    return () => {
+      watch.disconnect();
+      win.removeEventListener("keydown", stop, true);
+      for (const el of made) el.removeAttribute("inert");
+    };
+  }, [up, win]);
+  // the app locks by itself after a while, or was locked elsewhere: then there is nothing left to say
+  const failed = !!cover?.failed;
+  useEffect(() => {
+    if (!failed || where) return;
+    const t = setInterval(() => void api.lockStatus().then((s) => !s.unlocked && getCover()?.failed && lifted(qc), () => undefined), 3000);
+    return () => clearInterval(t);
+  }, [failed, where, qc]);
   if (!cover) return null;
+  const show = async () => {
+    // closed meanwhile, or nobody can say: what is locked goes before the page is seen
+    const open = await api.lockStatus().then((s) => s.unlocked, () => false);
+    if (!open) forgetLockedContent(qc);
+    setTimeout(() => setCover(null)); // after the page has been drawn without it
+  };
   return createPortal(
-    <div className="lock-cover" role="alertdialog" aria-modal="true" aria-label="Lock">
+    <div ref={box} className="lock-cover" role="alertdialog" aria-modal="true" aria-label="Lock">
       {cover.failed === null ? (
         <p>Locking…</p>
       ) : (
@@ -215,7 +258,7 @@ export function LockCover() {
           <p>{cover.failed}</p>
           <p>The page is hidden, but the app may still be unlocked, here and in other windows. It locks by itself after some minutes without use.</p>
           <div className="restored-actions">
-            <button className="btn ghost" onClick={() => setCover(null)}>
+            <button className="btn ghost" onClick={() => void show()}>
               Show the page
             </button>
             <button className="btn primary" autoFocus onClick={() => void lockNow(qc)}>
@@ -225,7 +268,7 @@ export function LockCover() {
         </div>
       )}
     </div>,
-    document.body,
+    win.document.body,
   );
 }
 
