@@ -581,6 +581,12 @@ def cmd_token(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_voice(args: argparse.Namespace) -> int:
+    from ppos.cli_voice import cmd_voice as run
+
+    return run(args)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ppos", description=__doc__)
     parser.add_argument("--version", action="version", version=f"ppos {__version__}")
@@ -646,6 +652,17 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("token", help="print the local API token (for scripts)")
     p.set_defaults(func=cmd_token)
+
+    p = sub.add_parser("voice", help="set up speaking instead of typing (the speech model)")
+    p.add_argument("action", choices=["install", "status", "remove"])
+    p.add_argument(
+        "--from",
+        dest="source",
+        metavar="FILE",
+        help="install: for a computer without internet, the model archive (with silero_vad.onnx "
+        "beside it) or a folder with both",
+    )
+    p.set_defaults(func=cmd_voice)
 
     p = sub.add_parser("uninstall", help="remove the installed environment (never your data)")
     p.add_argument("--yes", action="store_true", help="really remove (default: only list)")

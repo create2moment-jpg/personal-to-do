@@ -502,6 +502,7 @@ class WorkspaceSettingsOut(BaseModel):
     ask_ai: bool = True
     speaking: bool = False
     speaking_language: str = "auto"
+    speaking_engine: str = "auto"
     layouts: dict[str, Any] = Field(default_factory=dict)
     shortcuts: dict[str, str] = Field(default_factory=dict)
     layouts_rev: str = ""  # fingerprint of `layouts`; a save sends it back
@@ -527,6 +528,7 @@ class WorkspaceSettingsUpdate(BaseModel):
     ask_ai: bool | None = None
     speaking: bool | None = None
     speaking_language: Literal["auto", "de", "en"] | None = None
+    speaking_engine: Literal["auto", "parakeet", "whisper"] | None = None
     layouts: dict[str, Any] | None = None
     # the whole map ({} puts every key back), or only what changed (null: back to the default)
     shortcuts: dict[str, str] | None = None
