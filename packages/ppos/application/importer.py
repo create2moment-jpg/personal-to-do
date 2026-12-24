@@ -330,6 +330,11 @@ class ImportPlanner:
             if spec is not None:
                 self._project_ref(plan, uow, e, "project", spec)
             self._task_links(plan, uow, e)
+            who = _str(d, "with")
+            if who is not None:
+                person = self._find(plan, e.key[0], "people", who)
+                shown = (_str(person.data, "name") if person else None) or who
+                e.attendees.append(" ".join(shown.split()))
         if no_completion_day:
             plan.warnings.append(
                 Problem(
@@ -429,6 +434,11 @@ class ImportPlanner:
                 key = _name_key(resolved)
                 if e.action == "create" and key not in existing and key not in batch_names:
                     fresh.setdefault(key, resolved)
+        for e in plan.entries["tasks"]:  # "with": somebody who is not in People yet
+            for name in e.attendees:
+                key = _name_key(name)
+                if e.action == "create" and key not in existing and key not in batch_names:
+                    fresh.setdefault(key, name)
         plan.people_from_meetings = sorted(fresh.values(), key=str.lower)
 
 
@@ -463,11 +473,13 @@ class ImportService:
         self._meetings = meetings
         self._tz = tz
         self._ledger = ledger
+        self._with: dict[str, str] = {}  # name -> person, for the tasks of this import
 
     def apply(self, plan: Plan) -> ImportResult:
         if not plan.ok:
             raise PposError("the files have problems; nothing was imported")
         result = ImportResult()
+        self._with = {}
         ids: dict[Key, str] = {
             e.key: e.target_id
             for section in SECTIONS
@@ -574,6 +586,11 @@ class ImportService:
             assert rule is not None
             fields["recurrence"] = rule
         day = date.fromisoformat(d["scheduled_date"]) if d.get("scheduled_date") else None
+        if e.attendees:
+            name = e.attendees[0]
+            if (who := self._with.get(_name_key(name))) is None:
+                who = self._with[_name_key(name)] = self._people.add(name).person.id
+            fields["with_person_id"] = who
         task = self._tasks.create(
             d["title"],
             status=status,

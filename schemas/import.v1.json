@@ -103,6 +103,10 @@
         },
         "tags": { "type": "array", "items": { "$ref": "#/$defs/tag" } },
         "notes": { "$ref": "#/$defs/text" },
+        "with": {
+          "description": "The person the task is with: a ref of the people section, or a name.",
+          "type": "string", "minLength": 1, "maxLength": 120
+        },
         "repeat": {
           "description": "Capture-style rule: every mon, every weekday, every 2 weeks, every month, every month on the 15th ... (add 'from completion' to count from the day it is finished).",
           "type": "string", "minLength": 1, "maxLength": 80

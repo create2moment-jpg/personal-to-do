@@ -1,8 +1,8 @@
 /** What was read out of the spoken words (B-178): each can be removed with one click; where it is not sure, it asks. */
-import { AlarmClock, CalendarClock, Clock, Mic, X } from "lucide-react";
+import { AlarmClock, CalendarClock, Clock, Mic, UserRound, X } from "lucide-react";
 import type { Kind, Reading } from "../lib/voice/spokenDates";
 
-const ICON: Record<Kind, typeof Clock> = { day: CalendarClock, due: AlarmClock, time: CalendarClock, length: Clock, remind: Mic };
+const ICON: Record<Kind, typeof Clock> = { day: CalendarClock, due: AlarmClock, time: CalendarClock, length: Clock, remind: Mic, with: UserRound };
 
 export function SpokenChips({ readings, chosen, onChoose, onRemove }: { readings: Reading[]; chosen: Record<string, string>; onChoose: (id: string, token: string) => void; onRemove: (id: string) => void }) {
   if (!readings.length) return null;

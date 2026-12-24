@@ -5,16 +5,24 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone, tzinfo
+from datetime import date, datetime, timedelta, timezone, tzinfo
 from typing import Any
 
 from ppos.application.bases import refuse_stale
 from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.notes import PREPARED, NoteService
-from ppos.application.ports import NoteQuery, NoteText, TaskText, UnitOfWork, UnitOfWorkFactory
+from ppos.application.ports import (
+    NoteQuery,
+    NoteText,
+    TaskQuery,
+    TaskText,
+    UnitOfWork,
+    UnitOfWorkFactory,
+)
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries, Person
 from ppos.domain.note_refresh import Fresh, write
 from ppos.domain.notes import Note, NoteKind
+from ppos.domain.tasks import Task, TaskStatus
 from ppos.domain.text_format import words_only
 from ppos.domain.wikilinks import parse_links, snippet, title_key
 from ppos.shared.clock import Clock
@@ -22,6 +30,9 @@ from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
 HISTORY_DAYS = 365
 UPCOMING_DAYS = 30
+HANDED_DONE_DAYS = 28  # "With Sam" also shows what was finished in these last weeks
+HANDED_MAX = 200
+OPEN_STATUSES = tuple(s for s in TaskStatus if s != TaskStatus.DONE)
 
 
 @dataclass
@@ -44,6 +55,25 @@ class PersonDetail:
     meetings: list[dict[str, Any]] = field(default_factory=list)  # newest first, incl. upcoming
     follow_ups: list[dict[str, Any]] = field(default_factory=list)
     notes: list[dict[str, Any]] = field(default_factory=list)
+    handed: list[Task] = field(default_factory=list)  # with them now: late ones first
+    handed_done: list[Task] = field(default_factory=list)
+
+
+def handed_to(uow: UnitOfWork, person_id: str, today: date) -> list[Task]:
+    """The open tasks that are with this person: the late ones first, then those they have had
+    longest."""
+    found = uow.tasks.find(
+        TaskQuery(with_person_id=person_id, statuses=OPEN_STATUSES, limit=HANDED_MAX)
+    )
+    far = datetime.max.replace(tzinfo=timezone.utc)
+    return sorted(
+        found,
+        key=lambda t: (
+            not (t.due_date and t.due_date < today),
+            t.due_date or date.max,
+            t.with_since or far,
+        ),
+    )
 
 
 def _name_pattern(name: str) -> re.Pattern[str]:
@@ -225,6 +255,18 @@ class PeopleService:
             summary = self._summary(uow, p, meetings, series, open_tasks)
             _, points = uow.people.profile(p.id)
             notes = self._maybe_about(uow, p.name)
+            today = self._clock.today()
+            handed = handed_to(uow, p.id, today)
+            since = self._clock.now() - timedelta(days=HANDED_DONE_DAYS)
+            handed_done = uow.tasks.find(
+                TaskQuery(
+                    with_person_id=p.id,
+                    statuses=(TaskStatus.DONE,),
+                    completed_from=since,
+                    order="completed",
+                    limit=HANDED_MAX,
+                )
+            )
         now = self._clock.now()
         mine = sorted(
             (m for m in meetings if p.id in m.people_ids), key=lambda m: m.start_at, reverse=True
@@ -261,6 +303,8 @@ class PeopleService:
             meetings=rows,
             follow_ups=follow,
             notes=self._note_mentions(notes, p.name),
+            handed=handed,
+            handed_done=handed_done,
         )
 
     @staticmethod

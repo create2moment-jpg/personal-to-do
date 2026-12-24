@@ -1,12 +1,15 @@
 import { pressed } from "../lib/keymap";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Lock, Repeat, Star } from "lucide-react";
+import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Lock, Repeat, Star, UserRound } from "lucide-react";
 import type { CSSProperties, KeyboardEvent, ReactNode } from "react";
 import type { Project, Task, TaskStatus } from "../lib/types";
 import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
 import { DurationChip } from "./DurationPicker";
+import { WithName } from "./with/WithName";
+import { askWith } from "../lib/withStore";
+import "../styles/prepare.css";
 import { useBlockedIds } from "../lib/queries";
 import { StatusMenu, WeekCard } from "./WeekCard";
 import { cardState } from "../lib/weekModel";
@@ -160,6 +163,7 @@ export function TaskCard(props: TaskCardProps) {
               {relativeDay(task.due_date!, today)}
             </span>
           )}
+          <WithName task={task} />
           {task.kind !== "task" && <KindBadge kind={task.kind} />}
           {!overlay && <TrailChip task={task} />}
           {project && (
@@ -194,8 +198,25 @@ export function TaskCard(props: TaskCardProps) {
           ))}
         </select>
       )}
-      {onToggleStar && !done && (
+      {(onToggleStar || (onToggleDone && !onSetStatus)) && !done && !overlay && (
         <div className="t-actions">
+          {!onSetStatus && (
+            <button
+              type="button"
+              className="btn icon sm ghost with-btn"
+              aria-label={`With… (${task.title})`}
+              title="With…"
+              onPointerDown={(e) => e.stopPropagation()}
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                askWith(task);
+              }}
+            >
+              <UserRound />
+            </button>
+          )}
+          {onToggleStar && (
           <button
             className={cx("btn icon sm ghost", starred && "starred")}
             aria-label={starred ? "Remove from top priorities" : "Make top priority"}
@@ -208,6 +229,7 @@ export function TaskCard(props: TaskCardProps) {
           >
             <Star fill={starred ? "currentColor" : "none"} />
           </button>
+          )}
         </div>
       )}
     </div>

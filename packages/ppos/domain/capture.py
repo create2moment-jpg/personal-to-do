@@ -13,6 +13,9 @@ Grammar (tokens may appear anywhere, order-independent):
     @mon 14:00 · @tomorrow 9am · @tomorrow at 3pm · @9:30pm      (a time also timeboxes the task)
     due:2026-12-01  due date; takes the same dates as @ (due:fri, due:dec 20, due:next week)
     +project-name   project hint (resolved by the application layer); also for call: and meeting:
+    with:Sam        a task only: it is with this person of the People page (B-180); a name of
+                    several words as with:Sam_Miller. Unless it names exactly one person it stays
+                    in the title, and is asked about. A plain "with Sam" is only words
     idea: ...       prefix → goes to the Ideas inbox as a note
     note: ...       prefix → general note
     call: ...       prefix → log a call: ``call: Priya, Marcus / ADR review ~30m #topic @14:00``
@@ -60,6 +63,9 @@ class ParsedCapture:
     scheduled_date: date | None = None
     due_date: date | None = None
     project_hint: str | None = None
+    with_token: str | None = None  # "with:Sam" as typed
+    with_name: str | None = None  # the one person it names
+    with_choices: list[str] = field(default_factory=list)  # or the several it could mean
     people: list[str] = field(default_factory=list)
     start_time: str | None = None  # HH:MM for calls and meetings
     recurrence: Recurrence | None = None  # meetings only
@@ -79,6 +85,7 @@ def parse_capture(
     today: date,
     last_workday: int = 4,
     known_project: Callable[[str], bool] = lambda name: True,
+    people: Callable[[], list[str]] = list,
 ) -> ParsedCapture:
     kind = CaptureKind.TASK
     prefix = _PREFIX_RE.match(text)
@@ -149,6 +156,14 @@ def parse_capture(
             result.priority = Priority(int(token[1]))
         elif (m := _EST_RE.match(lower)) and (m.group(1) or m.group(2)):
             result.estimate_minutes = int(m.group(1) or 0) * 60 + int(m.group(2) or 0)
+        elif lower.startswith("with:") and len(token) > 5 and result.with_name is None:
+            found = people_named(token[5:], people())
+            result.with_token = token
+            if len(found) == 1:
+                result.with_name = found[0]
+            else:  # nobody, or two: never guessed, and the word stays
+                result.with_choices = found
+                words.append(token)
         elif token.startswith("+") and len(token) > 1:
             result.project_hint = token[1:].replace("-", " ").replace("_", " ")
         else:
@@ -271,6 +286,22 @@ def _task_repeat(text: str) -> tuple[str, Recurrence | None]:
         assert isinstance(what, Recurrence)
         return rest, what
     return text, None
+
+
+def people_named(hint: str, names: list[str]) -> list[str]:
+    """Who ``with:hint`` can mean: the one with exactly that name, else all with that first
+    name. "_" stands for a space; "-" too, unless a name has the hyphen."""
+    said = hint.rstrip(".,;:!?")
+    spoken = said.replace("_", " ")
+    for wanted in (spoken, spoken.replace("-", " ")):
+        key = " ".join(wanted.split()).casefold()
+        exact = [n for n in names if n.casefold() == key]
+        if exact:
+            return exact
+        first = [n for n in names if n.split()[:1] and n.split()[0].casefold() == key]
+        if first:
+            return first
+    return []
 
 
 def _is_project(token: str) -> bool:

@@ -235,6 +235,8 @@ export interface TaskListParams {
   q?: string;
   /** Only tasks completed at or after this ISO instant. */
   completed_since?: string;
+  /** Only tasks handed to somebody. */
+  with_somebody?: boolean;
   order?: "priority" | "due" | "newest";
   limit?: number;
   offset?: number;

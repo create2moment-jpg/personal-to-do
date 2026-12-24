@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from ppos_api.answers import Answer
+from ppos_api.schemas import TaskOut
 
 
 class HabitOut(Answer):
@@ -91,6 +92,8 @@ class PersonDetailOut(Answer):
     meetings: list[PersonMeetingOut]
     follow_ups: list[PersonFollowUpOut]
     notes: list[PersonNoteOut]
+    handed: list[TaskOut]  # the open tasks that are with them
+    handed_done: list[TaskOut]  # and those finished in the last weeks
 
 
 class RevOut(Answer):

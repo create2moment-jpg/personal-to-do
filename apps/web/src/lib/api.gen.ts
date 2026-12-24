@@ -657,6 +657,9 @@ export interface CapturePreviewOut {
   due_date: string | null;
   project_hint: string | null;
   project_name: string | null;
+  with_token: string | null;
+  with_name: string | null;
+  with_choices: string[];
   people: string[];
   start_time: string | null;
   repeat: string | null;
@@ -2456,6 +2459,8 @@ export interface PersonDetailOut {
   meetings: PersonMeetingOut[];
   follow_ups: PersonFollowUpOut[];
   notes: PersonNoteOut[];
+  handed: TaskOut[];
+  handed_done: TaskOut[];
 }
 
 export interface PersonFollowUpOut {
@@ -3421,6 +3426,7 @@ export interface TaskCreate {
   scheduled_date?: string | null;
   recurrence?: string | null;
   kind?: TaskKind;
+  with_person_id?: string | null;
   position?: number | null;
   outline_position?: number | null;
 }
@@ -3471,6 +3477,8 @@ export interface TaskOut {
   repeat_anchor: string | null;
   kind: TaskKind;
   parent_kind: TaskKind | null;
+  with_person_id: string | null;
+  with_since: string | null;
 }
 
 export interface TaskRefOut {
@@ -3495,6 +3503,8 @@ export interface TaskUpdate {
   estimate_minutes?: number | null;
   actual_minutes?: number | null;
   project_id?: string | null;
+  with_person_id?: string | null;
+  with_since?: string | null;
   goal_id?: string | null;
   area?: string | null;
   parent_id?: string | null;

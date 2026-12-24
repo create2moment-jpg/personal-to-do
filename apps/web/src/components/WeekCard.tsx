@@ -1,5 +1,5 @@
 import { pressed } from "../lib/keymap";
-import { AlarmClock, CalendarClock, ChevronDown, Lock, Repeat, ListChecks } from "lucide-react";
+import { AlarmClock, CalendarClock, ChevronDown, Lock, Repeat, ListChecks, UserRound } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { startTaskDrag } from "../lib/drop";
 import { describeRepeat } from "../lib/repeat";
@@ -13,6 +13,8 @@ import { KindBadge, TrailChip } from "./RoadmapParts";
 import { trailChip } from "../lib/roadmap";
 import { useTrails } from "../lib/queries";
 import { DurationChip } from "./DurationPicker";
+import { WithName } from "./with/WithName";
+import { askWith } from "../lib/withStore";
 import type { TaskCardProps } from "./TaskCard";
 
 const STATE_LABEL: Record<CardState, string> = { in_progress: "In progress", blocked: "Blocked", planned: "Planned", done: "Done" };
@@ -138,6 +140,20 @@ export function StatusMenu({ task, state, onSet, onPlan }: { task: Task; state: 
               {STATE_LABEL[s]}
             </button>
           ))}
+          <button
+            type="button"
+            role="menuitem"
+            tabIndex={-1}
+            className="wk-status-item"
+            onClick={() => {
+              setOpen(false);
+              btn.current?.focus(); // where the focus comes back to
+              askWith(task);
+            }}
+          >
+            <UserRound />
+            With…
+          </button>
           {onPlan && (
             <div role="group" aria-label="Plan for" className="wk-status-plan">
               <span aria-hidden>Plan for</span>
@@ -320,6 +336,7 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
                 <CalendarClock /> {relativeDay(task.scheduled_date, today)}
               </span>
             )}
+            {!p.lane && <WithName task={task} />}
             {task.kind !== "task" && <KindBadge kind={task.kind} />}
             {!compact && !p.lane && <TrailChip task={task} />}
             {project && !compact && (

@@ -1,0 +1,17 @@
+/* Prepare me (B-180): "with somebody", and the preparation sheet */
+.t-with { min-width: 0; max-width: 100%; }
+.task-card .t-meta .t-with-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
+.task-card:has(.plan-for) .t-actions { right: 5.2rem; }
+@media (hover: none) { .task-card .t-actions .with-btn { display: none; } } /* on touch: in the task's details */
+.with-dialog { display: flex; flex-direction: column; gap: 0.5714rem; padding: 1.1429rem; }
+.with-dialog h3 { margin: 0; }
+.with-task { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.with-list { display: flex; flex-direction: column; gap: 2px; max-height: min(20rem, 45vh); overflow-y: auto; }
+.with-item { display: flex; align-items: center; gap: 0.5714rem; padding: 0.5rem 0.6rem; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.with-item:hover, .with-item:focus-visible { background: var(--surface-2); }
+.with-item span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.with-item svg { width: 1rem; height: 1rem; color: var(--text-3); }
+.sheet-with { display: flex; flex-direction: column; gap: 0.2857rem; }
+.with-meta { display: flex; flex-wrap: wrap; column-gap: 0.7143rem; font-size: 0.8571rem; }
+.with-done summary { cursor: pointer; margin-top: 0.5714rem; color: var(--text-2); }
+.capture-with { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; }

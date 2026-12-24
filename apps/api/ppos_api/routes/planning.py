@@ -146,6 +146,9 @@ def capture_preview(body: CaptureRequest, c: ContainerDep) -> CapturePreviewOut:
         due_date=parsed.due_date,
         project_hint=parsed.project_hint,
         project_name=project_name,
+        with_token=parsed.with_token,
+        with_name=parsed.with_name,
+        with_choices=parsed.with_choices,
         people=parsed.people,
         start_time=parsed.start_time,
         repeat=(
