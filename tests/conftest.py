@@ -18,6 +18,7 @@ from ppos.bootstrap import Container, build_container
 from ppos.infrastructure import kdf, migrations
 from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
 from ppos.shared.clock import FixedClock
+from ppos_api import unused_look
 from ppos_api.main import create_app
 
 # Unix permission bits; Windows protects the user profile with ACLs instead.
@@ -93,6 +94,10 @@ def prepare_database(
 
 
 bootstrap.prepare_database = prepare_database
+
+# An app of an earlier test lives on until the run ends, and after five minutes it made its daily
+# backup in the middle of another test, in that one's PPOS_STAGING_DIR. Tests call step().
+unused_look.PAUSE_S = threading.TIMEOUT_MAX
 
 # A local test server looks every half second whether it should stop: every one cost that much.
 socketserver.BaseServer.serve_forever.__defaults__ = (0.01,)
