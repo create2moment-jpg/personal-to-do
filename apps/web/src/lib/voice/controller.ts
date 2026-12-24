@@ -26,6 +26,8 @@ export interface Place {
   /** The note or board: the server refuses the words when its lock is closed. */
   noteId?: string;
   boardId?: string;
+  /** More notes or boards open with a field that is none's own: one of them being locked counts too. */
+  others?: string[];
   locked?: boolean;
   /** Go there again. */
   show?: () => void;
@@ -373,7 +375,7 @@ export function leave(key: string, owner: symbol) {
 onLockSignal((signal) => {
   for (const s of [...all.values()]) {
     if (signal.type === "item-locked") {
-      if (signal.id === (signal.kind === "note" ? s.place.noteId : s.place.boardId)) s.place = { ...s.place, locked: true };
+      if (signal.id === (signal.kind === "note" ? s.place.noteId : s.place.boardId) || s.place.others?.includes(signal.id)) s.place = { ...s.place, locked: true };
     } else if (s.place.locked) {
       s.shut = true; // the server would refuse the sound now; it waits for the lock
       if (s.phase.at === "starting") drop(s);

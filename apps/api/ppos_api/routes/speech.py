@@ -208,6 +208,8 @@ async def text(
     note = kind == "voice-note"
     seconds = NOTE_SECONDS if note else MAX_SECONDS
     most = max_wav_bytes(seconds)
+    if c.speech.busy():  # said before up to 20 MB of sound is read for nothing
+        raise BusyError(BUSY)
     data = bytearray()
     async for chunk in request.stream():  # kept in memory; a too long one is not read to its end
         data += chunk

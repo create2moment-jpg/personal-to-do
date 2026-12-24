@@ -177,7 +177,7 @@ function Preview({ board, draft }: { board: LoadedBoard; draft: Draft }) {
             </label>
             <label className="bo-field short">
               <span>Time for all</span>
-              <input className="input" placeholder="30m" value={same("time")} onChange={(e) => all({ time: e.target.value })} />
+              <input className="input" data-no-voice="" placeholder="30m" value={same("time")} onChange={(e) => all({ time: e.target.value })} />
             </label>
           </div>
           <UnderField draft={draft} change={change} />
@@ -187,7 +187,7 @@ function Preview({ board, draft }: { board: LoadedBoard; draft: Draft }) {
                 <input type="checkbox" checked={r.on} aria-label={`Make task ${n + 1}`} onChange={(e) => row(r.id, { on: e.target.checked })} />
                 <input className="input bo-title" aria-label={`Title ${n + 1}`} value={r.title} maxLength={200} disabled={!r.on} title={r.words} onChange={(e) => row(r.id, { title: e.target.value })} />
                 <input type="date" className="input bo-day" aria-label={`Day ${n + 1}`} min="2000-01-01" max="2100-12-31" value={r.day} disabled={!r.on} onChange={(e) => row(r.id, { day: e.target.value })} />
-                <input className="input bo-time" aria-label={`Time ${n + 1}`} placeholder="No time" value={r.time} disabled={!r.on} onChange={(e) => row(r.id, { time: e.target.value })} />
+                <input className="input bo-time" data-no-voice="" aria-label={`Time ${n + 1}`} placeholder="No time" value={r.time} disabled={!r.on} onChange={(e) => row(r.id, { time: e.target.value })} />
               </li>
             ))}
           </ul>
