@@ -293,6 +293,9 @@ async function save(n: VoiceNote) {
     const words = wordsOf(n.parts);
     let file = "";
     if (n.keep && n.sound) {
+      // words made from cuts leave the sound as the browser recorded it: it is kept as a WAV like every other
+      if (n.sound.type !== "audio/wav") n.sound = await toWav(n.sound, NOTE_SECONDS);
+      if (!live(n)) return;
       const d = n.made;
       const name = `Voice note ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${timeOf(d).replace(":", "")}.wav`;
       n.url ??= (await api.uploadNoteFile(new File([n.sound], name, { type: "audio/wav" }), undefined, true)).url;

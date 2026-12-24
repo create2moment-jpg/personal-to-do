@@ -171,10 +171,13 @@ it("words come while still talking; after Stop only the rest is sent", async () 
   await startVoiceNote(qc);
   await talk(24);
   expect(voiceNote()).toMatchObject({ at: "recording", parts: [{ words: "cut 1" }] });
+  setKeep(true);
   stopNote();
   await settle();
   expect(words).toHaveBeenCalledTimes(2);
   expect(create.mock.calls[0]![0].body).toContain("cut 1 cut 2");
+  // the recording kept with it is a WAV, not what the browser recorded
+  expect((upload.mock.calls[0]![0] as File).size).toBe("wav".length);
 });
 
 it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it all", async () => {
