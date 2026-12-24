@@ -450,7 +450,7 @@ export function App() {
           </motion.div>
         </main>
         <RightRail view={view} />
-        {view !== "vault" && <VoiceButton className="voice-fab" />}
+        <VoiceButton className="voice-fab" />
         <ReminderRunner />
         <TidyInbox />
         <ResumeKept />
@@ -483,7 +483,7 @@ export function App() {
         <button onClick={() => setPaletteOpen(true)} aria-label="Search">
           <Search />
         </button>
-        {view !== "vault" && <VoiceButton className="bar-mic" />}
+        <VoiceButton className="bar-mic" />
         <button onClick={() => setCapture({ open: true })} aria-label="Capture" style={{ background: "var(--accent)", color: "#fff" }}>
           <Plus />
         </button>

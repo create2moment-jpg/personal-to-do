@@ -12,7 +12,8 @@ export function VoiceButton({ className }: { className: string }) {
   const begin = useBegin();
   const { voiceButton } = useMiscPrefs();
   const running = sessions().find((s) => s.phase.at === "recording");
-  if (!voiceButton && !running) return null;
+  // no microphone on the Vault page
+  if ((!voiceButton || window.location.hash.startsWith("#/vault")) && !running) return null;
   return (
     <button
       type="button"

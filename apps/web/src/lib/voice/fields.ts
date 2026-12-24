@@ -50,7 +50,9 @@ function offsets(el: HTMLElement): [number, number] | null {
 /** Where the cursor is in this field, to see later whether it moved. null: the field is gone. */
 export function fieldCaret(el: HTMLElement): string | null {
   if (!el.isConnected) return null;
-  if (elsewhere(el)) return "elsewhere";
+  // left for anything but the sign (a field of a dialog being closed is still on the page for a moment)
+  const now = document.activeElement;
+  if (!now || (!el.contains(now) && !now.closest("[data-voice-control]"))) return "elsewhere";
   if (isBox(el)) return `${el.selectionStart}:${el.selectionEnd}`;
   return offsets(el)?.join(":") ?? "out";
 }
