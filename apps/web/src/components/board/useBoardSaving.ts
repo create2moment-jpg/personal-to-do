@@ -1,3 +1,4 @@
+import type { BoardMeta } from "../../lib/board";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -135,6 +136,8 @@ export function useBoardSaving(board: WithView) {
   /** The board was deleted in another tab or on another device. */
   const [boardGone, setBoardGone] = useState(false);
   const [goneForGood, setGoneForGood] = useState(false); // deleted for good: nothing to wait for
+  /** It is not known whether the deleted board was locked (it is gone for good, or the list could not be read). */
+  const [lockUnknown, setLockUnknown] = useState(false);
   /** The board could not be loaded (offline, server error): say so, with a way to try again. */
   const [loadError, setLoadError] = useState<string | null>(null);
   /** This browser tab's id and the outboxes of closed or crashed tabs this one has taken over (removed once the server has them). */
@@ -145,6 +148,10 @@ export function useBoardSaving(board: WithView) {
   const persistRef = useRef<() => void>(() => undefined);
   /** What was unsaved when the board turned out to be deleted: kept in memory (storage may be full, or the board locked) until replayed. */
   const pendingBox = useRef<ReturnType<BoardSync["outbox"]> | null>(null);
+  /** The last read of the board was refused because the lock is closed. */
+  const lockRefused = useRef(false);
+  /** `pendingBox` was read from the browser's storage and is still there. */
+  const copyInBrowser = useRef(false);
   const persistOutbox = () => persistRef.current();
   /** Whether this board is locked, known the moment it is read (before the next render): locked text never goes to storage. */
   const lockedRef = useRef(false);
@@ -163,6 +170,22 @@ export function useBoardSaving(board: WithView) {
   const setAside = () => {
     flushDraftsRef.current();
     if (unsavedHere()) pendingBox.current = syncRef.current.outbox(itemsRef.current);
+  };
+  /** What is known about a board that is not there: "Recently deleted" has its title and whether it was locked. */
+  const lookUpDeleted = async (): Promise<{ board: BoardMeta | null; forGood: boolean; lockUnknown: boolean }> => {
+    const trash = await api.deletedBoards().catch(() => null);
+    const board = trash?.find((b) => b.id === boardId) ?? null;
+    if (board) return { board, forGood: false, lockUnknown: false };
+    const lock = await api.lockStatus().catch(() => null);
+    return { board: null, forGood: !!trash, lockUnknown: !lock || lock.configured }; // without a lock nothing was ever locked
+  };
+  const knowDeleted = (about: Awaited<ReturnType<typeof lookUpDeleted>>) => {
+    if (about.board) {
+      lockedRef.current = !!about.board.locked;
+      setMeta(about.board);
+    }
+    setLockUnknown(about.lockUnknown);
+    setGoneForGood(about.forGood);
   };
   const load = useCallback(
     async (opts: { keepView?: boolean; restoring?: boolean } = {}): Promise<boolean> => {
@@ -185,6 +208,7 @@ export function useBoardSaving(board: WithView) {
         locksBefore = lockCount.current;
         const asked = lockClock();
         try {
+          lockRefused.current = false;
           r = await api.board(boardId);
           // it could be read, so the lock was open: an older "closed" in the cache must not lock the screen again
           if (r.board.locked) {
@@ -194,22 +218,27 @@ export function useBoardSaving(board: WithView) {
           }
         } catch (e) {
           if (e instanceof ApiError && e.status === 423) {
+            lockRefused.current = true;
             setAside(); // the screen is about to be replaced by the locked panel
             return void setLockedOut(true), false;
           }
           if (e instanceof ApiError && e.status === 404) {
+            const about = left?.meta || metaRef.current ? null : await lookUpDeleted();
             if (left?.meta) setMeta(left.meta); // its title, and that it is locked
             // what was typed before this page was loaded can be put into a new board
             else if (!onScreen && !pendingBox.current) {
               if (!tabRef.current) tabRef.current = await claimTabId();
               // this tab's own copy, else the newest one of a closed tab; another one stays and is found at the next visit
               const found = await claimOutboxes(boardId, tabRef.current, { lease: false });
-              const c = found.find((o) => o.tab === tabRef.current) ?? found.sort((a, b) => b.box.at - a.box.at)[0];
-              if (c && (c.tab === tabRef.current || takeLease(boardId, c.tab, tabRef.current, Date.now()))) {
+              // (one that another window has on its screen right now is that window's: the next one then)
+              const c = found.find((o) => o.tab === tabRef.current) ?? found.sort((a, b) => b.box.at - a.box.at).find((o) => takeLease(boardId, o.tab, tabRef.current, Date.now()));
+              if (c) {
                 pendingBox.current = c.box;
+                copyInBrowser.current = true;
                 if (c.tab !== tabRef.current) adopted.current = [c];
               }
             }
+            if (about) knowDeleted(about);
             return void setBoardGone(true), false;
           }
           if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
@@ -255,6 +284,7 @@ export function useBoardSaving(board: WithView) {
       }
       if (memory && pendingBox.current === memory) pendingBox.current = null; // now held by the save queue (and its stored copy)
       wiped.current = false;
+      copyInBrowser.current = false; // from here on the save queue keeps it
       itemsRef.current = loaded;
       setMeta(current());
       setItems(loaded);
@@ -411,7 +441,8 @@ export function useBoardSaving(board: WithView) {
     setLoadError(null);
     if (!(await load({ restoring: true }))) {
       // the board could not be read: change nothing, keep what was typed and stay on this screen to try again
-      setBoardGone(true);
+      // (it is back, but locked: its own screen asks for the password, and what was typed is saved after that)
+      if (!lockRefused.current) setBoardGone(true);
       return false;
     }
     await settle();
@@ -423,6 +454,7 @@ export function useBoardSaving(board: WithView) {
   const leaveToBoards = () => ui.navigate("boards");
   /** What was typed here is somewhere else now, or was thrown away: neither this screen nor the browser keeps it any more. */
   const forgetUnsaved = () => {
+    copyInBrowser.current = false;
     flushDraftsRef.current(); // an open text box would count as unsaved again when this screen closes
     pendingBox.current = null;
     sync.up = new Set();
@@ -451,6 +483,7 @@ export function useBoardSaving(board: WithView) {
     }
     const hadEdits = sync.dirty || sync.sending.size > 0 || (pendingBox.current?.up.length ?? 0) + (pendingBox.current?.del.length ?? 0) > 0 || sync.outbox(itemsRef.current).up.length > 0;
     if (await resume()) toast.success("Board restored", hadEdits ? { description: "Your changes here are saved again." } : undefined);
+    else if (lockRefused.current) toast.success("Board restored", hadEdits ? { description: "It is locked. Unlock it to save your changes here." } : undefined);
     else toast.warning("Board restored, but your latest changes are not saved yet", { description: "They are kept and sent again in a few seconds." });
   };
   // the deleted-board screen: if the board is restored elsewhere (another window, Undo), carry on here with what was typed
@@ -464,8 +497,9 @@ export function useBoardSaving(board: WithView) {
         .catch(async (e: unknown) => {
           if (!(e instanceof ApiError && e.status === 404)) return;
           // neither live nor in "Recently deleted": it was deleted for good, so stop waiting for it
-          const trash = await api.deletedBoards().catch(() => null);
-          if (trash && !trash.some((b) => b.id === boardId)) setGoneForGood(true);
+          const about = await lookUpDeleted();
+          if (metaRef.current) setGoneForGood(about.forGood);
+          else knowDeleted(about);
         });
     }, 5000);
     return () => clearInterval(t);
@@ -512,6 +546,7 @@ export function useBoardSaving(board: WithView) {
     const keepInPage = () => {
       if (handedOver.current) return; // a new lock signal must not offer discarded text again
       const aside = pendingBox.current;
+      if (aside && copyInBrowser.current) return; // the browser has it: a readable copy from before the lock, which stays until it is somewhere else
       const live = unsavedHere(); // this screen's saves carry on after it closed: what is left is read when it is needed
       holdEdits(boardId, {
         box: () => (live ? (sync.dirty || sync.sending.size > 0 ? sync.outbox(itemsRef.current) : null) : aside),
@@ -537,6 +572,7 @@ export function useBoardSaving(board: WithView) {
       // not read its copy yet: it is taken over first.)
       if (!metaRef.current) pendingBox.current ??= listOutboxes(boardId).find((o) => o.tab === tabId())?.box ?? null;
       saveOutbox(boardId, null);
+      copyInBrowser.current = false;
       toast.dismiss("board-save-failed"); // "kept in this browser" is no longer true; the next try says what is
       if (closed.current) keepInPage();
       else setMeta((m) => (m ? { ...m, locked: true } : m));
@@ -708,7 +744,7 @@ export function useBoardSaving(board: WithView) {
   };
   return {
     lockedOut, boardGone, goneForGood, loadError, setLoadError, announceRef, persistRef, pendingBox, lockedRef, goneCopy, load, sync, flush, settle,
-    leaveToBoards, forgetUnsaved, bringBack, commit, update,
+    leaveToBoards, forgetUnsaved, lockUnknown, copyInBrowser, bringBack, commit, update,
   };
 }
 export type WithSaving = WithView & ReturnType<typeof useBoardSaving>;
