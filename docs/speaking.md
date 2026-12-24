@@ -102,6 +102,9 @@ due date), "next week" (its Monday), "in 3 days",
 03:00 or 15:00 and sets no time until you pick. There is no separate reminder: a task with a time is one the app reminds
 you of, when reminders are on.
 
+Handing a task over is read too, when it is said so: "hand this to Sam", "delegate to Sam", "this is with Sam", "liegt bei
+Sam". The chip says **With Sam**; "lunch with Sam" stays words. A name that nobody or two people have is asked about.
+
 ## Voice notes
 
 **Ctrl+K → Voice note**, the sound-wave button in quick capture, or hold the microphone. Up to 10 minutes; **Stop** makes

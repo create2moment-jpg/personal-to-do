@@ -97,8 +97,14 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
 - **People** (`g e`): a page per person — time together (30/90 days), last and
   next meeting, your meetings and calls with them (and what you noted), open
   follow-ups (tasks that name them), notes that mention or `[[link]]` them, a
-  role and talking points for next time. **Prep 1:1** writes a note with your
-  talking points, follow-ups and last time's notes; **Log call** is prefilled.
+  role and talking points for next time. **Log call** is prefilled.
+- **With somebody**: hand a task to a person ("With…" on its card, or `with:Sam` in quick
+  capture). It stays your task; their page shows what they have and since when, and Backlog and
+  board can show only those.
+- **Prepare** for a one-to-one or a team meeting (on a meeting, a person, or in `Ctrl/⌘+K`):
+  one sheet with last time, what is open, what happened since and what you want to say, each line
+  with its source. **Put into the note** writes the lines you keep into the meeting's note; it
+  only ever adds, with Undo.
 - **Meetings & time**: import your Outlook calendar (read-only `.ics`), skip a
   recurring meeting with one click, **add your own meetings** (once, or
   daily / weekdays / weekly on chosen days / monthly, any duration), log calls (`call: Priya / ADR review ~30m
@@ -165,7 +171,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   which you check before saving. Meetings too:
   `meeting: Sprint planning @mon @10:00 ~1h30 every 2 weeks with Ana, Ben #planning`
   `Review PR #code !2 ~1h30m @tomorrow due:fri +ml-platform` · `idea: …` · `note: …`
-  (`+project` files a meeting or call too).
+  (`+project` files a meeting or call too; `with:Sam` or `with:Sam_Miller` says who has a task).
 - **A page for each project**: the next step in your words, where you left off, what is in progress and blocked, its
   notes, boards, meetings and people, and **activity by week** to copy into a review.
 - **Command menu** (`Ctrl/⌘+K`) with full-text search, navigation and theme
