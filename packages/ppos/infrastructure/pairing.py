@@ -76,19 +76,41 @@ def install_id(settings: Settings) -> str:
     It names the device cookie (``ppos_device_<id>``) and is part of its value, so two copies of
     the app on one computer (another data folder, another port) never overwrite or sign out each
     other's browsers, and a cookie made by one install is not even looked up by another.
+    It also says to an open page which data folder answers (``X-PPOS-Data``).
     The running app asks once and keeps it with its workspace."""
     path = install_id_path(settings)
     with _FILE_LOCK:
         value = ""
         with contextlib.suppress(OSError):
             value = path.read_text(encoding="utf-8").strip()
-        if not re.fullmatch(r"[0-9a-f]{12}", value):
+        if not _ID.fullmatch(value):
             value = secrets.token_hex(6)
             with contextlib.suppress(
                 OSError
             ):  # read-only data folder: the id lives as long as the caller keeps it
-                _write_private(path, value + "\n")
+                value = _first_id(path, value)
         return value
+
+
+_ID = re.compile(r"[0-9a-f]{12}")
+
+
+def _first_id(path: Path, value: str) -> str:
+    """Write the id unless another process was first: then theirs. It appears whole."""
+    mine = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+    _write_private(mine, value + "\n")
+    try:
+        os.link(mine, path)  # fails when it is there
+    except FileExistsError:
+        theirs = path.read_text(encoding="utf-8", errors="replace").strip()
+        if _ID.fullmatch(theirs):
+            return theirs
+        mine.replace(path)  # there, but no id
+    except OSError:  # a disk without links
+        mine.replace(path)
+    finally:
+        mine.unlink(missing_ok=True)
+    return value
 
 
 def _hash(key: str) -> str:

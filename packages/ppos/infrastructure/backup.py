@@ -43,6 +43,12 @@ from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
 from ppos.infrastructure.db import close_connections, connect, out_of_room
 from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
+from ppos.infrastructure.restore_count import (
+    RESTORE_EPOCH_FILE,
+    raise_restore_epoch,
+    read_restore_epoch,
+    set_restore_epoch,
+)
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.shared.errors import PposError
 
@@ -127,9 +133,6 @@ INNER_JOURNAL = ".restore-journal.json"
 STAGING_ENV = "PPOS_STAGING_DIR"  # optional: scratch for backups/decryption (not for the swap)
 
 
-RESTORE_EPOCH_FILE = (
-    "restore-epoch"  # the app's own counter of in-app restores (kept at the data root)
-)
 PREVIOUS_MARKER = ".ppos-previous.json"  # inside a kept previous-data folder: its safety backup
 
 
@@ -933,26 +936,6 @@ def _read_manifest(archive: Path) -> dict[str, Any]:
         return manifest
 
 
-def read_restore_epoch(root: Path) -> int:
-    try:
-        return int((root / RESTORE_EPOCH_FILE).read_text(encoding="utf-8").strip() or 0)
-    except (OSError, ValueError):
-        return 0
-
-
-def raise_restore_epoch(root: Path, n: int) -> None:
-    """Count one more restore (``n``: how many there were with it). Open browsers compare this
-    number to tell "the server went back to an older backup" from "deleted for good", so every
-    route that restores raises it."""
-    if read_restore_epoch(root) >= n:
-        return
-    try:
-        root.mkdir(parents=True, exist_ok=True)
-        (root / RESTORE_EPOCH_FILE).write_text(str(n), encoding="utf-8")
-    except OSError:
-        pass  # the in-memory number still tells every open tab
-
-
 def restore_backup(
     settings: Settings,
     archive: Path,
@@ -1051,8 +1034,6 @@ def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) 
     if leftover is not None and leftover.exists():  # contents swap: what the new folder still holds
         _carry_backups(leftover, root)
         shutil.rmtree(leftover, ignore_errors=True)
-    for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
-        (root / "db" / stale).unlink(missing_ok=True)
     ensure_data_dir(settings)
 
 
@@ -1062,7 +1043,11 @@ def _swap_in(
     """``_swap_folders``, but the vault that is live now stays the current one, and the number of
     restores comes with the new data: a crash right after must not hide that there was one."""
     root = settings.local_data_dir
-    raise_restore_epoch(root if new_dir.parent == root else new_dir, read_restore_epoch(root) + 1)
+    if new_dir.parent != root:  # else in ``_swap_folders``: the number does not move with the items
+        raise_restore_epoch(new_dir, read_restore_epoch(root) + 1)
+    # before the folder is live: an app that runs beside a command-line restore may use it at once
+    for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
+        (new_dir / "db" / stale).unlink(missing_ok=True)
     with live_vault_kept(settings.local_data_dir, new_dir):
         _swap_folders(settings, new_dir, aside, staged=staged, kind=kind)
 
@@ -1104,11 +1089,14 @@ def _swap_folders(
             if p.name != "backups" and not _internal_name(p.name) and p.name in own
         )
         journal["new_items"] = new_items
+        journal["restores"] = read_restore_epoch(root)  # to go back to when this is undone
     try:
         _write_journal(jpath, journal)
         _checkpoint("staged")
         close_connections(settings.db_path)  # Windows cannot rename a folder with open files
         if inner:
+            # first of all, so that whoever opens the new data finds the new number
+            raise_restore_epoch(root, journal["restores"] + 1)
             aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
             aside.chmod(0o700)
             for name in journal["live_items"]:
@@ -1154,7 +1142,7 @@ def _alive(pid: Any) -> bool:
     return True
 
 
-def _app_is_running(settings: Settings) -> bool:
+def app_is_running(settings: Settings) -> bool:
     """Does another ``ppos serve`` use this data folder now? The number of a process that crashed
     may belong to something else by now, so its port has to answer too."""
     try:
@@ -1184,7 +1172,7 @@ def recover_at_start(settings: Settings, *, command: bool = False) -> dict[str, 
     copy, backup or restore is not finished, but not interrupted either. ``command``: a short
     ``ppos`` command, which also leaves a restore alone that seems to be running."""
     if os.name == "posix" and (
-        _app_is_running(settings) or (command and _restore_is_running(settings))
+        app_is_running(settings) or (command and _restore_is_running(settings))
     ):
         return None
     return recover_interrupted_restore(settings)
@@ -1215,6 +1203,8 @@ def recover_interrupted_restore(
             continue
         if contents:
             one = _recover_contents(settings, j, new, aside, staged, live_items, new_items)
+            if one["outcome"] != "completed" and isinstance(j.get("restores"), int):
+                set_restore_epoch(root, j["restores"])  # last: only now it is the old data again
         else:
             one = _recover_folder(settings, j, new, aside, staged)
         one["kind"] = "put_back" if j.get("kind") == "put_back" else "restore"

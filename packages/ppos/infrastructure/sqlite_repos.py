@@ -48,6 +48,7 @@ from ppos.infrastructure.db import connect, fold_in_the_log, out_of_room
 from ppos.infrastructure.leftovers import MERGE_SEARCH_INDEX
 from ppos.infrastructure.mention_sql import HAS_UNUSUAL_SQL, phrase_query
 from ppos.infrastructure.old_titles import forget_titles
+from ppos.infrastructure.restore_count import DataRestoredError, let_in_at, read_restore_epoch
 from ppos.infrastructure.search_similar import TitleWords, similar_match
 from ppos.infrastructure.search_sql import UNLOCKED, index_clause, resolve
 from ppos.infrastructure.sqlite_board_versions import SqliteBoardVersionRepository
@@ -1520,6 +1521,7 @@ class SqliteUnitOfWorkFactory:
 
     def __init__(self, db_path: Path | str) -> None:
         self._db_path = db_path
+        self._data_dir = Path(db_path).parent.parent
         self.title_words = TitleWords()
         self._log_waits = False  # wiped text may still be in the database file or its log
         self._open = threading.Event()  # cleared while the whole database is rewritten
@@ -1544,12 +1546,31 @@ class SqliteUnitOfWorkFactory:
             if not fold_in_the_log(uow.conn):
                 self._log_waits = True  # a reader is in the way: the next unit tries
 
+    def _begin(self) -> sqlite3.Connection:
+        """A connection that has begun to write, and surely into the data the caller means: a
+        restore from the command line can swap the folder while the database is being opened.
+        When the number of restores is the same afterwards, the database and its log were opened
+        before the swap: what is written goes away with the old data, never into the new."""
+        let_in = let_in_at()
+        while True:
+            restores = read_restore_epoch(self._data_dir) if let_in is None else let_in
+            conn = connect(self._db_path)
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                if read_restore_epoch(self._data_dir) == restores:
+                    return conn
+            except BaseException:
+                conn.close()
+                raise
+            conn.close()
+            if let_in is not None:
+                raise DataRestoredError("the data was restored; nothing was saved")
+
     @contextmanager
     def __call__(self) -> Iterator[SqliteUnitOfWork]:
         self._open.wait(MAX_WAIT_FOR_CLEANING)
-        conn = connect(self._db_path)
+        conn = self._begin()
         uow = SqliteUnitOfWork(conn, title_words=self.title_words)
-        conn.execute("BEGIN IMMEDIATE")
         try:
             yield uow
         finally:

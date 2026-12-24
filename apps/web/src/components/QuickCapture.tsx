@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { randomId } from "../lib/noteSaver";
-import { keep } from "../lib/captureKept";
+import { keep, notSent } from "../lib/captureKept";
 import { invalidateTasks, invalidateTime } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
@@ -254,7 +254,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
     const sending: Line = was && was.text === typed && (was.own ?? null) === own ? was : { text: typed, own, key: randomId() };
     if (was && was !== sending) letGo(was);
     held.current = original.current = null;
-    keep(sending);
+    keep(Object.assign(sending, { refused: false }));
     void saveInTurn({
       lane: "capture",
       text: typed,
@@ -264,6 +264,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         const r = await send(sending.key).catch((e: unknown) => {
           const again = () => void send(randomId()).then(() => (invalidateTasks(qc), invalidateTime(qc), qc.invalidateQueries({ queryKey: ["notes"] })), (err: unknown) => toast.error(errorText(err)));
           if (deletedSince(e, typed, again)) return null;
+          notSent(sending, e);
           throw e;
         });
         letGo(sending);

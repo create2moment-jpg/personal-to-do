@@ -230,6 +230,7 @@ with a reason).
 | B-166 | The server log shows an error (`No response returned`) when a page goes away before its answer: say nothing, or one short line (cause to be confirmed) | 2026-12-23 | done 2026-12-23 | Server |
 | B-169 | Boards: when "Restore as a new board" stops half-way, a second try makes a second new board; go on with the first one instead | 2026-12-24 | idea, priority 4 | Boards |
 | B-170 | Finding code in a note gets slow on a made-up text in which every row of backticks has another length (0.5 s at 50 KB, some seconds at 200 KB): read the rows once, as the minutes do, here and in `noteFormats.ts` | 2026-12-24 | idea, priority 5 | Notes |
+| B-171 | `ppos restore` beside the running app: the app keeps what it holds in memory of the old data (an open lock key, settings, Undo) until it is started again; the command says so. Forget it by itself when the number of restores changes, as the restore in the app does | 2026-12-24 | idea, priority 3 | Backup |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

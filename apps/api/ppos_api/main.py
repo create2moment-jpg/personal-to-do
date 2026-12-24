@@ -27,6 +27,7 @@ from ppos.infrastructure.db import connect
 from ppos.infrastructure.document_store import sweep_parts
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.ocr import sweep_leftovers
+from ppos.infrastructure.restore_count import DataRestoredError, only_into
 from ppos.infrastructure.updater import Updater
 from ppos.shared.clock import Clock
 from ppos.shared.errors import (
@@ -168,12 +169,36 @@ def _built_at(settings: Settings) -> int:
         return 0
 
 
-def _named(response: Response, maintenance: Maintenance) -> Response:
+def _named(response: Response, state: str) -> Response:
     """Names the state of the data this answer was read from; the page sends it with its writes.
-    Only on answers the browser never keeps: an old one would name an old state."""
+    ``state``: from before it was read. If a restore came in between, the next answer names another
+    one and the page knows. Only on answers the browser never keeps: an old one would name an old
+    state."""
     if response.headers.get("content-type", "").startswith("application/json"):
-        response.headers[DATA_HEADER] = str(maintenance.epoch)
+        response.headers[DATA_HEADER] = state
     return response
+
+
+def _restored(maintenance: Maintenance) -> JSONResponse:
+    return JSONResponse(
+        {"detail": RESTORED_MESSAGE, "error": "Restored"},
+        status_code=412,
+        headers={RESTORED_HEADER: maintenance.state},
+    )
+
+
+def _restoring() -> JSONResponse:
+    return JSONResponse(
+        {"detail": RESTORING_MESSAGE, "error": "Restoring"},
+        status_code=503,
+        headers={"Retry-After": "1"},
+    )
+
+
+def _overtaken(request: Request, maintenance: Maintenance) -> JSONResponse:
+    """A restore came while this was written. A page has to be loaded again; what came without a
+    mark can be sent once more."""
+    return _restored(maintenance) if DATA_HEADER in request.headers else _restoring()
 
 
 def create_app(settings: Settings | None = None, clock: Clock | None = None) -> FastAPI:
@@ -228,33 +253,52 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.url.path
-        if not path.startswith("/api/") or path == "/api/health":
+        if not path.startswith("/api/"):
             return await call_next(request)
         maintenance = current_workspace(request).maintenance
+        if path == "/api/health":  # answers during a restore too, which can still be undone
+            state = maintenance.state
+            response = await call_next(request)
+            return response if maintenance.restoring else _named(response, state)
         if request.method in ("GET", "HEAD", "OPTIONS"):
             await run_in_threadpool(maintenance.begin_read)  # waits out a running restore
+            state = maintenance.state
             try:
-                return _named(await call_next(request), maintenance)
+                return _named(await call_next(request), state)
+            except (sqlite3.Error, OSError):
+                if maintenance.being_replaced(state):
+                    return _restoring()
+                raise
             finally:
                 maintenance.end_read()
         if path.startswith("/api/backup/restore") or path.endswith("/put-back"):
             return await call_next(request)  # the restore takes the exclusive hold itself
         if not maintenance.begin_write():
-            return JSONResponse(
-                {"detail": RESTORING_MESSAGE, "error": "Restoring"},
-                status_code=503,
-                headers={"Retry-After": "1"},
-            )
+            return _restoring()
         wrote = True
+        state = maintenance.state
         try:
-            if maintenance.is_from_before(request.headers.get(DATA_HEADER), path):
+            if not maintenance.concerns(path):
+                return _named(await call_next(request), state)
+            # without a mark (a script, an older page, text held over a restore) nothing is known
+            # about before, but the data must not change under it either
+            if request.headers.get(DATA_HEADER, state) != state:
                 wrote = False
-                return JSONResponse(
-                    {"detail": RESTORED_MESSAGE, "error": "Restored"},
-                    status_code=412,
-                    headers={RESTORED_HEADER: str(maintenance.epoch)},
+                return _restored(maintenance)
+            with only_into(maintenance.on_disk):
+                if state != maintenance.state:
+                    return _overtaken(request, maintenance)
+                response = await call_next(request)
+            # a command-line restore came while it was written: it went away with the old data
+            if state != maintenance.state:
+                return _overtaken(request, maintenance)
+            return _named(response, state)
+        except (sqlite3.Error, OSError):
+            if maintenance.being_replaced(state):
+                return (
+                    _restoring() if state == maintenance.state else _overtaken(request, maintenance)
                 )
-            return _named(await call_next(request), maintenance)
+            raise
         finally:
             maintenance.end_write(request=wrote)
 
@@ -270,6 +314,10 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
             # what is asked for again after unlocking is not answered from the browser's memory
             headers={"Cache-Control": "no-store"} if code == 423 else None,
         )
+
+    @app.exception_handler(DataRestoredError)
+    async def _data_restored(request: Request, _: DataRestoredError) -> JSONResponse:
+        return _overtaken(request, current_workspace(request).maintenance)
 
     @app.exception_handler(sqlite3.OperationalError)
     @app.exception_handler(OSError)

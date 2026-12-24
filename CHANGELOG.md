@@ -17,6 +17,11 @@ migrations (`ppos migrate up`); a backup is taken first.
   was loaded from, and the app refuses a save from before the restore. Nothing is written; your text is kept, the page says so and
   offers to reload, as before. This also holds for the last save of a page that is being closed, for uploads and for a restore from
   the command line. Scripts are not affected.
+- `ppos restore` while the app runs: a save that meets the restore half-way is refused too, never told "saved" and never put into the
+  restored data. The command says that the app is running, that open pages will ask to be loaded again, and to start the app again.
+- A page left open notices also when the app now shows another data folder.
+- A restore that fails and is undone no longer makes open pages ask for a reload for good.
+- A captured line that was refused because of a restore is offered as "not saved" instead of "may not have been saved".
 
 ### Fixed: a row of stars in a note could stop the app
 
