@@ -8,6 +8,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 
 
+### Changed: quicker with years of data (B-176)
+
+- **Today** and the **board list** show their first rows at once; the rest follow a moment later. Counts, "Move all" and
+  printing cover every row, as before.
+- A large note that holds something the editor keeps as written **opens sooner**.
+- Dates and times in long lists, the unlinked mentions of a note with much code, and the **backup** are quicker. A backup
+  is a little larger (about 1% on the test data); old and new backups open as before.
+
 ### Added: a saved prompt on the open note; templates that ask (B-134)
 
 - **Run a prompt on this note** (Improve menu, `Ctrl/⌘+K`, `/`): pick a page of the Prompt Book, fill its blanks, and your
