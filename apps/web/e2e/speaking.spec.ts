@@ -62,6 +62,17 @@ test("a note: held keys record, the words are proposed, corrected, accepted and 
   await expect(editor).toContainText("First line.");
 });
 
+test("a note nobody clicked into: the words become a paragraph at its end", async ({ page, request }) => {
+  const note = (await (await request.post("/api/notes", { data: { title: "Untouched", body: "First line.\n\nSecond line." } })).json()) as { id: string };
+  await page.goto(`/#/notes/${note.id}`);
+  const editor = page.locator(".ProseMirror");
+  await expect(editor).toContainText("Second line.");
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  await page.getByRole("button", { name: "Insert" }).click();
+  await expect.poll(async () => ((await (await request.get(`/api/notes/${note.id}`)).json()) as { body: string }).body.trim()).toBe(`First line.\n\nSecond line.\n\n${HEARD}`);
+});
+
 test("Escape drops a recording and a proposal, and capture keeps its dialog", async ({ page }) => {
   await page.goto("/#/today");
   await expect(page.locator("main h1").first()).toBeVisible();

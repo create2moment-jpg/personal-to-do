@@ -1,7 +1,7 @@
 import { type Editor, EditorContent } from "@tiptap/react";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { closeHistory } from "@tiptap/pm/history";
-import { TextSelection, type Transaction } from "@tiptap/pm/state";
+import { Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { GripVertical } from "lucide-react";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -325,12 +325,26 @@ function BlockHandle({ editor, wrap, quiet, onToNote }: { editor: Editor; wrap: 
 /** Speaking into a note: the words go in at the cursor as one edit, which one Undo takes back. */
 function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: string; locked: boolean; wrap: React.RefObject<HTMLDivElement> }) {
   const ui = useUi();
+  // a cursor nobody ever set stands at the very start: words put there would push into the first line
+  const placed = useRef<string>();
+  useEffect(() => {
+    const mark = () => void (placed.current = noteId);
+    if (editor.isFocused) mark();
+    editor.on("focus", mark);
+    return () => void editor.off("focus", mark);
+  }, [editor, noteId]);
   const insert = (heard: string) => {
     if (editor.isDestroyed || !editor.isEditable) return false;
     const { state, view } = editor;
     const { selection, schema, doc } = state;
     let tr = state.tr;
-    if (selection instanceof TextSelection) {
+    if (placed.current !== noteId) {
+      // at the end, as a paragraph of their own; an empty last line is taken instead of added to
+      const last = doc.lastChild;
+      const empty = !!last && last.type === schema.nodes.paragraph && last.content.size === 0;
+      tr = empty ? tr.insertText(heard, doc.content.size - 1) : tr.insert(doc.content.size, schema.nodes.paragraph!.create(null, schema.text(heard)));
+      tr = tr.setSelection(Selection.atEnd(tr.doc));
+    } else if (selection instanceof TextSelection) {
       const before = doc.textBetween(Math.max(0, selection.from - 1), selection.from, "\n");
       tr = tr.insertText(spaced(before, heard), selection.from, selection.to);
     } else {

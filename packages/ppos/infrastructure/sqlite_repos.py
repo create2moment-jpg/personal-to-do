@@ -1355,6 +1355,14 @@ class SqliteAuditLog:
     def forget_titles(self, entity_type: str, entity_id: str, present: str) -> None:
         forget_titles(self._c, entity_type, entity_id, present)
 
+    def kept_link_name(self, entity_type: str, entity_id: str) -> str:
+        row = self._c.execute(
+            "SELECT json_extract(details, '$.from') FROM audit_log WHERE entity_type = ?"
+            " AND entity_id = ? AND action = 'links_kept' ORDER BY id DESC LIMIT 1",
+            (entity_type, entity_id),
+        ).fetchone()
+        return str(row[0] or "") if row else ""
+
     def meeting_texts(self, meeting_id: str) -> list[tuple[datetime, str]]:
         out: list[tuple[datetime, str]] = []
         for _row, at, details in self._meeting_rows(meeting_id):

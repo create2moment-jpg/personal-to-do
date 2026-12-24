@@ -1582,6 +1582,7 @@ export interface NoteOut {
   created_at: string;
   updated_at: string;
   links_updated: number;
+  links_why: string;
   links_locked: number;
   rev: number;
   locked: boolean;

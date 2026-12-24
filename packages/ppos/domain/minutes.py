@@ -94,8 +94,17 @@ def _plain(text: str) -> str:
         )
 
     text = unwrap(text, lambda link: not link.picture, address)
+    # the signs of formatting inside an address are part of it: it stands aside meanwhile
+    held: list[str] = []
+
+    def aside(m: re.Match[str]) -> str:
+        held.append(m.group(0))
+        return f"\x01{len(held) - 1}\x01"
+
+    text = _ADDRESS.sub(aside, text.replace("\x01", ""))
     for pair in _PAIRS:
         text = pair.sub(r"\1", text)
+    text = re.sub("\x01(\\d+)\x01", lambda m: held[int(m.group(1))], text)
     return _ESCAPED.sub(r"\1", text)
 
 
@@ -279,9 +288,21 @@ class OpenLine:
     until: str
 
 
+# a bare web or mail address; signs that close formatting or a sentence after it are not of it
+_ADDRESS = re.compile(r"(?:https?://|mailto:|www\.)[^\s<>]*[^\s<>*_~=.,;:]", re.IGNORECASE)
+
+
+_SIGNS = r"([\\`*_\[\]<>~])"
+
+
 def escape(text: str) -> str:
-    """So that Markdown shows the words as they are."""
-    return re.sub(r"([\\`*_\[\]<>~])", r"\\\1", text)
+    """So that Markdown shows the words as they are. An address is read as one: a ``\\`` put into
+    it would be shown."""
+    out, last = [], 0
+    for m in _ADDRESS.finditer(text):
+        out += [re.sub(_SIGNS, r"\\\1", text[last : m.start()]), m.group(0)]
+        last = m.end()
+    return "".join(out) + re.sub(_SIGNS, r"\\\1", text[last:])
 
 
 def render(

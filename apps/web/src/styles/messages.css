@@ -1,0 +1,41 @@
+/* Messages (components/Messages.tsx). --week-bar and --nav-bar: see planning.css. */
+:root:has(.msg-more) { --msg-more: 2.25rem; }
+:root [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(max(var(--offset, 20px), env(safe-area-inset-bottom)) + var(--week-bar, 0px) + var(--nav-bar, 0px) + var(--msg-more, 0px)); }
+.msg-more {
+  position: fixed; z-index: 999999999; left: 50%; transform: translateX(-50%);
+  bottom: calc(max(20px, env(safe-area-inset-bottom)) + var(--week-bar, 0px) + var(--nav-bar, 0px));
+  min-height: 1.75rem; padding: 0 0.875rem; border-radius: 999px; border: 1px solid var(--border-strong, var(--border));
+  background: var(--surface); color: var(--text-2); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); font: 500 0.8125rem/1 var(--font); cursor: pointer; white-space: nowrap;
+}
+.msg-more:hover { color: var(--text); }
+
+/* the closing cross: large enough to hit */
+:root [data-sonner-toaster] [data-sonner-toast] [data-close-button] { width: 24px; height: 24px; background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong, var(--border)); }
+:root [data-sonner-toaster] [data-sonner-toast] [data-close-button] svg { width: 14px; height: 14px; }
+:root [data-sonner-toaster] [data-close-button]::after { content: ""; position: absolute; inset: -1px; }
+
+/* opened: a plain list, newest at the bottom, that scrolls when there are many */
+:root [data-sonner-toaster].msg-open {
+  display: flex; flex-direction: column-reverse; gap: 12px; box-sizing: content-box; padding: 14px 14px 2px; margin-left: 0;
+  max-height: calc(100dvh - max(20px, env(safe-area-inset-bottom)) - var(--week-bar, 0px) - var(--nav-bar, 0px) - var(--msg-more, 0px) - env(safe-area-inset-top) - 32px);
+  overflow: hidden auto; overscroll-behavior: contain;
+}
+:root [data-sonner-toaster].msg-open > [data-sonner-toast] {
+  position: relative; flex: none; top: auto; bottom: auto; left: auto; right: auto; width: 100%; height: auto !important;
+  transform: none !important; opacity: 1 !important; pointer-events: auto !important; touch-action: pan-y;
+}
+:root [data-sonner-toaster].msg-open > [data-sonner-toast] > * { opacity: 1 !important; }
+:root [data-sonner-toaster].msg-open > [data-sonner-toast][data-removed="true"] { display: none; }
+
+@media (max-width: 600px) {
+  :root [data-sonner-toaster].msg-open { box-sizing: border-box; left: 2px; right: 2px; width: auto; padding-inline: 14px; transform: none; }
+}
+@media (pointer: coarse), (max-width: 600px) {
+  :root:has(.msg-more) { --msg-more: 52px; }
+  .msg-more { min-height: 44px; }
+  :root [data-sonner-toaster] [data-close-button]::after { inset: -11px; } /* 44px to touch */
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) [data-sonner-toaster], :root:not([data-motion="full"]) [data-sonner-toaster] * { transition: none !important; animation: none !important; }
+}
+:root[data-motion="reduced"] [data-sonner-toaster], :root[data-motion="reduced"] [data-sonner-toaster] * { transition: none !important; animation: none !important; }

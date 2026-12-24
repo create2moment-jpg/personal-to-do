@@ -741,30 +741,45 @@ class NoteService:
         Skipped when another note still carries the old title (the links stay
         valid for it). Every changed note gets a new version, so it is undoable.
         """
-        old_key = title_key(old_title)
         new_key = title_key(note.title)
-        others = [title_key(t) for i, t, _, _ in uow.notes.titles() if i != note.id]
-        if old_key in others:
-            return 0  # another note still has the old title: its links stay valid
-        if new_key in others:
-            return 0  # the new title is another note's: rewriting would merge two notes' links
+        others = {title_key(t) for i, t, _, _ in uow.notes.titles() if i != note.id}
+        # also the name links still have, when they could not follow an earlier rename
+        kept = uow.audit.kept_link_name("note", note.id)
+        names = [
+            n
+            for n in dict.fromkeys((old_title, kept))
+            # a name another note has by now: links with it are that note's
+            if n and title_key(n) not in others and title_key(n) != new_key
+        ]
+        why = "unlinkable" if not linkable(note.title) else "taken" if new_key in others else ""
+        if why:  # rewriting would break the links, or merge them with another note's
+            for name in names:
+                if uow.notes.sources_linking(title_key(name)):
+                    note.links_why = why
+                    if not note.locked:  # a locked note shows its present title only
+                        uow.audit.record("note", note.id, "links_kept", details={"from": name})
+                    break
+            return 0
         changed = 0
-        for source_id in uow.notes.sources_linking(old_key):
-            src = note if source_id == note.id else uow.notes.get(source_id)
-            if src is None or src.locked:
-                continue
-            body, count = rename_links(src.body, old_title, note.title)
-            if not count:
-                continue
-            src.body = body
-            src.version += 1
-            src.last_snapshot_at = now
-            src.updated_at = now
-            src.rev += 1
-            uow.notes.update(src)
-            uow.notes.add_version(_snapshot(src, now, "link rename"))
-            _index_links(uow, src)
-            changed += source_id != note.id
+        for name in names:
+            for source_id in uow.notes.sources_linking(title_key(name)):
+                src = note if source_id == note.id else uow.notes.get(source_id)
+                if src is None or src.locked:
+                    continue
+                body, count = rename_links(src.body, name, note.title)
+                if not count:
+                    continue
+                src.body = body
+                src.version += 1
+                src.last_snapshot_at = now
+                src.updated_at = now
+                src.rev += 1
+                uow.notes.update(src)
+                uow.notes.add_version(_snapshot(src, now, "link rename"))
+                _index_links(uow, src)
+                changed += source_id != note.id
+        if kept:
+            uow.audit.record("note", note.id, "links_kept", details={"from": ""})
         # locked notes keep no link index and cannot be rewritten: they may still link here
         note.links_locked = sum(1 for n in uow.notes.find(NoteQuery(limit=100_000)) if n.locked)
         if changed:

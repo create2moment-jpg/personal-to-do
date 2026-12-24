@@ -38,7 +38,7 @@ import { closeSmallWindow, inSmallWindow, openSmallWindow, useSmallWindow } from
 import { askOlder } from "../lib/askOlder";
 import { onItsWay, planRecovery } from "../lib/noteRecover";
 import { keptLines } from "../lib/captureKept";
-import { lineGone, openNoteAction, tellGone } from "../lib/lineQueue";
+import { lineGone, tellGone } from "../lib/lineQueue";
 import { createNoteCopy, discardSeen, firstLines, readableCopiesGone, showNote, stillKept, keptLinesGone, type LineCopy, noteOfLine } from "../lib/lockedCopy";
 import { keepMarked } from "../components/markup/marked";
 import { followLinks } from "../components/editor/followLinks";
@@ -1082,8 +1082,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 qc.setQueryData(keys.note(noteId), n);
                 saver.setRev(n);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
-                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies.length === 1 ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies.length === 1 ? { action: openNoteAction(copies[0]!.id), duration: 15_000 } : {}) });
-                if (copies.length > 1) sayCopies();
+                toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined });
+                sayCopies(); // each kept line is said once, in its own message, which has Open
               } catch (e) {
                 sayCopies();
                 toast.error((e as Error).message);
