@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a restore in the app could end the program while work ran in the background
+
+- A restore or Put back now waits for reading a document, extracting facts and updating the search index to finish with the
+  database. When they do not finish in half a minute, it says so and changes nothing.
+
 ### Fixed: “Put back” could lose the newest changes
 
 - The newest changes of a database can be only in its log (`-wal`). Put back removed that log, so they were lost when the log

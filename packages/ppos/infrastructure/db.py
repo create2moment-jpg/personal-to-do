@@ -8,8 +8,12 @@ import shutil
 import sqlite3
 import threading
 import weakref
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+
+from ppos.shared.errors import PposError
 
 
 class _Connection(sqlite3.Connection):
@@ -22,6 +26,66 @@ class _Connection(sqlite3.Connection):
 # ``close_connections``, which picks those of one file.
 _open: weakref.WeakSet[_Connection] = weakref.WeakSet()
 _open_lock = threading.Lock()
+
+
+# Closing a connection while another thread is at work with it can end the whole program (a
+# segmentation fault). So work that may run beside a restore says so with ``using``, and the swap
+# of a data folder happens inside ``swapping``: it waits for that work, and new work waits for it.
+SWAP_WAIT = 30.0  # seconds a swap waits for work that uses the database
+_gate = threading.Condition()
+_users: Counter[tuple[Path, int]] = Counter()  # (database, thread)
+_swaps: dict[Path, int] = {}  # database -> the thread that is swapping it
+
+
+class DatabaseInUseError(PposError):
+    pass
+
+
+@contextmanager
+def using(db_path: Path | str) -> Iterator[None]:
+    """Around opening, using and closing a connection, on whatever thread."""
+    file, me = _same_file(db_path), threading.get_ident()
+    with _gate:
+        if not _users[file, me]:  # one that is in already goes on: the swap waits for it
+            _gate.wait_for(lambda: _swaps.get(file, me) == me)
+        _users[file, me] += 1
+    try:
+        yield
+    finally:
+        with _gate:
+            _users[file, me] -= 1
+            if not _users[file, me]:
+                del _users[file, me]
+            _gate.notify_all()
+
+
+@contextmanager
+def swapping(db_path: Path | str) -> Iterator[None]:
+    """Nobody else uses this database until the end; ``DatabaseInUseError`` when those who do
+    now do not finish. What the calling thread itself holds does not count."""
+    file, me = _same_file(db_path), threading.get_ident()
+
+    def alone() -> bool:
+        return not any(f == file and thread != me for f, thread in _users)
+
+    with _gate:
+        if file in _swaps:
+            raise DatabaseInUseError("another restore is already running, so nothing was changed")
+        _swaps[file] = me
+        if not _gate.wait_for(alone, SWAP_WAIT):
+            del _swaps[file]
+            _gate.notify_all()
+            raise DatabaseInUseError(
+                "Personal OS is still working with your data in the background (it may be "
+                "reading a document or updating the search index), so nothing was changed. "
+                "Try again in a few minutes."
+            )
+    try:
+        yield
+    finally:
+        with _gate:
+            del _swaps[file]
+            _gate.notify_all()
 
 
 def connect(path: Path | str) -> sqlite3.Connection:

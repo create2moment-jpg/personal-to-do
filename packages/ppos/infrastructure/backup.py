@@ -40,7 +40,13 @@ from ppos.infrastructure.backup_crypto import (
     opens_to,
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
-from ppos.infrastructure.db import close_connections, connect, out_of_room
+from ppos.infrastructure.db import (
+    DatabaseInUseError,
+    close_connections,
+    connect,
+    out_of_room,
+    swapping,
+)
 from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.restore_count import (
@@ -1120,33 +1126,36 @@ def _swap_folders(
         journal["new_items"] = new_items
         journal["restores"] = read_restore_epoch(root)  # to go back to when this is undone
     try:
-        _write_journal(jpath, journal)
-        _checkpoint("staged")
-        close_connections(settings.db_path)  # Windows cannot rename a folder with open files
-        if inner:
-            # first of all, so that whoever opens the new data finds the new number
-            raise_restore_epoch(root, journal["restores"] + 1)
-            aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
-            aside.chmod(0o700)
-            for name in journal["live_items"]:
-                (root / name).rename(aside / name)
-        else:
-            root.rename(aside)
-        _write_journal(jpath, {**journal, "phase": "aside"})
-        _checkpoint("aside")
-        if inner:
-            for name in journal["new_items"]:
-                (new_dir / name).rename(root / name)
-        else:
-            new_dir.rename(root)
-        _sync_dir(root if inner else root.parent)
-        _write_journal(jpath, {**journal, "phase": "live"})
-        _checkpoint("live")
-        _finish_swap(settings, aside, new_dir if inner else None)
-        _checkpoint("finished")
-        jpath.unlink(missing_ok=True)
+        with swapping(settings.db_path):
+            _write_journal(jpath, journal)
+            _checkpoint("staged")
+            close_connections(settings.db_path)  # Windows cannot rename a folder with open files
+            if inner:
+                # first of all, so that whoever opens the new data finds the new number
+                raise_restore_epoch(root, journal["restores"] + 1)
+                aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
+                aside.chmod(0o700)
+                for name in journal["live_items"]:
+                    (root / name).rename(aside / name)
+            else:
+                root.rename(aside)
+            _write_journal(jpath, {**journal, "phase": "aside"})
+            _checkpoint("aside")
+            if inner:
+                for name in journal["new_items"]:
+                    (new_dir / name).rename(root / name)
+            else:
+                new_dir.rename(root)
+            _sync_dir(root if inner else root.parent)
+            _write_journal(jpath, {**journal, "phase": "live"})
+            _checkpoint("live")
+            _finish_swap(settings, aside, new_dir if inner else None)
+            _checkpoint("finished")
+            jpath.unlink(missing_ok=True)
     except Exception as exc:
         recover_interrupted_restore(settings, notify=False)  # put things back before reporting
+        if isinstance(exc, DatabaseInUseError):
+            raise BackupError(str(exc)) from exc
         if isinstance(exc, OSError):
             raise BackupError(
                 f"the data folder could not be swapped ({exc}); your data was left as it was"
