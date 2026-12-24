@@ -288,7 +288,8 @@ export interface BackupMadeOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
+  staging_left: StagingLeftOut[];
+  staging_other: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -323,7 +324,8 @@ export interface BackupRestoredOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
+  staging_left: StagingLeftOut[];
+  staging_other: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -351,7 +353,8 @@ export interface BackupStatusOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
+  staging_left: StagingLeftOut[];
+  staging_other: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -3318,6 +3321,11 @@ export interface SprintUpdate {
   end_date?: string | null;
   review_summary?: string | null;
   review_lessons?: string | null;
+}
+
+export interface StagingLeftOut {
+  path: string;
+  why: string;
 }
 
 export interface StartFromIn {

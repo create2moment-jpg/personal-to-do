@@ -42,6 +42,13 @@ class PreviousCopyOut(Answer):
     size: int
 
 
+class StagingLeftOut(Answer):
+    """In PPOS_STAGING_DIR, may hold unencrypted data, and is not removed."""
+
+    path: str
+    why: str
+
+
 class BackupStatusOut(Answer):
     folder: str
     last: BackupFileOut | None
@@ -56,7 +63,8 @@ class BackupStatusOut(Answer):
     safety_keep_newest: int
     backups: list[BackupFileOut]
     foreign_entries: list[str]
-    staging_left: list[str]
+    staging_left: list[StagingLeftOut]
+    staging_other: list[str]
     auto: BackupAutoOut
     restore_notice: BackupNoticeOut | None
     previous_copies: list[PreviousCopyOut]

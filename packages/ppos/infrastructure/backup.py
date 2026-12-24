@@ -32,6 +32,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ppos import __version__
+from ppos.infrastructure import scratch
 from ppos.infrastructure.backup_crypto import (
     BackupCryptoError,
     decrypt_file,
@@ -49,13 +50,13 @@ from ppos.infrastructure.db import (
 )
 from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
-from ppos.infrastructure.pairing import install_id
 from ppos.infrastructure.restore_count import (
     RESTORE_EPOCH_FILE,
     raise_restore_epoch,
     read_restore_epoch,
     set_restore_epoch,
 )
+from ppos.infrastructure.scratch import name_in_use, process_alive, process_tag
 from ppos.infrastructure.unused_record import RECORD as UNUSED_RECORD
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.infrastructure.wal import fold_log, keep_damaged_log
@@ -80,6 +81,8 @@ LIVE_SECRETS = (
     "config/devices.json",
     "config/install_id",  # names the device cookie: it goes with the device list
     "config/pairing_codes.json",
+    scratch.PLACES_FILE,  # where this computer's scratch folders are (B-165)
+    f"{scratch.PLACES_FILE}.tmp",
     "config/server.json",
     "config/vault_attempts",  # wrong passphrases tried on this computer
     "config/vault_attempts.tmp",
@@ -139,7 +142,6 @@ def _sha256(path: Path) -> str:
 STAGING_PREFIX = ".staging-"
 PREVIOUS_PREFIX = ".pre-restore-"
 INNER_JOURNAL = ".restore-journal.json"
-STAGING_ENV = "PPOS_STAGING_DIR"  # optional: scratch for backups/decryption (not for the swap)
 
 
 PREVIOUS_MARKER = ".ppos-previous.json"  # inside a kept previous-data folder: its safety backup
@@ -161,93 +163,6 @@ def swaps_contents(settings: Settings) -> bool:
     if not root.is_dir():
         return False
     return os.path.ismount(root) or not _parent_writable(root.parent)
-
-
-def process_tag(pid: int) -> str:
-    """Names one process: its number and when it started, as numbers are used again."""
-    started = "0"
-    with suppress(OSError, IndexError):  # Linux only; elsewhere the number has to do
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        started = text.rpartition(")")[2].split()[19]
-    return f"{pid}-{started}"
-
-
-_SCRATCH_OWNER = re.compile(r"-(\d+)-(\d+)-[^-]+$")
-
-
-def _in_use(scratch: Path) -> bool:
-    """Is this the scratch folder of ANOTHER process that is still at work?"""
-    owner = _SCRATCH_OWNER.search(scratch.name)
-    if os.name != "posix" or owner is None:
-        return False
-    pid = int(owner[1])
-    return _alive(pid) and process_tag(pid) == f"{owner[1]}-{owner[2]}"
-
-
-# PPOS_STAGING_DIR may be shared by several installations, so a scratch folder there carries the
-# mark of the one that made it, and holds a lock file while it is in use: a process number says
-# nothing from another container, and a killed process lets its lock go.
-ELSEWHERE_PREFIX = "ppos-scratch-"
-_LOCK_FILE = ".in-use"
-_ACTIVE: set[Path] = set()  # this process's own, where there are no file locks
-
-
-def _elsewhere_prefix(settings: Settings) -> str:
-    who = f"{install_id(settings)}\0{settings.local_data_dir.resolve()}"
-    return f"{ELSEWHERE_PREFIX}{hashlib.sha256(who.encode()).hexdigest()[:16]}-"
-
-
-def _locked(scratch: Path) -> bool:
-    try:
-        import fcntl
-
-        fd = os.open(scratch / _LOCK_FILE, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    except (ImportError, OSError):
-        return False
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return True
-    except OSError:
-        return False
-    finally:
-        os.close(fd)
-    return False
-
-
-def _own_elsewhere(settings: Settings) -> list[tuple[Path, bool]]:
-    """This installation's scratch folders under PPOS_STAGING_DIR, each with "is in use"."""
-    configured = os.environ.get(STAGING_ENV)
-    if not configured or not Path(configured).is_dir():
-        return []
-    own = re.compile(re.escape(_elsewhere_prefix(settings)) + r"[a-z-]+-\d+-\d+-[a-z0-9_]+")
-    return [
-        (p, p in _ACTIVE or _in_use(p) or _locked(p))
-        for p in sorted(Path(configured).iterdir())
-        if own.fullmatch(p.name) and p.is_dir() and not p.is_symlink()
-    ]
-
-
-def staging_left(settings: Settings) -> list[str]:
-    """Unencrypted scratch of this installation that is still there although nothing uses it."""
-    try:
-        return [str(path) for path, used in _own_elsewhere(settings) if not used]
-    except OSError:  # it cannot even be listed
-        return [os.environ[STAGING_ENV]]
-
-
-def _remove_elsewhere(settings: Settings) -> bool:
-    """Remove what crashes left there; True when something is in use."""
-    at_work = False
-    try:
-        for path, used in _own_elsewhere(settings):
-            if used:
-                at_work = True
-            else:
-                shutil.rmtree(path, ignore_errors=True)  # what stays is said in Settings
-    except OSError:
-        logging.getLogger("ppos.backup").warning("the scratch folder cannot be listed")
-    return at_work
 
 
 def explain_os_error(exc: OSError, what: str = "the backup") -> str:
@@ -281,14 +196,13 @@ def stage_dir(settings: Settings, kind: str) -> Path:
     not cleaned after a crash); ``recover_interrupted_restore`` removes what a crash left.
     """
     root = settings.local_data_dir
-    kind_by = f"{kind}-{process_tag(os.getpid())}-"  # who is at work: see ``_in_use``
+    kind_by = f"{kind}-{process_tag(os.getpid())}-"  # who is at work: see ``name_in_use``
     try:
-        configured = os.environ.get(STAGING_ENV)
-        if configured and kind != "restore-new":
-            base = Path(configured)
+        base = scratch.configured()
+        if base is not None and kind != "restore-new":
             base.mkdir(parents=True, exist_ok=True)
-            prefix = f"{_elsewhere_prefix(settings)}{kind_by}"
-            return Path(tempfile.mkdtemp(prefix=prefix, dir=base))
+            scratch.remember(settings)  # before anything lands there
+            return Path(tempfile.mkdtemp(prefix=f"{scratch.PREFIX}{kind_by}", dir=base))
         if swaps_contents(settings):
             return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind_by}", dir=root))
         parent = root.parent
@@ -305,21 +219,14 @@ def _tmp_prefix(settings: Settings) -> str:
 @contextmanager
 def staging(settings: Settings, kind: str) -> Iterator[Path]:
     path = stage_dir(settings, kind)
-    held: int | None = None
+    if path.name.startswith(scratch.PREFIX):  # in PPOS_STAGING_DIR: see ``scratch``
+        with scratch.held(settings, path):
+            yield path
+        return
     try:
-        if path.name.startswith(ELSEWHERE_PREFIX):
-            _ACTIVE.add(path)
-            with suppress(ImportError, OSError):  # Windows, a full disk: the process number stays
-                import fcntl
-
-                held = os.open(path / _LOCK_FILE, os.O_WRONLY | os.O_CREAT, 0o600)
-                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
         yield path
     finally:
         shutil.rmtree(path, ignore_errors=True)
-        _ACTIVE.discard(path)
-        if held is not None:
-            os.close(held)
 
 
 def create_backup(
@@ -1314,19 +1221,6 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _alive(pid: Any) -> bool:
-    """Is that ANOTHER process that runs now?"""
-    try:
-        if int(pid) in (0, os.getpid()):
-            return False
-        os.kill(int(pid), 0)
-    except PermissionError:  # it runs, as another user
-        return True
-    except (OSError, ValueError, TypeError, OverflowError):
-        return False
-    return True
-
-
 def app_is_running(settings: Settings) -> bool:
     """Does another ``ppos serve`` use this data folder now? The number of a process that crashed
     may belong to something else by now, so its port has to answer too."""
@@ -1334,7 +1228,7 @@ def app_is_running(settings: Settings) -> bool:
         path = settings.local_data_dir / "config" / "server.json"
         info = json.loads(path.read_text(encoding="utf-8"))
         host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(info["host"], info["host"])  # noqa: S104
-        if not _alive(info["pid"]):
+        if not process_alive(info["pid"]):
             return False
         # after a crash the number can belong to another program: when it started says so
         if "process" in info and info["process"] != process_tag(int(info["pid"])):
@@ -1349,7 +1243,7 @@ def _at_work(journal: dict[str, Any]) -> str:
     """Of the process that wrote the journal of a swap: ``working``, ``gone``, or ``maybe`` (a
     process with its number runs, and nothing says whether it is the same one)."""
     pid = journal["pid"]
-    if not _alive(pid):
+    if not process_alive(pid):
         return "gone"
     with suppress(OSError, IndexError):  # a killed one that nobody has collected yet
         stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
@@ -1445,10 +1339,15 @@ def recover_interrupted_restore(
         jp.with_name(jp.name + ".tmp").unlink(missing_ok=True)
     prefix = f"{_tmp_prefix(settings)}*"
     left = list(root.parent.glob(prefix)) if root.parent.is_dir() else []
+    # only a restore's own scratch is never put in PPOS_STAGING_DIR. If the folder beside the data
+    # is (or was) the shared one too, no other name says whose a folder there is
+    certain = f"{_tmp_prefix(settings)}restore-new-"
+    if any(not p.name.startswith(certain) for p in left) and scratch.used(settings, root.parent):
+        left = [p for p in left if p.name.startswith(certain)]
     left += root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []
-    at_work = _remove_elsewhere(settings)
+    at_work = scratch.clean(settings)
     for leftover in left:
-        if _in_use(leftover):  # another command unpacks or packs there now
+        if name_in_use(leftover):  # another command unpacks or packs there now
             at_work = True
         elif leftover.is_dir():
             shutil.rmtree(leftover, ignore_errors=True)
@@ -1648,6 +1547,7 @@ def _restore_backup(
                 raise BackupError(f"checksum mismatch for {rel}; backup is corrupt")
         (stage / MANIFEST).unlink()
         _drop_foreign(stage)
+        scratch.remember(settings)  # the list comes along into the restored data
         _keep_live_secrets(root, stage)
         # since when files were unused says nothing about other data: it starts again (B-093)
         (stage / UNUSED_RECORD).unlink(missing_ok=True)

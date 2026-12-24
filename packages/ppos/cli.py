@@ -26,7 +26,6 @@ from ppos.infrastructure.backup import (
     export_json,
     lost_database,
     plain_archive,
-    process_tag,
     read_manifest,
     recover_at_start,
     restore_backup,
@@ -45,6 +44,7 @@ from ppos.infrastructure.config import (
 from ppos.infrastructure.data_summary import data_summary
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
+from ppos.infrastructure.scratch import process_tag
 from ppos.infrastructure.synced_folders import online_only, risk_lines, synced_risks
 from ppos.shared.errors import PposError
 
