@@ -33,7 +33,7 @@ def _sum(data: bytes, order: str, start: tuple[int, int]) -> tuple[int, int]:
 
 def loses_changes(log: Path) -> bool:
     """Is there a finished change in this log that SQLite will not read? A change is finished by
-    a frame that names the size of the database; SQLite reads up to the first bad frame. What an
+    a whole frame that names the size of the database (one cut short by a crash never was); SQLite reads up to the first bad frame. What an
     earlier round of the log left behind has other "salts" and does not count."""
     with log.open("rb") as fh:
         header = fh.read(_HEADER)
@@ -56,8 +56,10 @@ def loses_changes(log: Path) -> bool:
                 return False
             _, commit, one, two, check1, check2 = struct.unpack(">6I", head)
             data = fh.read(page)
+            if len(data) < page:  # half written when the program died: it was never finished
+                return False
             if not broken:
-                if (one, two) == (salt1, salt2) and len(data) == page:
+                if (one, two) == (salt1, salt2):
                     running = _sum(head[:8] + data, order, running)
                     broken = running != (check1, check2)
                 else:
