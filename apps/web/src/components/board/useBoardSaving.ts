@@ -5,6 +5,8 @@ import { api, ApiError } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
 import { type BoardItem, clampItem, clampPlace, clearFitCache, MAX_TEXT, refusedWhy } from "../../lib/board";
 import { holds, mendArrow } from "../../lib/boardArrows";
+import { describeSaveError } from "../../lib/noteSaver";
+import { isRestored, RESTORED_MESSAGE } from "../../lib/restoreGuard";
 import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
 import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
@@ -197,6 +199,8 @@ export function useBoardSaving(board: WithView) {
           }
           if (e instanceof ApiError && e.status === 404) {
             if (left?.meta) setMeta(left.meta); // its title, and that it is locked
+            // what was typed before this page was loaded can be put into a new board
+            else if (!onScreen) pendingBox.current ??= listOutboxes(boardId).find((o) => o.tab === tabId())?.box ?? null;
             return void setBoardGone(true), false;
           }
           if (opts.keepView) return false; // a quiet check while the board is on screen: the connection banner says so
@@ -360,6 +364,10 @@ export function useBoardSaving(board: WithView) {
           if (e.status === 423) return; // the unlock dialog is already open
           if (e.status === 404) return setBoardGone(true); // deleted elsewhere: nothing to retry
           const secret = lockedRef.current; // a locked board's edits are never stored: do not say that they are
+          if (e.message === RESTORED_MESSAGE) {
+            // nothing goes out any more; the browser's copy is put on top of the restored board after the reload
+            return void toast.error("Board not saved", { id: "board-save-failed", duration: Infinity, description: describeSaveError(e, "board", secret).message });
+          }
           if (closed.current && secret) {
             /* left already: the page says that these edits wait (sayHeld) */
           } else if (e.status === 401) toast.error("Board not saved", { id: "board-save-failed", description: `This browser is no longer signed in to Personal OS — your edits are kept here. ${secret ? "This board is locked, so they are only in this page: pair this browser again in another tab, and do not reload this one." : "Reload, or pair this browser again."}` });
@@ -528,6 +536,7 @@ export function useBoardSaving(board: WithView) {
       if (!sync.dirty && !sync.sending.size && saveStateRef.current !== "saving") return;
       const box = sync.outbox(itemsRef.current);
       if (!lockedRef.current) saveOutbox(boardId, box);
+      if (isRestored()) return; // not into the restored data unseen: the next visit puts the copy back
       try {
         // a keepalive request may carry about 64 KB; a bigger save relies on the copy above
         const delete_bases = Object.fromEntries(box.del.filter((d) => d.rev).map((d) => [d.id, d.rev]));

@@ -545,6 +545,7 @@ export const api = {
     return out;
   },
   boardChanges: async (id: string, upserts: Record<string, unknown>[], deletes: string[], deleteBases: Record<string, string> = {}, keep?: Keep) => {
+    if (isRestored()) throw new Error(RESTORED_MESSAGE); // what this page shows is older than what was restored
     const res = await apiFetch(`/api/boards/${id}/changes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upserts, deletes, delete_bases: deleteBases, keep }) });
     if (res.status === 409) {
       const data = (await res.json().catch(() => ({}))) as { detail?: string; conflicts?: { id: string; current: BoardItem }[] };
