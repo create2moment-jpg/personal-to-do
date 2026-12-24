@@ -83,7 +83,7 @@ import type {
   NoteKind,
   NoteSummary,
   NoteVersion,
-  Project, ProjectColumn, ProjectPage,
+  Project, ProjectColumn, ProjectActivity, ProjectPage,
   SearchFound,
   SearchHit,
   SearchWords,
@@ -733,6 +733,7 @@ export const api = {
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes satisfies ProjectUpdate, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
   /** Everything a project's page shows, in one call. `all_next`: every task that comes next, not five. */
+  projectActivity: (id: string, week?: string) => request<ProjectActivity>("GET", `/api/projects/${id}/activity${week ? `?week=${week}` : ""}`),
   projectPage: (id: string, allNext = false) => request<ProjectPage>("GET", `/api/projects/${id}/page${allNext ? "?all_next=true" : ""}`),
   projectStats: () => request<Record<string, ProjectCountsOut>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone } satisfies TimezoneDetect),

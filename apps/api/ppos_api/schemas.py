@@ -319,6 +319,7 @@ class ProjectPageOut(Out):
     people: list[MetOut]  # met in its meetings, the latest first
     people_total: int
     weeks: list[WeekCountOut]  # the last twelve, this one last
+    boards_from: date | None  # set when some of them are older than the record of board changes
 
 
 class ProjectCreate(BaseModel):

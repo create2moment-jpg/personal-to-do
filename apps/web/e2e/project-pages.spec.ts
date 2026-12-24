@@ -366,3 +366,78 @@ test("a new board that cannot be filed leaves no unfiled board", async ({ page }
   await expect(page.locator("[data-sonner-toast]").first()).toBeVisible();
   expect(await count()).toBe(before);
 });
+
+const isoIn = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+test("meetings, their open points and the people met are on the page, and each opens", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Mentoring ${s}` });
+  const past = await post<{ meeting: { id: string } }>(page, "/api/meetings/schedule", { title: `Review ${s}`, day: isoIn(-3), start_time: "10:00", minutes: 30, people: [`Ana ${s}`], project_id: p.id });
+  const note = await post<{ note_id: string }>(page, `/api/meetings/${past.meeting.id}/note`, {});
+  const held = (await (await page.request.get(`/api/notes/${note.note_id}`)).json()) as { rev: number };
+  expect((await page.request.patch(`/api/notes/${note.note_id}`, { data: { body: `- [ ] Send figures ${s}\n`, base_rev: held.rev } })).ok()).toBe(true);
+  const coming = await post<{ meeting: { id: string } }>(page, "/api/meetings/schedule", { title: `Plan ${s}`, day: isoIn(3), start_time: "11:00", minutes: 30 });
+
+  // the form puts the other meeting in the project
+  await page.goto(`/#/project/${p.id}`);
+  const here = page.getByRole("region", { name: `Project Mentoring ${s}` });
+  await expect(here.getByRole("group", { name: "Next meetings" })).toHaveCount(0);
+  const last = here.getByRole("group", { name: "Last meetings" });
+  await expect(last).toContainText(`Review ${s}`);
+  await expect(last.getByRole("list", { name: `Open points of Review ${s}` })).toContainText(`Send figures ${s}`);
+  expect((await page.request.patch(`/api/meetings/${coming.meeting.id}`, { data: {} })).ok()).toBe(true);
+  await page.goto("/#/meetings");
+  await page.getByRole("tab", { name: "Meetings & calls" }).click();
+  await page.getByRole("button", { name: `Edit Plan ${s}` }).first().click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project").selectOption(p.id);
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.goto(`/#/project/${p.id}`);
+  await expect(here.getByRole("group", { name: "Next meetings" })).toContainText(`Plan ${s}`);
+
+  await last.getByRole("button", { name: new RegExp(`^Review ${s}`) }).click();
+  await expect(page.getByRole("dialog").getByLabel("Project")).toHaveValue(p.id);
+  await page.keyboard.press("Escape");
+  await here.getByRole("region", { name: "People" }).getByRole("button", { name: `Ana ${s}` }).click();
+  await expect(page).toHaveURL(/#\/people\//);
+});
+
+test("activity by week: bars, a week opened, and both copied as text", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Weeks ${s}` });
+  await page.goto(`/#/project/${p.id}`);
+  const here = page.getByRole("region", { name: `Project Weeks ${s}` });
+  await expect(here.getByRole("region", { name: "Activity by week" })).toHaveCount(0); // nothing to show
+
+  const task = await post(page, "/api/tasks", { title: `Ship ${s}`, project_id: p.id });
+  expect((await page.request.patch(`/api/tasks/${task.id}`, { data: { status: "done" } })).ok()).toBe(true);
+  await page.reload();
+  const activity = here.getByRole("region", { name: "Activity by week" });
+  const weeks = activity.getByRole("table", { name: "The last twelve weeks" });
+  await expect(weeks.getByRole("columnheader").getByRole("button")).toHaveCount(12);
+  await expect(weeks.getByRole("row", { name: /Tasks done/ }).getByRole("cell").last()).toHaveText("1");
+  await weeks.getByRole("columnheader").getByRole("button").last().click();
+  const opened = activity.getByRole("region", { name: /^Week of/ });
+  await expect(opened.getByRole("group", { name: "Tasks done" })).toContainText(`Ship ${s}`);
+  await opened.getByRole("button", { name: "Copy as text" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`Tasks done (1)\n- Ship ${s}`);
+  await activity.getByRole("button", { name: "Copy all twelve weeks" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toMatch(new RegExp(`^Weeks ${s}\n\nWeek of [^]*Ship ${s}[^]*Nothing recorded`));
+  await opened.getByRole("button", { name: new RegExp(`Ship ${s}`) }).click();
+  await expect(page.getByRole("dialog")).toContainText(`Ship ${s}`);
+});
+
+test("+project in quick capture files the meeting", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Quick ${s}` });
+  await page.goto(`/#/project/${p.id}`);
+  await expect(page.getByLabel("Next step")).toBeVisible();
+  await page.keyboard.press("c");
+  const box = page.getByRole("dialog");
+  await box.getByRole("textbox").first().fill(`meeting: Sync ${s} @tomorrow @15:00 +quick-${s}`);
+  await expect(box).toContainText(`Quick ${s}`);
+  await box.getByRole("textbox").first().press("Enter");
+  await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).meetings_next.map((m: { title: string }) => m.title)).toEqual([`Sync ${s}`]);
+});

@@ -321,6 +321,7 @@ def project_page(project_id: str, c: ContainerDep, all_next: bool = False) -> Pr
         meetings_last=[PageMeetingOut.model_validate(m) for m in page.meetings_last],
         people=[MetOut.model_validate(p) for p in page.people],
         people_total=page.people_total,
+        boards_from=page.activity.boards_from,
         weeks=[
             WeekCountOut(
                 week=w.week,

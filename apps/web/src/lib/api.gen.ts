@@ -11,6 +11,19 @@ export interface ActionOut {
   params: Record<string, unknown>;
 }
 
+export interface ActivityOut {
+  weeks: ActivityWeekOut[];
+  boards_from: string | null;
+}
+
+export interface ActivityWeekOut {
+  week: string;
+  tasks: DoneTaskOut[];
+  files: WorkedOnOut[];
+  meetings: HeldMeetingOut[];
+  logged: LoggedTimeOut[];
+}
+
 export interface AddedLineOut {
   note: NoteOut;
   before: string | null;
@@ -275,7 +288,6 @@ export interface BackupMadeOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -310,7 +322,6 @@ export interface BackupRestoredOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -338,7 +349,6 @@ export interface BackupStatusOut {
   safety_keep_newest: number;
   backups: BackupFileOut[];
   foreign_entries: string[];
-  staging_left: string[];
   auto: BackupAutoOut;
   restore_notice: BackupNoticeOut | null;
   previous_copies: PreviousCopyOut[];
@@ -386,6 +396,7 @@ export interface BoardIn {
   template?: string;
   emoji?: string | null;
   locked?: boolean;
+  project_id?: string | null;
 }
 
 export interface BoardItemOut {
@@ -612,6 +623,7 @@ export interface CallCreate {
   note?: string;
   rating?: number | null;
   kind?: string;
+  project_id?: string | null;
 }
 
 export interface CapacityOut {
@@ -1063,6 +1075,12 @@ export interface DocumentPatch {
   kind?: string | null;
 }
 
+export interface DoneTaskOut {
+  id: string;
+  title: string;
+  at: string;
+}
+
 export interface DraftIn {
   wish: string;
   current?: string;
@@ -1465,6 +1483,15 @@ export interface HealthOut {
   disk_help: string | null;
 }
 
+export interface HeldMeetingOut {
+  id: string;
+  title: string;
+  start_at: string;
+  all_day: boolean;
+  minutes: number;
+  people: string[];
+}
+
 export interface HintOut {
   fact: FactOut;
   document_title: string;
@@ -1682,6 +1709,12 @@ export interface LockUnlockIn {
   recovery_key?: string | null;
 }
 
+export interface LoggedTimeOut {
+  id: string;
+  title: string;
+  minutes: number;
+}
+
 export interface LookOut {
   closed: boolean;
   items: UnusedOut[];
@@ -1788,6 +1821,7 @@ export interface MeetingOut {
   note: string;
   topic: string | null;
   people: string[];
+  project_id: string | null;
   series_default_status: "attending" | "skipped" | null;
   cadence: string | null;
   source_cancelled: boolean;
@@ -1821,6 +1855,7 @@ export interface MeetingUpdate {
   start_at?: string | null;
   minutes?: number | null;
   kind?: string | null;
+  project_id?: string | null;
   clear_status?: boolean;
 }
 
@@ -1829,6 +1864,13 @@ export interface MentionOut {
   title: string;
   count: number;
   snippets: string[];
+}
+
+export interface MetOut {
+  id: string;
+  name: string;
+  meetings: number;
+  last_at: string;
 }
 
 export interface MindMapPlanIn {
@@ -2110,18 +2152,6 @@ export interface NotePointsOut {
   points: OpenPointOut[];
 }
 
-export interface NotePromptIn {
-  note_id: string;
-  prompt_id: string;
-  values?: Record<string, string>;
-  text: string;
-}
-
-export interface NotePromptsOut {
-  pages: PromptPageOut[];
-  why: string;
-}
-
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -2329,6 +2359,19 @@ export interface PageItemOut {
   updated_at: string;
   locked: boolean;
   emoji: string | null;
+}
+
+export interface PageMeetingOut {
+  id: string;
+  title: string;
+  kind: string;
+  start_at: string;
+  all_day: boolean;
+  series: boolean;
+  note_id: string | null;
+  note_locked: boolean;
+  open_points: string[];
+  open_total: number;
 }
 
 export interface PageOut {
@@ -2649,6 +2692,12 @@ export interface ProjectPageOut {
   notes_total: number;
   boards: PageItemOut[];
   boards_total: number;
+  meetings_next: PageMeetingOut[];
+  meetings_last: PageMeetingOut[];
+  people: MetOut[];
+  people_total: number;
+  weeks: WeekCountOut[];
+  boards_from: string | null;
 }
 
 export type ProjectStatus = "active" | "paused" | "archived";
@@ -2669,13 +2718,6 @@ export interface ProjectUpdate {
   emoji?: string | null;
   kind?: ProjectKind | null;
   next_step?: string | null;
-}
-
-export interface PromptPageOut {
-  id: string;
-  title: string;
-  book: string;
-  rated: boolean;
 }
 
 export interface ProposalOut {
@@ -2904,6 +2946,7 @@ export interface SchemasScheduleIn {
   note?: string;
   kind?: string;
   recurrence?: RecurrenceIn | null;
+  project_id?: string | null;
 }
 
 export interface ScopeIn {
@@ -2989,6 +3032,7 @@ export interface SeriesOut {
   minutes_per_month: number;
   next_start: string | null;
   last_start: string | null;
+  project_id: string | null;
   source: "ics" | "app";
   plan: Record<string, unknown> | null;
   people: string[];
@@ -3004,6 +3048,7 @@ export interface SeriesPlanPatch {
   topic?: string | null;
   location?: string | null;
   kind?: string | null;
+  project_id?: string | null;
 }
 
 export interface SeriesPlanSavedOut {
@@ -3035,6 +3080,7 @@ export interface SeriesUpdate {
   topic?: string | null;
   notes?: string | null;
   people?: string[] | null;
+  project_id?: string | null;
   template_id?: string | null;
 }
 
@@ -3765,6 +3811,14 @@ export interface ViewUpdate {
   position?: number | null;
 }
 
+export interface WeekCountOut {
+  week: string;
+  tasks: number;
+  files: number;
+  meetings: number;
+  logged_minutes: number;
+}
+
 export interface WeekDayOut {
   day: string;
   tasks: TaskOut[];
@@ -3857,6 +3911,13 @@ export interface WeeklyPlanUpdate {
 
 export interface WithoutEstimateOut {
   count: number;
+}
+
+export interface WorkedOnOut {
+  kind: "note" | "board";
+  id: string;
+  title: string;
+  locked: boolean;
 }
 
 export interface WorkflowScheduleOut {
