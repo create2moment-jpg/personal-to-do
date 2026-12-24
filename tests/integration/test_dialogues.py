@@ -333,3 +333,122 @@ def test_the_reading_stays_small_with_five_years_on_record(
         assert counter.work.rows <= 1300 and counter.work.ksteps <= 12000, (path, counter.work)
     holds = client.get(f"/api/dialogues/{ident}/holds").json()
     assert sum(p["done"] for p in holds["projects"]) == pytest.approx(365 * 8, abs=16)
+
+
+def person(c: Container, name: str, days_ago: int = 7) -> str:
+    c.meetings.log_call("Catch up", NOW - timedelta(days=days_ago), 30, [name])
+    return next(x.id for x in c.meetings.people() if x.name == name)
+
+
+def test_what_is_kept_for_one_person_reaches_no_other_and_no_sheet(container: Container) -> None:
+    c = container
+    ana, ben = person(c, "Ana"), person(c, "Ben")
+    first = occasion(c, date(2026, 6, 1), person_id=ana)
+    bring(c, first, "Zqx about Ana")
+    note = c.dialogues.make_page(first).note
+    c.notes.update(note.id, {"body": note.body + "\n- [ ] Zqx mentor with [[Ana]] [[Ben]]\n"})
+    for other in (
+        occasion(c, date(2026, 12, 1), person_id=ben),
+        occasion(c, date(2026, 12, 1)),
+        occasion(c, date(2026, 12, 1), person_id=ana, kind="review"),
+    ):
+        assert c.dialogues.get(other).before is None
+    same = occasion(c, date(2026, 12, 2), person_id=ana)
+    before = c.dialogues.get(same).before
+    assert before is not None and before.id == first
+
+    soon = NOW + timedelta(days=2)
+    one = c.meetings.schedule("One", soon.date(), "10:00", 30, people=["Ana"])
+    team = c.meetings.schedule("Team", soon.date(), "11:00", 30, people=["Ana", "Ben"])
+    for meeting in (one, team):
+        assert "Zqx" not in str(c.preparation.sheet(meeting.id))
+    c.dialogues.delete(first)  # its page stays, and stays off the sheets
+    assert "Zqx" not in str(c.preparation.sheet(team.id))
+
+    # Ana is gone: her occasion is taken up by nobody else's, one of nobody's either
+    kept = occasion(c, date(2026, 7, 1), person_id=ana)
+    nobody = occasion(c, date(2027, 1, 1))
+    c.meetings.forget_person(ana)
+    found = c.dialogues.get(nobody).before
+    assert found is None or found.id != kept
+    c.dialogues.change(kept, {"title": "Still editable"})
+
+
+def body_of(c: Container, note_id: str) -> str:
+    return c.notes.get(note_id).body
+
+
+def test_what_was_taken_out_of_the_page_stays_out_and_what_is_typed_goes_in(
+    container: Container,
+) -> None:
+    c = container
+    first = occasion(c, date(2026, 6, 1))
+    bring(c, first, "Old")
+    old = c.dialogues.make_page(first).note
+    c.notes.update(old.id, {"body": old.body + "\n- [ ] Mentor Ana\n"})
+
+    ident = occasion(c, date(2026, 12, 1))
+    led = bring(c, ident, "Led the eval work", changed="Releases are trusted")
+    bring(c, ident, "Fixed the build", learned="Ask early")
+    c.dialogues.keep_field(ident, "ask", "Time for research?\nA course?")
+    note = c.dialogues.make_page(ident).note
+    body = body_of(c, note.id)
+    assert "Mentor Ana (open)" in body
+    # the owner removes a line with what stood under it, rewords another and drops two more
+    gone = (
+        "- Led the eval work\n  - What it changed: Releases are trusted\n",
+        "  - What I learned: Ask early\n",
+        "- A course?\n",
+        "- Mentor Ana (open)\n",
+    )
+    for piece in gone:
+        assert piece in body
+        body = body.replace(piece, "")
+    body = body.replace("Time for research?", "Research on Fridays?")
+    c.notes.update(note.id, {"body": body})
+
+    assert c.dialogues.make_page(ident).note.body == body  # nothing comes back by itself
+    out = c.dialogues.get(ident).gone
+    assert sorted(g.text for g in out) == [
+        "A course?",
+        "Led the eval work",
+        "Mentor Ana (open)",
+        "Time for research?",
+        "What I learned: Ask early",
+        "What it changed: Releases are trusted",
+    ]
+    assert not any(g.again for g in out)
+
+    # what is typed now goes in, without bringing back the words that were removed
+    c.dialogues.keep_field(ident, "next", "A second reviewer", led)
+    made = c.dialogues.make_page(ident)
+    assert "A second reviewer" in made.note.body and "Led the eval work" not in made.note.body
+    assert made.undo is not None
+    c.dialogues.undo_page(ident, made.note.rev, made.undo)
+    assert "A second reviewer" not in body_of(c, note.id)
+    assert "A second reviewer" in c.dialogues.make_page(ident).note.body  # an Undo is no removal
+
+    # chosen once more, one line: only that one is written
+    course = next(g.id for g in out if g.text == "A course?")
+    c.dialogues.choose_again(ident, course, True)
+    body = c.dialogues.make_page(ident).note.body
+    assert body.count("A course?") == 1 and "Mentor Ana" not in body
+    assert not any(g.again for g in c.dialogues.get(ident).gone)
+
+
+def test_a_page_locked_in_another_window_takes_nothing_and_nothing_lies_open(
+    container: Container, settings: Settings
+) -> None:
+    c = container
+    ident = occasion(c)
+    bring(c, ident, "Zqx line")
+    note = c.dialogues.make_page(ident).note
+    c.dialogues.keep_field(ident, "ask", "Zqx typed since")
+    c.locks.setup(PASSWORD)
+    c.notes.lock(note.id)  # the other window: the lock stays open
+    with pytest.raises(LockedError):
+        c.dialogues.make_page(ident)
+    assert "Zqx typed since" not in c.notes.get(note.id).body
+    c.dialogues.keep_field(ident, "agree", "Zqx late")
+    for path in (settings.db_path, Path(f"{settings.db_path}-wal")):
+        assert not path.exists() or b"Zqx" not in path.read_bytes()

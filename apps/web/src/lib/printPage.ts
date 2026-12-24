@@ -30,7 +30,62 @@ li { overflow-wrap: anywhere; break-inside: avoid; }
 </style></head><body><h1>${esc(title)}</h1>${sub ? `<p class="sub">${esc(sub)}</p>` : ""}${body}</body></html>`;
 }
 
+/** A note's few kinds of lines (headings, lists, checklist boxes, paragraphs) as plain words and as a page: the
+ *  page of a review or dialogue (B-180). Indented lines stay under the line above them. */
+export function noteAsText(body: string): string {
+  return body
+    .split("\n")
+    .map((line) =>
+      line
+        .replace(/\r$/, "")
+        .replace(/^(\s*)#{1,6}\s+/, "$1")
+        .replace(/^(\s*)[-*+] \[ \](?=\s|$)/, "$1- ☐")
+        .replace(/^(\s*)[-*+] \[[xX]\](?=\s|$)/, "$1- ☒")
+        .replace(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, "$1")
+        .replace(/\\([^\w\s])/g, "$1")
+        .replace(/&lt;/g, "<"),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function notePageHtml(title: string, body: string): string {
+  let out = "";
+  let depth = 0;
+  const to = (n: number) => {
+    for (; depth < n; depth++) out += "<ul>";
+    for (; depth > n; depth--) out += "</ul>";
+  };
+  for (const line of body.split("\n")) {
+    if (!line.trim()) continue;
+    const text = esc(noteAsText(line).replace(/^- /, ""));
+    const item = /^(\s*)[-*+](?:\s|$)/.exec(line);
+    if (item) {
+      to(1 + Math.min(3, Math.floor(item[1]!.length / 2)));
+      out += `<li>${text}</li>`;
+      continue;
+    }
+    to(0);
+    out += /^#{1,6}\s/.test(line) ? `<h2>${text}</h2>` : `<p>${text}</p>`;
+  }
+  to(0);
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>
+@page { size: A4; margin: 14mm 16mm; }
+body { margin: 0; font: 10.5pt/1.4 Inter, system-ui, sans-serif; color: #000; background: #fff; }
+h1 { font-size: 16pt; margin: 0 0 2mm; }
+h2 { font-size: 11.5pt; margin: 4mm 0 1.5mm; border-bottom: 0.3mm solid #999; break-after: avoid; }
+p { margin: 0 0 1.5mm; overflow-wrap: anywhere; }
+ul { margin: 0; padding-left: 5mm; }
+li { overflow-wrap: anywhere; break-inside: avoid; }
+</style></head><body><h1>${esc(title)}</h1>${out}</body></html>`;
+}
+
 export function printPage(title: string, sub: string, sections: PrintSection[]): void {
+  printHtml(printPageHtml(title, sub, sections));
+}
+
+export function printHtml(html: string): void {
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   frame.className = "print-frame";
@@ -38,7 +93,7 @@ export function printPage(title: string, sub: string, sections: PrintSection[]):
   document.body.appendChild(frame);
   const doc = frame.contentDocument!;
   doc.open();
-  doc.write(printPageHtml(title, sub, sections));
+  doc.write(html);
   doc.close();
   frame.contentWindow!.focus();
   frame.contentWindow!.print();

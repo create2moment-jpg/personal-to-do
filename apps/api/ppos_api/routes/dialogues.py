@@ -85,7 +85,9 @@ def occasion(ident: str, c: ContainerDep) -> dict[str, Any]:
         "review_id": d.review_id,
         "note": asdict(o.note),
         "sealed": d.sealed,
-        "content": asdict(o.content) if o.content else None,
+        "content": {k: v for k, v in asdict(o.content).items() if k in ("items", "ask", "agree")}
+        if o.content
+        else None,
         "before": None
         if before is None
         else {
@@ -95,6 +97,7 @@ def occasion(ident: str, c: ContainerDep) -> dict[str, Any]:
             "note": asdict(before.note),
             "agreements": [asdict(a) for a in before.agreements],
         },
+        "gone": [asdict(g) for g in o.gone],
     }
 
 
@@ -250,6 +253,16 @@ def unseal(ident: str, c: ContainerDep) -> None:
     c.dialogues.unseal(ident)
 
 
+class DialoguePageUndoIn(BaseModel):
+    rev: int
+    version: int
+
+
+class DialogueAgainIn(BaseModel):
+    line: str = Field(max_length=40)
+    on: bool
+
+
 class DialoguePageIn(BaseModel):
     new: bool = False  # the page is in the trash: make another
 
@@ -264,3 +277,13 @@ def page(ident: str, body: DialoguePageIn, c: ContainerDep) -> dict[str, Any]:
         "rev": out.note.rev,
         "undo": out.undo,
     }
+
+
+@router.post("/{ident}/page/undo", status_code=status.HTTP_204_NO_CONTENT)
+def undo_page(ident: str, body: DialoguePageUndoIn, c: ContainerDep) -> None:
+    c.dialogues.undo_page(ident, body.rev, body.version)
+
+
+@router.post("/{ident}/page/again", status_code=status.HTTP_204_NO_CONTENT)
+def choose_again(ident: str, body: DialogueAgainIn, c: ContainerDep) -> None:
+    c.dialogues.choose_again(ident, body.line, body.on)

@@ -329,6 +329,8 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .hero { display: grid; grid-template-columns: 1fr auto; gap: 1.7143rem; align-items: center; margin-bottom: 1.5714rem; }
 .hero-greeting { font-size: 0.9286rem; color: var(--text-3); font-weight: 500; display: flex; align-items: center; gap: 0.5714rem; }
 .hero-title { font-size: 2.1429rem; font-weight: 680; letter-spacing: -0.035em; margin-top: 2px; }
+.hero-dialogues { display: flex; flex-wrap: wrap; gap: 0.4286rem; margin-top: 0.5714rem; }
+.hero-dialogues .chip { cursor: pointer; font: inherit; font-size: 0.8571rem; max-width: 100%; white-space: normal; text-align: left; height: auto; }
 .objective-input { margin-top: 0.7143rem; font-size: 1.0714rem; color: var(--text-2); width: 100%; max-width: 45.7143rem; border: 0; background: transparent; padding: 0.2857rem 0; outline: none; border-bottom: 1px dashed transparent; }
 .objective-input:hover { border-bottom-color: var(--border-strong); }
 .objective-input:focus { border-bottom-color: var(--accent); color: var(--text); }

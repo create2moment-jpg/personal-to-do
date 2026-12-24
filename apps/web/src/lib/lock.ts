@@ -65,7 +65,7 @@ export const onUnlocked = (fn: () => void) => {
 export const announceUnlocked = () => window.dispatchEvent(new Event(UNLOCKED));
 
 /** The queries that hold what a note or board says. */
-const CONTENT = ["note", "versions", "board", "picture-last"];
+const CONTENT = ["note", "versions", "board", "picture-last", "dialogue"];
 type NoteData = { id: string; locked?: boolean; sealed?: boolean };
 type BoardData = { board: { locked?: boolean }; refs: Record<string, { locked?: boolean }> };
 

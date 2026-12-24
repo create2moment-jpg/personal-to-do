@@ -80,22 +80,32 @@ class SqliteDialogueRepository:
         return [_row(r) for r in rows]
 
     def earlier(self, of: Dialogue) -> Dialogue | None:
-        """The occasion of this kind before ``of``; with the same person, if there is one."""
+        """The occasion before ``of`` of the same kind and with the same person (or, as ``of``,
+        with nobody): what is kept for one person is taken up for no other."""
         r = self._c.execute(
-            f"SELECT {_COLUMNS} FROM dialogues WHERE kind = ? AND id <> ?"
+            f"SELECT {_COLUMNS} FROM dialogues WHERE kind = ? AND person_id IS ? AND id <> ?"
             " AND (day < ? OR (day = ? AND created_at < ?))"
-            " ORDER BY coalesce(person_id, '') = coalesce(?, '') DESC, day DESC, created_at DESC"
-            " LIMIT 1",
+            " ORDER BY day DESC, created_at DESC LIMIT 1",
             (
                 of.kind,
+                of.person_id,
                 of.id,
                 of.day.isoformat(),
                 of.day.isoformat(),
                 _ts(of.created_at),
-                of.person_id,
             ),
         ).fetchone()
         return _row(r) if r else None
+
+    def pages(self) -> set[str]:
+        """The notes that are pages of occasions, those of deleted occasions by their tag."""
+        return {
+            r[0]
+            for r in self._c.execute(
+                "SELECT note_id FROM dialogues WHERE note_id IS NOT NULL UNION"
+                " SELECT n.id FROM notes n, json_each(n.tags) t WHERE t.value = 'dialogue'"
+            )
+        }
 
     def put(self, d: Dialogue) -> None:
         values = (

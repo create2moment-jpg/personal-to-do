@@ -6,7 +6,8 @@
  * this browser and sent again, also after a reload (`resumeKept`). Each save says which text it was typed over: when
  * another window changed it meanwhile, the server refuses it, and both texts are kept or the person is asked.
  *
- * None of these fields can be locked. Text of a locked thing must never be given to this module.
+ * Text of a locked thing must never be given to this module: a locked note or board has its own savers, and the
+ * fields of a dialogue whose note is locked are only shown, not edited.
  */
 import { toast } from "sonner";
 import { api, type SaveKeys } from "./api";
@@ -15,6 +16,7 @@ import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { afterComposition, replaceFocusedText } from "./takeover";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
+import type { DialogueFieldIn } from "./api.gen";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
@@ -232,6 +234,35 @@ export const KINDS = {
       again("people-overview");
     },
   },
+  // a review or dialogue (B-180): "title" is its id; the other fields "id:name:line" (no line: "")
+  "dialogue.title": {
+    label: "Title",
+    oneLine: true,
+    read: async (id) => (await api.dialogue(id)).title,
+    write: async (id, v, base, keepalive, keep) => {
+      await api.keepDialogueField(id, { name: "title", text: v, base: { text: base }, ...keep }, keepalive);
+      again("dialogues");
+      again("dialogue", id);
+    },
+  },
+  "dialogue.field": {
+    label: "What you typed for the dialogue",
+    read: async (at) => {
+      const [id, name, item] = at.split(":") as [string, string, string];
+      return (await api.dialogueField(id, name, item)).text;
+    },
+    write: async (at, v, base, keepalive, keep) => {
+      const [id, name, item] = at.split(":") as [string, DialogueFieldIn["name"], string];
+      try {
+        await api.keepDialogueField(id, { name, item: item || null, text: v, base: { text: base }, ...keep }, keepalive);
+      } catch (e) {
+        // locked with its page meanwhile: nothing of it stays readable in this browser (the field keeps it)
+        if (errorStatus(e) === 423) forgetDialogue(id);
+        throw e;
+      }
+      again("dialogue", id);
+    },
+  },
   "prepare.lines": {
     label: "Your lines for the meeting",
     read: async (key) => (await api.prepareLines(key)).text,
@@ -415,6 +446,23 @@ function listen(): void {
   registerUnsaved(() => [...all.values()].some((k) => k.saver.dirty));
   registerFlush(() => Promise.all([...all.values()].map((k) => (k.saver.failing ? k.saver.retry() : k.saver.dirty && k.saver.flush()))));
   askBeforeLosing(() => [...all.values()].some((k) => k.saver.atRisk));
+}
+
+/**
+ * The typed text of a review or dialogue is locked with its page: no copy of it stays in this browser's storage.
+ * What a field on this page holds and has not sent yet stays on the page, and is sent once the lock is open.
+ */
+export function forgetDialogue(id: string): void {
+  const mine = `dialogue.field|${id}:`;
+  all.forEach((k) => k.kind === "dialogue.field" && k.id.startsWith(`${id}:`) && k.keepSecret(true));
+  try {
+    Object.keys(window.localStorage)
+      .filter((key) => key.startsWith(PREFIX + mine))
+      .forEach((key) => window.localStorage.removeItem(key));
+    window.localStorage.removeItem(`ppos:dialogue-line:${id}`);
+  } catch {
+    /* there is no storage */
+  }
 }
 
 export function keptField(kind: KindName, id: string, server: string): Kept {

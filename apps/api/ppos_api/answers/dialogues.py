@@ -55,6 +55,14 @@ class DialogueBeforeOut(Answer):
     agreements: list[AgreementOut]
 
 
+class DialogueGoneOut(Answer):
+    id: str
+    item: str | None
+    head: bool
+    text: str
+    again: bool
+
+
 class DialogueOut(Answer):
     id: str
     title: str
@@ -69,6 +77,7 @@ class DialogueOut(Answer):
     sealed: bool
     content: DialogueContentOut | None  # None: locked with its note
     before: DialogueBeforeOut | None
+    gone: list[DialogueGoneOut]
 
 
 class HoldsLineOut(Answer):

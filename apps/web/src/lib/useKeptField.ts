@@ -54,6 +54,8 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
       if (v.trim()) kept.saver.change(v, opts.hold);
       else kept.saver.change(start.current, true);
     },
+    /** The last save did not arrive. */
+    failing: () => kept.saver.failing || kept.saver.atRisk,
     flush: () => {
       if (opts.required && !value.trim()) setValue(kept.saver.value);
       start.current = null;

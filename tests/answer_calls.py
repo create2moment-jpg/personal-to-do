@@ -366,11 +366,13 @@ def _dialogues(c: TestClient) -> Answers:
     line = {"id": "line-one", "kind": "task", "ref": task}
     c.post(f"{one}/items", json=line)
     yield ("GET", base), c.get(base)
-    yield ("GET", f"{base}/{{ident}}"), c.get(one)
     yield ("GET", f"{base}/{{ident}}/holds"), c.get(f"{one}/holds")
     yield ("GET", f"{base}/{{ident}}/holds/all"), c.get(f"{one}/holds/all?person={pid}")
     yield ("GET", f"{base}/{{ident}}/field"), c.get(f"{one}/field?name=ask")
-    yield ("POST", f"{base}/{{ident}}/page"), c.post(f"{one}/page", json={})
+    written = c.post(f"{one}/page", json={})
+    yield ("POST", f"{base}/{{ident}}/page"), written
+    c.patch(f"/api/notes/{written.json()['id']}", json={"body": "emptied\n"})  # "was in the note"
+    yield ("GET", f"{base}/{{ident}}"), c.get(one)
     token = c.delete(one)
     yield ("DELETE", f"{base}/{{ident}}"), token
     back = {"token": token.json()["undo_token"]}

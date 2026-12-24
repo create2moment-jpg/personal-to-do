@@ -8,7 +8,8 @@ CREATE TABLE dialogues (
     day TEXT NOT NULL,
     period_from TEXT NOT NULL,
     period_to TEXT NOT NULL,
-    person_id TEXT REFERENCES people (id) ON DELETE SET NULL,
+    -- no foreign key: an occasion of a person who is gone stays theirs, and no other takes it up
+    person_id TEXT,
     review_id TEXT REFERENCES reviews (id) ON DELETE SET NULL,
     meeting_id TEXT REFERENCES meetings (id) ON DELETE SET NULL,
     note_id TEXT,

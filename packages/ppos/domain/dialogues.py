@@ -4,6 +4,7 @@ that it can be encrypted as a whole while the note of the occasion is locked."""
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import re
@@ -83,22 +84,21 @@ class Content:
     items: list[Item] = field(default_factory=list)
     ask: str = ""
     agree: str = ""
+    # the lines the app has put into the page: (where it is from, the line as compared)
+    written: list[list[str]] = field(default_factory=list)
+    prior: list[list[str]] = field(default_factory=list)  # before the last addition, for its Undo
+    again: list[str] = field(default_factory=list)  # taken out of the page, and chosen once more
 
     def item(self, ident: str) -> Item | None:
         return next((x for x in self.items if x.id == ident), None)
 
     def dump(self) -> str:
-        return json.dumps(
-            {"items": [vars(x) for x in self.items], "ask": self.ask, "agree": self.agree},
-            ensure_ascii=False,
-        )
+        return json.dumps(vars(self) | {"items": [vars(x) for x in self.items]}, ensure_ascii=False)
 
     @classmethod
     def load(cls, text: str) -> Content:
         raw: dict[str, Any] = json.loads(text) if text else {}
-        return cls(
-            [Item(**x) for x in raw.get("items", [])], raw.get("ask", ""), raw.get("agree", "")
-        )
+        return cls(**(raw | {"items": [Item(**x) for x in raw.get("items", [])]}))
 
 
 @dataclass
@@ -167,26 +167,113 @@ def _under_head(lines: list[str], at: int) -> int:
     return end
 
 
-def _bring(body: str, items: list[Item]) -> str:
+@dataclass(frozen=True)
+class Wanted:
+    """A line the page is to hold."""
+
+    scope: str  # "before" | "<item>:head" | "<item>:<field>" | "ask" | "agree"
+    text: str  # as written, without the bullet's indent
+    line: str  # as it is compared
+
+    @property
+    def id(self) -> str:
+        return hashlib.sha256(f"{self.scope}|{self.line}".encode()).hexdigest()[:12]
+
+    @property
+    def item(self) -> str | None:
+        return self.scope.split(":")[0] if ":" in self.scope else None
+
+
+def _want(scope: str, said: str) -> Wanted:
+    return Wanted(scope, as_text(said), same_line(as_text(said)))
+
+
+def _head(item: Item) -> Wanted:
+    return _want(f"{item.id}:head", item.text)
+
+
+def _subs(item: Item) -> list[Wanted]:
+    return [
+        _want(f"{item.id}:{key}", f"{label}: {' '.join(getattr(item, key).split())}")
+        for key, label in ITEM_FIELDS
+        if getattr(item, key).strip()
+    ]
+
+
+def _before_want(a: Agreement) -> Wanted:
+    # known by its words alone: a later state is not written beside it
+    return Wanted("before", as_text(f"{a.text} ({a.state})"), same_line(as_text(a.text)))
+
+
+def _find(lines: list[str], line: str) -> int | None:
+    return next((i for i, x in enumerate(lines) if same_line(x) == line), None)
+
+
+def _present(body: str, want: Wanted, head: Wanted | None = None) -> bool:
+    lines = body.split("\n")
+    if want.scope == "before":
+        said = [same_line(x) for x in (_section(body, BEFORE) or "").split("\n")]
+        return any(x == want.line or x.startswith(f"{want.line} (") for x in said)
+    if head is not None and (at := _find(lines, head.line)) is not None:
+        lines = lines[at + 1 : _under_head(lines, at)]
+    return _find(lines, want.line) is not None
+
+
+def _wanted(content: Content, before: list[Agreement]) -> list[tuple[Wanted, Wanted | None]]:
+    """Every line the page is to hold, each with the line it stands under."""
+    out: list[tuple[Wanted, Wanted | None]] = [(_before_want(a), None) for a in before]
+    for item in content.items:
+        head = _head(item)
+        out.append((head, None))
+        out += [(x, head) for x in _subs(item)]
+    for name in LINE_FIELDS:
+        out += [(_want(name, x), None) for x in typed_lines(getattr(content, name))]
+    return out
+
+
+def taken_out(body: str, content: Content, before: list[Agreement]) -> list[Wanted]:
+    """What was put into the page once and is not there any more: the owner removed or reworded
+    it, so it is not written again unless they choose it."""
+    written = {(s, x) for s, x in content.written}
+    out = {
+        w.id: w
+        for w, head in _wanted(content, before)
+        if (w.scope, w.line) in written and not _present(body, w, head)
+    }
+    return list(out.values())
+
+
+def _may(content: Content) -> list[list[str]]:
+    return [[s, x] for s, x in content.written if Wanted(s, "", x).id not in content.again]
+
+
+def _flat(body: str, heading: str, wants: list[Wanted]) -> str:
+    missing = list(dict.fromkeys(w.text for w in wants if not _present(body, w)))
+    if not missing:
+        return body
+    return add_news(body, [(heading, "\n".join(missing))], [], as_is=True)
+
+
+def _bring(body: str, items: list[Item], written: set[tuple[str, str]]) -> str:
     """The chosen lines, each with what was typed about it under it. A line that is in the note
-    stays as it is; what is new about it is put under it, and nothing is written over."""
+    stays as it is; what is new about it is put under it, and nothing is written over. What was
+    taken out stays out; what was typed since is put in, without the words that were removed."""
     fresh: list[str] = []
     for item in items:
-        head = as_text(item.text)
-        subs = [
-            f"{label}: {' '.join(getattr(item, key).split())}"
-            for key, label in ITEM_FIELDS
-            if getattr(item, key).strip()
-        ]
+        head = _head(item)
+        new = [x for x in _subs(item) if (x.scope, x.line) not in written]
         lines = body.split("\n")
-        at = next((i for i, x in enumerate(lines) if same_line(x) == same_line(head)), None)
+        at = _find(lines, head.line)
         if at is None:
-            fresh += [head, *(f"  {as_text(x)}" for x in subs)]
+            if (head.scope, head.line) not in written:
+                fresh += [head.text, *(f"  {x.text}" for x in _subs(item))]
+            else:
+                fresh += [x.text for x in new]
             continue
         end = _under_head(lines, at)
         have = {same_line(x) for x in lines[at + 1 : end]}
         pad = " " * (_indent(lines[at]) + 2)
-        add = [pad + as_text(x) for x in subs if same_line(as_text(x)) not in have]
+        add = [pad + x.text for x in _subs(item) if x.line not in have and x in new]
         if add:
             cr = "\r" if lines[at].endswith("\r") else ""
             body = "\n".join([*lines[:end], *(x + cr for x in add), *lines[end:]])
@@ -195,41 +282,35 @@ def _bring(body: str, items: list[Item]) -> str:
     return body
 
 
-def _flat(body: str, heading: str, lines: list[str]) -> str:
-    have = {same_line(x) for x in body.split("\n")}
-    missing = list(dict.fromkeys(as_text(x) for x in lines))
-    missing = [x for x in missing if same_line(x) not in have]
-    if not missing:
-        return body
-    return add_news(body, [(heading, "\n".join(missing))], [], as_is=True)
+def add_to_page(body: str, content: Content, before: list[Agreement]) -> str:
+    """``body`` with what is new for it. What the note holds is not written again, and neither is
+    what was taken out of it (unless chosen once more)."""
+    written = {(s, x) for s, x in _may(content)}
+
+    def free(wants: list[Wanted]) -> list[Wanted]:
+        return [w for w in wants if (w.scope, w.line) not in written]
+
+    body = _flat(body, BEFORE, free([_before_want(a) for a in before]))
+    if content.items:
+        body = _bring(body, content.items, written)
+    for name, heading in (("ask", ASK), ("agree", AGREE)):
+        wants = [_want(name, x) for x in typed_lines(getattr(content, name))]
+        body = _flat(body, heading, free(wants))
+    return body
 
 
-def _before_lines(body: str, before: list[Agreement]) -> list[str]:
-    said = _section(body, BEFORE) or ""
-    have = [same_line(x) for x in said.split("\n")]
-    out = []
-    for a in before:
-        name = same_line(as_text(a.text))
-        # once it is there, a later state is not written beside it
-        if not any(x == name or x.startswith(f"{name} (") for x in have):
-            out.append(f"{a.text} ({a.state})")
-    return out
+def now_written(body: str, content: Content, before: list[Agreement]) -> list[list[str]]:
+    """What the page has been given, once ``body`` is stored."""
+    out = dict.fromkeys((s, x) for s, x in _may(content))
+    out |= dict.fromkeys(
+        (w.scope, w.line) for w, head in _wanted(content, before) if _present(body, w, head)
+    )
+    return [list(x) for x in out]
 
 
 def new_page(intro: str, content: Content, before: list[Agreement]) -> str:
     fresh: list[tuple[str, str]] = [("", intro)]
     if before:
-        fresh.append((BEFORE, "\n".join(as_text(f"{a.text} ({a.state})") for a in before)))
-    body = write(fresh)
-    body = add_to_page(body, content, [])
+        fresh.append((BEFORE, "\n".join(_before_want(a).text for a in before)))
+    body = add_to_page(write(fresh), content, [])
     return f"{body.rstrip()}\n\n## {AGREED}\n"
-
-
-def add_to_page(body: str, content: Content, before: list[Agreement]) -> str:
-    """``body`` with what is new for it. What the note holds is not written again."""
-    if before and (lines := _before_lines(body, before)):
-        body = _flat(body, BEFORE, lines)
-    if content.items:
-        body = _bring(body, content.items)
-    body = _flat(body, ASK, typed_lines(content.ask))
-    return _flat(body, AGREE, typed_lines(content.agree))

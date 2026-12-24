@@ -20,6 +20,7 @@ import { scratchPanel, scratchStore } from "./lib/scratchRuntime";
 import { Sidebar } from "./components/Sidebar";
 import { TaskSheet } from "./components/TaskSheet";
 import { WithDialog } from "./components/with/WithDialog";
+import { NewDialogueDialog } from "./components/dialogues/NewDialogue";
 import { PrepareSheet } from "./components/prepare/PrepareSheet";
 import { ALL_NAV } from "./lib/nav";
 import { type ScheduleOptions, UiContext, type UiActions, type ViewId } from "./lib/ui-store";
@@ -506,6 +507,7 @@ export function App() {
       <ScheduleMeetingDialog open={schedule !== null} options={schedule ?? {}} onClose={() => setSchedule(null)} />
       <ChecklistsDialog open={checklistsOpen} onClose={() => setChecklistsOpen(false)} />
       <PrepareSheet />
+      <NewDialogueDialog />
       <TaskSheet taskId={taskId} onClose={() => setTaskId(null)} onOpenTask={setTaskId} />
       <WithDialog />
     </UiContext.Provider>

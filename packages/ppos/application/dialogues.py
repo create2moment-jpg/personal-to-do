@@ -31,6 +31,8 @@ from ppos.domain.dialogues import (
     Item,
     add_to_page,
     new_page,
+    now_written,
+    taken_out,
 )
 from ppos.domain.note_points import points
 from ppos.domain.notes import Note
@@ -64,12 +66,24 @@ class Before:
 
 
 @dataclass
+class Gone:
+    """A line that was in the page and was taken out there."""
+
+    id: str
+    item: str | None  # the chosen line it belongs to
+    head: bool  # it is that line itself
+    text: str
+    again: bool  # chosen to be put in once more
+
+
+@dataclass
 class Opened:
     dialogue: Dialogue
     person: str
     note: NoteAt
     content: Content | None  # None: sealed, and the lock is closed
     before: Before | None
+    gone: list[Gone]
 
 
 @dataclass
@@ -111,13 +125,22 @@ class DialogueService:
             content = self._content(d) if not d.sealed or self._locks.is_unlocked() else None
             if content:
                 self._present_titles(uow, content)
-            return Opened(
-                d,
-                names.get(d.person_id or "", ""),
-                self._note_at(uow, d.note_id),
-                content,
-                self._before(uow, d),
-            )
+            note = self._note_at(uow, d.note_id)
+            before = self._before(uow, d)
+            gone: list[Gone] = []
+            page = uow.notes.get(note.id) if content and note.state == "live" and note.id else None
+            if content and page:
+                gone = [
+                    Gone(
+                        w.id,
+                        w.item,
+                        w.scope.endswith(":head"),
+                        w.text.removeprefix("- ").removeprefix("\\"),
+                        w.id in content.again,
+                    )
+                    for w in taken_out(page.body, content, before.agreements if before else [])
+                ]
+            return Opened(d, names.get(d.person_id or "", ""), note, content, before, gone)
 
     def field(self, ident: str, name: str, item: str | None = None) -> str:
         with self._uow.read() as uow:
@@ -193,7 +216,7 @@ class DialogueService:
                 person_id=person_id, review_id=review_id, meeting_id=meeting_id,
                 content=Content().dump(),
             )  # fmt: skip
-            self._check_links(uow, d)
+            self._check_links(uow, d, {"person_id", "review_id", "meeting_id"})
             if review_id and (period_from is None or period_to is None):
                 review = uow.reviews.get(review_id)
                 assert review is not None
@@ -223,7 +246,7 @@ class DialogueService:
             d = self._require(uow, ident)
             refuse_stale(uow, f"dialogue:{ident}", base, changes, d)
             d = replace(d, **changes)
-            self._check_links(uow, d)
+            self._check_links(uow, d, set(changes))
             d.check()
             d.updated_at = self._clock.now()
             uow.dialogues.put(d)
@@ -242,8 +265,6 @@ class DialogueService:
         d: Dialogue = self.undo_bin.take(token)
         try:
             with self._uow() as uow:
-                if d.person_id and uow.people.get(d.person_id) is None:
-                    d.person_id = None
                 if d.meeting_id and uow.meetings.get(d.meeting_id) is None:
                     d.meeting_id = None
                 if d.review_id and uow.reviews.get(d.review_id) is None:
@@ -259,12 +280,13 @@ class DialogueService:
             raise
         return d.id
 
-    def _check_links(self, uow: UnitOfWork, d: Dialogue) -> None:
-        if d.person_id and uow.people.get(d.person_id) is None:
+    def _check_links(self, uow: UnitOfWork, d: Dialogue, given: set[str]) -> None:
+        """Those of the links that are being set; a person who has gone since stays."""
+        if "person_id" in given and d.person_id and uow.people.get(d.person_id) is None:
             raise NotFoundError("person", d.person_id)
-        if d.review_id and uow.reviews.get(d.review_id) is None:
+        if "review_id" in given and d.review_id and uow.reviews.get(d.review_id) is None:
             raise NotFoundError("review", d.review_id)
-        if d.meeting_id and uow.meetings.get(d.meeting_id) is None:
+        if "meeting_id" in given and d.meeting_id and uow.meetings.get(d.meeting_id) is None:
             raise NotFoundError("meeting", d.meeting_id)
 
     # --- what the owner types -------------------------------------------------
@@ -408,18 +430,21 @@ class DialogueService:
             if note.state == "trash" and not new:
                 raise ConflictError("the page is in the trash: restore it, or make a new one")
             before = opened.before.agreements if opened.before else []
-            if not content.items and not content.ask.strip() and not content.agree.strip():
+            if not (content.items or content.ask.strip() or content.agree.strip()):
                 raise ValidationError("nothing is chosen or typed yet")
             if note.state == "live" and note.id:
-                return self._add(note.id, content, before)
-            intro = f"{d.title}" + (f" with [[{opened.person}]]" if opened.person else "")
+                return self._add(ident, note.id, content, before)
+            # the person's name in plain words: a link would put the page's lines on their sheets
+            intro = f"{d.title}" + (f" with {opened.person}" if opened.person else "")
             intro += (
                 f" on {d.day.isoformat()}. Looking back:"
                 f" {d.period_from.isoformat()} to {d.period_to.isoformat()}."
             )
+            content.written, content.again = [], []  # a page of its own: nothing was taken out
+            body = new_page(intro, content, before)
             made = self._notes.create(
                 title=f"{d.title} {d.day.isoformat()}",
-                body=new_page(intro, content, before),
+                body=body,
                 tags=["dialogue"],
                 reason=PREPARED,
             )
@@ -428,13 +453,29 @@ class DialogueService:
                 d.note_id = made.id
                 uow.dialogues.put(d)
                 uow.commit()
+            self._record(ident, body, before, fresh=True)
             return Written(made)
 
-    def _add(self, note_id: str, content: Content, before: list[Agreement]) -> Written:
+    def _record(self, ident: str, body: str, before: list[Agreement], fresh: bool = False) -> None:
+        """Keep what the page was given: with the typed text, so encrypted when that is."""
+
+        def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
+            if fresh:
+                content.written, content.again = [], []
+            content.prior = content.written
+            content.written = now_written(body, content, before)
+            content.again = []
+
+        self._edit(ident, act)
+
+    def _add(self, ident: str, note_id: str, content: Content, before: list[Agreement]) -> Written:
         for attempt in range(3):
             note = self._notes.get(note_id)
+            if note.locked:  # locked in another window a moment ago
+                raise LockedError(f"the note “{note.title}” is locked: nothing was written")
             body = add_to_page(note.body, content, before)
             if body == note.body:
+                self._record(ident, body, before)
                 return Written(note)
             try:
                 after = self._notes.update(
@@ -444,12 +485,40 @@ class DialogueService:
                 if attempt == 2:
                     raise
                 continue
+            self._record(ident, body, before)
             held = next(
                 (v.version for v in reversed(self._notes.versions(note_id)) if v.body == note.body),
                 None,
             )
             return Written(after, added=True, undo=held)
         raise AssertionError("unreachable")
+
+    def undo_page(self, ident: str, rev: int, version: int) -> None:
+        """Take back the last addition, while nothing was written in the note since."""
+        with self._uow() as uow:
+            d = self._require(uow, ident)
+            note = self._notes.readable(uow, d.note_id or "")
+            if note.rev != rev:
+                raise ConflictError(
+                    "the note was changed since: nothing was taken back (see its History)"
+                )
+            self._notes.rewrite_in(
+                uow, note, self._notes.version_in(uow, note, version), "preparation undone"
+            )
+            uow.commit()
+
+        def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
+            content.written = content.prior
+
+        self._edit(ident, act)
+
+    def choose_again(self, ident: str, line: str, on: bool) -> None:
+        """A line taken out of the page: put it in with the next addition, or leave it out."""
+
+        def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
+            content.again = [x for x in content.again if x != line] + ([line] if on else [])
+
+        self._edit(ident, act)
 
     @staticmethod
     def _require(uow: UnitOfWork, ident: str) -> Dialogue:

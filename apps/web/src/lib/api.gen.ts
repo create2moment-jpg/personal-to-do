@@ -1038,6 +1038,11 @@ export interface DeletedNoteOut {
   locked: boolean;
 }
 
+export interface DialogueAgainIn {
+  line: string;
+  on: boolean;
+}
+
 export interface DialogueBeforeOut {
   id: string;
   title: string;
@@ -1067,6 +1072,14 @@ export interface DialogueFieldIn {
 
 export interface DialogueFieldOut {
   text: string;
+}
+
+export interface DialogueGoneOut {
+  id: string;
+  item: string | null;
+  head: boolean;
+  text: string;
+  again: boolean;
 }
 
 export interface DialogueIdOut {
@@ -1130,6 +1143,7 @@ export interface DialogueOut {
   sealed: boolean;
   content: DialogueContentOut | null;
   before: DialogueBeforeOut | null;
+  gone: DialogueGoneOut[];
 }
 
 export interface DialoguePageIn {
@@ -1142,6 +1156,11 @@ export interface DialoguePageOut {
   added: boolean;
   rev: number;
   undo: number | null;
+}
+
+export interface DialoguePageUndoIn {
+  rev: number;
+  version: number;
 }
 
 export interface DialoguePatch {

@@ -464,7 +464,8 @@ class PreparationService:
         keys = {title_key(p.name) for p in people}
         notes = {n for n, _k, _c in uow.notes.links_to([*keys])}
         notes |= {n for n, key in uow.notes.names_in_points() if key in keys}
-        notes -= {last_note, target.id}
+        # the page of a review or dialogue is for that conversation: nothing of it on a sheet
+        notes -= {last_note, target.id, *uow.dialogues.pages()}
         if notes:
             points = list_points(uow, None, {n for n in notes if n})
             for note in points.notes:
