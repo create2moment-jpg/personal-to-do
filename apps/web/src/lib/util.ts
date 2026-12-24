@@ -28,10 +28,22 @@ export function getWorkspaceTimeZone(): string {
   return workspaceTz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/**
+ * Building a formatter costs far more than using one, and lists ask for a date for every row: each kind is built once
+ * per time zone and browser language, so a change of either is followed at once.
+ */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+function zoned(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const timeZone = getWorkspaceTimeZone();
+  const key = `${timeZone}|${locale ?? (typeof navigator === "undefined" ? "" : navigator.language)}|${Object.values(options).join()}`;
+  let f = formatters.get(key);
+  if (!f) formatters.set(key, (f = new Intl.DateTimeFormat(locale, { timeZone, ...options })));
+  return f;
+}
+
 /** Calendar date (YYYY-MM-DD) of an instant in the workspace time zone. */
 export function isoDay(d: Date = new Date()): string {
-  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: getWorkspaceTimeZone(), year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
-  return parts; // en-CA formats as YYYY-MM-DD
+  return zoned("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).format(d); // en-CA formats as YYYY-MM-DD
 }
 
 /** Pure calendar arithmetic on YYYY-MM-DD strings (no time zone involved). */
@@ -50,7 +62,7 @@ export function mondayOf(iso: string): string {
 /** Clock time (HH:MM) of an instant in the workspace time zone. */
 export function clockTime(isoTs: string | Date): string {
   const d = typeof isoTs === "string" ? new Date(isoTs) : isoTs;
-  return new Intl.DateTimeFormat(undefined, { timeZone: getWorkspaceTimeZone(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+  return zoned(undefined, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
 }
 
 /** Build an ISO instant from a local date + HH:MM in the workspace zone. */
@@ -63,7 +75,7 @@ export function zonedInstant(day: string, hhmm: string): string {
 }
 
 function tzOffsetMinutes(at: Date): number {
-  const f = new Intl.DateTimeFormat("en-US", { timeZone: getWorkspaceTimeZone(), hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const f = zoned("en-US", { hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
   const p = Object.fromEntries(f.formatToParts(at).map((x) => [x.type, x.value]));
   const asUtc = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day), Number(p.hour), Number(p.minute));
   return Math.round((asUtc - at.getTime()) / 60_000);
@@ -114,7 +126,7 @@ export function isTypingTarget(el: EventTarget | null): boolean {
 }
 
 function workspaceClock(d: Date): [number, number] {
-  const parts = new Intl.DateTimeFormat("en-US", { timeZone: getWorkspaceTimeZone(), hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const parts = zoned("en-US", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
   const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
   return [get("hour") % 24, get("minute")];
 }
