@@ -3,6 +3,7 @@ brackets. The growth is compared, not the seconds, so it holds on a busy machine
 
 from __future__ import annotations
 
+import gc
 import time
 from collections.abc import Callable
 
@@ -52,12 +53,17 @@ READERS: dict[str, Callable[[str], object]] = {
 
 def took(read: Callable[[str], object], text: str) -> float:
     best = 9e9
-    for _ in range(3):
-        begun = time.process_time()  # of this process: others on the machine do not count
-        read(text)
-        best = min(best, time.process_time() - begun)
-        if best > 1:
-            break
+    gc.collect()
+    gc.disable()  # in a full run it walks through what all the other tests left behind
+    try:
+        for _ in range(3):
+            begun = time.process_time()  # of this process: others on the machine do not count
+            read(text)
+            best = min(best, time.process_time() - begun)
+            if best > 5:
+                break
+    finally:
+        gc.enable()
     return best
 
 
