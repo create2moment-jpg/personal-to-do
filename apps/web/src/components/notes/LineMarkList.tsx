@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { filterMarks, type MarkFilter, NO_FILTER } from "../../lib/markList";
+import { answerLost, sayAtOnce } from "../../lib/sayAtOnce";
 import { hasUnsavedText } from "../../lib/unsavedNote";
 import { useUi } from "../../lib/ui-store";
 import { canBeDone, MARK_KINDS, type MarkKind, MARKS } from "../editor/lineMarks";
@@ -43,7 +44,7 @@ export function LineMarkList() {
     try {
       const ref = { note_id: note.note_id, position: line.position, kind: kind as "question" | "follow up" };
       const { rev } = await api.markDone({ ...ref, digest: line.digest, rev: note.rev, done });
-      toast.success(done ? "Marked done" : "Open again", { description: line.text, action: { label: "Undo", onClick: () => void undo(ref, rev, !done) } });
+      toast.success(done ? "Marked done" : "Open again", { description: line.text, action: { label: "Undo", onClick: () => void undo(ref, rev, !done, line.text) } });
       qc.removeQueries({ queryKey: ["note", note.note_id] }); // it opens with the new text
       void qc.invalidateQueries({ queryKey: ["notes"] });
     } catch (e) {
@@ -56,17 +57,30 @@ export function LineMarkList() {
   };
 
   // only on the text this change left behind: anything written since stays as it is
-  const undo = async (ref: { note_id: string; position: number; kind: "question" | "follow up" }, rev: number, done: boolean) => {
-    if (hasUnsavedText(ref.note_id)) return void toast.error("This note has text that is not saved yet", { description: "Nothing was changed. Try again in a moment." });
+  const undo = async (ref: { note_id: string; position: number; kind: "question" | "follow up" }, rev: number, done: boolean, text: string) => {
+    const said = sayAtOnce("Putting the mark back…");
+    const look = { label: "Open", onClick: () => (askPointLine(ref.note_id, -ref.position - 1, text), ui.navigate("notes", ref.note_id)) };
+    const again = { label: "Try again", onClick: () => void undo(ref, rev, done, text) };
+    if (hasUnsavedText(ref.note_id)) return said.failed("Not undone", { description: "This note has text that is not saved yet. Nothing was changed. Try again in a moment.", action: again, cancel: look });
+    const reread = () => {
+      qc.removeQueries({ queryKey: ["note", ref.note_id] });
+      void qc.invalidateQueries({ queryKey: ["notes"] });
+    };
+    let sent = false;
     try {
       const note = (await api.noteMarks()).notes.find((n) => n.note_id === ref.note_id);
       const line = note?.rev === rev ? note.lines.find((l) => l.position === ref.position) : undefined;
-      if (!line) return void toast.error("The note changed meanwhile", { description: "Nothing was written." });
+      if (!line) return said.failed("Not undone", { description: "The note changed meanwhile. Nothing was written.", action: look });
+      sent = true;
       await api.markDone({ ...ref, digest: line.digest, rev, done });
-      qc.removeQueries({ queryKey: ["note", ref.note_id] });
-      void qc.invalidateQueries({ queryKey: ["notes"] });
+      reread();
+      said.done(done ? "Marked done again" : "Marked open again", { description: text, action: look });
     } catch (e) {
-      toast.error(errorText(e), { description: "Nothing was written." });
+      if (sent && answerLost(e)) {
+        reread();
+        return said.failed("No answer came: it may have been changed back. Look at the note.", { description: text, action: look });
+      }
+      said.failed("Not undone", { description: `${errorText(e)} Nothing was written.`, action: again, cancel: look });
     } finally {
       void qc.invalidateQueries({ queryKey: ["open-points"] });
     }

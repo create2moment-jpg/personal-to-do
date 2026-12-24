@@ -1,3 +1,4 @@
+import { sayAtOnce } from "../../lib/sayAtOnce";
 import type { Editor } from "@tiptap/core";
 import { againOption } from "../../lib/tryUndo";
 import type { QueryClient } from "@tanstack/react-query";
@@ -46,7 +47,7 @@ export async function addTextToNote(piece: string, to: Pick<NoteOutline, "id">, 
     reload();
     toast.success(`Added to “${done.target.title}”`, {
       duration: 10_000,
-      action: { label: "Undo", onClick: () => void takeBackAdd(done, qc) },
+      action: { label: "Undo", onClick: () => void takeBackAdd(done, qc, open) },
       cancel: { label: "Open", onClick: () => open(done.target) },
     });
     return true;
@@ -62,17 +63,19 @@ export async function addTextToNote(piece: string, to: Pick<NoteOutline, "id">, 
   }
 }
 
-async function takeBackAdd(done: ContentAdded, qc: QueryClient) {
+async function takeBackAdd(done: ContentAdded, qc: QueryClient, open: (n: Note) => void) {
   const { id } = done.target;
+  const said = sayAtOnce("Taking the text out…");
+  const look = { label: "Open", onClick: () => open(done.target) };
+  const again = { label: "Try again", onClick: () => void takeBackAdd(done, qc, open) };
   try {
-    if (!(await allStored([id]))) return void toast.error("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment." });
-    if (done.target.locked && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return;
-    const asking = `undo-${done.undo.key}`;
-    await untilAnswered(() => contentApi.undo(done.undo), () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: "Checking whether it was undone." })).finally(() => toast.dismiss(asking));
-    toast.success("Taken out again");
+    if (!(await allStored([id]))) return said.failed("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment.", action: again, cancel: look });
+    if (done.target.locked && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return said.failed("Not undone", { description: "It stays locked.", action: again, cancel: look });
+    await untilAnswered(() => contentApi.undo(done.undo), () => said.still("No answer from the app", "Checking whether it was undone."));
+    said.done("Taken out again", { action: look });
   } catch (e) {
-    if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
-    toast.error("Not undone", { description: errorText(e), ...againOption(e, () => void takeBackAdd(done, qc)) });
+    if (e instanceof UnclearError) return said.failed("It is not clear whether it was undone", { description: "Nothing is lost. Reload the page: it shows what is stored.", action: look });
+    said.failed("Not undone", { description: errorText(e), action: againOption(e, again.onClick).action, cancel: look });
   } finally {
     for (const queryKey of [keys.note(id), keys.versions(id), ["notes"]]) void qc.invalidateQueries({ queryKey });
   }
@@ -181,28 +184,30 @@ function tell(ask: TextAsk, note: Note, done: ContentMoved, noLink: boolean, d: 
   toast.success(`${move ? "Moved" : "Copied"} to “${done.target.title}”`, {
     description: more.length ? more.join(" ") : undefined,
     duration: more.length ? 15_000 : 10_000,
-    action: { label: "Undo", onClick: () => void takeBackMove(done, d.qc) },
+    action: { label: "Undo", onClick: () => void takeBackMove(done, d.qc, d.open) },
     cancel: { label: "Open", onClick: () => d.open(done.target) },
   });
 }
 
-async function takeBackMove(done: ContentMoved, qc: QueryClient) {
+async function takeBackMove(done: ContentMoved, qc: QueryClient, open: (n: Note) => void) {
   const ids = [done.source.id, done.target.id];
-  const asking = `undo-${done.undo.key}`;
+  const said = sayAtOnce("Putting the text back…", 8000);
+  const look = { label: "Open", onClick: () => open(done.source) };
+  const again = { label: "Try again", onClick: () => void takeBackMove(done, qc, open) };
   try {
     // typed since and not stored yet: that counts as edited, and must not be lost
-    if (!(await allStored(ids))) return void toast.error("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment." });
-    if ((done.source.locked || done.target.locked) && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return;
-    const { links_kept: kept } = await untilAnswered(() => contentApi.undo(done.undo), () => toast.loading("No answer from the app", { id: asking, duration: Infinity, description: "Checking whether it was undone." })).finally(() => toast.dismiss(asking));
+    if (!(await allStored(ids))) return said.failed("Not undone", { description: "Your latest typing could not be saved first. Try again in a moment.", action: again, cancel: look });
+    if ((done.source.locked || done.target.locked) && !(await api.lockStatus()).unlocked && !(await requestUnlock("Unlock to undo this."))) return said.failed("Not undone", { description: "It stays locked.", action: again, cancel: look });
+    const { links_kept: kept } = await untilAnswered(() => contentApi.undo(done.undo), () => said.still("No answer from the app", "Checking whether it was undone."));
     refresh(qc, done);
     const more = [
       kept && `${kept} other note${s(kept)} changed since and still link${kept === 1 ? "s" : ""} to the new place.`,
       done.source.locked && !done.target.locked && `The text is still in the History of “${done.target.title}”, which is not locked.`,
     ].filter(Boolean);
-    toast.success("Both notes are as they were", { description: more.join(" ") || undefined, duration: more.length ? 15_000 : undefined });
+    said.done("Both notes are as they were", { description: more.join(" ") || undefined, forever: !!more.length, action: look });
   } catch (e) {
     for (const id of ids) void qc.invalidateQueries({ queryKey: keys.note(id) });
-    if (e instanceof UnclearError) return void toast.error("It is not clear whether it was undone", { duration: Infinity, description: "Nothing is lost. Reload the page: it shows what is stored." });
-    toast.error("Not undone", { description: errorText(e), ...againOption(e, () => void takeBackMove(done, qc)) });
+    if (e instanceof UnclearError) return said.failed("It is not clear whether it was undone", { description: "Nothing is lost. Reload the page: it shows what is stored.", action: look });
+    said.failed("Not undone", { description: errorText(e), action: againOption(e, again.onClick).action, cancel: look });
   }
 }

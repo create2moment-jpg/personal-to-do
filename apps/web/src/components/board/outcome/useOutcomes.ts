@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../../lib/errors";
 import { invalidateTasks } from "../../../lib/queries";
+import { answerLost, sayAtOnce } from "../../../lib/sayAtOnce";
 import type { LoadedBoard } from "../types";
 import { type Asked, type Made, makeOutcome, undoOutcome, type What } from "./calls";
 import { undoneText } from "./model";
@@ -21,15 +22,28 @@ export function offerUndo(qc: QueryClient, boardId: string, token: string, title
 
 async function takeBack(qc: QueryClient, boardId: string, token: string, title: string) {
   const here = () => (onScreen?.id === boardId ? onScreen : null);
+  const said = sayAtOnce("Taking it back…", 8000);
+  const look = () => (here() ? undefined : { label: "Open", onClick: () => void (window.location.hash = `#/boards/${boardId}`) });
+  const again = (label: string) => ({ label, onClick: () => void takeBack(qc, boardId, token, title) });
+  // the board says itself when it cannot be read: that must not be taken for an Undo that failed
+  const readIt = () => here()?.reload().catch(() => undefined);
+  let sent = false;
   try {
     await here()?.settle();
+    sent = true;
     const r = await undoOutcome(token);
-    await here()?.reload();
-    const said = undoneText(r);
-    toast(said.title, { description: said.description, duration: said.description ? 12_000 : 4_000 }); // a new message: the pressed one is on its way out
+    await readIt();
+    const answer = undoneText(r);
+    // asking twice gives the same answer, so what stays is never a second Undo's doing
+    (r.kept.length ? said.warn : said.done)(answer.title, { description: answer.description, forever: !!answer.description, action: look() });
     refresh(qc);
   } catch (e) {
-    offerUndo(qc, boardId, token, title, `Not taken back: ${errorText(e)}`); // still there to try again
+    if (sent && answerLost(e)) {
+      await readIt();
+      refresh(qc);
+      return said.failed(title, { description: "No answer came: it may have been taken back. Look at the board.", action: again("Undo again"), cancel: look() });
+    }
+    said.failed(title, { description: `Not taken back: ${errorText(e)}`, action: again("Undo"), cancel: look() }); // still there to try again
   }
 }
 

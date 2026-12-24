@@ -69,6 +69,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   several seconds. "Taking the line out…" is there at once now and becomes the answer.
 - When the answer is lost it no longer says "Not undone": the line may have been taken out, and the message says so.
 - "Undo" after adding text to a note says when the app is not answering, instead of staying silent.
+- The other Undos that can take a while do the same now: moved text, added text, what a board's stickies made, and a
+  mark set back (which also says when it worked). Their answers offer "Open" where there is something to look at, and
+  a lost answer is never called "not undone".
+- After about eight seconds the waiting message has a "Close" button; the answer then comes as a new message.
 
 ### Fixed
 
