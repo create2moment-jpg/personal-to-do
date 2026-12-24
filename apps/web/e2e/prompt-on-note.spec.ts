@@ -361,3 +361,38 @@ test("new note linked to this one: a double click makes one note", async ({ page
   await page.waitForTimeout(900);
   expect(posts).toBe(1);
 });
+
+test("the lock closes: a finished proposal stays, until its note or a note it linked to is locked", async ({ page, request }) => {
+  const s = (await (await request.get("/api/lock")).json()) as { configured: boolean };
+  const unlock = () => request.post(`/api/lock/${s.configured ? "unlock" : "setup"}`, { data: { password: PASSWORD } });
+  expect((await unlock()).ok()).toBe(true);
+  const n = uid();
+  await makePrompt(request, `Kept ${n}`, "Say it.");
+  const linked = await makeNote(request, `Linked ${n}`, "x");
+  const first = await makeNote(request, `Own ${n}`, "Own words.");
+  const second = await makeNote(request, `Linking ${n}`, `See [[Linked ${n}]].`);
+  const run = async (id: string) => {
+    await openNote(page, id);
+    await choose(page, `Kept ${n}`);
+    await runIt(page);
+    await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  };
+  const close = async () => {
+    expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    await page.evaluate(() => new BroadcastChannel("ppos-lock").postMessage({ type: "lock-closed" }));
+    await page.waitForTimeout(800);
+  };
+  await run(first);
+  await close();
+  await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  expect((await request.post("/api/lock/unlock", { data: { password: PASSWORD } })).ok()).toBe(true);
+  expect((await request.post(`/api/notes/${first}/lock`)).ok()).toBe(true);
+  await expect(proposal(page)).toHaveCount(0, { timeout: 10_000 });
+
+  await run(second);
+  await close();
+  await expect(proposal(page)).toHaveCount(1);
+  expect((await request.post("/api/lock/unlock", { data: { password: PASSWORD } })).ok()).toBe(true);
+  expect((await request.post(`/api/notes/${linked}/lock`)).ok()).toBe(true);
+  await expect(proposal(page)).toHaveCount(0, { timeout: 10_000 });
+});

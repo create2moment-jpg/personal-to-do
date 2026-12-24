@@ -28,7 +28,8 @@
   there. A link that names something locked, and a locked title written out, are replaced by a mark before sending and put
   back into the answer (known limits: [threat model](../threat-model.md)). The vault is never read.
 - If the lock closes while the model writes, or something is locked meanwhile, the answer is thrown away, also what was
-  already shown of it.
+  already shown of it. A finished proposal stays when the lock closes. It is thrown away when its note is locked, or a
+  note its text linked to.
 - Prompt, blanks, note text and answer are not logged; the change record holds only that a proposal was made, by which
   model. Blank values are remembered in this browser as for *Fill in*, secret-named ones never.
 - The note's text is data: it stands between fences it cannot close, and nothing in an answer is run or acted on.

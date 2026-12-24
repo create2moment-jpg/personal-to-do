@@ -12,7 +12,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   local model runs it on the selection or the whole note. The answer is a proposal: replace the selection, insert below,
   make a linked note, copy, try again or discard. One Undo takes an applied answer back.
 - A locked note is never given to the model, what is locked elsewhere is taken out of the text, and nothing of an answer is
-  kept when the lock closes meanwhile.
+  kept when the lock closes while it is being written.
 - A **template with blanks** (`{{who}}`) asks for them before the new note is made or the template is inserted.
   Cancel makes nothing; a blank left empty stays in the note. `/template` now asks too.
 - The blanking of locked names for text that comes back (drawing from words) now also covers a title inside a link address.
