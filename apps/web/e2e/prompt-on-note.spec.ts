@@ -449,3 +449,43 @@ test("a note gets locked: what was typed in blanks on it is forgotten", async ({
   await page.goto("/#/notes");
   await expect.poll(kept, { timeout: 10_000 }).not.toContain(`tpl-${n}`);
 });
+
+test("changed elsewhere and read again: Insert below finds the passage, else goes to the end", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Again ${n}`, "Say it.");
+  for (const [before, kept] of [["Before.\n\nThe passage.\n\nAfter.", true], ["Before.\n\nAnother.\n\nAfter.", false]] as const) {
+    const id = await makeNote(request, `Read again ${n} ${kept}`, "The passage.\n\nAfter.");
+    await openNote(page, id);
+    await editorOf(page).getByText("The passage.").click({ clickCount: 3 });
+    await choose(page, `Again ${n}`);
+    await runIt(page);
+    await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+    const { rev } = (await (await request.get(`/api/notes/${id}`)).json()) as { rev: number };
+    expect((await request.patch(`/api/notes/${id}`, { data: { body: before, base_rev: rev } })).ok()).toBe(true);
+    await expect(editorOf(page)).toContainText("Before.", { timeout: 20_000 });
+    await proposal(page).getByRole("button", { name: "Insert below" }).click();
+    await expect(proposal(page)).toHaveCount(0);
+    await expect.poll(() => stored(request, id)).not.toBe(before);
+    const body = await stored(request, id);
+    const added = body.indexOf("After.");
+    if (kept) expect(body).toMatch(/The passage\.\n\n(?!After\.)[\s\S]+After\./);
+    else expect(body.slice(added + "After.".length).trim()).not.toBe("");
+  }
+});
+
+test("a web picture written with <address> in an accepted answer is the usual not-loaded box", async ({ page, request }) => {
+  const n = uid();
+  await makePrompt(request, `Pic ${n}`, "Say it.");
+  const id = await makeNote(request, `Pic note ${n}`, "Words.");
+  const answer = 'Here ![a](<http://tracker.example/my cat (1).png> "t") and `![b](<http://x.example/y z>)` end.';
+  await page.route("**/api/assistant/note-prompt/stream", (r) =>
+    r.fulfill({ body: `${JSON.stringify({ type: "start", model: "m", sent: 6, total: 6, cut: false, used: [] })}\n${JSON.stringify({ type: "done", text: answer, note: "" })}\n` }),
+  );
+  await openNote(page, id);
+  await choose(page, `Pic ${n}`);
+  await runIt(page);
+  await proposal(page).getByRole("button", { name: "Insert below" }).click();
+  await expect(editorOf(page).locator("img.img-blocked")).toHaveCount(1);
+  await expect(editorOf(page).getByText("Kept exactly as written")).toHaveCount(0);
+  await expect.poll(() => stored(request, id)).toContain('![a](http://tracker.example/my%20cat%20%281%29.png "t") and `![b](<http://x.example/y z>)`');
+});
