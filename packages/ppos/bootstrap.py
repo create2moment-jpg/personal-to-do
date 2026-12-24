@@ -10,7 +10,7 @@ from datetime import date, timedelta
 
 from ppos.ai.output import clean_improved, parse_change_notes
 from ppos.ai.prompts import load_template
-from ppos.ai.provider import MAX_ANSWER_CHARS, build_provider
+from ppos.ai.provider import MAX_ANSWER_CHARS, build_provider, is_local
 from ppos.ai.runtime import AIRuntime, env_config
 from ppos.application.ask import AskService
 from ppos.application.ask_steps import AskStepService
@@ -51,6 +51,7 @@ from ppos.application.picture_text import PictureTextService
 from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit, SearchWords
+from ppos.application.prompt_run import PromptRunService
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
 from ppos.application.search import KINDS, Found, find_in, kept_places
@@ -145,6 +146,7 @@ class Container:
     board_outcomes: BoardOutcomeService
     brainstorm: BrainstormService
     diagram_assist: DiagramAssistService
+    prompt_run: PromptRunService
     vault: VaultService
     export_all: ExportAllService
     task_links: TaskLinkService
@@ -307,6 +309,29 @@ def build_container(
             max_tokens=max_tokens,
         )
         return chunks, ai.detect_model() or ai.model, template.ref
+
+    def stream_template(rel_path: str, values: dict[str, str]) -> tuple[Iterator[str], str, str]:
+        template = load_template(settings.prompts_dir, rel_path)
+        temperature, max_tokens = ai.generation_params(
+            settings.llm_temperature, settings.llm_max_tokens
+        )
+        chunks = ai.stream(
+            template.meta.get("role", "You are a careful assistant."),
+            template.render(**values),
+            temperature=temperature,
+            max_tokens=max_tokens,
+        )
+        return chunks, ai.detect_model() or ai.model, template.ref
+
+    def local_model_missing() -> str:
+        if ai.name == "none":
+            return "Local AI is off. Set it up in Settings → Local AI."
+        if not is_local(ai.config.base_url):
+            return (
+                "Prompts only run on a model on this computer, so that your notes stay here. "
+                "Point Settings → Local AI at one."
+            )
+        return ""
 
     def explainer(original: str, improved: str) -> tuple[list[str], str]:
         text, model, _ref, _ms = run_template(
@@ -473,6 +498,7 @@ def build_container(
         boards=boards,
         board_outcomes=BoardOutcomeService(uow, clock, boards, tasks, notes),
         brainstorm=BrainstormService(uow, clock, boards, run_template, lambda: ai.name != "none"),
+        prompt_run=PromptRunService(uow, stream_template, local_model_missing),
         diagram_assist=DiagramAssistService(uow, run_template, lambda: ai.name != "none"),
         locks=locks,
         pictures=pictures,

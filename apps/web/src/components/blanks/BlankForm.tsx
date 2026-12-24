@@ -1,11 +1,12 @@
 /** One field per blank, the text as it will be copied, and Copy (Enter). Nothing is run. */
 import { Clipboard } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
 import { fillBlanks, hasLineEnd, lastValues, parseBlanks, rememberValues } from "../../lib/blanks";
 
 const MASK = "••••••";
 
-export function BlankForm({ text, title, locked = false, onCopy }: { text: string; title: string; locked?: boolean; onCopy: (filled: string, values: Record<string, string>) => void }) {
+/** `act`: the form's button does something else than copying, and `onCopy` then gets every value. */
+export function BlankForm({ text, title, locked = false, act, onCopy }: { text: string; title: string; locked?: boolean; act?: { label: string; icon: ReactNode; hint: ReactNode; shown?: (values: Record<string, string>) => string }; onCopy: (filled: string, values: Record<string, string>) => void }) {
   const blanks = useMemo(() => parseBlanks(text), [text]);
   const [values, setValues] = useState<Record<string, string>>(() => {
     const last = locked ? {} : lastValues(text);
@@ -18,13 +19,14 @@ export function BlankForm({ text, title, locked = false, onCopy }: { text: strin
     );
   });
   const [pasteLost, setPasteLost] = useState(false);
-  const shown = fillBlanks(text, Object.fromEntries(blanks.map((b) => [b.name, b.secret && values[b.name] ? MASK : values[b.name]!])));
+  const seen = Object.fromEntries(blanks.map((b) => [b.name, b.secret && values[b.name] ? MASK : values[b.name]!]));
+  const shown = act?.shown ? act.shown(seen) : fillBlanks(text, seen);
   const set = (name: string, value: string) => setValues((v) => ({ ...v, [name]: value }));
 
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!locked) rememberValues(text, values);
-    onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => !b.secret).map((b) => [b.name, values[b.name]!])));
+    onCopy(fillBlanks(text, values), Object.fromEntries(blanks.filter((b) => act || !b.secret).map((b) => [b.name, values[b.name]!])));
   };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing || e.target instanceof HTMLButtonElement) return;
@@ -77,10 +79,12 @@ export function BlankForm({ text, title, locked = false, onCopy }: { text: strin
       )}
       <div className="lc-foot">
         <span className="faint">
-          Copied as shown, nothing is escaped or run.{blanks.some((b) => !b.options && !b.secret) ? " Shift+Enter: a new line in a value." : ""}{blanks.some((b) => b.secret) ? " Hidden values are copied in full and not remembered." : ""}
+          {act?.hint ?? "Copied as shown, nothing is escaped or run."}
+          {blanks.some((b) => !b.options && !b.secret) ? " Shift+Enter: a new line in a value." : ""}
+          {blanks.some((b) => b.secret) ? ` Hidden values are ${act ? "used" : "copied"} in full and not remembered.` : ""}
         </span>
         <button type="submit" className="btn primary" autoFocus={blanks.length === 0}>
-          <Clipboard /> Copy
+          {act ? act.icon : <Clipboard />} {act?.label ?? "Copy"}
         </button>
       </div>
     </form>

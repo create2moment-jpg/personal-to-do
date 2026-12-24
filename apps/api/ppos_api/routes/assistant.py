@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import asdict
 from datetime import date
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from ppos_api.deps import ContainerDep
+from ppos_api.streaming import ndjson
 
 router = APIRouter(prefix="/api/assistant", tags=["assistant"])
 
@@ -87,3 +89,35 @@ def rewrite_styles() -> dict[str, str]:
 def rewrite(body: RewriteIn, c: ContainerDep) -> dict[str, object]:
     """Writing assistant for notes: returns a proposal; nothing is saved."""
     return asdict(c.assistant.rewrite(body.text, body.style))
+
+
+class PromptPageOut(BaseModel):
+    id: str
+    title: str
+    book: str
+    rated: bool
+
+
+class NotePromptsOut(BaseModel):
+    pages: list[PromptPageOut] = Field(description="Rated ones first, then the last used")
+    why: str = Field(description="Why no prompt can be run now; empty when one can")
+
+
+class NotePromptIn(BaseModel):
+    note_id: str = Field(max_length=64)
+    prompt_id: str = Field(max_length=64)
+    values: dict[str, str] = Field(default_factory=dict, max_length=20)
+    text: str = Field(max_length=200_000, description="The selection or the note, as Markdown")
+
+
+@router.get("/note-prompt", response_model=NotePromptsOut)
+def note_prompts(c: ContainerDep) -> NotePromptsOut:
+    pages = [PromptPageOut(id=i, title=t, book=b, rated=r) for i, t, b, r in c.prompt_run.pages()]
+    return NotePromptsOut(pages=pages, why=c.prompt_run.why_not())
+
+
+@router.post("/note-prompt/stream")
+def note_prompt_stream(body: NotePromptIn, request: Request, c: ContainerDep) -> StreamingResponse:
+    """Newline-delimited JSON: ``start``, ``delta`` while the model writes, then ``done``."""
+    events = c.prompt_run.run(body.note_id, body.prompt_id, body.values, body.text)
+    return ndjson(request, events)

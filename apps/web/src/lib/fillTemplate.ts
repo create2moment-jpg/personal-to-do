@@ -1,3 +1,4 @@
+import { fillBlanks, parseBlanks } from "./blanks";
 const QUOTE = /^(?:[ \t]{0,3}>[ \t]?)*/;
 const ITEM = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+/;
 const OPENING = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})(.*)$/;
@@ -54,4 +55,25 @@ export function fillTemplate(body: string, title: string, now = new Date(), time
   const values: Record<string, string> = { ...clock(now, timeZone), title };
   const code = codeRanges(body);
   return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (all, name: string, at: number) => (code.some(([a, b]) => at >= a && at < b) ? all : (values[name.toLowerCase()] ?? all)));
+}
+
+/** A template with its code blanked out, so that only the blanks a person is asked for are left to read. */
+export function outsideCode(body: string): string {
+  let out = body;
+  for (const [a, b] of codeRanges(body)) out = out.slice(0, a) + out.slice(a, b).replace(/[^\n]/g, " ") + out.slice(b);
+  return out;
+}
+
+/** The answers put into the blanks outside code; one left empty takes its default or first choice, else stays. */
+export function fillOutsideCode(body: string, values: Record<string, string>): string {
+  const all = Object.fromEntries(parseBlanks(outsideCode(body)).map((b) => [b.name, values[b.name] || b.def || b.options?.[0] || ""]));
+  const code = codeRanges(body).sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0;
+  for (const [a, b] of code) {
+    if (a < at) continue; // inside one already taken
+    out += fillBlanks(body.slice(at, a), all) + body.slice(a, b);
+    at = b;
+  }
+  return out + fillBlanks(body.slice(at), all);
 }

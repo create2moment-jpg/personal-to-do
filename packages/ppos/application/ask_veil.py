@@ -203,6 +203,16 @@ class Veil:
         gets a placeholder of its own, and ``restore`` puts it back into what the model wrote.
         Line by line: what stands on two lines of a drawing is two things."""
         self.note(text)
+        # a link to something locked, also under a name too short or plain to be blanked alone
+        if "[[" in text:
+            text = _WIKI.sub(
+                lambda m: self._hold(m[0], held) if self._target(m[1]) in self._locked else m[0],
+                text,
+            )
+        if "#/" in text:
+            text = _ADDRESS.sub(
+                lambda m: self._hold(m[0], held) if (m[1] or m[2]) in self.ids else m[0], text
+            )
         if not self._find:
             return text
         lines = []
@@ -210,16 +220,20 @@ class Veil:
             out, done = [], 0
             for a, b, _ in sorted(self._spans(line, True, False)):
                 if a >= done:
-                    word = next((k for k, v in held.items() if v == line[a:b]), "")
-                    if not word:
-                        word = placeholder(len(held) + 1)
-                        held[word] = line[a:b]
-                        self._used.add(len(held))
-                    out += [line[done:a], word]
+                    out += [line[done:a], self._hold(line[a:b], held)]
                 done = max(done, b)
             out.append(line[done:])
             lines.append("".join(out))
         return "\n".join(lines)
+
+    def _hold(self, said: str, held: dict[str, str]) -> str:
+        """The placeholder that stands for ``said`` until ``restore``."""
+        word = next((k for k, v in held.items() if v == said), "")
+        if not word:
+            word = placeholder(len(held) + 1)
+            held[word] = said
+            self._used.add(len(held))
+        return word
 
     def _blank(self, text: str, cut: bool) -> str:
         spans = self._spans(text, True, cut)

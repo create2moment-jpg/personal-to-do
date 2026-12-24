@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { withoutFormats } from "../lib/noteFormats";
+import { PROMPT_EVENT } from "../lib/promptRuns";
 import { wordDiff } from "../lib/util";
 import { Dialog } from "./primitives";
 
@@ -149,6 +150,9 @@ export function NoteAssist({ editor, enabled, saveVersion }: { editor: Editor; e
               {l}
             </button>
           ))}
+          <button role="menuitem" className="menu-item" onClick={() => (setOpen(false), editor.view.dom.dispatchEvent(new CustomEvent(PROMPT_EVENT)))}>
+            Run a prompt…
+          </button>
         </div>
       )}
       <Dialog open={!!result} onClose={() => setResult(null)} label="Review the rewrite" width={900}>

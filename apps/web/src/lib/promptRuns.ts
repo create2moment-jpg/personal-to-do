@@ -1,0 +1,135 @@
+/**
+ * A saved prompt run on a note: what the model writes is held here, by note, so that leaving the page does not lose it
+ * (in memory only, never stored). Locking drops it.
+ */
+import { useSyncExternalStore } from "react";
+import { api } from "./api";
+import { errorText } from "./errors";
+import { onLockSignal } from "./lockSignal";
+
+export interface PromptSource {
+  /** What went along, as it stands in the note: the selection, or the whole note. */
+  md: string;
+  range: { from: number; to: number } | null;
+  inline: boolean;
+  code: boolean;
+}
+
+export interface PromptRun {
+  promptId: string;
+  title: string;
+  values: Record<string, string>;
+  /** The text sent, without underlining and colours. */
+  text: string;
+  source: PromptSource;
+  status: "running" | "done" | "stopped" | "error";
+  answer: string;
+  part: { sent: number; total: number; cut: boolean } | null;
+  /** Said with the answer: lines left out, or why it failed. */
+  note: string;
+}
+
+const runs = new Map<string, PromptRun>();
+const stops = new Map<string, AbortController>();
+const listeners = new Set<() => void>();
+const tell = () => listeners.forEach((f) => f());
+
+/** A stand-in for something locked, while the answer is still being written. */
+const STAND_IN = /⟦[^⟧]*⟧?/g;
+
+function change(noteId: string, stop: AbortController, more: Partial<PromptRun>) {
+  const run = runs.get(noteId);
+  if (!run || stops.get(noteId) !== stop || stop.signal.aborted) return; // discarded, or another run took its place
+  runs.set(noteId, { ...run, ...more });
+  tell();
+}
+
+export function startRun(noteId: string, what: Pick<PromptRun, "promptId" | "title" | "values" | "text" | "source">): void {
+  stops.get(noteId)?.abort();
+  const stop = new AbortController();
+  stops.set(noteId, stop);
+  runs.set(noteId, { ...what, status: "running", answer: "", part: null, note: "" });
+  tell();
+  let answer = "";
+  void api
+    .notePromptStream(
+      { note_id: noteId, prompt_id: what.promptId, values: what.values, text: what.text },
+      (e) => {
+        if (e.type === "start") change(noteId, stop, { part: { sent: e.sent, total: e.total, cut: e.cut } });
+        else if (e.type === "delta") change(noteId, stop, { answer: (answer += e.text).replace(STAND_IN, "(locked)") });
+        else if (e.type === "done") change(noteId, stop, { status: "done", answer: e.text, note: e.note });
+        else change(noteId, stop, { status: "error", note: e.message });
+      },
+      stop.signal,
+    )
+    .then(() => {
+      if (runs.get(noteId)?.status === "running") change(noteId, stop, { status: "error", note: "The answer ended early. Run it again." });
+    })
+    .catch((e: unknown) => {
+      if (!stop.signal.aborted) change(noteId, stop, { status: "error", note: errorText(e) });
+    });
+}
+
+/** Stop the model; what it wrote so far stays to be read and copied. */
+export function stopRun(noteId: string): void {
+  const stop = stops.get(noteId);
+  if (!stop || runs.get(noteId)?.status !== "running") return;
+  change(noteId, stop, { status: "stopped" });
+  stop.abort();
+}
+
+export function dropRun(noteId: string): void {
+  stops.get(noteId)?.abort();
+  stops.delete(noteId);
+  if (runs.delete(noteId)) tell();
+}
+
+/** The place of the selection moved with what was typed. */
+export function moveRun(noteId: string, range: { from: number; to: number }): void {
+  const run = runs.get(noteId);
+  if (run?.source.range) runs.set(noteId, { ...run, source: { ...run.source, range } });
+}
+
+export const runOf = (noteId: string): PromptRun | undefined => runs.get(noteId);
+
+export function usePromptRun(noteId: string): PromptRun | undefined {
+  return useSyncExternalStore(
+    (f) => (listeners.add(f), () => void listeners.delete(f)),
+    () => runs.get(noteId),
+  );
+}
+
+onLockSignal((s) => {
+  if (s.type === "item-locked") {
+    if (s.kind === "note") dropRun(s.id);
+  } else [...runs.keys()].forEach(dropRun); // the lock closed: an answer may name what is behind it
+});
+
+/* Prompts last run here, newest first. */
+const RECENT = "ppos.prompt-recent";
+export function recentPrompts(): string[] {
+  try {
+    const all: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+    return Array.isArray(all) ? all.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+export function rememberPrompt(id: string): void {
+  try {
+    localStorage.setItem(RECENT, JSON.stringify([id, ...recentPrompts().filter((x) => x !== id)].slice(0, 5)));
+  } catch {
+    /* storage full or blocked */
+  }
+}
+
+/** The "/" menu and the Improve menu ask the open note's editor for the dialog with this event. */
+export const PROMPT_EVENT = "ppos-run-prompt";
+
+let offered: (() => void) | null = null;
+/** The open note offers itself to the command menu; the function returned takes the offer away again. */
+export function offerPrompt(open: () => void): () => void {
+  offered = open;
+  return () => void (offered === open && (offered = null));
+}
+export const promptOffer = () => offered;
