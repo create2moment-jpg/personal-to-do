@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a locked note's picture or file could stay readable
+A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
+pasted) was not seen when locking: it stayed readable with the lock closed, and locking did not say so. Every way of writing that
+opens the file now counts, for open notes too (so what they show stays open). At the next unlock, what was locked before is
+encrypted, after a backup. Until then it stays readable, and older backups and that one keep it so.
+
 ### Fixed: Stop now stops the model
 
 - **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two

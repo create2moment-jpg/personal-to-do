@@ -7,6 +7,7 @@ from collections.abc import Iterable
 
 from ppos.domain.boards import IMAGE_NAME
 from ppos.domain.pictures import Picture, on_board, pictures_in
+from ppos.infrastructure.sqlite_pictures import may_show
 
 
 class SqlitePictureText:
@@ -19,7 +20,7 @@ class SqlitePictureText:
         found: dict[Picture, list[tuple[str, str, str]]] = {}
         for r in self._c.execute(
             "SELECT id, title, body FROM notes WHERE locked = 0"
-            " AND instr(body, '/files/') ORDER BY updated_at DESC"
+            f" AND {may_show('body')} ORDER BY updated_at DESC"
         ):
             for p in pictures_in(r["body"]):
                 if not IMAGE_NAME.match(p.name):

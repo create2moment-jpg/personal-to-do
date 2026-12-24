@@ -3,15 +3,21 @@ encrypted. A file kept with a note is stored like a picture; only its ending is 
 
 from __future__ import annotations
 
+import html
 import re
 from typing import NamedTuple
+from urllib.parse import unquote
 
 FOLDERS = {"notes": "note-files", "boards": "boards"}  # in the address -> in the data folder
-IN_TEXT = "/files/"  # every address has it: a quick look before the exact one
+# A quick look before the exact one: an address has "files" in it, unless it is written with one of
+# these (``&#46;``, ``%2E``, a line break inside raw HTML).
+OTHER_WRITING = ("&", "%", "<")
 SEALED_PICTURE = "sealed_picture"  # in a board item's style: the encrypted name of its picture
 # What the audit log says when all pictures of what was locked before are encrypted. There, because
-# it travels with the data and older versions of the app do not mind.
-PICTURES_DONE = "encrypt_pictures"
+# it travels with the data and older versions of the app do not mind. The name changes when the app
+# learns to recognise more: what was locked until then gets its first run again, after a backup.
+# (Before: "encrypt_pictures", which missed addresses not written the usual way.)
+PICTURES_DONE = "encrypt_pictures_any_spelling"
 _NAME = r"[0-9a-f]{64}\.[a-z0-9]{1,10}"
 FILE_NAME = re.compile(_NAME)  # <sha-256 of the content>.<ending>; use fullmatch
 NAMES = FILE_NAME  # to find the names in any text, address or not
@@ -20,6 +26,11 @@ NAMES = FILE_NAME  # to find the names in any text, address or not
 _DOT = re.compile(r"\.([a-zA-Z0-9]{1,10})")
 _STEM = re.compile("[0-9a-fA-F]{64}")
 _ADDRESS = re.compile(rf"/api/(notes|boards)/files/({_NAME})(?![0-9a-z])")
+# A stored name as the last part of an address, and what stands before it when written plainly
+_SEGMENT = re.compile(r"(?<=[/\\])[0-9a-fA-F]{64}\.[a-zA-Z0-9]{1,10}(?![0-9a-zA-Z])")
+_BEFORE = re.compile(r"api[/\\](notes|boards)[/\\]files[/\\]\Z", re.IGNORECASE)
+_BACKSLASHES = re.compile(r"(?<!\\)\\+")
+_LINE_BREAKS = re.compile(r"[\t\r\n]+")
 MAX_FILE_BYTES = 50 * 1024 * 1024  # a file kept with a note
 MIME_PICTURE_ENDINGS = ("png", "jpg", "gif", "webp")
 # endings the data folder uses itself: unfinished writes and encrypted files
@@ -44,13 +55,64 @@ class Seen(NamedTuple):
     mono: float  # that run's own count of seconds, which no setting of the clock moves
 
 
+def _slashes(found: re.Match[str]) -> str:
+    """Before a sign, Markdown's escape, which is not part of the address; before a letter or a
+    digit, what a browser reads as ``/``."""
+    after = found.string[found.end() : found.end() + 1]
+    return "/" if after.isascii() and after.isalnum() else ""
+
+
+def _decoded(text: str) -> str:
+    """``text`` with an address in it as a browser and the server read it: HTML entities, then
+    backslashes, then percent signs. Each once, and in time that grows with the length."""
+    if "&" in text:
+        text = html.unescape(text)
+    if "\\" in text:
+        text = _BACKSLASHES.sub(_slashes, text)
+    if "%" in text:
+        text = unquote(text)
+    return text
+
+
+def _readings(text: str) -> list[str]:
+    """``text`` as an address in it is read; plain text is its own only reading."""
+    read = _decoded(text)
+    if "<" not in text:
+        return [read]
+    joined = _LINE_BREAKS.sub("", read)  # a browser drops them inside an address in raw HTML
+    return [read] if joined == read else [read, joined]
+
+
 def pictures_in(text: str) -> set[Picture]:
-    if IN_TEXT not in text:
+    """The stored pictures (and kept files) that ``text`` shows or links to, however the address is
+    written, wherever it would still open the file. Also used to find what must be encrypted and
+    what must stay open, so where the folder is not plain it counts for both."""
+    if "files" not in text.lower() and not any(sign in text for sign in OTHER_WRITING):
         return set()
-    return {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
+    found = {Picture(FOLDERS[where], name) for where, name in _ADDRESS.findall(text)}
+    for reading in _readings(text):
+        lower = reading.lower()
+        if "api" not in lower or "files" not in lower:
+            continue
+        for m in _SEGMENT.finditer(reading):
+            name = m.group(0).lower()
+            plain = _BEFORE.search(reading, max(0, m.start() - 24), m.start())
+            folders = [FOLDERS[plain[1].lower()]] if plain else list(FOLDERS.values())
+            found.update(Picture(folder, name) for folder in folders)
+    return found
 
 
-def names_in(text: str) -> set[str]:
+def note_file_at(destination: str) -> str | None:
+    """The stored name, when a link's destination is this app's address of one file kept with a
+    note, however it is written (a full address with a host is left alone)."""
+    read = _decoded(destination.strip().removeprefix("<").removesuffix(">"))
+    if not (read.startswith("api/") or (read.startswith("/") and read[1:2] != "/")):
+        return None
+    names = {p.name for p in pictures_in(destination) if p.folder == FOLDERS["notes"]}
+    return names.pop() if len(names) == 1 else None
+
+
+def _named(text: str) -> set[str]:
     """Every stored name that stands in ``text``, however it is written."""
     found: set[str] = set()
     for dot in _DOT.finditer(text):
@@ -59,6 +121,15 @@ def names_in(text: str) -> set[str]:
             end -= 1
         if end >= 64 and _STEM.fullmatch(text, end - 64, end):
             found.add(f"{text[end - 64 : end]}.{dot[1]}".lower())
+    return found
+
+
+def names_in(text: str) -> set[str]:
+    """Every stored name that stands in ``text``, as an address or bare, however it is written."""
+    found = _named(text)
+    for reading in _readings(text):
+        if reading != text:
+            found |= _named(reading)
     return found
 
 
