@@ -200,6 +200,7 @@ def _restoring(message: str = RESTORING_MESSAGE) -> JSONResponse:
     )
 
 
+LOCK_NOW = "/api/lock/lock"  # always goes through: it only drops the key, and reads no data
 READ_WAITS = 5.0  # seconds, while the app forgets the old data or another process swaps it
 RESTORE_WAITS = 30.0  # for the restore in the app
 SWAP_WAITS = 60.0  # the write that found out: running writes and the swap, then the forgetting
@@ -280,6 +281,8 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         """A page left open from before an update names its version: its writes are refused (503,
         so it keeps the text and tries again after it was reloaded)."""
         seen = request.headers.get("x-ppos-build")
+        if request.url.path == LOCK_NOW:
+            return await call_next(request)
         if seen and seen != build and request.method not in ("GET", "HEAD", "OPTIONS"):
             return JSONResponse(
                 {"detail": "Reload this page to go on.", "error": "Updated"},
@@ -293,7 +296,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         path = request.url.path
-        if not path.startswith("/api/"):
+        if not path.startswith("/api/") or (path == LOCK_NOW and request.method == "POST"):
             return await call_next(request)
         maintenance = current_workspace(request).maintenance
         if path == "/api/health":  # answers during a restore too, which can still be undone

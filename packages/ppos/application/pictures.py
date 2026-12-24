@@ -352,12 +352,8 @@ class LockedPictures:
                 try:
                     if not store.exists(p.path):
                         was = store.modified(sealed)
-                        data = self._unseal(key, p, files)
-                        if not files.same():
-                            return  # nothing of the old data is written into the new
-                        store.write_checked(p.path, data)
-                        if was is not None:
-                            store.set_modified(p.path, was)
+                        # through the held folder: never into data restored meanwhile
+                        files.write(p.path, self._unseal(key, p, files), was)
                         _checkpoint("reopened")
                     if _fits(p, files.read(p.path)):
                         files.delete(sealed)
