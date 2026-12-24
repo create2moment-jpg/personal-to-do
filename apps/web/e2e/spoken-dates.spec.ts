@@ -18,7 +18,7 @@ async function say(page: Page, words: string) {
   await page.getByRole("button", { name: "Stop recording" }).click();
   await expect(box(page)).toHaveValue(words);
 }
-const tasks = async (page: Page) => (await (await page.request.get("/api/tasks?limit=500")).json()) as { title: string; description: string; scheduled_date: string | null; estimate_minutes: number | null }[];
+const tasks = async (page: Page) => (await (await page.request.get("/api/tasks?limit=5000")).json()) as { title: string; description: string; scheduled_date: string | null; estimate_minutes: number | null }[];
 
 test.beforeAll(async ({ request }) => {
   await request.patch("/api/settings", { data: { speaking: true } });
