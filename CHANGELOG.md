@@ -72,6 +72,9 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- A marked-up picture that did not get into its note (the lock closed, or you kept your text as a
+  copy) is now said in a message that stays until you close it, with Open: the note still shows the
+  unmarked one. It is said again after a reload; for a locked note, once it is unlocked.
 - Unlocking in one window is noticed in the others within about 3 seconds (it was up to 15), so text that
   waited for the password is saved sooner.
 

@@ -5,6 +5,7 @@
  */
 import type { Editor } from "@tiptap/core";
 import { toast } from "sonner";
+import { markedSettled } from "../../lib/markedAway";
 import { setPicture } from "../editor/pictureView";
 
 interface Marked {
@@ -25,13 +26,14 @@ function places(editor: Editor, family: string[]): { pos: number; src: string }[
 }
 
 /** `url` was marked up from the picture `src` at `pos`: call it while the note still shows that one. */
-export function noteMarked(editor: Editor, noteId: string, url: string, src: string, pos: number): void {
+export function noteMarked(editor: Editor, noteId: string, url: string, src: string, pos: number): string[] {
   const from = [src, ...(made.get(key(noteId, src))?.from ?? [])];
   // the ones before it that are the same original, whether they were marked up already or not
   const root = from[from.length - 1]!;
   const same = [root];
   for (const [k, m] of made) if (k.startsWith(`${noteId}\n`) && m.from[m.from.length - 1] === root) same.push(k.slice(noteId.length + 1));
   made.set(key(noteId, url), { from, nth: places(editor, same).filter((p) => p.pos < pos).length });
+  return from;
 }
 
 export function holdMarked(noteId: string, url: string): void {
@@ -43,6 +45,7 @@ export const forgetMarked = (noteId: string, url: string) => void held.get(noteI
 export function keepMarked(editor: Editor, noteId: string, mine: string, loaded: string): void {
   for (const url of held.get(noteId) ?? []) {
     forgetMarked(noteId, url);
+    if (!mine.includes(url)) markedSettled(noteId, url); // taken out by the person
     if (!mine.includes(url) || loaded.includes(url)) continue;
     const { from, nth } = made.get(key(noteId, url))!;
     const all = places(editor, [url, ...from]);

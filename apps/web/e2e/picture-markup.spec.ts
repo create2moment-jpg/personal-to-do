@@ -315,6 +315,9 @@ test("B-131 note changed elsewhere: it says the note is not saved, and the new p
   await page.getByRole("button", { name: /Load the new version/ }).click();
   await expect(page.getByText("The marked-up picture was kept")).toBeVisible();
   await expect.poll(body).not.toContain(name);
+  await page.reload(); // the note got it: nothing more to say, also after a reload
+  await page.waitForTimeout(2000);
+  await expect(page.getByText(/The picture you marked up/)).toHaveCount(0);
   expect(await body()).toMatch(/!\[shot\]\(\/api\/notes\/files\/[0-9a-f]{64}\.png\)[\s\S]*from another window/);
 });
 
@@ -419,4 +422,83 @@ test("B-131: the same picture twice: the marked one is replaced, not the first",
   await expect.poll(async () => pictures(await n.body())[1]).not.toBe(n.url);
   expect(pictures(await n.body())).toHaveLength(2);
   expect(pictures(await n.body())[0]).toBe(n.url);
+});
+
+const ONLY_IN = /The picture you marked up is only in “/;
+const NOT_IN = "The picture you marked up did not get into the note. The note still shows the unmarked one.";
+const unlockOnPanel = async (page: Page) => {
+  // the copy that could not be made has asked already; after a reload nothing has
+  const ask = page.getByRole("dialog", { name: "Unlock" });
+  await page.waitForTimeout(1500);
+  if (!(await ask.isVisible())) await page.getByRole("region", { name: "Locked note" }).getByRole("button", { name: "Unlock" }).click();
+  await ask.getByLabel("Password").fill(PASSWORD);
+  await ask.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(ask).toHaveCount(0);
+};
+/** A locked note, its picture blacked out, the conflict still open when the lock closes elsewhere. */
+async function lockedAway(page: Page, request: APIRequestContext, mark: number) {
+  const n = await markedElsewhere(page, request, mark, { locked: true, body: (url) => `Before\n\n![shot](${url})\n\nAfter` });
+  await closeLock(page, request);
+  await expect(page.getByRole("region", { name: "Locked note" })).toBeVisible();
+  return n;
+}
+/** Nothing kept in the browser names the picture, a title or a word of the note. */
+const keptInBrowser = (page: Page) => page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith("ppos.marked-away.")).map(([k, v]) => k + v).join(" "));
+
+test("B-131: the lock closes with the conflict open: it stays said that only the copy has the marked picture", async ({ page, request }) => {
+  const n = await lockedAway(page, request, 51);
+  await expect(page.getByText(ONLY_IN)).toHaveCount(0); // no title while locked
+  expect(await keptInBrowser(page)).not.toMatch(/api\/notes|Elsewhere|Before/);
+  await unlockOnPanel(page);
+  const said = page.locator("[data-sonner-toast]", { hasText: ONLY_IN });
+  await expect(said).toBeVisible();
+  await expect(said).toContainText("The note still shows the unmarked one.");
+  await expect(page.getByText(NOT_IN)).toHaveCount(0);
+  await page.waitForTimeout(12_000); // longer than the other messages live
+  await expect(said).toBeVisible();
+  await page.reload();
+  await expect(said).toBeVisible();
+  // the lock closes again: the title goes, and comes back with the lock
+  await closeLock(page, request);
+  await expect(said).toHaveCount(0);
+  await unlockOnPanel(page);
+  await expect(said).toBeVisible();
+  await said.getByRole("button", { name: "Open" }).click();
+  await expect(page.locator(".ProseMirror img[alt=shot]")).toBeVisible();
+  const copy = page.url().split("/").pop()!;
+  expect(copy).not.toBe(n.id);
+  const text = ((await (await request.get(`/api/notes/${copy}`)).json()) as { body: string }).body;
+  expect(text).toContain("After");
+  expect(text).not.toContain(n.name);
+  expect(await n.body()).toContain(n.name);
+  await page.reload();
+  await page.waitForTimeout(2000);
+  await expect(page.getByText(ONLY_IN)).toHaveCount(0); // opened: not said again
+});
+
+test("B-131: reloaded before the unlock, it is still said after it that the note shows the unmarked picture", async ({ page, request }) => {
+  const n = await lockedAway(page, request, 52);
+  page.on("dialog", (d) => void d.accept()); // "leave the page?"
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Locked note" })).toBeVisible();
+  await expect(page.getByText(NOT_IN)).toHaveCount(0);
+  await unlockOnPanel(page);
+  const said = page.locator("[data-sonner-toast]", { hasText: NOT_IN });
+  await expect(said).toBeVisible();
+  await page.reload();
+  await expect(said).toBeVisible();
+  await said.getByRole("button", { name: "Close toast" }).click();
+  await page.reload();
+  await page.waitForTimeout(2000);
+  await expect(page.getByText(NOT_IN)).toHaveCount(0);
+  expect(await n.body()).toContain(n.name);
+});
+
+test("B-131: marked up twice and kept as a copy: one message, and none once a note got its picture", async ({ page, request }) => {
+  const n = await markedElsewhere(page, request, 53, { body: (url) => `Before\n\n![shot](${url})\n\nAfter` });
+  await markPicture(page, 0);
+  await page.getByRole("button", { name: /Keep mine as a copy/ }).click();
+  await expect(page.getByText(ONLY_IN)).toHaveCount(1);
+  await expect(page.getByText(NOT_IN)).toHaveCount(0);
+  expect(await n.body()).toContain(n.name);
 });

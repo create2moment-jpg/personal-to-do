@@ -491,6 +491,8 @@ export function tabId(): string {
   startPresence();
   return tab;
 }
+/** Is that tab still there (and so still holds its own text)? */
+export const tabAlive = (id: string) => Date.now() - stamp(LIVE + id) < LEASE_MS;
 /** Tell other tabs this one is alive (and so still holds its own text), and that it no longer is when the page goes. */
 function startPresence() {
   if (presenceStarted || typeof window === "undefined") return;
