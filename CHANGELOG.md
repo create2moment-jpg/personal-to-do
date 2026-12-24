@@ -16,7 +16,8 @@ migrations (`ppos migrate up`); a backup is taken first.
 ### Added: voice notes (B-178)
 
 - Talk for up to **10 minutes**, with Pause: from Ctrl+K (**Voice note**), from quick capture, or by holding the microphone.
-  Words appear piece by piece, then one note lands in the Inbox, titled from its first words. A part that was not
+  Words appear **while you are still talking** (the sound is cut at your pauses), so a long note is ready seconds after
+  Stop, then one note lands in the Inbox, titled from its first words. A part that was not
   understood shows as **[not understood]**.
 - The recording is kept with the note only when you tick it (off at first).
 - Nothing is lost: it goes on when you change page, ends and is kept on "Lock now", asks before the page is closed, and if
