@@ -61,6 +61,8 @@ class TaskOut(Out):
     repeat_anchor: date | None = None
     kind: TaskKind = TaskKind.TASK
     parent_kind: TaskKind | None = None  # a task under a task is a subtask; under a story it is not
+    with_person_id: str | None = None  # handed to this person
+    with_since: datetime | None = None  # since when (only meant while somebody has it)
 
 
 class TaskCreate(BaseModel):
@@ -79,6 +81,7 @@ class TaskCreate(BaseModel):
     scheduled_date: PlanDate = None
     recurrence: str | None = None
     kind: TaskKind = TaskKind.TASK
+    with_person_id: str | None = None
     position: float | None = None  # its place in the Today / Week / Backlog column
     outline_position: float | None = None  # its place among its siblings in the roadmap outline
 
@@ -126,6 +129,8 @@ class TaskUpdate(BasedOn):
     estimate_minutes: int | None = Field(default=None, ge=0)
     actual_minutes: int | None = Field(default=None, ge=0)
     project_id: str | None = None
+    with_person_id: str | None = None
+    with_since: datetime | None = None  # only with with_person_id: Undo gives the old date back
     goal_id: str | None = None
     area: str | None = None
     parent_id: str | None = None
@@ -550,6 +555,9 @@ class CapturePreviewOut(BaseModel):
     due_date: date | None
     project_hint: str | None
     project_name: str | None
+    with_token: str | None = None  # "with:Sam" as typed (a task only)
+    with_name: str | None = None  # who it is, when it names one person
+    with_choices: list[str] = []  # who it could be, when it names several
     people: list[str] = []
     start_time: str | None = None
     repeat: str | None = None  # human-readable, meetings only

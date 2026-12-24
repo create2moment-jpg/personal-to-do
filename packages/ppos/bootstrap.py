@@ -51,6 +51,7 @@ from ppos.application.picture_text import PictureTextService
 from ppos.application.pictures import LockedPictures
 from ppos.application.planning import SprintService, WeekService
 from ppos.application.ports import SearchHit, SearchWords
+from ppos.application.preparation import PreparationService
 from ppos.application.project_page import ProjectPageService
 from ppos.application.prompt_run import PromptRunService
 from ppos.application.reviews import ReviewService
@@ -155,6 +156,7 @@ class Container:
     open_points: OpenPointsService
     note_marks: NoteMarksService
     people: PeopleService
+    preparation: PreparationService
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
@@ -532,6 +534,7 @@ def build_container(
         note_marks=note_marks,
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, notes, workspace.tz, meeting_notes),
+        preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         workflows=WorkflowService(

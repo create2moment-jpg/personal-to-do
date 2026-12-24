@@ -98,6 +98,6 @@ ppos import import-*.json --apply
 - A task with `scheduled_date` becomes planned for that day; with only `due_date` it stays in the
   backlog.
 - A repeating task without a `scheduled_date` stays in the backlog until you plan it.
-- People named as meeting attendees are created if you do not have them yet.
+- People named as meeting attendees, or in a task's `with`, are created if you do not have them yet.
 - Keep the files with your exported data out of the repository (use `~/ppos-import/`): they hold
   private data.

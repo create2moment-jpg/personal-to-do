@@ -3,13 +3,13 @@ import { deletedSince } from "../lib/quickAdd";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlarmClock, AlertTriangle, AudioLines, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound } from "lucide-react";
+import { AlarmClock, AlertTriangle, AudioLines, CalendarClock, CalendarPlus, CheckCircle2, Repeat, Clock, Flag, FolderKanban, Hash, Lightbulb, Loader2, NotebookPen, Phone, Sparkles, SquareCheck, UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { randomId } from "../lib/noteSaver";
 import { keep, notSent } from "../lib/captureKept";
-import { invalidateTasks, invalidateTime } from "../lib/queries";
+import { invalidateTasks, invalidateTime, usePeople } from "../lib/queries";
 import type { CapturePreview } from "../lib/types";
 import { clockTime, formatMinutes, isoDay, relativeDay } from "../lib/util";
 import { MOD } from "../lib/platform";
@@ -17,6 +17,7 @@ import { imageFiles } from "../lib/noteImages";
 import { offerPictures } from "../lib/pictureTarget";
 import { Dialog, Kbd } from "./primitives";
 import "../styles/planning.css";
+import "../styles/prepare.css";
 import { isNoteLine, whereText } from "../lib/noteLine";
 import { ARRIVED_TEXT, openNoteAction, handedTo, hidden, holdRefused, type Line, lockedSince, letGo, linesWaiting, newLine, offer, openBox, sendLine, undoLine } from "../lib/lineQueue";
 import { onLockSignal } from "../lib/lockSignal";
@@ -109,7 +110,8 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
 
   const line = useNoteLine(text); // "log: …" or ">Note: …": a line for a note
   // dates said aloud; the box keeps the words, `asSent` is what is read and saved
-  const readings = before === null && !line.on ? readSpoken(text, speech.said).filter((r) => !speech.removed.includes(r.id)) : [];
+  const { data: people = [] } = usePeople();
+  const readings = before === null && !line.on ? readSpoken(text, speech.said, new Date(), people.map((p) => p.name)).filter((r) => !speech.removed.includes(r.id)) : [];
   const asSent = compose(text, readings, new Set(), speech.chosen);
   const [fromSpeech, setFromSpeech] = useState(false); // a line given back that was written from spoken words
 
@@ -452,6 +454,27 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           {preview && !line.on && <PreviewChips key="chips" p={preview} />}
         </AnimatePresence>
         {line.on && <NoteLinePreview text={text} line={line} setText={setText} focus={() => ref.current?.focus()} />}
+        {preview && !line.on && preview.with_token && (
+          <WithChoice
+            preview={preview}
+            take={(token) => {
+              // what was said stays as your own words, as when a line is rewritten for you
+              const from = text.includes(preview.with_token!) ? text : asSent;
+              if (from !== text) {
+                setFromSpeech(true);
+                setBefore(text);
+              }
+              setText(from.split(/(\s+)/).map((w) => (w === preview.with_token ? token : w)).join("").replace(/\s{2,}/g, " ").trim());
+              ref.current?.focus();
+            }}
+            added={() => {
+              void qc.invalidateQueries({ queryKey: ["people"] });
+              void qc.invalidateQueries({ queryKey: ["people-overview"] });
+              api.capturePreview(asSent).then(setPreview).catch(() => undefined);
+              ref.current?.focus();
+            }}
+          />
+        )}
         {preview && ["task", "call", "meeting"].includes(preview.kind) && preview.project_hint && !preview.project_name && (
           <NewProject
             key={preview.project_hint}
@@ -485,6 +508,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         <span><code>due:fri</code> <code>due:dec 20</code> due date</span>
         <span><code>every mon</code> <code>every weekday</code> <code>every 2 weeks from completion</code> repeat</span>
         <span><code>+project</code> project (tasks, meetings, calls)</span>
+        <span><code>with:Sam</code> a task that is with somebody (<code>with:Sam_Miller</code>)</span>
         <span><code>idea:</code> ideas inbox</span>
         <span><code>note:</code> quick note</span>
         <span><code>log: rang the bank</code> a line in today’s journal, with the time</span>
@@ -494,6 +518,59 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
         <span><Kbd>{MOD}</Kbd><Kbd>↵</Kbd> save &amp; keep open</span>
       </div>
       </details>
+    </div>
+  );
+}
+
+/** "with:Name" in the line: who it is, to be removed with one click; a question where it is not one person. Nothing is
+ *  guessed: left alone, the word stays in the title. */
+function WithChoice({ preview, take, added }: { preview: CapturePreview; take: (token: string) => void; added: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const token = preview.with_token!;
+  const said = token.slice(5).replace(/_/g, " ");
+  const remove = (
+    <button type="button" className="spoken-remove" aria-label={`Remove “${token}”`} title={`Remove “${token}” from the line`} onClick={() => take("")}>
+      <X />
+    </button>
+  );
+  if (preview.with_name)
+    return (
+      <div className="capture-with">
+        <span className="chip accent spoken-chip">
+          <UserRound aria-hidden /> With {preview.with_name}
+          {remove}
+        </span>
+      </div>
+    );
+  const choices = preview.with_choices ?? [];
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api.addPerson(said);
+      added();
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="capture-with" role="group" aria-label="Who is meant">
+      <span className="chip orange spoken-chip">
+        <UserRound aria-hidden /> {choices.length ? `Which “${said}”?` : `No “${said}” in People`}
+        {remove}
+      </span>
+      {choices.map((name) => (
+        <button key={name} type="button" className="btn sm" onClick={() => take(`with:${name.replace(/\s+/g, "_")}`)}>
+          {name}
+        </button>
+      ))}
+      {!choices.length && (
+        <button type="button" className="btn sm" disabled={busy} onClick={() => void add()}>
+          Add {said} to People
+        </button>
+      )}
+      <span className="faint">Unchanged, “{token}” stays in the title.</span>
     </div>
   );
 }

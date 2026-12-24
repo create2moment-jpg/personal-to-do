@@ -12,7 +12,7 @@ from ppos.application.people import PersonSummary
 from ppos_api.answers import declared
 from ppos_api.answers.people_habits import PersonDetailOut, PersonRowOut, RevOut
 from ppos_api.deps import ContainerDep
-from ppos_api.schemas import BasedOn
+from ppos_api.schemas import BasedOn, TaskOut
 
 router = APIRouter(prefix="/api/people-overview", tags=["people"])
 
@@ -55,6 +55,8 @@ def detail(person_id: str, c: ContainerDep) -> dict[str, Any]:
         "meetings": d.meetings,
         "follow_ups": d.follow_ups,
         "notes": d.notes,
+        "handed": [TaskOut.model_validate(t) for t in d.handed],
+        "handed_done": [TaskOut.model_validate(t) for t in d.handed_done],
     }
 
 

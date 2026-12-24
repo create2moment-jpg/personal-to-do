@@ -52,7 +52,7 @@ test("Open note makes one note, with last time's open points above it", async ({
   await expect(page.getByRole("button", { name: `Open note: Catch up ${stamp}` })).toBeVisible();
 });
 
-test("Prepare 1:1 makes the next meeting's note, adds to it, and takes that back", async ({ page }) => {
+test("Prepare makes the next meeting's note, adds to it, and takes that back", async ({ page }) => {
   const stamp = Date.now();
   const who = `Kim ${stamp}`;
   const m = await meeting(page, `Monthly ${stamp}`, new Date(Date.now() + 2 * 86_400_000).toISOString(), [who]);
@@ -60,7 +60,11 @@ test("Prepare 1:1 makes the next meeting's note, adds to it, and takes that back
   const id = people.find((p) => p.name === who)!.id;
   await page.request.patch(`/api/people-overview/${id}`, { data: { talking_points: `- first ${stamp}` } });
   await page.goto(`/#/people/${id}`);
-  await page.getByRole("button", { name: "Prep 1:1" }).click();
+  const put = async () => {
+    await page.getByRole("button", { name: "Prepare", exact: true }).click();
+    await page.getByRole("dialog", { name: "Prepare" }).getByRole("button", { name: "Put into the note" }).click();
+  };
+  await put();
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: `Prepared “Monthly ${stamp}` })).toBeVisible();
   const made = (await (await page.request.post(`/api/meetings/${m.id}/note`, { data: {} })).json()) as { note_id: string };
   const body = async () => ((await (await page.request.get(`/api/notes/${made.note_id}`)).json()) as { body: string }).body;
@@ -68,10 +72,11 @@ test("Prepare 1:1 makes the next meeting's note, adds to it, and takes that back
   expect(before).toContain(`first ${stamp}`);
   await page.request.patch(`/api/people-overview/${id}`, { data: { talking_points: `- first ${stamp}\n- second ${stamp}` } });
   await page.reload();
-  await page.getByRole("button", { name: "Prep 1:1" }).click();
+  await put();
   const added = page.locator("[data-sonner-toast]").filter({ hasText: "Added to" });
   await expect(added).toBeVisible();
   expect(await body()).toContain(`second ${stamp}`);
+  await page.getByRole("dialog", { name: "Prepare" }).getByRole("button", { name: "Close" }).click();
   await added.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(body).toBe(before);
 });

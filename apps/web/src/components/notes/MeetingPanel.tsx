@@ -1,11 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, FileText } from "lucide-react";
+import { ChevronRight, ClipboardList, FileText } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { keys } from "../../lib/queries";
 import { hasUnsavedText } from "../../lib/unsavedNote";
+import { openPrepare } from "../../lib/prepareStore";
 import { clockTime, cx } from "../../lib/util";
 import type { Minutes, Note } from "../../lib/types";
 import { MinutesDialog } from "./MinutesDialog";
@@ -57,6 +58,9 @@ export function MeetingPanel({ noteId, note }: { noteId: string; note?: Note }) 
       <p className="faint">
         {[data.title, `${day}${data.all_day ? "" : `, ${clockTime(data.start_at)}`}`, data.people.join(", ")].filter(Boolean).join(" · ")}
       </p>
+      <button type="button" className="btn sm" onClick={() => openPrepare({ meetingId: data.meeting_id })}>
+        <ClipboardList /> Prepare
+      </button>
       {note && !note.locked && (
         <>
           <button type="button" className="btn sm" onClick={() => void makeMinutes()}>

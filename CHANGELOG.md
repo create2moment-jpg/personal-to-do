@@ -25,6 +25,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 - Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
   That includes leftovers of earlier versions; look there once.
 
+### Added: prepare for a one-to-one or a team meeting; tasks that are with somebody (B-180)
+
+- A task can be **with somebody** (a person of the People page). It stays your task in every list and count. Set it in the
+  task's details, with **With…** on its card, or in quick capture with `with:Sam` (`with:Sam_Miller` for two words). A name
+  that nobody or two people have is asked about, never guessed. Saying "hand this to Sam" offers the same as a chip.
+- The card shows the name. The person's page has **With …**: what they have, since when, the last change, late first, and
+  what was finished in the last four weeks. Backlog and board have a filter **With somebody**. Search (`person:`), export
+  and import know it.
+- **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
+  happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
+  left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
+  Undo. Your own lines on the sheet are kept until they are in the note. Of a locked note only the title is read.
+- **Prepare** takes the place of **Prep 1:1** on a person's page.
+- Database migrations 0053 and 0054 (`ppos migrate up`).
+
 ### Changed: quicker with years of data (B-176)
 
 - **Today** and the **board list** show their first rows at once; the rest follow a moment later. Counts, "Move all" and

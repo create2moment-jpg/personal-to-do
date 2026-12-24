@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { tryUndo, undoEach } from "../lib/tryUndo";
-import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2 } from "lucide-react";
+import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2, UserRound } from "lucide-react";
 import { useRef, useState } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -30,12 +30,13 @@ export function BacklogView() {
   const ui = useUi();
   const qc = useQueryClient();
   const [filter, setFilter] = useState("");
+  const [somebody, setSomebody] = useState(false);
   const [project, setProject] = useState("");
   const [sort, setSort] = useState<Sort>("priority");
   const [limit, setLimit] = useState(PAGE);
   const needle = useDebounced(filter.trim());
   // Filtering, sorting and paging happen on the server, so every backlog task is reachable.
-  const where = { status: "backlog" as const, plannable: true, project_id: project || undefined, q: needle || undefined };
+  const where = { status: "backlog" as const, plannable: true, project_id: project || undefined, q: needle || undefined, with_somebody: somebody || undefined };
   const { data: tasks = [], isLoading } = useTasks({ ...where, order: sort, limit });
   const { data: total = tasks.length } = useTaskCount(where);
   const move = useMoveTask(isoDay());
@@ -132,7 +133,7 @@ export function BacklogView() {
           <h1 className="page-title">Backlog</h1>
           <div className="page-sub">
             {total} uncommitted {total === 1 ? "task" : "tasks"}
-            {needle || project ? " match" : ""}
+            {needle || project || somebody ? " match" : ""}
             {tasks.length < total && ` · showing ${tasks.length}`}
             {totalMins > 0 && ` · ${formatMinutes(totalMins)} estimated`} — commit work to a day when you’re ready to do it.
           </div>
@@ -148,6 +149,9 @@ export function BacklogView() {
           <option value="">All projects</option>
           <ProjectOptions />
         </select>
+        <button className="filter-chip" aria-pressed={somebody} title="Only the tasks that are with somebody" onClick={() => (setSomebody(!somebody), setLimit(PAGE))}>
+          <UserRound /> With somebody
+        </button>
         <button className="btn" aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>
           <CheckSquare /> {selecting ? "Done selecting" : "Select"}
         </button>
@@ -208,8 +212,8 @@ export function BacklogView() {
       )}
 
       {!isLoading && tasks.length === 0 ? (
-        <EmptyState icon={Inbox} title={needle ? "No matches" : "Inbox zero"}>
-          {needle ? "Try a different filter." : "Nothing waiting. Capture something with C."}
+        <EmptyState icon={Inbox} title={needle || somebody ? "No matches" : "Inbox zero"}>
+          {needle || somebody ? "Try a different filter." : "Nothing waiting. Capture something with C."}
         </EmptyState>
       ) : (
         <div className="list">

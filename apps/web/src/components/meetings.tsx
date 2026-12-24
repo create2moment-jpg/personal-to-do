@@ -10,6 +10,7 @@ import { clockTime, cx, formatMinutes, isoDay, parseDuration, zonedInstant } fro
 import { TextPromptDialog } from "./ConfirmDialog";
 import { EditMeetingDialog } from "./MeetingDialogs";
 import { MeetingNoteButton } from "./notes/MeetingNoteButton";
+import { PrepareButton } from "./prepare/PrepareButton";
 import { Dialog, Kbd } from "./primitives";
 import { ProjectChip, ProjectField } from "./ProjectOptions";
 import "../styles/work-growth.css";
@@ -150,6 +151,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
           </div>
           <span className="m-stars-slot">{(ended || m.rating !== null) && !skipped && <Stars value={m.rating} onChange={(v) => void update({ rating: v })} />}</span>
           <span className="m-icons">
+            <PrepareButton m={m} />
             <MeetingNoteButton m={m} />
             <button className="btn icon sm ghost" aria-label={`Edit ${m.title}`} title="Edit title, time, people and notes" onClick={() => setEditing(true)}>
               <Pencil />
@@ -164,6 +166,7 @@ export function MeetingRow({ m, compact }: { m: Meeting; compact?: boolean }) {
       )}
       {m.all_day && (
         <div className="m-actions">
+          <PrepareButton m={m} />
           <MeetingNoteButton m={m} />
         </div>
       )}

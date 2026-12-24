@@ -48,6 +48,8 @@ class TaskFilters:
         tag: str | None = None,
         q: str | None = None,
         completed_since: datetime | None = None,
+        with_person: str | None = None,
+        with_somebody: bool = False,
     ) -> None:
         self.statuses = tuple(status_)
         self.scheduled_date = scheduled_date
@@ -60,6 +62,8 @@ class TaskFilters:
         self.tag = tag
         self.q = q
         self.completed_since = completed_since
+        self.with_person = with_person
+        self.with_somebody = with_somebody
 
     def query(self, *, limit: int = 1, offset: int = 0, order: str | None = None) -> TaskQuery:
         return TaskQuery(
@@ -74,6 +78,8 @@ class TaskFilters:
             tag=self.tag,
             text=self.q,
             completed_from=self.completed_since,
+            with_person_id=self.with_person,
+            with_somebody=self.with_somebody,
             order=order,
             limit=limit,
             offset=offset,

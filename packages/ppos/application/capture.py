@@ -61,9 +61,7 @@ class CaptureService:
 
         Returns the parsed capture and the resolved project name, if any.
         """
-        parsed = self.meeting_defaults(
-            parse_capture(text, self._clock.today(), self._last_workday(), self._known_project)
-        )
+        parsed = self.meeting_defaults(self._parse(text))
         if parsed.kind == CaptureKind.TASK:
             parsed.scheduled_date = self.task_day(parsed)
             parsed.warnings.extend(self.deadline_warnings(parsed.scheduled_date, parsed.due_date))
@@ -73,6 +71,23 @@ class CaptureService:
                 project = uow.projects.find_by_name(parsed.project_hint)
             project_name = project.name if project else None
         return parsed, project_name
+
+    def _parse(self, text: str) -> ParsedCapture:
+        return parse_capture(
+            text,
+            self._clock.today(),
+            self._last_workday(),
+            self._known_project,
+            self._people_names,
+        )
+
+    def _people_names(self) -> list[str]:
+        with self._uow.read() as uow:
+            return [p.name for p in uow.people.find()]
+
+    def _person_id(self, name: str) -> str | None:
+        with self._uow.read() as uow:
+            return next((p.id for p in uow.people.find() if p.name == name), None)
 
     def task_day(self, parsed: ParsedCapture) -> date | None:
         """The day a captured task is planned for (the preview shows exactly this). A time, or a
@@ -91,6 +106,19 @@ class CaptureService:
         if day is not None and due is not None and day > due:
             return [f"planned after its deadline ({due:%a} {due.day} {due:%b})"]
         return []
+
+    @staticmethod
+    def with_warnings(parsed: ParsedCapture) -> list[str]:
+        """``with:`` that did not name one person: said, and it stays in the title."""
+        if not parsed.with_token or parsed.with_name:
+            return []
+        who = parsed.with_token[5:].replace("_", " ")
+        why = (
+            f"{len(parsed.with_choices)} people can be meant by “{who}”"
+            if parsed.with_choices
+            else f"there is nobody called “{who}” in People"
+        )
+        return [f"{why}: “{parsed.with_token}” stays in the title"]
 
     @staticmethod
     def is_deadline_phrase(text: str) -> bool:
@@ -208,7 +236,7 @@ class CaptureService:
         list_project: str | None,
         request: Request | None,
     ) -> CaptureResult:
-        parsed = parse_capture(text, self._clock.today(), self._last_workday(), self._known_project)
+        parsed = self._parse(text)
         warnings: list[str] = []
         if parsed.kind in (CaptureKind.CALL, CaptureKind.MEETING):
             project_id = self._hinted(parsed, warnings) or list_project
@@ -228,6 +256,7 @@ class CaptureService:
         for token in parsed.unparsed:
             warnings.append(f"didn't understand {token!r}; it stays in the title")
         day = self.task_day(parsed) or list_day
+        warnings.extend(self.with_warnings(parsed))
         warnings.extend(self.deadline_warnings(day, parsed.due_date))
         task = self._tasks.create(
             parsed.title,
@@ -243,6 +272,7 @@ class CaptureService:
             ),
             project_id=project_id or list_project,
             description=original,
+            with_person_id=self._person_id(parsed.with_name) if parsed.with_name else None,
             timebox_start=parsed.start_time if day is not None else None,
             request=request,
         )

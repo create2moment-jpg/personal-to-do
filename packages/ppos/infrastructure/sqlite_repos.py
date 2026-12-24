@@ -109,7 +109,7 @@ _TASK_COLS = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start, repeat_anchor, kind, outline_position"
+    "timebox_start, repeat_anchor, kind, outline_position, with_person_id, with_since"
 )
 
 
@@ -118,7 +118,7 @@ _TASK_SELECT = (
     "id, title, description, notes, status, priority, estimate_minutes, actual_minutes, "
     "project_id, area, parent_id, tags, due_date, scheduled_date, recurrence, position, "
     "created_at, updated_at, completed_at, sprint_id, commitment, goal_id, deleted_at, "
-    "timebox_start, repeat_anchor, kind, outline_position, "
+    "timebox_start, repeat_anchor, kind, outline_position, with_person_id, with_since, "
     "(SELECT p.kind FROM tasks p WHERE p.id = tasks.parent_id) AS parent_kind"
 )
 
@@ -130,7 +130,7 @@ def _task_row(t: Task) -> tuple[Any, ...]:
         json.dumps(t.tags), _ds(t.due_date), _ds(t.scheduled_date), t.recurrence,
         t.position, _ts(t.created_at), _ts(t.updated_at), _ts(t.completed_at),
         t.sprint_id, t.commitment, t.goal_id, _ts(t.deleted_at), t.timebox_start,
-        _ds(t.repeat_anchor), t.kind.value, t.outline_position,
+        _ds(t.repeat_anchor), t.kind.value, t.outline_position, t.with_person_id, _ts(t.with_since),
     )  # fmt: skip
 
 
@@ -166,6 +166,8 @@ def _task_from(row: sqlite3.Row) -> Task:
         repeat_anchor=_d(row["repeat_anchor"]),
         kind=TaskKind(row["kind"]),
         outline_position=row["outline_position"],
+        with_person_id=row["with_person_id"],
+        with_since=_dt(row["with_since"]),
         parent_kind=TaskKind(row["parent_kind"]) if row["parent_kind"] else None,
     )
 
@@ -243,6 +245,11 @@ class SqliteTaskRepository:
             # an initiative, epic or story is only planned when it is scheduled directly
             where.append("(kind = 'task' OR scheduled_date IS NOT NULL)")
         where.append("deleted_at IS NOT NULL" if query.trashed else "deleted_at IS NULL")
+        if query.with_person_id is not None:
+            where.append("with_person_id = ?")
+            args.append(query.with_person_id)
+        if query.with_somebody:
+            where.append("with_person_id IS NOT NULL")
         if query.goal_id is not None:
             where.append("goal_id = ?")
             args.append(query.goal_id)

@@ -64,6 +64,25 @@ def _people_habits(c: TestClient) -> Answers:
         ("POST", "/api/people-overview/{person_id}/prep-note/undo"),
         c.post(f"/api/people-overview/{pid}/prep-note/undo", json=undo),
     )
+    handed = {"title": f"Draft for {name}", "with_person_id": pid}
+    c.post("/api/tasks", json=handed)
+    sheet = c.get(f"/api/prepare?person={pid}")
+    yield ("GET", "/api/prepare"), sheet
+    key = sheet.json()["draft_key"]
+    c.put("/api/prepare/lines", json={"key": key, "text": "one line", "base": {"text": ""}})
+    yield ("GET", "/api/prepare/lines"), c.get(f"/api/prepare/lines?key={key}")
+    keys = [x["key"] for s in sheet.json()["sections"] for x in s["lines"]]
+    body = {"person_id": pid, "keys": keys, "lines": ["one line"]}
+    put = c.post("/api/prepare/note", json=body).json()
+    if put["undo"] is None:
+        put = c.post("/api/prepare/note", json={**body, "lines": ["another line"]}).json()
+    yield (
+        ("POST", "/api/prepare/note/undo"),
+        c.post(
+            "/api/prepare/note/undo",
+            json={"note_id": put["id"], "rev": put["rev"], "version": put["undo"]},
+        ),
+    )
 
 
 def _backup(c: TestClient) -> Answers:
@@ -349,6 +368,9 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/people-overview"),
             ("GET", "/api/people-overview/{person_id}"),
             ("POST", "/api/people-overview/{person_id}/prep-note/undo"),
+            ("GET", "/api/prepare"),
+            ("GET", "/api/prepare/lines"),
+            ("POST", "/api/prepare/note/undo"),
         ],
         _people_habits,
     ),
