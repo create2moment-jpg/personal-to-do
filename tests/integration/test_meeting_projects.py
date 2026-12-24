@@ -8,6 +8,7 @@ import sqlite3
 import zipfile
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
@@ -139,8 +140,19 @@ def test_plus_project_in_quick_capture(client: TestClient) -> None:
     got = made(client, "/api/capture", {"text": "meeting: Retro +data-platform weekly 3 times"})
     assert projects_of(client, got["series"]["series_key"]) == [pid] * 3
     got = made(client, "/api/capture", {"text": "call: Priya / ring +49 30 12 +nowhere"})
-    assert got["meeting"]["project_id"] is None and got["meeting"]["title"] == "ring +49 30 12"
+    assert (
+        got["meeting"]["project_id"] is None
+        and got["meeting"]["title"] == "ring +49 30 12 +nowhere"
+    )
     assert any("nowhere" in w for w in got["warnings"])
+    # "+Ben" is not a project: it stays where it was typed, and a real project is still taken
+    got = made(client, "/api/capture", {"text": "call: Priya +Ben"})
+    assert (got["meeting"]["people"], got["meeting"]["title"]) == (["Priya"], "+Ben")
+    got = made(client, "/api/capture", {"text": "meeting: Plan +Ben +data-platform +data-platform"})
+    assert got["meeting"]["project_id"] == pid
+    assert got["meeting"]["title"] == "Plan +Ben +data-platform"
+    seen = client.post("/api/capture/preview", json={"text": "call: Priya +Ben"}).json()
+    assert (seen["project_hint"], seen["project_name"], seen["title"]) == ("Ben", None, "+Ben")
 
 
 def test_export_carries_the_project_and_import_reads_it(
@@ -195,3 +207,51 @@ def test_migration_up_down_and_up_again(
         assert conn.execute("SELECT what FROM recorded_since").fetchall() == [("board_edits",)]
     finally:
         conn.close()
+
+
+def _series(*days: tuple[str, str], uid: str = "move") -> str:
+    """One calendar entry: a single meeting, or (with two days or more) a weekly one."""
+    day, start = days[0]
+    end = f"{int(start[:2]) + 1:02d}{start[2:]}"
+    rule = f"RRULE:FREQ=WEEKLY;COUNT={len(days)}\n" if len(days) > 1 else ""
+    return (
+        "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//t//EN\nBEGIN:VEVENT\n"
+        f"UID:{uid}@t\nSUMMARY:Sync\nDTSTART:{day}T{start}Z\nDTEND:{day}T{end}Z\n{rule}"
+        "END:VEVENT\nEND:VCALENDAR\n"
+    )
+
+
+def _listed(client: TestClient) -> list[tuple[str, str | None]]:
+    rows = week_of(client, "2026-11-24", "2027-01-31")
+    return [(m["start_at"][:10], m["project_id"]) for m in rows if not m["source_cancelled"]]
+
+
+@pytest.mark.parametrize("remove_missing", [False, True])
+def test_a_single_meeting_made_repeating_keeps_its_project(
+    client: TestClient, container: Container, remove_missing: bool
+) -> None:
+    pid = project(client, "Atlas")["id"]
+    container.meetings.import_ics("cal.ics", _series(("20261201", "100000")))
+    ident = week_of(client, "2026-12-01", "2026-12-01")[0]["id"]
+    assert client.patch(f"/api/meetings/{ident}", json={"project_id": pid}).status_code == 200
+    weekly = _series(("20261202", "100000"), ("20261209", "100000"), ("20261216", "100000"))
+    r = container.meetings.import_ics("cal.ics", weekly, remove_missing=remove_missing)
+    assert [m.id for m in r.removable if m.project_own] == []
+    got = _listed(client)
+    assert [p for d, p in got if d >= "2026-12-02"] == [pid, pid, pid], got
+
+
+def test_a_moved_day_with_its_own_project_keeps_it(
+    client: TestClient, container: Container
+) -> None:
+    pid = project(client, "Atlas")["id"]
+    weekly = _series(("20261201", "100000"), ("20261208", "100000"))
+    container.meetings.import_ics("cal.ics", weekly)
+    ident = week_of(client, "2026-12-01", "2026-12-01")[0]["id"]
+    assert client.patch(f"/api/meetings/{ident}", json={"project_id": pid}).status_code == 200
+    # the whole series moves a day: the days are new meetings, one a week for one a week
+    container.meetings.import_ics(
+        "cal.ics", _series(("20261202", "100000"), ("20261209", "100000")), remove_missing=True
+    )
+    got = _listed(client)
+    assert got == [("2026-12-02", pid), ("2026-12-09", None)], got

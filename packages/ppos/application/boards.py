@@ -529,6 +529,7 @@ class BoardService:
         board.updated_at = self._clock.now()
         uow.boards.update(board)
         uow.boards.reindex(board.id)
+        _record_edit(uow, board.id)
 
     def add_in(self, uow: UnitOfWork, board: Board, items: Sequence[BoardItem]) -> None:
         """A new board with these items."""
@@ -917,6 +918,7 @@ class BoardService:
             uow.boards.reindex(b.id)
             name_taken(uow, f"board:{b.title}", board_id)
             uow.audit.record("board", board_id, "restore", details={"title": b.title})
+            _record_edit(uow, board_id)
             if b.locked:
                 self._forget_old_titles(uow, b)
             drawn = not b.locked and any(
@@ -1263,6 +1265,7 @@ class BoardService:
             uow.boards.update(b)
             uow.boards.reindex(board_id)
             uow.audit.record("board", board_id, "sticky_to_task", details={"task_id": task.id})
+            _record_edit(uow, board_id)
             uow.commit()
         self.on_change(board_id)
         return card

@@ -441,3 +441,37 @@ test("+project in quick capture files the meeting", async ({ page }) => {
   await box.getByRole("textbox").first().press("Enter");
   await expect.poll(async () => (await (await page.request.get(`/api/projects/${p.id}/page`)).json()).meetings_next.map((m: { title: string }) => m.title)).toEqual([`Sync ${s}`]);
 });
+
+test("changing a series' project says that past meetings changed too", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Series ${s}` });
+  await post(page, "/api/meetings/schedule", { title: `Weekly ${s}`, day: isoIn(1), start_time: "10:00", minutes: 30, recurrence: { freq: "weekly" } });
+  await page.goto("/#/meetings");
+  await page.getByRole("tab", { name: "Recurring" }).click();
+  await page.getByRole("button", { name: `Edit Weekly ${s}` }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Project").selectOption(p.id);
+  await dialog.getByRole("button", { name: /Save/ }).click();
+  await expect(page.locator("[data-sonner-toast]", { hasText: "Series updated" })).toContainText("the project changed for them too");
+});
+
+test("people stand under the boards on a wide screen, and after the meetings on a phone", async ({ page }) => {
+  const s = uid();
+  const p = await post(page, "/api/projects", { name: `Wide ${s}` });
+  await post(page, "/api/meetings/schedule", { title: `Met ${s}`, day: isoIn(-2), start_time: "10:00", minutes: 30, people: [`Ana ${s}`], project_id: p.id });
+  await post(page, "/api/boards", { title: `Sketch ${s}`, project_id: p.id });
+  await page.goto(`/#/project/${p.id}`);
+  const box = async (name: string) => (await page.getByRole("region", { name: `Project Wide ${s}` }).getByRole("region", { name, exact: true }).boundingBox())!;
+  for (const width of [1366, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => (await box("People")).x - (await box("Boards")).x).toBe(0);
+    expect((await box("People")).y).toBeGreaterThan((await box("Boards")).y);
+    // On a laptop the meetings are a band below both columns; with three columns they stand in the first.
+    const [met, now] = [await box("Meetings"), await box("Now")];
+    if (width === 1366) expect(met.width).toBeGreaterThan(now.width * 1.5);
+    else expect(met.x + met.width).toBeLessThan(now.x);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(async () => (await box("Meetings")).y < (await box("People")).y).toBe(true);
+  expect((await box("People")).y).toBeLessThan((await box("Boards")).y);
+});

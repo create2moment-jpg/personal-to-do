@@ -93,7 +93,7 @@ export function Activity({ page }: { page: ProjectPage }) {
         })}
       </div>
       <p className="pp-recorded faint">
-        Pick a week to see what happened. A note or board counts in each week it was made or changed; meetings are those not marked skipped; time is what was entered as spent on a task, counted when it was entered (the focus timer is not saved).
+        Pick a week to see what happened. A note or board counts in each week it was made or changed; meetings are those not marked skipped; time is what was entered as spent on a task, counted when it was entered, and a later correction downwards comes off the latest entries (the focus timer is not saved).
         {page.boards_from && ` ${boardsSince(page.boards_from)}`}
       </p>
       {chosen && <Opened id={id} week={chosen} />}

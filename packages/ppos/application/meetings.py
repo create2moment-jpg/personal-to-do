@@ -125,7 +125,7 @@ def annotated(m: Meeting, *, with_people: bool = True) -> bool:
     )
 
 
-def _carry_notes(
+def _carry_over(
     uow: UnitOfWork,
     gone: list[Meeting],
     made: set[str],
@@ -133,12 +133,14 @@ def _carry_notes(
     now: datetime,
     tz: tzinfo,
 ) -> int:
-    """A series moved in the calendar, or a single meeting made repeating: its note goes to the
-    meeting that takes its place, only when that is certain (see ``meeting_match``). Only a
-    meeting this import made can take a place: one that was there before is its own meeting."""
+    """A series moved in the calendar, or a single meeting made repeating: its note and the
+    project given to it go to the meeting that takes its place, only when that is certain (see
+    ``meeting_match``). Only a meeting this import made can take a place: one that was there
+    before is its own meeting. Returns the number of notes moved."""
     linked = uow.meetings.with_note()
+    held = [m for m in gone if m.id in linked or m.project_own]
     moved = 0
-    for uid in {m.external_key.split("|")[0] for m in gone if m.id in linked and m.external_key}:
+    for uid in {m.external_key.split("|")[0] for m in held if m.external_key}:
         events = uow.meetings.same_event(uid)
         ids = {e.id for e in events}
         ahead = [e for e in events if e.start_at >= now and not e.source_cancelled]
@@ -152,7 +154,24 @@ def _carry_notes(
             if old.id in linked and new.id not in linked:
                 uow.meetings.move_note(old.id, new.id)
                 moved += 1
+            if old.project_own:
+                _carry_project(uow, old, new, now)
     return moved
+
+
+def _carry_project(uow: UnitOfWork, old: Meeting, new: Meeting, now: datetime) -> None:
+    """A single meeting made repeating gives the project to its new series, so that the later
+    days have it too (unless the series already has one); any other gives it to its successor."""
+    series = uow.meetings.get_series(new.series_key) if new.series_key else None
+    if series and not old.series_key and old.project_id and series.project_id is None:
+        series.project_id, series.updated_at = old.project_id, now
+        uow.meetings.update_series(series)
+    else:
+        new.project_id, new.project_own, new.updated_at = old.project_id, True, now
+        uow.meetings.update(new)
+    # it has moved: the old one is not kept for it
+    old.project_id, old.project_own, old.updated_at = None, False, now
+    uow.meetings.update(old)
 
 
 def _offer_notes(
@@ -335,7 +354,7 @@ class MeetingService:
                 filename, {e.external_key for e in events if e.external_key}, now, end
             )
             listed = {e.external_key for e in events if e.external_key}
-            carried = _carry_notes(uow, gone, made, listed, now, self._settings.tz())
+            carried = _carry_over(uow, gone, made, listed, now, self._settings.tz())
             noted = uow.meetings.with_note()
             keep = [m for m in gone if annotated(m) or m.id in noted]
             hide = [m for m in gone if m not in keep]

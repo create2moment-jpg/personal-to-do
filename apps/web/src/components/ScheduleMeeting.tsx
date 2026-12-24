@@ -102,7 +102,7 @@ function Body({ series, initialDay, initialTime, recurring, onClose }: { series:
       if (series) {
         const { kept } = await api.editSeriesPlan(series.series_key, { title, start_time: time, minutes, people: peopleList, topic: topic || null, location: location || null, kind, recurrence: recurrence() ?? undefined, project_id: project || null });
         const stayed = kept === 1 ? "1 meeting with your notes, a rating or a status stayed on its old day." : `${kept} meetings with your notes, a rating or a status stayed on their old days.`;
-        toast.success("Series updated", { description: `Future meetings changed; past ones kept as they were.${kept ? ` ${stayed}` : ""}`, duration: kept ? 10_000 : undefined });
+        toast.success("Series updated", { description: `Future meetings changed; past ones kept ${(project || null) === (series.project_id ?? null) ? "as they were" : "their day and time, and the project changed for them too"}.${kept ? ` ${stayed}` : ""}`, duration: kept ? 10_000 : undefined });
       } else {
         const r = await api.scheduleMeeting({ title, day, start_time: time, minutes, people: peopleList, topic: topic || null, location: location || null, kind, project_id: project || null, recurrence: recurrence(), note: repeat === "never" ? note.trim() : "" });
         toast.success(r.series_key ? "Recurring meeting added 🔁" : "Meeting added 📅", { description: `${title} · ${r.cadence ?? day} · ${formatMinutes(minutes)} at ${time}` });
