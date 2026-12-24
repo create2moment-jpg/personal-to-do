@@ -621,10 +621,10 @@ export const api = {
   boardOrigin: (id: string) => request<BoardOriginOut>("GET", `/api/boards/${id}/origin`),
   lockNote: (id: string) =>
     request<Note>("POST", `/api/notes/${id}/lock`).then((n) => (sendLockSignal({ type: "item-locked", kind: "note", id }), n)),
-  removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`),
+  removeNoteLock: (id: string) => request<Note>("DELETE", `/api/notes/${id}/lock`).then((n) => (window.dispatchEvent(new Event("ppos-lock-removed")), n)),
   lockBoard: (id: string) =>
     request<BoardMeta>("POST", `/api/boards/${id}/lock`).then((b) => (sendLockSignal({ type: "item-locked", kind: "board", id }), b)),
-  removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`),
+  removeBoardLock: (id: string) => request<BoardMeta>("DELETE", `/api/boards/${id}/lock`).then((b) => (window.dispatchEvent(new Event("ppos-lock-removed")), b)),
   boardImage: async (id: string, file: Blob) => {
     const res = await apiFetch(`/api/boards/${id}/images`, { method: "POST", body: file });
     const data = (await res.json()) as Partial<BoardImageOut> & { detail?: string };

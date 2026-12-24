@@ -467,7 +467,7 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
       <Bar
         area={() => ta.current}
         onBack={onBack}
-        turn={{ kinds: note.locked ? [] : ["task", "prompt"], name: note.title }}
+        turn={{ kinds: note.locked || note.dialogue_page ? [] : ["task", "prompt"], name: note.title }}
         head={
           <h1 className="small-title" title={note.title}>
             {note.locked && <Lock aria-label="Locked note" />} {note.title}

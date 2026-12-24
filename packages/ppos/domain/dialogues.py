@@ -5,6 +5,7 @@ that it can be encrypted as a whole while the note of the occasion is locked."""
 from __future__ import annotations
 
 import hashlib
+import hmac
 import html
 import json
 import re
@@ -44,6 +45,7 @@ COPY_MARK = "--- Conflict copy:"
 _BULLET = re.compile(r"^\s*(?:[-*+]\s+(?=\S))*(?:\[[ xX]\]\s+(?=\S))?")
 _BOX = re.compile(r"^\s*(?:[-*+]\s+)+\[[ xX]\]")
 _ITEM = re.compile(r"^\s*(?:[-*+]\s+)?")
+_LISTED = re.compile(r"^\s*[-*+]\s")
 _OPENS = re.compile(r"```|~~~|#{1,6}(?:\s|$)|\||\$\$|>|(?:[-*_]\s*){3,}$|[-*+]$")
 
 
@@ -60,13 +62,31 @@ def same_line(line: str) -> str:
     return " ".join(text.split())
 
 
-def fingerprint(line: str) -> str:
-    """What is kept of a line that was written: enough to know it again, none of its words."""
-    return hashlib.sha256(line.encode()).hexdigest()[:16]
+def fingerprint(line: str, salt: str) -> str:
+    """What is kept of a line that was written: enough to know it again, none of its words. Keyed
+    with the occasion's own random key, so that it says nothing without it."""
+    return hmac.new(salt.encode(), line.encode(), hashlib.sha256).hexdigest()[:16]
 
 
-def _print_of(line: str) -> str:
-    return fingerprint(same_line(line))
+def _print_of(line: str, salt: str) -> str:
+    return fingerprint(same_line(line), salt)
+
+
+def own_lines(body: str, heading: str) -> set[int]:
+    """The numbers of the lines under a heading of this name, up to the next heading of any
+    level: the field's own part of the page."""
+    heads = [p for p in parts(body) if p.level]
+    end_of_body = body.count("\n") + 1
+    out: set[int] = set()
+    for i, p in enumerate(heads):
+        if heading_key(p.text) == heading_key(heading):
+            end = body.count("\n", 0, heads[i + 1].start) if i + 1 < len(heads) else end_of_body
+            out |= set(range(body.count("\n", 0, p.start) + 1, end))
+    return out
+
+
+def _heading_for(scope: str) -> str:
+    return {"ask": ASK, "agree": AGREE, "before": BEFORE}.get(scope, BRING)
 
 
 def as_text(line: str) -> str:
@@ -110,6 +130,7 @@ class Content:
     older: list[list[str]] = field(default_factory=list)  # reworded, the old line not replaced
     prior: dict[str, Any] = field(default_factory=dict)  # before the last addition, for its Undo
     again: list[str] = field(default_factory=list)  # taken out of the page, and chosen once more
+    salt: str = ""  # keys the fingerprints; stored, and encrypted, with everything else
 
     def item(self, ident: str) -> Item | None:
         return next((x for x in self.items if x.id == ident), None)
@@ -202,13 +223,10 @@ class Wanted:
     scope: str
     text: str  # as written, without the bullet's indent
     line: str  # as it is compared
+    print_: str
     parent: str = ""  # the field whose line it stands under
     # a line with a source is known by where it is from: its words may change (a note renamed)
     by_scope: bool = False
-
-    @property
-    def print_(self) -> str:
-        return fingerprint(self.line)
 
     @property
     def id(self) -> str:
@@ -228,41 +246,45 @@ class Wanted:
         return self.scope.split(":")[0] if ":" in self.scope else None
 
 
-def _want(scope: str, said: str, parent: str = "", by_scope: bool = False) -> Wanted:
-    return Wanted(scope, as_text(said), same_line(as_text(said)), parent, by_scope)
+def _want(scope: str, said: str, salt: str, parent: str = "", by_scope: bool = False) -> Wanted:
+    text = as_text(said)
+    return Wanted(scope, text, same_line(text), _print_of(text, salt), parent, by_scope)
 
 
-def _item_wants(item: Item) -> list[Wanted]:
+def _item_wants(item: Item, salt: str) -> list[Wanted]:
     """An item's line, what was typed about it under it, further lines of a field one deeper."""
     if two_versions(item.text):
         return []
     first, *more = typed_lines(item.text) or [item.text]
-    head = _want(f"{item.id}:head", first, by_scope=item.kind != "own")
-    out = [head, *(_want(f"{item.id}:head+", x, head.scope) for x in more)]
+    head = _want(f"{item.id}:head", first, salt, by_scope=item.kind != "own")
+    out = [head, *(_want(f"{item.id}:head+", x, salt, head.scope) for x in more)]
     for key, label in ITEM_FIELDS:
         value = getattr(item, key)
         if two_versions(value) or not (lines := typed_lines(value)):
             continue
-        under = _want(f"{item.id}:{key}", f"{label}: {lines[0]}", head.scope)
-        out += [under, *(_want(f"{under.scope}+", x, under.scope) for x in lines[1:])]
+        under = _want(f"{item.id}:{key}", f"{label}: {lines[0]}", salt, head.scope)
+        out += [under, *(_want(f"{under.scope}+", x, salt, under.scope) for x in lines[1:])]
     return out
 
 
 def _field_wants(content: Content, name: str) -> list[Wanted]:
     value = getattr(content, name)
-    return [] if two_versions(value) else [_want(name, x) for x in typed_lines(value)]
+    if two_versions(value):
+        return []
+    return [_want(name, x, content.salt) for x in typed_lines(value)]
 
 
-def _before_want(a: Agreement) -> Wanted:
+def _before_want(a: Agreement, salt: str) -> Wanted:
     # known by its words alone: a later state is not written beside it
-    return Wanted("before", as_text(f"{a.text} ({a.state})"), same_line(as_text(a.text)))
+    line = same_line(as_text(a.text))
+    return Wanted("before", as_text(f"{a.text} ({a.state})"), line, fingerprint(line, salt))
 
 
 def _wanted(content: Content, before: list[Agreement]) -> list[Wanted]:
     """Every line the page is to hold."""
-    out = [_before_want(a) for a in before]
+    out = [_before_want(a, content.salt) for a in before]
     for item in content.items:
-        out += _item_wants(item)
+        out += _item_wants(item, content.salt)
     for name in LINE_FIELDS:
         out += _field_wants(content, name)
     return out
@@ -290,11 +312,21 @@ def left_out(content: Content) -> list[str]:
 class _Page:
     """The lines of the page, and which of them are whose."""
 
-    def __init__(self, body: str, wants: list[Wanted], written: set[tuple[str, str]]) -> None:
+    def __init__(
+        self, body: str, wants: list[Wanted], written: set[tuple[str, str]], salt: str
+    ) -> None:
         self.lines = body.split("\n")
         self.wants = wants
         self.written = written
+        self.salt = salt
         self.claim()
+
+    def print_at(self, i: int) -> str:
+        return _print_of(self.lines[i], self.salt)
+
+    def own(self, scope: str) -> set[int]:
+        """The lines of that field's own part of the page."""
+        return own_lines("\n".join(self.lines), _heading_for(scope))
 
     def prints(self, scope: str) -> set[str]:
         """The fingerprints a line of this field can have: as it is, or as it was written."""
@@ -307,6 +339,8 @@ class _Page:
         self.heads: dict[str, int] = {}
         heads = [w for w in self.wants if w.head]
         known = {w.scope for w in heads if any(s == w.scope for s, _x in self.written)}
+        bring = self.own("head")
+        order = sorted(range(len(self.lines)), key=lambda i: (i not in bring, i))
         for by_children, ours in ((True, True), (False, True), (False, False)):
             for head in heads:
                 if head.scope in self.heads or (head.scope in known) != ours:
@@ -318,11 +352,11 @@ class _Page:
                     for scope in {w.scope for w in self.wants} | {s for s, _x in self.written}:
                         if scope.startswith(under) and scope != head.scope:
                             kids |= self.prints(scope)
-                for at, line in enumerate(self.lines):
-                    if at in self.heads.values() or _print_of(line) not in wanted:
+                for at in order:
+                    if at in self.heads.values() or self.print_at(at) not in wanted:
                         continue
-                    below = self.lines[at + 1 : _under_head(self.lines, at)]
-                    if not by_children or any(_print_of(x) in kids for x in below):
+                    below = range(at + 1, _under_head(self.lines, at))
+                    if not by_children or any(self.print_at(i) in kids for i in below):
                         self.heads[head.scope] = at
                         break
 
@@ -332,7 +366,9 @@ class _Page:
             return self.heads.get(scope)
         parent = next((w.parent for w in self.wants if w.scope == scope), "")
         prints = self.prints(scope)
-        return next((i for i in self.region(parent) if _print_of(self.lines[i]) in prints), None)
+        found = [i for i in self.region(parent) if self.print_at(i) in prints]
+        own = self.own(scope)
+        return next((i for i in found if i in own), next(iter(found), None))
 
     def region(self, parent: str) -> list[int]:
         """The numbers of the lines under that field's line; without one, of all that are not
@@ -357,18 +393,21 @@ class _Page:
             return any(x == want.line or x.startswith(f"{want.line} (") for x in said)
         if want.head:
             at = self.heads.get(want.scope)
-            return at is not None and (want.by_scope or _print_of(self.lines[at]) == want.print_)
+            return at is not None and (want.by_scope or self.print_at(at) == want.print_)
         return any(same_line(self.lines[i]) == want.line for i in self.region(want.parent))
 
     def reword(self, want: Wanted, was: str) -> bool:
-        """The line of ``was`` as it is wanted now, in its place; only one nobody has touched
-        (a box is the owner's)."""
+        """The line of ``was`` as it is wanted now, in its place; only a list line nobody has
+        touched, in the field's own part of the page. A box is the owner's, and so is a line
+        moved elsewhere (under "Agreed", say)."""
         where = self.region(want.parent)
         if want.head and want.scope in self.heads:
             where = [self.heads[want.scope], *where]
+        own = self.own(want.scope)
         for i in where:
             line = self.lines[i]
-            if _print_of(line) == was and not _BOX.match(line):
+            ours = i in own and _LISTED.match(line) and not _BOX.match(line)
+            if ours and self.print_at(i) == was:
                 lead = _ITEM.match(line)
                 assert lead is not None
                 cr = "\r" if line.endswith("\r") else ""
@@ -378,9 +417,10 @@ class _Page:
         return False
 
     def under(self, want: Wanted) -> bool:
-        """Put it at the end of what stands under its parent; False: the parent has no line."""
+        """Put it at the end of what stands under its parent; False: the parent has no line in
+        its own part of the page."""
         at = self.at(want.parent)
-        if at is None:
+        if at is None or at not in self.own(want.parent):
             return False
         end = _under_head(self.lines, at)
         cr = "\r" if self.lines[at].endswith("\r") else ""
@@ -398,7 +438,7 @@ def taken_out(body: str, content: Content, before: list[Agreement]) -> list[Want
     it, so it is not written again unless they choose it."""
     written = {(s, x) for s, x in content.written}
     wants = _wanted(content, before)
-    page = _Page(body, wants, written)
+    page = _Page(body, wants, written, content.salt)
     out = {w.id: w for w in wants if w.known(written) and not page.present(w)}
     return list(out.values())
 
@@ -408,7 +448,7 @@ def older_wordings(body: str, content: Content, before: list[Agreement]) -> int:
     owner changed them there."""
     written = {(s, x) for s, x in content.written}
     wants = _wanted(content, before)
-    page = _Page(body, wants, written)
+    page = _Page(body, wants, written, content.salt)
     ours = {w.print_ for w in wants} | {x for _s, x in written}
     count = 0
     used: set[int] = set()
@@ -416,7 +456,7 @@ def older_wordings(body: str, content: Content, before: list[Agreement]) -> int:
         mine = [w for w in wants if w.scope.removesuffix("+") == scope.removesuffix("+")]
         if not mine or was in {w.print_ for w in mine}:
             continue  # the field is empty now, or says that again
-        if any(_print_of(x) == was for x in page.lines):
+        if any(page.print_at(i) == was for i in range(len(page.lines))):
             count += 1
             continue
         # changed there: a list item in its place that the app did not write
@@ -434,7 +474,7 @@ def older_wordings(body: str, content: Content, before: list[Agreement]) -> int:
         for i in found:
             line = page.lines[i]
             listed = line.lstrip().startswith(("-", "*", "+"))
-            if i not in used and listed and _print_of(line) not in ours:
+            if i not in used and listed and page.print_at(i) not in ours:
                 used.add(i)
                 count += 1
                 break
@@ -465,6 +505,7 @@ class Change:
     body: str
     replaced: set[tuple[str, str]]  # written once, now in its new words
     older: list[list[str]]  # reworded, and the old line was not the app's to replace
+    wrote: list[tuple[str, str]]  # every line this change put in
 
 
 def add_to_page(body: str, content: Content, before: list[Agreement]) -> Change:
@@ -473,9 +514,10 @@ def add_to_page(body: str, content: Content, before: list[Agreement]) -> Change:
     chosen once more). Nothing the owner wrote there is changed."""
     written = {(s, x) for s, x in _may(content)}
     wants = _wanted(content, before)
-    page = _Page(body, wants, written)
+    page = _Page(body, wants, written, content.salt)
     replaced: set[tuple[str, str]] = set()
     older: list[list[str]] = []
+    wrote: list[Wanted] = []
     for scope in dict.fromkeys(w.scope for w in wants if w.scope != "before"):
         now = [w for w in wants if w.scope == scope]
         prints = [w.print_ for w in now]
@@ -488,47 +530,64 @@ def add_to_page(body: str, content: Content, before: list[Agreement]) -> Change:
                     continue
                 if page.reword(want, was):
                     replaced.add((scope, was))
+                    wrote.append(want)
                 elif not want.by_scope:
                     older.append([scope, was])
     body = page.body
-    page = _Page(body, wants, written)
-    missing = dict.fromkeys(
-        w.text for w in map(_before_want, before) if not w.known(written) and not page.present(w)
-    )
+    page = _Page(body, wants, written, content.salt)
+    missing = [
+        w
+        for w in (_before_want(a, content.salt) for a in before)
+        if not w.known(written) and not page.present(w)
+    ]
     if missing:
-        body = _put_under(body, BEFORE, "\n".join(missing))
-    page = _Page(body, wants, written)
+        body = _put_under(body, BEFORE, "\n".join(dict.fromkeys(w.text for w in missing)))
+        wrote += missing
+    page = _Page(body, wants, written, content.salt)
     fresh: list[str] = []
     for item in content.items:
-        mine = _item_wants(item)
+        mine = _item_wants(item, content.salt)
         if not mine:
             continue
         head = mine[0]
-        if page.heads.get(head.scope) is None:
-            if not head.known(written):
-                depth = {head.scope: 0}
-                for w in mine:
-                    depth.setdefault(w.scope, depth[w.parent] + 1 if w.parent else 0)
-                    fresh.append(f"{'  ' * depth[w.scope]}{w.text}")
-            else:
-                fresh += [w.text for w in mine[1:] if not w.known(written)]
+        lost = page.heads.get(head.scope) is None
+        if lost and not head.known(written):
+            depth = {head.scope: 0}
+            for w in mine:
+                depth.setdefault(w.scope, depth[w.parent] + 1 if w.parent else 0)
+                fresh.append(f"{'  ' * depth[w.scope]}{w.text}")
+            wrote += mine
             continue
+        # fields whose line goes in now without the item's: further lines of it stand under it
+        began: set[str] = set()
         for w in mine[1:]:
-            if not w.known(written) and not page.present(w) and not page.under(w):
+            if w.known(written):
+                continue
+            if w.parent in began:
+                fresh.append(f"  {w.text}")
+            elif not lost:
+                if page.present(w):
+                    continue
+                if not page.under(w):
+                    fresh.append(w.text)
+                    began.add(w.scope)
+            elif w.parent == head.scope or not page.under(w):
+                # the item's line is gone or was reworded there: what is new stands by itself
                 fresh.append(w.text)
+                began.add(w.scope)
+            wrote.append(w)
     body = page.body
     if fresh:
         body = _put_under(body, BRING, "\n".join(fresh))
     for name, heading in (("ask", ASK), ("agree", AGREE)):
         have = {same_line(x) for x in body.split("\n")}
-        add = dict.fromkeys(
-            w.text
-            for w in _field_wants(content, name)
-            if not w.known(written) and w.line not in have
-        )
+        add = [
+            w for w in _field_wants(content, name) if not w.known(written) and w.line not in have
+        ]
         if add:
-            body = _put_under(body, heading, "\n".join(add))
-    return Change(body, replaced, older)
+            body = _put_under(body, heading, "\n".join(dict.fromkeys(w.text for w in add)))
+            wrote += add
+    return Change(body, replaced, older, [(w.scope, w.print_) for w in wrote])
 
 
 @dataclass
@@ -543,8 +602,10 @@ def now_written(content: Content, before: list[Agreement], change: Change) -> Re
     kept = [(s, x) for s, x in _may(content) if (s, x) not in change.replaced]
     out = dict.fromkeys(kept)
     wants = _wanted(content, before)
-    page = _Page(change.body, wants, set(kept))
+    page = _Page(change.body, wants, set(kept), content.salt)
     out |= dict.fromkeys((w.scope, w.print_) for w in wants if page.present(w))
+    # also what cannot be found again where it was looked for: it is never written a second time
+    out |= dict.fromkeys(change.wrote)
     seen = dict(content.seen)
     for scope in dict.fromkeys(w.scope for w in wants):
         seen[scope] = [w.print_ for w in wants if w.scope == scope]
@@ -552,9 +613,10 @@ def now_written(content: Content, before: list[Agreement], change: Change) -> Re
     return Record([list(x) for x in out], seen, [list(x) for x in older])
 
 
-def new_page(intro: str, content: Content, before: list[Agreement]) -> str:
+def new_page(intro: str, content: Content, before: list[Agreement]) -> Change:
     fresh: list[tuple[str, str]] = [("", intro)]
     if before:
-        fresh.append((BEFORE, "\n".join(_before_want(a).text for a in before)))
-    body = add_to_page(write(fresh), content, []).body
-    return f"{body.rstrip()}\n\n## {AGREED}\n"
+        fresh.append((BEFORE, "\n".join(_before_want(a, content.salt).text for a in before)))
+    made = add_to_page(write(fresh), content, [])
+    made.body = f"{made.body.rstrip()}\n\n## {AGREED}\n"
+    return made

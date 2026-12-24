@@ -699,8 +699,16 @@ class SqliteNoteRepository:
         self._index(note.id, note.body, note.locked)
 
     def get(self, note_id: str) -> Note | None:
-        row = self._c.execute("SELECT * FROM notes WHERE id = ?", (note_id,)).fetchone()
-        return self._from(row) if row else None
+        row = self._c.execute(
+            "SELECT *, EXISTS (SELECT 1 FROM dialogue_pages p WHERE p.note_id = notes.id)"
+            " AS dialogue_page FROM notes WHERE id = ?",
+            (note_id,),
+        ).fetchone()
+        if not row:
+            return None
+        note = self._from(row)
+        note.dialogue_page = bool(row["dialogue_page"])
+        return note
 
     def update(self, note: Note) -> None:
         # A locked note's body column holds ciphertext and changes only through set_body.

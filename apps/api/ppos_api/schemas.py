@@ -369,6 +369,7 @@ class NoteOut(Out):
     locked: bool = False  # encrypted with the lock password
     sealed: bool = False  # locked and not unlocked now: body is not sent
     starred: bool = False
+    dialogue_page: bool = False  # the page of a review or dialogue, or made from one
     inline_tags: list[str] = []  # #tags written in the text (the explicit ones are in ``tags``)
 
 

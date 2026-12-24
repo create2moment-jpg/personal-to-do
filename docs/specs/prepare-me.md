@@ -146,17 +146,37 @@ As built:
   on, and "Agreed" for the conversation. It is added to, never written over. A line that was written into it and is gone
   now (removed or reworded there) is not written again; it is listed as "was in the note", not chosen. What is typed
   afterwards goes in without the removed words. An Undo of an addition is no removal.
-- **Rewording in the app.** A line the app wrote and nobody has touched since is replaced by its new wording, in place.
-  One changed in the note stays, the new wording goes beside it, and the screen says how many older wordings are still on
-  the page (an estimate: a line rewritten completely is counted as older only if it stands where the app's line stood).
-  A checklist line is never reworded. Undo brings back exactly what was there. The record of what was written keeps
-  where a line came from and a fingerprint, no words.
+- **Rewording in the app.** A list line the app wrote, still in the part of the page it was written into ("What I
+  bring", "What I want to ask", "What I want to agree on") and untouched, is replaced by its new wording, in place.
+  Nothing is ever rewritten under "Agreed", "Agreed last time" or a heading of the owner's: a line moved out of its
+  part is the owner's from then on, and so is a paragraph typed with the same words. A changed line stays, the new
+  wording goes beside it, and the screen says how many older wordings are still on the page (an estimate: a line
+  rewritten completely is counted as older only if it stands where the app's line stood). A checklist line is never
+  reworded. Undo brings back exactly what was there. Pressing "Make the page" again with nothing new changes nothing.
+  The record of what was written keeps where a line came from and a fingerprint, no words; the fingerprints are keyed
+  with a random key of the occasion, stored (and encrypted) with it.
 - **Typed text.** Several lines typed in a field are several lines on the page. Two lines of your own with the same words
   keep their own texts. A field that holds two versions after a change in two places says "Two versions, please tidy"
   and is left out of the page until it is one again; "Make the page" names what was left out. The marker line itself is
   never written.
   What to ask, what to agree on and a line of your own are boxes of lines: changes from two windows are merged line by
   line, with no second version. The other fields keep both versions.
+- **What may be made from a page.** The page is about one person, so nothing is made of it that a model reads or
+  others are shown, except by the owner's own hand:
+
+  | From a page | Decision | Why |
+  |---|---|---|
+  | "Turn into" in the small window (task, prompt), also with words selected | not offered | a prompt is for the model, and a task is read by it |
+  | A task from a line, a selection or a checklist line | only a line under "Agreed", with its words alone (no title of the page, no link) | an agreement is the owner's to act on |
+  | A task from an open point in the list | only an open point under "Agreed", with its words alone | the same |
+  | A mind map on a board | refused, and not offered on the note | what is on a board is read by the model and can be presented |
+  | Writing help, prompts on the note, "ask", minutes' summary, brainstorm cards, tidy | refused (below) | a model would read it |
+  | Scratchpad, workflow, evidence, decision, meeting | nothing needed: the app makes none of these from a note | |
+  | A drawing, a picture, a small window itself | allowed | they add to the page or show it to the owner |
+  | A new note from it | allowed; that note is a page too (below) | |
+  | Copying text by hand | allowed | the owner's to place |
+
+  A task made this way is an ordinary task: it is in search, lists and what the model may read, as any task is.
 - **A note made from a page is a page too**, so it stays out of the collections and away from the model like its source:
   a part moved or copied into a new note; "Save as new note", "Keep mine as a copy" and a recovered or unsaved copy;
   minutes saved as a new note; a note made from the page used as a template; a note brought in from an exported file
@@ -175,7 +195,9 @@ As built:
   server is then only on the open window, and is lost if that window is closed before the lock is opened. Backups made
   before the page was locked hold the text as it was. The title of the occasion stays readable, as a note's title does.
   Text that was refused stays in a field on that window, marked "Not saved: this page is locked", with Copy, and
-  leaving the page asks first. If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
+  leaving the page asks first. When the lock is removed the message goes and the text is back in its field, sent and
+  kept as before. A half-typed own line is kept for each window by itself; what a closed window left fills an empty
+  box or is offered ("Add as a line", "Remove"). If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
   any model. The page is an ordinary note, with the two limits below.
 - **The page is in nobody's and no project's collection.** A page is known by the record of the occasion

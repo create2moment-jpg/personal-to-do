@@ -4,6 +4,7 @@ days, and the reading stays small with years on record."""
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 import uuid
 from collections.abc import Iterator
@@ -16,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from ppos.bootstrap import Container
 from ppos.domain.tasks import TaskStatus
-from ppos.infrastructure import sqlite_repos
+from ppos.infrastructure import sqlite_dialogues, sqlite_repos
 from ppos.infrastructure.config import Settings
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ConflictError, LockedError
@@ -709,3 +710,71 @@ def test_an_earlier_one_that_lies_ahead_does_not_shorten_the_period(
     ahead = occasion(c, date(2027, 6, 1))
     d = c.dialogues.get(ahead).dialogue
     assert (d.period_to - d.period_from).days == 364
+
+
+def test_a_reworded_item_with_several_lines_is_not_written_on_every_press(
+    container: Container,
+) -> None:
+    c = container
+    ident = occasion(c)
+    item = bring(c, ident, "Led the eval work")
+    c.dialogues.make_page(ident)
+    edit_page(c, ident, "Led the eval work", "Led the evaluation, in my words")
+    c.dialogues.keep_field(ident, "changed", "faster\nand safer", item)
+    body = c.dialogues.make_page(ident).note.body
+    for _ in range(3):
+        assert c.dialogues.make_page(ident).note.body == body
+    assert body.count("and safer") == 1
+    assert "- What it changed: faster\n  - and safer" in body
+
+
+def test_a_rewording_leaves_what_was_written_under_agreed(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    c.dialogues.keep_field(ident, "ask", "Who decides?")
+    c.dialogues.keep_field(ident, "agree", "A course")
+    c.dialogues.make_page(ident)
+    note = c.dialogues.get(ident).note
+    assert note.id
+    # in the conversation: the same words, typed below; and one line moved down there
+    moved = page(c, ident).replace("- Who decides?", "- gone")
+    c.notes.update(note.id, {"body": f"{moved}\nA course\n\n- A course\n- Who decides?\n"})
+    # moved there too
+    edit_page(c, ident, "agree on\n- A course\n", "agree on\n")
+    agreed_before = page(c, ident).split("## Agreed\n")[1]
+    c.dialogues.keep_field(ident, "agree", "A longer course")
+    c.dialogues.keep_field(ident, "ask", "Who decides it?")
+    body = c.dialogues.make_page(ident).note.body
+    assert body.split("## Agreed\n")[1] == agreed_before
+
+
+def test_what_was_written_cannot_be_recognised_without_the_occasions_key(
+    container: Container, settings: Settings
+) -> None:
+    c = container
+    one, two = occasion(c), occasion(c, date(2026, 12, 2), kind="other")
+    for ident in (one, two):
+        c.dialogues.keep_field(ident, "ask", "Who decides?")
+        c.dialogues.make_page(ident)
+    a, b = content(c, one), content(c, two)
+    plain = hashlib.sha256(b"Who decides?").hexdigest()[:16]
+    assert a.salt and b.salt and a.salt != b.salt
+    assert a.written[0][1] != b.written[0][1]
+    assert plain not in stored(settings)
+
+
+def test_the_page_and_what_marks_it_are_stored_together(
+    container: Container, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = container
+    ident = occasion(c)
+    c.dialogues.keep_field(ident, "ask", "Who decides?")
+
+    def fail(*_a: object) -> None:
+        raise RuntimeError("the disk")
+
+    monkeypatch.setattr(sqlite_dialogues.SqliteDialogueRepository, "put", fail)
+    with pytest.raises(RuntimeError):
+        c.dialogues.make_page(ident)
+    with c.uow.read() as uow:
+        assert [t for _i, t, _k, _u in uow.notes.titles()] == []

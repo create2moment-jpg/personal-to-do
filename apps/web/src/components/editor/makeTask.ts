@@ -43,6 +43,17 @@ export function lineAt(state: EditorState, pos: number): Line | null {
   return { block, node, kind, text, tie: ties[0]?.id ?? null };
 }
 
+/** The line stands under the page's "Agreed" heading. */
+function underAgreed(state: EditorState, pos: number): boolean {
+  let heading = "";
+  state.doc.nodesBetween(0, pos, (node) => {
+    if (node.type.name !== "heading") return true;
+    heading = node.textContent.trim().toLowerCase();
+    return false;
+  });
+  return heading === "agreed";
+}
+
 /** The list item or paragraph of the line, as `turnInto` takes it; null for an item of a sub-list. */
 function unitOf(state: EditorState, block: number): Unit | null {
   const $at = state.doc.resolve(block);
@@ -84,7 +95,7 @@ export function addTie(tr: Transaction, block: number, id: string): Transaction 
 const short = (s: string) => (s.length > 60 ? `${s.slice(0, 59)}…` : s);
 
 export interface MakeAsk {
-  note: { title: string; locked?: boolean };
+  note: { title: string; locked?: boolean; dialogue_page?: boolean };
   /** A position in the line the task is for; null: the text is not from one line. */
   at: number | null;
   /** A plain line becomes a checklist line and gets the tie. */
@@ -98,7 +109,12 @@ export async function makeTask(editor: Editor, { note, at, keep, task, open }: M
   if (note.locked) return void toast.error("A locked note can’t make tasks", { description: "The task would hold its text unencrypted." });
   const line = at === null ? null : lineAt(editor.state, at);
   if (line?.tie && (line.kind === "check" || keep)) return void toast("This line already has a task", { action: { label: "Open", onClick: () => open(line.tie!) } });
-  const what = task ?? (line?.text ? { title: line.text.length > 200 ? `${line.text.slice(0, 199).trimEnd()}…` : line.text, description: `${line.text.length > 200 ? `${line.text}\n\n` : ""}From the note [[${note.title}]]` } : null);
+  // of the page of a review or dialogue only an agreed line, and nothing of the page but its words
+  if (note.dialogue_page && !(line && underAgreed(editor.state, at!))) return void toast("Only a line under “Agreed” becomes a task here", { description: "The rest of this page is about the conversation. Copy by hand what you want elsewhere." });
+  const about = !line || note.dialogue_page ? "" : `From the note [[${note.title}]]`;
+  const whole = line && line.text.length > 200 ? line.text : "";
+  const own = line?.text ? { title: whole ? `${line.text.slice(0, 199).trimEnd()}…` : line.text, description: [whole, about].filter(Boolean).join("\n\n") } : null;
+  const what = note.dialogue_page ? own : (task ?? own);
   if (!what) return void toast("Write the line first", { description: "A task is made from the words of a line." });
   const tie = !!line && (line.kind === "check" || !!keep);
   if (tie && !asCheckLine(editor, line)) return void toast.error("This line can’t become a checklist line", { description: "Nothing was changed." });

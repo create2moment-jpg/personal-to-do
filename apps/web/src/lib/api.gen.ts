@@ -2381,6 +2381,7 @@ export interface NoteOut {
   locked: boolean;
   sealed: boolean;
   starred: boolean;
+  dialogue_page: boolean;
   inline_tags: string[];
 }
 
