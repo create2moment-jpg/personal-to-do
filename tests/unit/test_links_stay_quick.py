@@ -166,3 +166,43 @@ def test_many_excerpts_of_one_note() -> None:
             wikilinks.snippet(body, a, a + 7)
 
     assert took(read, text * 4) < max(0.2, 3 * took(read, text))  # not the whole note each time
+
+
+class _Counted(int):
+    """A place in the text that says how often it was compared."""
+
+    compared = 0
+
+    def __lt__(self, other: int) -> bool:
+        _Counted.compared += 1
+        return int(self) < other
+
+    def __le__(self, other: int) -> bool:
+        _Counted.compared += 1
+        return int(self) <= other
+
+    def __gt__(self, other: int) -> bool:
+        _Counted.compared += 1
+        return int(self) > other
+
+    def __ge__(self, other: int) -> bool:
+        _Counted.compared += 1
+        return int(self) >= other
+
+
+def test_a_mention_is_looked_up_among_the_code_spans_not_compared_with_each(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = wikilinks.code_ranges
+    monkeypatch.setattr(
+        wikilinks,
+        "code_ranges",
+        lambda body: [(_Counted(a), _Counted(b)) for a, b in real(body)],
+    )
+    many = 1000
+    body = "Roadmap `x` [[Other]] `Roadmap` " * many
+    _Counted.compared = 0
+    found = wikilinks.unlinked_mentions(body, "Roadmap")
+    assert len(found) == many  # not the ones in code
+    # sorted once and looked up: compared with each other this is millions
+    assert _Counted.compared < 100 * many
