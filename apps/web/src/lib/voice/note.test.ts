@@ -237,6 +237,51 @@ it("the recording cannot be added: the note is not made again", async () => {
   expect(update.mock.calls[0]![1].body).toMatch(/^as it is now[\s\S]*\.wav/);
 });
 
+const told = () => [...said.plain.mock.calls, ...said.success.mock.calls, ...said.error.mock.calls].map((c) => String(c[0]));
+
+it.each(["arrives", "fails"])("Discard while it is being saved (the save %s): the person is told what there is", async (how) => {
+  let answer = () => {};
+  create.mockImplementationOnce(
+    () => new Promise((ok, no) => (answer = () => (how === "arrives" ? ok({ id: "n1", rev: 1, body: "x" } as never) : no(new Error("lost"))))),
+  );
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  expect(voiceNote()?.at).toBe("saving");
+  discardNote();
+  answer();
+  await settle();
+  expect(voiceNote()).toBeUndefined();
+  expect(told()).toContain(how === "arrives" ? "The voice note was saved already: it is in the Inbox" : "The voice note may have been saved already: look in the Inbox");
+  expect(upload).not.toHaveBeenCalled(); // what was discarded is not sent after
+});
+
+it.each([true, false])("Discard after a failed save (the note is there: %s): said too", async (made) => {
+  if (made) upload.mockRejectedValueOnce(new Error("disk full"));
+  else create.mockRejectedValueOnce(new Error("lost"));
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  discardNote();
+  expect(told()).toContain(made ? "The voice note was saved already: it is in the Inbox" : "The voice note may have been saved already: look in the Inbox");
+});
+
+it("Discard while the recording is being added: it is not added, and the note is said to be there", async () => {
+  let answer = () => {};
+  upload.mockImplementationOnce(() => new Promise((ok) => (answer = () => ok({ name: "a.wav", url: "/api/notes/files/a.wav" } as never))));
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  discardNote();
+  answer();
+  await settle();
+  expect(api.updateNote).not.toHaveBeenCalled();
+  expect(told().filter((t) => t.includes("saved already"))).toHaveLength(1);
+});
+
 // a voice note begun over a locked note or board is as locked as it
 const openLock = () => qc.setQueryData(["lock"], { unlocked: true, asked: lockClock() });
 const over = (kind: "note" | "board", secret = true) => (document.body.innerHTML = `<article data-lock-kind="${kind}" data-lock-id="x1"${secret ? " data-secret" : ""}></article>`);

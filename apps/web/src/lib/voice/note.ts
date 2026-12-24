@@ -137,6 +137,11 @@ const release = (n: VoiceNote) => {
   n.stream?.getTracks().forEach((t) => t.stop());
 };
 
+/** Discard is for what is here; a note that was asked for is not taken back, and that is said. */
+const toldMade = (id: string) =>
+  void toast("The voice note was saved already: it is in the Inbox", { duration: 15_000, action: { label: "Open", onClick: () => void (window.location.hash = `#/notes/${id}`) } });
+const toldMaybe = () => void toast("The voice note may have been saved already: look in the Inbox", { duration: 15_000 });
+
 export function discardNote() {
   const n = note;
   if (!n) return;
@@ -147,6 +152,10 @@ export function discardNote() {
   release(n);
   changed();
   announce("Voice note discarded.");
+  // while it is being saved the answer is still to come: it is said then
+  if (n.at === "saving") return;
+  if (n.id) toldMade(n.id);
+  else if (n.sent) toldMaybe();
 }
 
 export function setKeep(keep: boolean) {
@@ -350,11 +359,13 @@ async function save(n: VoiceNote) {
     }
     // it had arrived open before it was locked
     if (n.locked && made.locked === false) made = await api.lockNote(made.id);
+    if (!live(n)) return toldMade(made.id);
     if (sound && !(n.url && made.body.includes(n.url))) {
       n.url ??= (await api.uploadNoteFile(new File([sound.blob], sound.name, { type: "audio/wav" }), n.locked ? made.id : undefined, true)).url;
+      if (!live(n)) return toldMade(made.id);
       made = await api.updateNote(made.id, { body: `${made.body}\n\n${fileMarkdown(sound.name, n.url, sound.blob.size)}`, base_rev: made.rev });
     }
-    if (!live(n)) return;
+    if (!live(n)) return toldMade(made.id);
     note = undefined;
     changed();
     void n.qc.invalidateQueries({ queryKey: ["notes"] });
@@ -366,7 +377,11 @@ async function save(n: VoiceNote) {
       action: { label: "Open", onClick: () => void (window.location.hash = `#/notes/${made.id}`) },
     });
   } catch (e) {
-    if (!live(n)) return;
+    if (!live(n)) {
+      if (n.id) toldMade(n.id);
+      else if (n.sent) toldMaybe();
+      return;
+    }
     if (n.locked && e instanceof ApiError && e.status === 423) {
       lockWasClosed();
       wait(n);
