@@ -460,3 +460,29 @@ def test_a_page_locked_in_another_window_takes_nothing_and_nothing_lies_open(
     c.dialogues.keep_field(ident, "agree", "Zqx late")
     for path in (settings.db_path, Path(f"{settings.db_path}-wal")):
         assert not path.exists() or b"Zqx" not in path.read_bytes()
+
+
+def test_a_lock_that_falls_while_the_page_is_being_written(
+    container: Container, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    c = container
+    c.locks.setup(PASSWORD)
+    ident = occasion(c)
+    bring(c, ident, "Zqx line")
+    create = c.notes.create
+
+    def locked_at_once(**kw: Any) -> Any:  # another window locks the page the moment it is there
+        made = create(**kw)
+        c.notes.lock(made.id)
+        return made
+
+    monkeypatch.setattr(c.notes, "create", locked_at_once)
+    note = c.dialogues.make_page(ident).note
+    assert "Zqx" not in stored(settings)
+
+    # and between reading the occasion and adding to its page
+    stale = content(c, ident)
+    stale.ask = "Zqx late"
+    with pytest.raises(LockedError):
+        c.dialogues._add(ident, note.id, stale, [])
+    assert "Zqx late" not in c.notes.get(note.id).body
