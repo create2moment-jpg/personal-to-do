@@ -17,7 +17,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   logged on tasks). A click on a week lists what happened; "Copy as text" for that week or all twelve.
 - What the bars can and cannot say: notes count every week they were made or changed; **changes to boards are recorded only
   from this version on** (before it: the week a board was made and last changed); time is what you entered on a task, in
-  the week you entered it (the focus timer is not saved); a meeting counts unless it is marked skipped.
+  the week you entered it, and a later correction downwards comes off the latest entries (the focus timer is not saved); a meeting counts unless it is marked skipped.
 - Dropping a task on a project says where it went and can be undone; "New board" on a project's page cannot leave an
   unfiled board behind.
 - **Database**: migration 0052 (`ppos migrate up`; a backup is taken first).

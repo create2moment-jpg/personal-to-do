@@ -45,6 +45,17 @@ def _week(column: str) -> str:
     return " + ".join(f"({column} >= :b{i})" for i in range(1, 12))
 
 
+def _take_off(entries: list[list[object]], minutes: int) -> None:
+    """Take ``minutes`` off the latest of these [moment, minutes] entries."""
+    while minutes > 0 and entries:
+        last = int(str(entries[-1][1]))
+        if last > minutes:
+            entries[-1][1] = last - minutes
+        else:
+            entries.pop()
+        minutes -= last
+
+
 class SqliteProjectActivity:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
@@ -191,20 +202,41 @@ class SqliteProjectActivity:
             )  # fmt: skip
 
     def _logged(self, weeks: list[Week], args: dict[str, object]) -> None:
-        """Time entered on the project's tasks, in the week it was entered. A correction in the
-        same week counts against it."""
+        """Time entered on the project's tasks, in the week it was entered. A later correction
+        downwards comes off the latest entries before it, so that the weeks never add up to more
+        than the task says."""
+        entries: dict[str, list[list[object]]] = {}  # task: what still counts, oldest first
+        tasks: dict[str, tuple[str, int]] = {}
         for r in self._c.execute(
-            f"SELECT t.id, t.title, {_week('a.at')},"
-            " sum(cast(json_extract(a.details, '$.actual_minutes.to') AS INTEGER)"
-            "  - cast(json_extract(a.details, '$.actual_minutes.from') AS INTEGER)) AS minutes"
+            "SELECT t.id, t.title, coalesce(t.actual_minutes, 0), a.at,"
+            " coalesce(cast(json_extract(a.details, '$.actual_minutes.to') AS INTEGER), 0)"
+            "  - coalesce(cast(json_extract(a.details, '$.actual_minutes.from') AS INTEGER), 0)"
             " FROM tasks t JOIN audit_log a INDEXED BY ix_audit_logged ON a.entity_id = t.id"
             " WHERE t.project_id = :project AND t.deleted_at IS NULL"
             " AND a.entity_type = 'task' AND a.action = 'update'"
-            " AND a.at >= :b0 AND a.at < :b12 AND instr(a.details, '\"actual_minutes\"')"
-            " GROUP BY t.id, 3 HAVING minutes > 0 ORDER BY minutes DESC, t.title, t.id",
+            " AND instr(a.details, '\"actual_minutes\"') ORDER BY a.at, a.id",
             args,
         ):
-            weeks[r[2]].logged.append(LoggedTime(r[0], r[1], r[3]))
+            tasks[r[0]] = (r[1], r[2])
+            if r[4] > 0:
+                entries.setdefault(r[0], []).append([r[3], r[4]])
+            else:
+                _take_off(entries.get(r[0], []), -r[4])
+        found: list[list[LoggedTime]] = [[] for _ in weeks]
+        for ident, held in entries.items():
+            title, says = tasks[ident]
+            # changed without a record (an undo, say): the task has the last word
+            _take_off(held, sum(int(str(m)) for _, m in held) - says)
+            sums = [0] * len(weeks)
+            for at, minutes in held:
+                for i in range(len(weeks)):
+                    if str(args[f"b{i}"]) <= str(at) < str(args[f"b{i + 1}"]):
+                        sums[i] += int(str(minutes))
+            for i, minutes in enumerate(sums):
+                if minutes:
+                    found[i].append(LoggedTime(ident, title, minutes))
+        for week, logged in zip(weeks, found, strict=True):
+            week.logged = sorted(logged, key=lambda t: (-t.minutes, t.title, t.id))
 
     def recorded_since(self, what: str) -> datetime | None:
         r = self._c.execute("SELECT at FROM recorded_since WHERE what = ?", (what,)).fetchone()

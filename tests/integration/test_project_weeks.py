@@ -44,6 +44,39 @@ def log(settings: Settings, kind: str, ident: str, action: str, at: str, details
     conn.close()
 
 
+def says(settings: Settings, task_id: str, minutes: int) -> None:
+    conn = sqlite3.connect(settings.db_path)
+    with conn:
+        conn.execute("UPDATE tasks SET actual_minutes = ? WHERE id = ?", (minutes, task_id))
+    conn.close()
+
+
+def test_a_later_correction_comes_off_the_earlier_weeks(
+    client: TestClient, clock: FixedClock, settings: Settings
+) -> None:
+    now = clock.now()
+    pid = project(client)["id"]
+    ids = [task(client, pid, t)["id"] for t in ("Corrected", "Partly", "Undone")]
+
+    def entry(ident: str, weeks_ago: int, a: int | None, b: int) -> None:
+        details = json.dumps({"actual_minutes": {"from": str(a), "to": str(b)}})
+        at = (now - timedelta(weeks=weeks_ago)).isoformat()
+        log(settings, "task", ident, "update", at, details)
+
+    entry(ids[0], 2, None, 600)
+    entry(ids[0], 0, 600, 60)
+    entry(ids[1], 20, 0, 100)  # before the twelve weeks
+    entry(ids[1], 2, 100, 200)
+    entry(ids[1], 1, 200, 260)
+    entry(ids[1], 0, 260, 150)  # off the latest first: all of last week, 50 of the one before
+    entry(ids[2], 1, 0, 90)  # and taken back without a record
+    for ident, minutes in zip(ids, (60, 150, 0), strict=True):
+        says(settings, ident, minutes)
+    found = activity(client, pid)["weeks"]
+    logged = [{t["title"]: t["minutes"] for t in w["logged"]} for w in found[-3:]]
+    assert logged == [{"Corrected": 60, "Partly": 50}, {}, {}]
+
+
 def test_next_and_last_meetings_points_and_people(
     client: TestClient, clock: FixedClock, container: Container
 ) -> None:
@@ -93,6 +126,7 @@ def test_the_weeks_and_what_is_in_them(
     log(settings, "task", running["id"], "update", at, spent(50, 40))  # corrected
     log(settings, "task", first["id"], "update", at, spent(20, 0))  # taken away: not negative
     log(settings, "note", note["id"], "update", at, '{"fields": ["tags"]}')  # only tagged
+    says(settings, running["id"], 40)
 
     weeks = page(client, pid)["weeks"]
     assert len(weeks) == 12
