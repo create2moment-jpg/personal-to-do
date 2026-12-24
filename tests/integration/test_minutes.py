@@ -10,7 +10,7 @@ import pytest
 from ppos.application.minutes import MinutesService
 from ppos.bootstrap import Container
 from ppos.domain.meetings import MeetingKind
-from ppos.domain.minutes import read_lines, read_summary, render, until, words
+from ppos.domain.minutes import escape, read_lines, read_summary, render, until, words
 from ppos.shared.errors import ValidationError
 
 NOTE = """## Notes
@@ -305,3 +305,41 @@ def test_an_address_is_not_escaped_in_the_draft() -> None:
     out = render("T_1", "today", [], [words(line)], [])
     assert "https://example.org/a_(b)/_next_/x" in out
     assert "# T\\_1" in out and "a\\_b" in out
+
+
+@pytest.mark.parametrize(
+    ("typed", "written"),
+    [
+        # nothing after what ends an address is read as Markdown
+        ("mailto:[me](http://evil.example)", "mailto:\\[me\\](<http://evil.example>)"),
+        (
+            "www.[![a](http://t.example/p.png)](http://evil.example)",
+            "www.\\[!\\[a\\](<http://t.example/p.png>)\\](<http://evil.example>)",
+        ),
+        ("http://a.b/x![a]", "<http://a.b/x>!\\[a\\]"),
+        ("http://a.b/`code`", "<http://a.b/>\\`code\\`"),
+        ("http://a.b/<b>", "<http://a.b/>\\<b\\>"),
+        # signs inside an address, and at its end, are part of it
+        ("http://a.b/**bold**x", "<http://a.b/**bold**x>"),
+        ("http://a.b/_it_ and https://a.b/x~", "<http://a.b/_it_> and <https://a.b/x~>"),
+        ("mailto:a_b*@x.test.", "<mailto:a_b*@x.test>."),
+        ("www.x.y/~~gone~~z*", "www.x.y/\\~\\~gone\\~\\~z\\*"),
+        # what closes the sentence is not
+        (
+            "(see http://a.b/c_(d)), or http://a.b/?!",
+            "(see <http://a.b/c_(d)>), or <http://a.b/>?!",
+        ),
+        # another scheme is written so that no backslash shows
+        ("ftp://a_b", "ftp\\://a\\_b"),
+        ("www.a.b/&lt;x", "www.a.b/\\&lt;x"),
+        ("## not a heading", "\\## not a heading"),
+    ],
+)
+def test_an_address_in_the_draft_is_shown_as_typed_and_opens_only_that(
+    typed: str, written: str
+) -> None:
+    assert escape(typed) == written
+
+
+def test_a_link_already_in_angle_brackets_loses_them() -> None:
+    assert words("see <https://a.b/x_y_> now") == "see https://a.b/x_y_ now"

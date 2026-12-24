@@ -358,7 +358,9 @@ function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: s
   const place = () => {
     const box = wrap.current?.getBoundingClientRect();
     if (!box) return undefined;
-    return { top: editor.view.coordsAtPos(editor.state.selection.to).bottom - box.top };
+    const { selection, doc } = editor.state;
+    const at = placed.current === noteId ? selection.to : Selection.atEnd(doc).to; // where ``insert`` puts them
+    return { top: editor.view.coordsAtPos(at).bottom - box.top };
   };
   const speak = useSpeak({ scope: wrap, insert, for: { key: `note:${noteId}`, noteId, locked, show: () => ui.navigate("notes", noteId) }, place });
   if (!speak.button && !speak.panel) return null;

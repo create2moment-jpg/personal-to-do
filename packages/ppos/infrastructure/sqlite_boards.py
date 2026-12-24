@@ -41,7 +41,6 @@ class SqliteBoardRepository:
             is_template=bool(r["is_template"]),
             project_id=r["project_id"],
             area_id=r["area_id"],
-            links_name=r["links_name"],
             deleted_at=datetime.fromisoformat(r["deleted_at"]) if r["deleted_at"] else None,
             created_at=datetime.fromisoformat(r["created_at"]),
             updated_at=datetime.fromisoformat(r["updated_at"]),
@@ -116,8 +115,9 @@ class SqliteBoardRepository:
         )
         return [(self._board(r), int(r["n"])) for r in rows]
 
-    def set_links_name(self, board_id: str, name: str | None) -> None:
-        self._c.execute("UPDATE boards SET links_name = ? WHERE id = ?", (name, board_id))
+    def drop_links_name(self, board_id: str) -> None:
+        # written by an earlier version (see application.kept_links): an earlier title
+        self._c.execute("UPDATE boards SET links_name = NULL WHERE id = ?", (board_id,))
 
     def trash(self, board_id: str, now: datetime) -> bool:
         """Move a live board to the trash (it leaves search); False if it is not there."""

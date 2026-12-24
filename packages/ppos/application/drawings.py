@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ppos.application.idempotency import made_id
+from ppos.application.kept_links import name_taken
 from ppos.application.locking import LockService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.domain.boards import Board
@@ -50,6 +51,7 @@ class DrawingService:
                 made = None  # thrown away since: this is a new one
             board = Board(made or new_id(), _free_title(uow, note), now, now, locked=note.locked)
             uow.boards.add(board)
+            name_taken(uow, f"board:{board.title}", board.id)
             uow.boards.reindex(board.id)
             uow.links.add(Link(new_id(), EntityType.NOTE, note.id, EntityType.BOARD, board.id, now))
             uow.audit.record("board", board.id, "create", details={"template": "drawing"})

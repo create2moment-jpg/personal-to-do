@@ -11,9 +11,11 @@ migrations (`ppos migrate up`); a backup is taken first.
   reach every one. The closing cross is larger (44 px to touch on a phone).
 - A kept line is said once when its note is locked. Locking says at once when it waits for text typed earlier.
 - Spoken words go to the end of a note that was never clicked into, as a paragraph of their own.
-- Minutes: an address with `_` shows no backslash.
+- Minutes: an address shows and opens exactly what was typed (no backslash, no formatting, no disguised link or picture).
 - A note renamed to a title no link can hold (`[`, `]`, `|`, `#`) leaves the links as they were and says so; the next rename takes
   them along.
+- The same for boards, and only for links that meant the renamed note or board: one written later, or after another got the old
+  name, stays as it is. A board renamed like this before this update keeps the old name in its links; correct those by hand.
 
 ### Fixed: a locked note's picture or file could stay readable
 A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
