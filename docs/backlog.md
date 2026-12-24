@@ -229,6 +229,7 @@ with a reason).
 | B-165 | With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy or backup is not removed at the next start (several installations may share that folder, so the clean-up must know which are its own) | 2026-12-23 | idea, priority 3 — found while finishing B-139; without that setting the clean-up works | Backup |
 | B-166 | The server log shows an error (`No response returned`) when a page goes away before its answer: say nothing, or one short line (cause to be confirmed) | 2026-12-23 | done 2026-12-23 | Server |
 | B-169 | Boards: when "Restore as a new board" stops half-way, a second try makes a second new board; go on with the first one instead | 2026-12-24 | idea, priority 4 | Boards |
+| B-170 | Finding code in a note gets slow on a made-up text in which every row of backticks has another length (0.5 s at 50 KB, some seconds at 200 KB): read the rows once, as the minutes do, here and in `noteFormats.ts` | 2026-12-24 | idea, priority 5 | Notes |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

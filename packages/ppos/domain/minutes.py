@@ -23,23 +23,23 @@ _ITEM = re.compile(r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+|$))?")
 _HAS_ITEM = re.compile(r"(?:[ \t]*>)*[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]")
 _BOXED = re.compile(r"\\?\[([ xX])\\?\](?:[ \t]+|$)")
 _MARKS = re.compile(r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}[ \t]*)+")
-_TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
-_CODE = re.compile(r"(`+)(.+?)\1")
+# (each looks only from the first of a row of spaces, not from every one)
+_TASK = re.compile(r"(?<![ \t])[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
+_TICKS = re.compile(r"`+|\n")
 _SENDABLE = re.compile(r"(?:https?|mailto):", re.I)  # no other address goes into a copy
-_PAIRS = tuple(
-    re.compile(p)
-    for p in (
-        r"\*\*(?=\S)(.+?)(?<=\S)\*\*",
-        r"(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)",
-        r"~~(?=\S)(.+?)(?<=\S)~~",
-        r"==(?=\S)(.+?)(?<=\S)==",
-        r"(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?![\w*])",
-        r"(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)",
+_PAIRS = tuple(  # (what opens, what closes), see ``_unpaired``
+    (re.compile(a), re.compile(b))
+    for a, b in (
+        (r"\*\*(?=\S)", r"(?<=\S)\*\*"),
+        (r"(?<!\w)__(?=\S)", r"(?<=\S)__(?!\w)"),
+        (r"~~(?=\S)", r"(?<=\S)~~"),
+        (r"==(?=\S)", r"(?<=\S)=="),
+        (r"(?<![\w*])\*(?=[^\s*])", r"(?<=[^\s*])\*(?![\w*])"),
+        (r"(?<!\w)_(?=[^\s_])", r"(?<=[^\s_])_(?!\w)"),
     )
 )
 _ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
-_RULE = re.compile(r"[ \t]*(?:\|?[ \t:|-]{3,}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*)$")
-_DASHES = re.compile(r"[ \t]*\|?[ \t:-]*-{3,}[ \t:|-]*$")
+_RULE = re.compile(r"(?:[ \t:|-]{3,}|[ \t]*[-*_](?:[ \t]*[-*_]){2,}[ \t]*)$")
 _HEADER = "\x00"  # put before a table's header row
 
 DECISION_HEADINGS = (
@@ -82,6 +82,60 @@ _SECTIONS = {
 }
 
 
+def _dashes(line: str) -> bool:
+    """The row under a table's header: dashes in its first cell, and nothing but such cells."""
+    cells = line.strip(" \t").removeprefix("|")
+    return not cells.strip(" \t:|-") and "---" in cells.partition("|")[0]
+
+
+def _unpaired(text: str, opens: re.Pattern[str], closes: re.Pattern[str]) -> str:
+    """The text without the marks that stand around words of one line. Read once from start to
+    end: one pattern for both ends would look for the second one again from every mark, which
+    takes minutes on a long line of them."""
+    out: list[str] = []
+    done = at = 0
+    close: re.Match[str] | None = None
+    line_end = -1
+    while mark := opens.search(text, at):
+        least = mark.end() + 1  # at least one character between them
+        if close is None or close.start() < least:
+            close = closes.search(text, least)
+            if close is None:
+                break
+        if line_end < mark.end():
+            found = text.find("\n", mark.end())
+            line_end = found if found >= 0 else len(text)
+        if line_end < close.start():
+            at = line_end  # nothing closes in this line, whatever else opens in it
+            continue
+        out += [text[done : mark.start()], text[mark.end() : close.start()]]
+        done = at = close.end()
+    return "".join([*out, text[done:]])
+
+
+def _code(text: str) -> Iterator[tuple[int, int, str]]:
+    """(start, end, words) of each piece of code: between two rows of as many backticks as both
+    sides have, in one line. Read once, as above."""
+    rows: list[tuple[int, int, int]] = []  # (start, end, the longest row after it in its line)
+    longest = 0
+    for row in reversed(list(_TICKS.finditer(text))):
+        if row[0] == "\n":
+            longest = 0
+        else:
+            rows.append((*row.span(), longest))
+            longest = max(longest, row.end() - row.start())
+    at = 0
+    for start, end, later in reversed(rows):
+        while (start := max(start, at)) < end:
+            size = min(end - start, max(later, (end - start - 1) // 2))
+            if not size:
+                break
+            first = start + size
+            last = text.index("`" * size, first + 1)
+            yield start, last + size, text[first:last]
+            at = last + size
+
+
 def _plain(text: str) -> str:
     text = unwrap(_TASK.sub("", words_only(text)), lambda link: link.picture)
     text = WIKI.sub(lambda m: m.group(2) or m.group(1), text)
@@ -94,8 +148,8 @@ def _plain(text: str) -> str:
         )
 
     text = unwrap(text, lambda link: not link.picture, address)
-    for pair in _PAIRS:
-        text = pair.sub(r"\1", text)
+    for opens, closes in _PAIRS:
+        text = _unpaired(text, opens, closes)
     return _ESCAPED.sub(r"\1", text)
 
 
@@ -103,9 +157,9 @@ def words(text: str) -> str:
     """The words of a line without its formatting. What is in code stays as written."""
     out: list[str] = []
     last = 0
-    for code in _CODE.finditer(text):
-        out += [_plain(text[last : code.start()]), code[2]]
-        last = code.end()
+    for start, end, code in _code(text):
+        out += [_plain(text[last:start]), code]
+        last = end
     out.append(_plain(text[last:]))
     return " ".join("".join(out).split())
 
@@ -140,7 +194,7 @@ def read_lines(body: str) -> list[Line]:
     of a list item is part of the item. Code blocks are left out (see ``code_lines``)."""
     code = code_in(body)
     front = front_matter_end(body)
-    items: list[tuple[str, str]] = []  # (section, line)
+    items: list[tuple[str, list[str]]] = []  # (section, its lines)
     section, level = "", 0
     joinable = False
     in_code = 0
@@ -154,8 +208,8 @@ def read_lines(body: str) -> list[Line]:
         fenced = in_code < len(code) and code[in_code][0] <= start
         if start < front or fenced or not line.strip() or _RULE.match(line):
             # a row above the dashes of a table names its columns: it says nothing by itself
-            if _DASHES.match(line) and items and items[-1][1].lstrip().startswith("|"):
-                items[-1] = (items[-1][0], _HEADER + items[-1][1])
+            if _dashes(line) and items and items[-1][1][0].lstrip().startswith("|"):
+                items[-1][1][0] = _HEADER + items[-1][1][0]
             joinable = False
             continue
         if heading := _HEADING.match(line):
@@ -166,11 +220,13 @@ def read_lines(body: str) -> list[Line]:
             joinable = False
             continue
         if joinable and line[:1] in " \t" and not _HAS_ITEM.match(line):
-            items[-1] = (items[-1][0], f"{items[-1][1].rstrip(chr(92))} {line.strip()}")
+            said = items[-1][1]
+            said[-1] = said[-1].rstrip("\\")
+            said.append(line.strip())
             continue
-        items.append((section, line))
+        items.append((section, [line]))
         joinable = _HAS_ITEM.match(line) is not None or BOX.match(line) is not None
-    return [read for s, x in items if (read := _read(s, x)) is not None]
+    return [read for s, x in items if (read := _read(s, " ".join(x))) is not None]
 
 
 def code_lines(body: str) -> Iterator[str]:

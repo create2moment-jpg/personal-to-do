@@ -36,7 +36,7 @@ def inline_tags(body: str) -> list[str]:
 
 _MD_NOISE = re.compile(
     r"^[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]*)?|\d+[.)][ \t]+"
-    r"|(?:```|~~~).*$|\|?[-:| ]{3,}$)",
+    r"|(?:```|~~~).*$)|^(?:[ \t]*\t)?[-:| ]{3,}$",
     re.MULTILINE,
 )
 # a width behind the caption (`![caption|400](…)`) is not words; marked where the picture ended
@@ -47,7 +47,7 @@ _MD_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$&])")
 PREVIEW_SOURCE = 1200  # how much of a note's text a list reads to show its first lines
 
 
-_MD_TASK = re.compile(r"[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
+_MD_TASK = re.compile(r"(?<![ \t])[ \t]*(?<!!)\[task\]\(#/task/[A-Za-z0-9_-]+\)")
 
 
 def front_matter_end(text: str) -> int:

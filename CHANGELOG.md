@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: very long lines with many marks no longer hold up minutes and previews
+
+- A long line with thousands of `**`, `_`, backticks or spaces (a pasted log, a drawn line) took minutes when its meeting minutes,
+  its open points or its preview were made: 200 KB up to two minutes. Now well under a second. What comes out is the same.
+
 ### Fixed: a page left open over a restore could still save into it for some seconds
 
 - A page noticed a restore done elsewhere only within about 5 seconds. Now each page tells with every save which state of the data it

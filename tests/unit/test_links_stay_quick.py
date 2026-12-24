@@ -82,6 +82,70 @@ def test_brackets_nested_deeply(end: str, reader: str) -> None:
     grows_with_the_text(READERS[reader], lambda n: "![" * (n // 6) + "[a](x)" * (n // 12) + end)
 
 
+MARKS = {
+    "stars not closed": "**a ",
+    "stars that only close": "a** ",
+    "one star": "*a ",
+    "two underscores": "__a ",
+    "one underscore": "_a ",
+    "waves": "~~a ",
+    "equals": "==a ",
+    "crossed": "**a *b ",
+    "backticks": "`",
+    "two and one backtick": "``a `b ",
+    "spaces": " ",
+    "tabs": "\t",
+    "dashes": "-",
+    "bars": "|",
+    "dashes with a word": "---x",
+    "task link not closed": "[task](#/task/a",
+    "wrapped lines": "\n  a",
+}
+LINES: dict[str, Callable[[str], object]] = {
+    **{k: READERS[k] for k in ("minutes", "mind map", "preview", "search excerpt", "points")},
+    "lines": lambda t: minutes.read_lines(f"- a{t}"),
+    "whole lines": minutes.read_lines,
+}
+
+
+@pytest.mark.parametrize("reader", LINES)
+@pytest.mark.parametrize("piece", MARKS)
+def test_many_marks_that_nothing_closes(piece: str, reader: str) -> None:
+    p = MARKS[piece]
+    grows_with_the_text(LINES[reader], lambda n: p * (n // len(p)))
+    grows_with_the_text(LINES[reader], lambda n: p * (n // len(p)) + "x")
+
+
+def test_an_address_that_is_only_spaces() -> None:
+    grows_with_the_text(notes.preview, lambda n: "[a](" + " " * n)
+
+
+@pytest.mark.parametrize(
+    ("text", "said"),
+    [
+        ("**a** *b* __c__ _d_ ~~e~~ ==f==", "a b c d e f"),
+        ("***a***", "a"),
+        ("**a **b** c", "a **b c"),
+        ("** a** b**", "** a** b**"),
+        ("**a\nb** c", "**a b** c"),
+        ("**a\n**b**", "**a b"),
+        ("****", "****"),
+        ("*****", "*"),
+        ("snake_case_name _x_", "snake_case_name x"),
+        ("2 * 3 * 4 *5*", "2 * 3 * 4 5"),
+        ("`**a**` **b**", "**a** b"),
+        ("``a ` b`` `c", "a ` b `c"),
+        ("```a` b", "`a` b"),
+        ("`````", "`"),
+        ("`a\nb` `c`", "`a b c`"),
+        ("a   [task](#/task/ab) b", "a b"),
+        ("![task](#/task/ab)", "task"),
+    ],
+)
+def test_the_words_are_the_same_as_before(text: str, said: str) -> None:
+    assert minutes.words(text) == said
+
+
 def test_many_excerpts_of_one_note() -> None:
     text = r"\[INFO\] [[Ana]] started \[ok\] " * 1600
     at = [m.start for m in wikilinks.parse_links(text)][:200]
