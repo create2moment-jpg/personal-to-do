@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a row of stars in a note could stop the app
+
+- A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
+  the notes list, a save or the open points read it. Such a line is now read at once.
+
 ### Fixed: Stop now stops the model
 
 - **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two

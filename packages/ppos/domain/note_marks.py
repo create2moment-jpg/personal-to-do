@@ -24,8 +24,9 @@ CAN_BE_DONE = ("question", "follow up")
 
 _MARK = r"\{(?:important|decision|(?:question|follow up)(?: done)?)\}"
 # what may stand before the first mark: quote signs, a list mark, a box (also escaped), and the
-# signs that open a format around the whole line (bold, an alignment or colour tag)
-_OPENS = r'(?:<span style="[^"<>\n]*">|<u>|\*\*|__|~~|==|[*_](?![ \t]))*'
+# signs that open a format around the whole line (bold, an alignment or colour tag); sign by sign,
+# or a row of stars could be split in too many ways
+_OPENS = r'(?:<span style="[^"<>\n]*">|<u>|~~|==|[*_])*'
 AT_START = re.compile(
     r"(?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?"
     rf"{_OPENS}((?:{_MARK}(?:[ \t]+|\r?$|(?=\{{)))+)"

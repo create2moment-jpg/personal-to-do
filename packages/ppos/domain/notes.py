@@ -62,7 +62,8 @@ def front_matter_end(text: str) -> int:
 
 _MD_MARKS = re.compile(
     r"^((?:[ \t]*>)*[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\\?\[[ xX]\\?\][ \t]+)?"
-    r"(?:\*\*|__|~~|==|[*_](?![ \t]))*)"
+    # sign by sign: with \*\* as a choice of its own a row of stars could be split in too many ways
+    r"(?:~~|==|[*_])*)"
     r"(?:\{(?:important|decision|(?:question|follow up)(?: done)?)\}(?:[ \t]+|$|(?=\{)))+",
     re.MULTILINE,
 )
