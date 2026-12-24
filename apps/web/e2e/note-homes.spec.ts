@@ -95,7 +95,8 @@ test("archiving a project only offers to archive its notes", async ({ page, requ
   expect(await homeOf(request, n.id)).toEqual(["project", p.id]);
   await page.goto("/#/projects");
   await page.locator(".project-card", { hasText: `Launch ${s}` }).click();
-  await page.getByRole("region", { name: `Project Launch ${s}` }).getByRole("button", { name: "Archive", exact: true }).click();
+  await page.getByRole("region", { name: `Project Launch ${s}` }).getByRole("button", { name: "Project menu" }).click();
+  await page.getByRole("dialog", { name: "Project menu" }).getByRole("button", { name: "Archive", exact: true }).click();
   const offer = toast(page, `Archive the 1 note of “Launch ${s}” too?`);
   await expect(offer).toBeVisible();
   expect(await homeOf(request, n.id)).toEqual(["project", p.id]); // nothing happened by itself

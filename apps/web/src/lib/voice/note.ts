@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "../api";
 import { errorText } from "../errors";
+import { errorStatus } from "../fieldSaver";
 import { onLockSignal } from "../lockSignal";
 import { fileMarkdown } from "../noteFiles";
 import { randomId } from "../noteSaver";
@@ -32,6 +33,8 @@ export interface VoiceNote {
   /** The words are all there; only the note could not be made. */
   heard: boolean;
   made: Date;
+  /** Started on a project's page: the note is filed there. */
+  project?: string;
   stream?: MediaStream;
   recorder?: MediaRecorder;
   /** Words while the recording goes on: the sound's samples, cut at pauses. */
@@ -162,7 +165,7 @@ export async function startVoiceNote(qc: QueryClient) {
   }
   if (!mayStartHere(null)) return refusal("Speaking is not offered here.");
   if (!navigator.mediaDevices?.getUserMedia) return refusal("The browser gives no microphone here. It does on this computer's own address (127.0.0.1) and over https.");
-  const n: VoiceNote = { at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0 };
+  const n: VoiceNote = { at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0, project: /^#\/project\/([^/?]+)/.exec(window.location.hash)?.[1] };
   note = n;
   changed();
   try {
@@ -304,14 +307,20 @@ async function save(n: VoiceNote) {
     if (!live(n)) return;
     const body = bodyOf(n.made, words, file);
     if (n.sent?.body !== body) n.sent = { body, key: randomId() }; // the same key when an answer was lost: no second note
-    const made = await api.addSpokenNote({ title: titleOf(words), body, client_key: n.sent.key });
+    const spoken = { title: titleOf(words), body, client_key: n.sent.key };
+    const made = await api.addSpokenNote({ ...spoken, project_id: n.project }).catch((e) => {
+      if (!n.project || errorStatus(e) !== 404) throw e;
+      return api.addSpokenNote(spoken); // the project is gone by now: into the Inbox, never lost
+    });
     if (!live(n)) return;
     note = undefined;
     changed();
     void n.qc.invalidateQueries({ queryKey: ["notes"] });
-    announce("The voice note is in the Inbox.");
+    void n.qc.invalidateQueries({ queryKey: ["project-page"] });
+    const where = made.project_id ? "in the project" : "in the Inbox";
+    announce(`The voice note is ${where}.`);
     const gaps = n.parts.some((p) => p.missed);
-    toast.success("Voice note saved to the Inbox", {
+    toast.success(made.project_id ? "Voice note saved in the project" : "Voice note saved to the Inbox", {
       description: gaps ? "Part of it was not understood: the note says where." : undefined,
       duration: gaps ? 15_000 : 8000,
       action: { label: "Open", onClick: () => void (window.location.hash = `#/notes/${made.id}`) },

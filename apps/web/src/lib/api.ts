@@ -83,7 +83,7 @@ import type {
   NoteKind,
   NoteSummary,
   NoteVersion,
-  Project,
+  Project, ProjectPage,
   SearchFound,
   SearchHit,
   SearchWords,
@@ -341,7 +341,7 @@ export const api = {
   /** The note an upload was for, made only after it. */
   claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId } satisfies ClaimIn),
   /** A new note from what was said. It only adds, so it is also made after a restore: words are not lost to one. */
-  addSpokenNote: async (data: { title: string; body: string; client_key: string }) => {
+  addSpokenNote: async (data: { title: string; body: string; client_key: string; project_id?: string }) => {
     const res = await apiFetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, kind: "general" } satisfies NoteCreate) }, { addsOnly: true });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as Note;
@@ -731,6 +731,8 @@ export const api = {
   updateJob: () => request<UpdateJob>("GET", "/api/update/job"),
   updateProject: (id: string, changes: Based<Partial<Project>>, keepalive = false) => request<Project>("PATCH", `/api/projects/${id}`, changes satisfies ProjectUpdate, keepalive),
   deleteProject: (id: string) => request<void>("DELETE", `/api/projects/${id}`),
+  /** Everything a project's page shows, in one call. `all_next`: every task that comes next, not five. */
+  projectPage: (id: string, allNext = false) => request<ProjectPage>("GET", `/api/projects/${id}/page${allNext ? "?all_next=true" : ""}`),
   projectStats: () => request<Record<string, ProjectCountsOut>>("GET", "/api/projects/stats"),
   detectTimezone: (timezone: string) => request<WorkspaceSettings>("POST", "/api/settings/detect-timezone", { timezone } satisfies TimezoneDetect),
   snippets: () => request<Snippet[]>("GET", "/api/snippets"),

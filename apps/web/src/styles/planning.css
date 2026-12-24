@@ -31,12 +31,7 @@
 .more-item svg { width: 1.0714rem; height: 1.0714rem; flex: none; color: var(--text-3); }
 .more-item.active { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); }
 
-/* Projects: edit panel, archived cards */
-.project-detail { padding: 1rem 1.1429rem 1.1429rem; margin-bottom: 1.5rem; }
-.project-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7143rem; }
-.project-name-input { flex: 2; min-width: 12rem; font-weight: 620; }
-.project-area-input { flex: 1; min-width: 9rem; }
-.project-edit-actions { display: flex; gap: 0.4286rem; margin-left: auto; }
+/* Projects: archived cards */
 .project-card.archived { opacity: 0.6; }
 .project-card h4 .chip { margin-left: 0.4286rem; vertical-align: middle; }
 .check-label { display: inline-flex; align-items: center; gap: 0.4286rem; font-size: 0.9286rem; color: var(--text-2); }
@@ -99,15 +94,6 @@
   :root .list-row .row-actions { opacity: 1; flex-wrap: wrap; }
   .stat-value small { white-space: normal; }
   .more-grid { grid-template-columns: 1fr; }
-  .project-edit-actions { margin-left: 0; }
-}
-
-/* Projects: the selected project's panel sits beside the cards (above them on narrow screens) */
-.projects-layout.has-detail { display: grid; grid-template-columns: minmax(0, 1fr) 27rem; gap: 1.2857rem; align-items: start; }
-.projects-layout.has-detail .project-detail { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow-y: auto; margin-bottom: 0; }
-@media (max-width: 1100px) {
-  .projects-layout.has-detail { grid-template-columns: minmax(0, 1fr); }
-  .projects-layout.has-detail .project-detail { order: -1; position: static; max-height: none; }
 }
 
 .dialog:focus, .sheet:focus { outline: none; }
