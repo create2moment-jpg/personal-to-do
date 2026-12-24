@@ -10,7 +10,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 - A **meeting or a series can belong to a project**: chosen in its form, or with `+project` in quick capture (`meeting:`
   and `call:`). One changed day of a series can have its own; the others follow the series. Export and import carry it.
-  Deleting a project clears it and deletes nothing.
+  Deleting a project clears it and deletes nothing. A calendar import that moves a meeting keeps its project.
 - The project's page shows the **next and the last meetings** with the open checklist lines of their notes, and the
   **people** met in them.
 - **Activity by week:** the last twelve weeks as small bars (tasks done, notes and boards worked on, meetings held, time

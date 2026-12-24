@@ -47,6 +47,8 @@ As built, from what is recorded (nothing is guessed, and the page says so):
   count too. Boards have a record of changes from migration 0052 on; earlier only when made and last changed.
 - A meeting counts when it is over and not marked skipped or cancelled. Open agenda points are the open checklist lines of
   the meeting's own note, not of its small notes box.
+- A calendar import that certainly moves a meeting (the rule that moves its note) takes its own project along. A single
+  meeting made repeating gives the project to the new series, so its later days have it too.
 - History counts for the project a thing belongs to now. Deleted things and tasks opened again are not counted.
 
 ## Not in these steps
