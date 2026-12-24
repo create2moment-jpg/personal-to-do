@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: dates said aloud in quick capture (B-178)
+
+- Say "tomorrow at three thirty for 30 minutes" or "morgen um halb vier" and quick capture shows what it read as chips,
+  English and German, each removable. Which half of the day is asked, never guessed. The box keeps your words until you
+  save, and they stay with the task as its description. Typed text is read exactly as before.
+- On a phone the capture line has a row of its own; the voice sign no longer covers an open gadget dock.
+
 ### Added: voice notes (B-178)
 
 - Talk for up to **10 minutes**, with Pause: from Ctrl+K (**Voice note**), from quick capture, or by holding the microphone.

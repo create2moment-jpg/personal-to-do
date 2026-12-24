@@ -246,3 +246,55 @@
 .speak-left p {
   margin: 0;
 }
+
+/* what was read from the spoken words, in quick capture */
+.spoken-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.spoken-chip {
+  height: auto;
+  min-height: 1.75rem;
+  white-space: normal;
+}
+.spoken-pick,
+.spoken-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  min-height: 1.5rem;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.spoken-pick {
+  border-color: currentColor;
+}
+.spoken-pick[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+@media (pointer: coarse), (max-width: 860px) {
+  .spoken-pick,
+  .spoken-remove {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+/* an open gadget dock is not covered */
+@media (min-width: 1000px) {
+  body:has(.shell:not([data-dock="hover"], [data-dock="hidden"]) > .rail:not(.slim)) .voice-float,
+  body:has(.shell[data-dock="hover"][data-dock-open] > .rail:not(.slim)) .voice-float {
+    right: calc(var(--rail-w) + 0.75rem);
+  }
+}

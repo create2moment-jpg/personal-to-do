@@ -128,5 +128,19 @@ test("Pause and Stop still work while quick capture is open over the page", asyn
   await expect(page.getByRole("dialog", { name: /capture/i })).toBeVisible();
   await sign(page).getByRole("button", { name: "Pause" }).click();
   await expect(sign(page)).toContainText("paused");
+  await expect(page.getByRole("dialog", { name: /capture/i })).toBeVisible(); // the press did not close it
+  await sign(page).getByRole("button", { name: "Discard" }).click();
+});
+
+test("on a wide screen the sign stands beside the open gadget dock", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await page.goto("/#/today");
+  await ready(page);
+  await fromMenu(page);
+  const dock = (await page.locator("aside.rail").boundingBox())!;
+  const box = (await sign(page).boundingBox())!;
+  expect(dock.width).toBeGreaterThan(200);
+  expect(box.x + box.width).toBeLessThanOrEqual(dock.x);
+  await page.screenshot({ path: test.info().outputPath("wide.png") });
   await sign(page).getByRole("button", { name: "Discard" }).click();
 });
