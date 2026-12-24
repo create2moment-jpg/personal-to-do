@@ -95,9 +95,14 @@ test("Scratchpad: add the text to the end of a note, keep the pad, and undo", as
   const s = stamp();
   const target = await note(request, `Journal ${s}`, "what was there");
   const body = async () => ((await (await request.get(`/api/notes/${target.id}`)).json()) as { body: string }).body;
+  const loaded = page.waitForResponse((r) => r.url().includes("/api/scratch") && r.ok());
   await page.goto("/#/scratch");
   const pad = page.getByRole("textbox", { name: /Scratchpad text/ });
+  await loaded; // what another test left in the pad comes with it: typed into before, both texts are kept
+  await expect(pad).toBeFocused();
+  await page.waitForTimeout(300);
   await pad.fill(`from the pad ${s}`);
+  await expect(pad).toHaveValue(`from the pad ${s}`);
   await page.getByRole("button", { name: "Make…" }).click();
   await page.getByRole("menuitem", { name: /Add to an existing note/ }).click();
   const dialog = page.getByRole("dialog", { name: "Add to a note" });
