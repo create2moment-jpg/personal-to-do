@@ -342,6 +342,24 @@ export function BackupSettings() {
           Not part of Personal OS and left out of backups: <code>{st.foreign_entries!.join(", ")}</code> (in your data folder).
         </p>
       )}
+      {(st.staging_left?.length ?? 0) > 0 && (
+        <div className="s-help" role="alert" data-testid="staging-left">
+          Left in the scratch folder (<code>PPOS_STAGING_DIR</code>). It may hold your data unencrypted. Personal OS does not
+          delete it now; you may delete it yourself when no copy, backup or restore is running.
+          <ul>
+            {st.staging_left!.map((l) => (
+              <li key={l.path}>
+                <code>{l.path}</code>: {l.why}.
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(st.staging_other?.length ?? 0) > 0 && (
+        <p className="s-help" data-testid="staging-other">
+          Also in the scratch folder, not made by Personal OS and left alone: <code>{st.staging_other!.join(", ")}</code>
+        </p>
+      )}
 
       <div className="setting-row" style={{ alignItems: "flex-start", flexDirection: "column", gap: 6 }}>
         <div>

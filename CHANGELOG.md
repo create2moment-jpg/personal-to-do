@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: what a crash left in your own scratch folder is removed (B-165)
+
+- With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy, backup or restore is now
+  removed at the next start. The folder may be shared: each installation removes only what it can prove it made and that
+  no running process uses. Folders used earlier are remembered.
+- Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
+  That includes leftovers of earlier versions; look there once.
+
 ### Added: meetings, people and the weeks of a project (B-179)
 
 - A **meeting or a series can belong to a project**: chosen in its form, or with `+project` in quick capture (`meeting:`
