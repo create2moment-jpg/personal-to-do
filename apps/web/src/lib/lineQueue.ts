@@ -17,6 +17,7 @@ import { onLockSignal } from "./lockSignal";
 import { addNoteLine, undoNoteLine } from "./noteLine";
 import { randomId } from "./noteSaver";
 import { holdUnload, saveInTurn } from "./saveInTurn";
+import { answerLost, sayAtOnce } from "./sayAtOnce";
 import { isoDay } from "./util";
 
 const LANE = "note-line";
@@ -360,17 +361,10 @@ export function offer(line: Line, message: string, reopen: () => void, round = 0
   });
 }
 
-let undos = 0;
-
-/**
- * Undo waits its turn, for the editor's save and for the server. The pressed message is gone with the click, so one is
- * there at once and becomes the answer; it cannot be closed meanwhile. When it fails, the way to try again stays.
- */
+/** Undo waits its turn, for the editor's save and for the server. When it fails, the way to try again stays. */
 export function undoLine(qc: QueryClient, added: AddedLineOut) {
-  const id = `undo-line-${(undos += 1)}`;
-  // no duration here: the toaster keeps the first one, and the answer would never close
-  toast.loading("Taking the line out…", { id, dismissible: false, closeButton: false });
-  const answered = { id, dismissible: true, closeButton: true };
+  const said = sayAtOnce("Taking the line out…");
+  const look = openNoteAction(added.note.id);
   void saveInTurn({
     lane: LANE,
     text: added.line,
@@ -379,14 +373,12 @@ export function undoLine(qc: QueryClient, added: AddedLineOut) {
       let sent = false;
       try {
         const gone = await undoNoteLine(qc, added, () => (sent = true));
-        toast.success(gone ? "Line taken out, and the note made for it is in the trash" : "Line taken out again", answered);
+        if (gone) said.done("Line taken out, and the note made for it is in the trash");
+        else said.done("Line taken out again", { action: look });
         return true;
       } catch (e) {
-        const status = errorStatus(e);
-        // sent and no good answer: it may be out already, so this must not say that it is not
-        if (sent && (status === undefined || status >= 500))
-          toast.error("No answer came: the line may have been taken out. Look at the note.", { ...answered, duration: Infinity, action: openNoteAction(added.note.id) });
-        else toast.error(`Not undone: ${errorText(e)}`, { ...answered, duration: Infinity, action: { label: "Undo again", onClick: () => undoLine(qc, added) } });
+        if (sent && answerLost(e)) said.failed("No answer came: the line may have been taken out. Look at the note.", { action: look });
+        else said.failed(`Not undone: ${errorText(e)}`, { action: { label: "Undo again", onClick: () => undoLine(qc, added) }, cancel: look });
         return false;
       }
     },
