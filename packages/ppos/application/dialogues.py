@@ -26,12 +26,15 @@ from ppos.domain.dialogues import (
     LINES_LONG,
     MOST_ITEMS,
     Agreement,
+    Change,
     Content,
     Dialogue,
     Item,
     add_to_page,
+    left_out,
     new_page,
     now_written,
+    older_wordings,
     taken_out,
 )
 from ppos.domain.note_points import points
@@ -85,6 +88,7 @@ class Opened:
     before: Before | None
     gone: list[Gone]
     sources: dict[str, str]  # chosen line -> where it is from, as it is now
+    older: int = 0  # reworded lines whose old wording is still on the page
 
 
 @dataclass
@@ -92,6 +96,7 @@ class Written:
     note: Note
     added: bool = False  # something was added to a note that was there
     undo: int | None = None  # the version with the text before
+    left_out: tuple[str, ...] = ()  # fields with two versions, to be tidied first
 
 
 class DialogueService:
@@ -129,6 +134,7 @@ class DialogueService:
             note = self._note_at(uow, d.note_id)
             before = self._before(uow, d)
             gone: list[Gone] = []
+            older = 0
             page = uow.notes.get(note.id) if content and note.state == "live" and note.id else None
             if content and page:
                 gone = [
@@ -141,6 +147,7 @@ class DialogueService:
                     )
                     for w in taken_out(page.body, content, before.agreements if before else [])
                 ]
+                older = older_wordings(page.body, content, before.agreements if before else [])
             return Opened(
                 d,
                 names.get(d.person_id or "", ""),
@@ -149,6 +156,7 @@ class DialogueService:
                 before,
                 gone,
                 self._sources(uow, content, names) if content else {},
+                older,
             )
 
     @staticmethod
@@ -246,8 +254,12 @@ class DialogueService:
             d.period_to = period_to or min(day, self._clock.today())
             if period_from is None:
                 last = uow.dialogues.earlier(d)
+                # an earlier one that has not been yet says nothing about where to start
+                gone_by = last and last.day < min(d.period_to, self._clock.today())
                 period_from = (
-                    last.day + timedelta(days=1) if last else d.period_to - timedelta(days=364)
+                    last.day + timedelta(days=1)
+                    if last and gone_by
+                    else d.period_to - timedelta(days=364)
                 )
                 period_from = max(min(period_from, d.period_to), d.period_to - timedelta(days=730))
             d.period_from = period_from
@@ -467,6 +479,7 @@ class DialogueService:
             )
             content.written, content.again = [], []  # a page of its own: nothing was taken out
             body = new_page(intro, content, before)
+            skipped = tuple(left_out(content))
             made = self._notes.create(
                 title=f"{d.title} {d.day.isoformat()}",
                 body=body,
@@ -478,46 +491,58 @@ class DialogueService:
                 d.note_id = made.id
                 uow.dialogues.put(d)
                 uow.commit()
-            self._record(ident, body, before, fresh=True)
-            return Written(made)
+            self._record(ident, Change(body, set(), []), before, fresh=True)
+            return Written(made, left_out=skipped)
 
-    def _record(self, ident: str, body: str, before: list[Agreement], fresh: bool = False) -> None:
+    def _record(
+        self, ident: str, change: Change, before: list[Agreement], fresh: bool = False
+    ) -> None:
         """Keep what the page was given: with the typed text, so encrypted when that is."""
 
         def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
             if fresh:
-                content.written, content.again = [], []
-            content.prior = content.written
+                content.written, content.again, content.seen, content.older = [], [], {}, []
+            content.prior = {
+                "written": content.written,
+                "seen": content.seen,
+                "older": content.older,
+            }
             named = Content.load(content.dump())
             self._present_titles(uow, named)
-            content.written = now_written(body, named, before)
+            record = now_written(named, before, change)
+            content.written, content.seen, content.older = record.written, record.seen, record.older
             content.again = []
 
         self._edit(ident, act)
 
     def _add(self, ident: str, note_id: str, content: Content, before: list[Agreement]) -> Written:
+        skipped = tuple(left_out(content))
         for attempt in range(3):
             note = self._notes.get(note_id)
             if note.locked:  # locked in another window a moment ago
                 raise LockedError(f"the note “{note.title}” is locked: nothing was written")
-            body = add_to_page(note.body, content, before)
-            if body == note.body:
-                self._record(ident, body, before)
-                return Written(note)
+            change = add_to_page(note.body, content, before)
+            if change.body == note.body:
+                self._record(ident, change, before)
+                return Written(note, left_out=skipped)
             try:
                 after = self._notes.update(
-                    note_id, {"body": body}, force_snapshot=True, base_rev=note.rev, reason=ADDED
+                    note_id,
+                    {"body": change.body},
+                    force_snapshot=True,
+                    base_rev=note.rev,
+                    reason=ADDED,
                 )
             except ConflictError:  # typed in between: look at the newer text
                 if attempt == 2:
                     raise
                 continue
-            self._record(ident, body, before)
+            self._record(ident, change, before)
             held = next(
                 (v.version for v in reversed(self._notes.versions(note_id)) if v.body == note.body),
                 None,
             )
-            return Written(after, added=True, undo=held)
+            return Written(after, added=True, undo=held, left_out=skipped)
         raise AssertionError("unreachable")
 
     def undo_page(self, ident: str, rev: int, version: int) -> None:
@@ -535,7 +560,8 @@ class DialogueService:
             uow.commit()
 
         def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
-            content.written = content.prior
+            for key, value in content.prior.items():
+                setattr(content, key, value)
 
         self._edit(ident, act)
 

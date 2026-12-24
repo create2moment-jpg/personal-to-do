@@ -39,6 +39,7 @@ from ppos.domain.assistant import (
 )
 from ppos.domain.boards import KIND_NAMES, BoardText, frame_around, reading_order
 from ppos.domain.career import EVIDENCE_KINDS
+from ppos.domain.dialogues import NOT_FOR_MODEL
 from ppos.domain.documents import DocStatus
 from ppos.domain.grounding import Sentence
 from ppos.domain.meetings import Attendance, Meeting, MeetingSeries
@@ -498,8 +499,10 @@ class AssistantService:
     def _corpus(self, uow: UnitOfWork) -> dict[str, tuple[str, str]]:
         """key -> (title, text) for everything worth searching by meaning."""
         out: dict[str, tuple[str, str]] = {}
+        pages = uow.dialogues.pages()
         for n in uow.notes.find(NoteQuery(limit=5000)):
-            if not n.locked:  # locked notes are never read by the AI
+            # locked notes are never read by the AI, nor pages of reviews and dialogues
+            if not n.locked and n.id not in pages:
                 out[f"note:{n.id}"] = (n.title, words_only(n.body))
         for b in uow.books.books():
             for node in uow.books.nodes(b.id):
@@ -521,8 +524,9 @@ class AssistantService:
         for key in keys:
             kind, _, oid = key.partition(":")
             ids.setdefault(kind, []).append(oid)
+        pages = uow.dialogues.pages() if "note" in ids else set()
         for oid in ids.get("note", []):
-            if (n := uow.notes.get(oid)) and not n.locked:
+            if oid not in pages and (n := uow.notes.get(oid)) and not n.locked:
                 out[f"note:{oid}"] = (n.title, words_only(n.body))
         for oid in ids.get("page", []):
             if p := uow.books.get_node(oid):
@@ -690,8 +694,9 @@ class AssistantService:
             self._indexing = False
 
     # -- retrieval -------------------------------------------------------------------
-    def search(self, query: str, k: int = 8) -> tuple[list[Source], bool]:
-        """Hybrid retrieval. Returns sources and whether search by meaning took part."""
+    def search(self, query: str, k: int = 8, model: bool = False) -> tuple[list[Source], bool]:
+        """Hybrid retrieval. Returns sources and whether search by meaning took part. ``model``:
+        for the model to read, which pages of reviews and dialogues are not."""
         query = " ".join(query.split())
         if len(query) < 2:
             raise ValidationError("type at least two characters")
@@ -734,6 +739,10 @@ class AssistantService:
         if pinned:
             fused = pinned + [f for f in fused if f not in pinned]
         wanted = max(k, len(pinned))
+        if model:  # left out before the cut, so that others take their places
+            with self._uow.read() as uow:
+                pages = {f"note:{x}" for x in uow.dialogues.pages()}
+            fused = [f for f in fused if f not in pages]
         fused = fused[: wanted * 3]  # some may be gone since they were indexed: look a bit further
         by_key = {x.key: x.source for x in records}
         loaded = {f"{x.kind}:{x.id}": x for x in self._load([f for f in fused if f not in by_key])}
@@ -1112,7 +1121,7 @@ class AssistantService:
             raise AIUnavailableError(
                 "Local AI is off — turn it on in Settings → Local AI. Search below still works."
             )
-        sources, semantic = self.search(question, 8)
+        sources, semantic = self.search(question, 8, model=True)
         if not sources:
             return Answer(
                 question,
@@ -1196,8 +1205,13 @@ class AssistantService:
         )
 
     # -- writing assistant ---------------------------------------------------------------
-    def rewrite(self, text: str, style: str) -> Rewrite:
-        """Rewrite note text in a style; flags numbers that were not in the original."""
+    def rewrite(self, text: str, style: str, note_id: str | None = None) -> Rewrite:
+        """Rewrite note text in a style; flags numbers that were not in the original. ``note_id``:
+        the note it is from, which must be one the model may read."""
+        if note_id:
+            with self._uow.read() as uow:
+                if note_id in uow.dialogues.pages():
+                    raise ValidationError(NOT_FOR_MODEL)
         if style not in REWRITE_STYLES:
             raise ValidationError(f"style must be one of {', '.join(REWRITE_STYLES)}")
         if not text.strip():

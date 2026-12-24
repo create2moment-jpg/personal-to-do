@@ -1004,6 +1004,10 @@ class NoteService:
                 for t in uow.notes.mention_candidates(note.title)
                 if t.id != note.id and t.id not in linking
             ]
+            # pages of reviews and dialogues are not collected by what they name
+            pages = uow.dialogues.pages()
+            linking = {i: t for i, t in linking.items() if i not in pages}
+            candidates = [t for t in candidates if t.id not in pages]
         # the rest is text work: the database is free again
         backlinks: list[dict[str, Any]] = []
         for src in linking.values():
@@ -1050,8 +1054,9 @@ class NoteService:
             info = {i: (t, k) for i, t, k, _ in uow.notes.titles()}
             edges: set[tuple[str, str]] = set()
             ghosts: dict[str, str] = {}
+            pages = uow.dialogues.pages()
             for source_id, key in uow.notes.all_links():
-                if key.startswith(BOARD_PREFIX):
+                if source_id in pages or key.startswith(BOARD_PREFIX):
                     continue
                 hit = by_key.get(key)
                 if hit:

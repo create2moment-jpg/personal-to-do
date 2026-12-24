@@ -110,7 +110,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   const [meeting, setMeeting] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const working = useRef(false);
-  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own);
+  const own = useKeptField("prepare.lines", sheet.draft_key, sheet.own, { secret: sheet.note.state === "locked" });
   const box = useRef<HTMLTextAreaElement | null>(null);
   const speak = useVoiceTarget({
     owns: (el) => el === box.current,

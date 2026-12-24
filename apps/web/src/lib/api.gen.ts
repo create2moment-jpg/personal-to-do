@@ -1145,6 +1145,7 @@ export interface DialogueOut {
   content: DialogueContentOut | null;
   before: DialogueBeforeOut | null;
   gone: DialogueGoneOut[];
+  older: number;
 }
 
 export interface DialoguePageIn {
@@ -1157,6 +1158,7 @@ export interface DialoguePageOut {
   added: boolean;
   rev: number;
   undo: number | null;
+  left_out: string[];
 }
 
 export interface DialoguePageUndoIn {
@@ -3135,6 +3137,7 @@ export interface RevisionIn {
 export interface RewriteIn {
   text: string;
   style: string;
+  note_id?: string | null;
 }
 
 export interface RollOverRequest {

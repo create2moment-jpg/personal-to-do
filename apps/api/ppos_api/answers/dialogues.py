@@ -79,6 +79,7 @@ class DialogueOut(Answer):
     content: DialogueContentOut | None  # None: locked with its note
     before: DialogueBeforeOut | None
     gone: list[DialogueGoneOut]
+    older: int
 
 
 class HoldsLineOut(Answer):
@@ -154,3 +155,4 @@ class DialoguePageOut(Answer):
     added: bool
     rev: int
     undo: int | None
+    left_out: list[str]

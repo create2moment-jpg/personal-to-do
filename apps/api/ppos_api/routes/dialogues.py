@@ -102,6 +102,7 @@ def occasion(ident: str, c: ContainerDep) -> dict[str, Any]:
             "agreements": [asdict(a) for a in before.agreements],
         },
         "gone": [asdict(g) for g in o.gone],
+        "older": o.older,
     }
 
 
@@ -279,6 +280,7 @@ def page(ident: str, body: DialoguePageIn, c: ContainerDep) -> dict[str, Any]:
         "added": out.added,
         "rev": out.note.rev,
         "undo": out.undo,
+        "left_out": list(out.left_out),
     }
 
 

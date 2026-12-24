@@ -206,6 +206,11 @@ test("too narrow for two columns: one part at a time, each keeps its place, the 
     await expect(holds).toBeVisible();
     await expect(bring).toBeHidden();
     await expect(make).toBeInViewport();
+    if (width < 500) {
+      // the usual gap above the bar of a small window, scrolled to any place
+      const gap = async () => (await page.getByRole("navigation", { name: "Mobile navigation" }).boundingBox())!.y - (await make.boundingBox().then((b) => b!.y + b!.height));
+      expect(await gap()).toBeGreaterThanOrEqual(8);
+    }
     const before = await page.locator(".dlg-bring .dlg-item").count();
     const line = holds.getByRole("button", { name: /^Bring: / }).last();
     await line.scrollIntoViewIfNeeded();
@@ -228,4 +233,93 @@ test("too narrow for two columns: one part at a time, each keeps its place, the 
   await expect(page.getByRole("region", { name: "What the period holds" })).toBeVisible();
   await expect(page.getByRole("region", { name: "What I bring" })).toBeVisible();
   await expect(page.getByRole("group", { name: "Part" })).toBeHidden();
+});
+
+const unlock = async (page: Page) => {
+  const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+};
+const stored = (page: Page) => page.evaluate(() => Object.entries(localStorage).map((e) => e.join(" ")).join("\n"));
+/** An occasion with a page. */
+const withPage = async (page: Page, title: string) => {
+  const id = await occasion(page, title);
+  await page.request.post(`/api/dialogues/${id}/items`, { data: { id: `i${Math.random().toString(36).slice(2, 14)}`, kind: "own", text: "a line" } });
+  const made = (await (await page.request.post(`/api/dialogues/${id}/page`, { data: {} })).json()) as { id: string };
+  return { id, note: made.id };
+};
+
+test("locked from Notes, the dialogue not on screen: no typed text stays in the browser, and what was not saved is offered to copy", async ({ page }) => {
+  const stamp = Date.now();
+  await unlock(page);
+  const { id } = await withPage(page, `Away ${stamp}`);
+  await page.goto(`/#/reviews/d-${id}`);
+  await page.route(`**/api/dialogues/${id}/field*`, (r) => (r.request().method() === "PUT" ? r.abort() : r.continue()));
+  await page.getByLabel("What I want to agree on").fill(`unsent wish ${stamp}`);
+  await page.getByLabel("A line of your own").fill(`half a line ${stamp}`);
+  await expect.poll(() => stored(page)).toContain(`unsent wish ${stamp}`);
+  expect(await stored(page)).toContain(`half a line ${stamp}`);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.getByRole("button", { name: "Lock", exact: true }).click();
+  await expect.poll(() => stored(page)).not.toContain(`half a line ${stamp}`);
+  await expect.poll(() => stored(page)).not.toContain(`unsent wish ${stamp}`);
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this dialogue is locked" });
+  await expect(toast).toBeVisible();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await toast.getByRole("button", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(`half a line ${stamp}`);
+  await page.request.post("/api/lock/lock");
+  page.once("dialog", (d) => void d.accept());
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Unlock" }).first()).toBeVisible();
+  expect(await stored(page)).not.toContain(`half a line ${stamp}`);
+  expect(await stored(page)).not.toContain(`unsent wish ${stamp}`);
+  await unlock(page);
+});
+
+test("locked or deleted on another device: the start of the app removes what the browser kept", async ({ page }) => {
+  const stamp = Date.now();
+  await unlock(page);
+  const locked = await withPage(page, `Elsewhere ${stamp}`);
+  const deleted = await occasion(page, `Gone ${stamp}`);
+  const board = (await (await page.request.post("/api/boards", { data: { title: `Plans ${stamp}` } })).json()) as { id: string };
+  await page.goto("/#/today");
+  await page.evaluate(
+    ([a, b, c, n]) => {
+      const copy = (value: string) => JSON.stringify({ value, base: "", at: new Date().toISOString(), sent: [], keys: [] });
+      localStorage.setItem(`ppos:dialogue-line:${a}`, `line of the locked ${n}`);
+      localStorage.setItem(`ppos:keep:dialogue.field|${a}:ask:@gone1`, copy(`field of the locked ${n}`));
+      localStorage.setItem(`ppos:dialogue-line:${b}`, `line of the deleted ${n}`);
+      localStorage.setItem(`ppos:keep:board.title|${c}@gone2`, copy(`title of the board ${n}`));
+    },
+    [locked.id, deleted, board.id, String(stamp)],
+  );
+  // on another device: no window of this browser hears of it
+  await page.request.post(`/api/notes/${locked.note}/lock`);
+  await page.request.post(`/api/boards/${board.id}/lock`);
+  await page.request.delete(`/api/dialogues/${deleted}`);
+  await page.request.post("/api/lock/lock");
+  await page.route("**/api/boards/*", (r) => (r.request().method() === "PATCH" ? r.abort() : r.continue()));
+  await page.reload();
+  for (const gone of ["line of the locked", "field of the locked", "line of the deleted", "title of the board"]) await expect.poll(() => stored(page), { timeout: 20_000 }).not.toContain(`${gone} ${stamp}`);
+  // never sent, and said so
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this dialogue is deleted" })).toContainText(`line of the deleted ${stamp}`);
+  await unlock(page);
+});
+
+test("two versions in a field and an older wording on the page are said", async ({ page }) => {
+  const stamp = Date.now();
+  const { id, note } = await withPage(page, `Tidy ${stamp}`);
+  const two = `theirs ${stamp}\n\n--- Conflict copy: what you typed here at 1 Dec, kept because this was changed elsewhere ---\nmine ${stamp}`;
+  await page.request.put(`/api/dialogues/${id}/field`, { data: { name: "agree", text: two } });
+  await page.request.put(`/api/dialogues/${id}/field`, { data: { name: "ask", text: `first wording ${stamp}` } });
+  await page.goto(`/#/reviews/d-${id}`);
+  await expect(page.getByText("Two versions, please tidy")).toBeVisible();
+  await page.getByRole("button", { name: "Add to the page" }).click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Left out: What I want to agree on" })).toBeVisible();
+  const body = ((await (await page.request.get(`/api/notes/${note}`)).json()) as { body: string }).body;
+  expect(body).not.toContain(`mine ${stamp}`);
+  await page.request.patch(`/api/notes/${note}`, { data: { body: body.replace(`first wording ${stamp}`, `first wording ${stamp}, as I put it`) } });
+  await page.getByLabel("What I want to ask").fill(`second wording ${stamp}`);
+  await page.getByRole("button", { name: "Add to the page" }).click();
+  await expect(page.getByText("1 older wording is still on the page.")).toBeVisible();
 });

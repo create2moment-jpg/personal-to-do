@@ -71,6 +71,7 @@ class NoteMarksService:
                 if count > in_lines[(note_id, key)]:  # a link outside the lines: the whole note
                     of_note.setdefault(note_id, []).append(people[key].id)
             meetings = {note: meeting for meeting, note in uow.meetings.live_notes().items()}
+            pages = uow.dialogues.pages()  # marked like any line, but of no person
             out: dict[str, MarkedNote] = {}
             attended: dict[str, list[str]] = {}
             named: set[str] = set()
@@ -94,7 +95,7 @@ class NoteMarksService:
                 marks = [Mark(k, d) for k, d in split(tuple(re.findall(r"\{([a-z ]+)\}", words)))]
                 who = [people[n].id for n in row.names if n in people]
                 who += of_note.get(row.note_id, []) + attended[row.note_id]
-                who = [p for p in dict.fromkeys(who) if p in names]
+                who = [p for p in dict.fromkeys(who) if p in names and row.note_id not in pages]
                 named.update(who)
                 note.lines.append(
                     MarkedLine(

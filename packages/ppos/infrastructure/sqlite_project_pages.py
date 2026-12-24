@@ -13,7 +13,9 @@ from ppos.infrastructure.task_sql import NOT_A_SUBTASK, WAITS
 # made and last changed this close together: it was added, not edited
 _AT_ONCE = timedelta(minutes=1)
 
-_NOTES = "FROM notes WHERE home = 'project' AND project_id = ?"
+# (pages of reviews and dialogues are not collected under a project)
+_NOT_A_PAGE = " AND id NOT IN (SELECT note_id FROM dialogue_pages)"
+_NOTES = f"FROM notes WHERE home = 'project' AND project_id = ?{_NOT_A_PAGE}"
 _BOARDS = "FROM boards WHERE project_id = ? AND deleted_at IS NULL AND is_template = 0"
 
 
@@ -109,7 +111,7 @@ class SqliteProjectPages:
             "SELECT project_id, max(updated_at) FROM tasks"
             " WHERE project_id IS NOT NULL AND deleted_at IS NULL GROUP BY project_id"
             " UNION ALL SELECT project_id, max(updated_at) FROM notes"
-            " WHERE home = 'project' AND project_id IS NOT NULL GROUP BY project_id"
+            f" WHERE home = 'project' AND project_id IS NOT NULL{_NOT_A_PAGE} GROUP BY project_id"
             " UNION ALL SELECT project_id, max(updated_at) FROM boards"
             " WHERE project_id IS NOT NULL AND deleted_at IS NULL AND is_template = 0"
             " GROUP BY project_id"

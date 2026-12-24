@@ -29,6 +29,7 @@ from ppos.application.settings import SettingsService
 from ppos.domain import hidden
 from ppos.domain.ask import Look, Written, parse_day, parse_steps, parse_turn
 from ppos.domain.assistant import Source, check_answer, keyword_terms, strip_think
+from ppos.domain.dialogues import NOT_FOR_MODEL
 from ppos.domain.grounding import split_sentences
 from ppos.domain.meetings import Meeting
 from ppos.domain.notes import Note
@@ -361,7 +362,7 @@ class AskService:
     def _search(self, words: str, seen: _Seen) -> list[Row]:
         if len(words) < 2 or not keyword_terms(words):
             return []
-        sources, semantic = self._assistant.search(words, MAX_ROWS)
+        sources, semantic = self._assistant.search(words, MAX_ROWS, model=True)
         seen.semantic |= semantic
         veil = seen.veil
 
@@ -448,11 +449,12 @@ class AskService:
         known = seen.source(words, "note")
         found: list[Note | None] = []
         with self._uow.read() as uow:
+            pages = uow.dialogues.pages()
             if known:
                 found = [uow.notes.get(known.id)]
             else:
                 named = uow.notes.find(NoteQuery(title_contains=words, limit=20)) if words else []
-                found += [n for n in named if not n.locked][:1]
+                found += [n for n in named if not n.locked and n.id not in pages][:1]
         rows = [
             Row(
                 "note",
@@ -462,7 +464,7 @@ class AskService:
                 f"{n.title}: {words_only(n.body)}",
             )
             for n in found
-            if n is not None and not n.locked
+            if n is not None and not n.locked and n.id not in pages
         ]
         return f"the note “{rows[0].title if rows else words}”", rows
 
@@ -548,9 +550,10 @@ class AskService:
         if key and person is None:
             label = f"open points with “{words.strip()}”"
         got = self._points.list(person)
+        pages = self._pages()
         rows = []
         for note in got.notes:
-            if note.note_id in veil.ids:
+            if note.note_id in veil.ids or note.note_id in pages:
                 continue
             lines = [p.text for p in note.points if person or key in p.text.lower() or not key]
             if lines:
@@ -565,9 +568,17 @@ class AskService:
                 )
         return label, rows
 
+    def _pages(self) -> set[str]:
+        """Pages of reviews and dialogues: the model reads none of them."""
+        with self._uow.read() as uow:
+            return uow.dialogues.pages()
+
     def _marked(self) -> list[Row]:
         rows = []
+        pages = self._pages()
         for note in self._marks.list().notes:
+            if note.note_id in pages:
+                continue
             lines = [
                 f"{' '.join(m.kind for m in line.marks if not m.done)} {line.text}".strip()
                 for line in note.lines
@@ -593,6 +604,7 @@ class AskService:
         now = self._clock.now()
         found, _ = self._meetings.between(today, today + timedelta(days=14))
         with self._uow.read() as uow:
+            pages = uow.dialogues.pages()
             notes = uow.notes.find(NoteQuery(limit=60, hide_archived=True))
         return {
             "meetings": [
@@ -601,7 +613,9 @@ class AskService:
                 if not m.cancelled and m.end_at >= now
             ][:30],
             "notes": [
-                {"id": n.id, "title": n.title or "Untitled note"} for n in notes if not n.locked
+                {"id": n.id, "title": n.title or "Untitled note"}
+                for n in notes
+                if not n.locked and n.id not in pages
             ],
         }
 
@@ -831,6 +845,8 @@ class AskService:
             raise NotFoundError("note", ", ".join(note_ids))
         if any(n.locked for n in notes if n):
             raise ValidationError("a locked note is never given to the model")
+        if self._pages() & set(note_ids):
+            raise ValidationError(NOT_FOR_MODEL)
         chosen = [n for n in notes if n]
         got = self._points.list(only={n.id for n in chosen})
         lines: dict[str, tuple[Any, Any]] = {}

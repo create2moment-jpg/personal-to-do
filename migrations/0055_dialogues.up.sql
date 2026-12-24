@@ -18,5 +18,8 @@ CREATE TABLE dialogues (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+-- Every note that was ever made as such a page. Kept when the occasion is deleted or the note
+-- loses its tag: what collects notes by a person, and what the model reads, leaves these out.
+CREATE TABLE dialogue_pages (note_id TEXT PRIMARY KEY);
 CREATE INDEX ix_dialogues_day ON dialogues (day);
 CREATE INDEX ix_dialogues_note ON dialogues (note_id) WHERE note_id IS NOT NULL;

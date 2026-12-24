@@ -1015,7 +1015,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           {note.note_date && <span>· {note.note_date}</span>}
         </div>
         <fieldset className="hold" disabled={held}>
-          {editor && <NoteAssist editor={editor} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
+          {editor && <NoteAssist editor={editor} noteId={note.id} enabled={!!aiStatus?.enabled} saveVersion={saveVersion} />}
         </fieldset>
         <span className="editor-actions">
           <span className="save-indicator" aria-live="polite">

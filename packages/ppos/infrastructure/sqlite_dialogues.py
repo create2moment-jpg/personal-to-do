@@ -101,16 +101,14 @@ class SqliteDialogueRepository:
         return _row(r) if r else None
 
     def pages(self) -> set[str]:
-        """The notes that are pages of occasions, those of deleted occasions by their tag."""
-        return {
-            r[0]
-            for r in self._c.execute(
-                "SELECT note_id FROM dialogues WHERE note_id IS NOT NULL UNION"
-                " SELECT n.id FROM notes n, json_each(n.tags) t WHERE t.value = 'dialogue'"
-            )
-        }
+        """The notes that were made as pages of occasions, those deleted since too."""
+        return {r[0] for r in self._c.execute("SELECT note_id FROM dialogue_pages")}
 
     def put(self, d: Dialogue) -> None:
+        if d.note_id:
+            self._c.execute(
+                "INSERT OR IGNORE INTO dialogue_pages (note_id) VALUES (?)", (d.note_id,)
+            )
         values = (
             d.id,
             d.title,

@@ -571,3 +571,141 @@ def test_a_note_line_taken_out_of_the_page_stays_out(container: Container) -> No
     assert "Priya" not in c.dialogues.make_page(ident).note.body
     c.dialogues.choose_again(ident, c.dialogues.get(ident).gone[0].id, True)
     assert c.dialogues.make_page(ident).note.body.count("What Priya told me") == 1
+
+
+def page(c: Container, ident: str) -> str:
+    note = c.dialogues.get(ident).note
+    assert note.id
+    return c.notes.get(note.id).body
+
+
+def edit_page(c: Container, ident: str, old: str, new: str) -> None:
+    note = c.dialogues.get(ident).note
+    assert note.id
+    body = page(c, ident)
+    assert old in body
+    c.notes.update(note.id, {"body": body.replace(old, new, 1)})
+
+
+def test_a_field_with_two_versions_is_not_written_until_it_is_tidied(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    two = "Theirs\n\n--- Conflict copy: what you typed here at 1 Dec, kept because of it ---\nMine"
+    item = bring(c, ident, "Led the eval work", changed=two, learned="Ship small")
+    mine = new_id()
+    c.dialogues.add_item(ident, mine, "own", text=two)  # collapsed to one line
+    c.dialogues.keep_field(ident, "ask", two)
+    c.dialogues.keep_field(ident, "agree", "A course")
+    made = c.dialogues.make_page(ident)
+    assert sorted(made.left_out) == sorted(
+        ["What it changed (Led the eval work)", "a line of your own", "What I want to ask"]
+    )
+    body = made.note.body
+    assert "Conflict copy" not in body and "Theirs" not in body and "Mine" not in body
+    assert "What I learned: Ship small" in body and "A course" in body
+    c.dialogues.keep_field(ident, "ask", "Theirs and mine")  # tidied
+    c.dialogues.keep_field(ident, "changed", "Both", item)
+    after = c.dialogues.make_page(ident)
+    assert after.left_out == ("a line of your own",)
+    assert "Theirs and mine" in after.note.body and "What it changed: Both" in after.note.body
+
+
+def test_a_rewording_takes_the_place_of_a_line_nobody_touched(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    item = bring(c, ident, "Led the eval work", changed="Releases are trusted")
+    c.dialogues.keep_field(ident, "ask", "What is L5?\nWho decides?")
+    c.dialogues.make_page(ident)
+    first = page(c, ident)
+    c.dialogues.keep_field(ident, "text", "Led the evaluation work", item)
+    c.dialogues.keep_field(ident, "changed", "Releases are trusted now", item)
+    c.dialogues.keep_field(ident, "ask", "What does L5 look like?\nWho decides?")
+    added = c.dialogues.make_page(ident)
+    body = added.note.body
+    assert body == first.replace("eval work", "evaluation work").replace(
+        "are trusted", "are trusted now"
+    ).replace("What is L5?", "What does L5 look like?")
+    assert c.dialogues.get(ident).older == 0 and c.dialogues.get(ident).gone == []
+    assert added.added and added.undo is not None
+    c.dialogues.undo_page(ident, added.note.rev, added.undo)
+    assert page(c, ident) == first  # exactly what was there
+    assert c.dialogues.make_page(ident).note.body == body
+
+
+def test_a_line_changed_in_the_note_stays_and_is_counted(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    item = bring(c, ident, "Led the eval work", changed="Releases are trusted")
+    c.dialogues.keep_field(ident, "agree", "A course")
+    c.dialogues.make_page(ident)
+    edit_page(c, ident, "Releases are trusted", "Releases are trusted by all of us")
+    edit_page(c, ident, "- A course", "- [x] A course")  # ticked: the owner's
+    c.dialogues.keep_field(ident, "changed", "Releases are relied on", item)
+    c.dialogues.keep_field(ident, "agree", "A longer course")
+    body = c.dialogues.make_page(ident).note.body
+    assert "What it changed: Releases are trusted by all of us" in body
+    assert "What it changed: Releases are relied on" in body
+    assert "- [x] A course" in body and "- A longer course" in body
+    assert c.dialogues.get(ident).older == 2
+    edit_page(c, ident, "  - What it changed: Releases are trusted by all of us\n", "")
+    edit_page(c, ident, "- [x] A course\n", "")
+    assert c.dialogues.get(ident).older == 0
+
+
+def test_no_words_of_what_was_written_are_kept_beside_the_typed_fields(
+    container: Container, settings: Settings
+) -> None:
+    c = container
+    note = c.notes.create(title="Old secret title")
+    ident = occasion(c)
+    c.dialogues.add_item(ident, new_id(), "note", note.id)
+    c.dialogues.keep_field(ident, "ask", "Zebra crossing")
+    c.dialogues.make_page(ident)
+    c.notes.update(note.id, {"title": "New title"})
+    c.locks.setup(PASSWORD)
+    c.notes.lock(note.id)
+    raw = stored(settings)
+    assert "old secret title" not in raw.lower()
+    assert raw.count("Zebra crossing") == 1  # the field itself, not a second time
+
+
+def test_two_own_lines_of_the_same_words_keep_their_own_texts(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    one = bring(c, ident, "Helped Sam", changed="first")
+    two = bring(c, ident, "Helped Sam", changed="second")
+    body = c.dialogues.make_page(ident).note.body
+    line = "- Helped Sam\n  - What it changed: "
+    assert f"{line}first\n{line}second" in body
+    c.dialogues.keep_field(ident, "learned", "of the second", two)
+    c.dialogues.keep_field(ident, "next", "of the first", one)
+    body = c.dialogues.make_page(ident).note.body
+    assert (
+        "- Helped Sam\n  - What it changed: first\n  - What I want next: of the first\n"
+        "- Helped Sam\n  - What it changed: second\n  - What I learned: of the second"
+    ) in body
+    assert c.dialogues.get(ident).gone == []
+
+
+def test_several_lines_of_a_field_stay_several_lines(container: Container) -> None:
+    c = container
+    ident = occasion(c)
+    item = bring(c, ident, "Led the eval work", changed="one\ntwo", learned="two")
+    body = c.dialogues.make_page(ident).note.body
+    assert (
+        "- Led the eval work\n  - What it changed: one\n    - two\n  - What I learned: two"
+    ) in body
+    c.dialogues.keep_field(ident, "changed", "one\ntwo\nthree", item)
+    body = c.dialogues.make_page(ident).note.body
+    assert "  - What it changed: one\n    - two\n    - three\n  - What I learned: two" in body
+    assert body.count("three") == 1 and c.dialogues.make_page(ident).note.body == body
+
+
+def test_an_earlier_one_that_lies_ahead_does_not_shorten_the_period(
+    container: Container,
+) -> None:
+    c = container
+    occasion(c, date(2027, 3, 1))
+    ahead = occasion(c, date(2027, 6, 1))
+    d = c.dialogues.get(ahead).dialogue
+    assert (d.period_to - d.period_from).days == 364

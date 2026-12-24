@@ -283,6 +283,7 @@ def _pinned(item: BoardItem) -> bool:
 def _hidden_cards(uow: UnitOfWork, items: Sequence[BoardItem]) -> set[str]:
     """Cards of locked notes, and of work that was deleted: not for the model."""
     out = set()
+    pages = uow.dialogues.pages()
     for i in items:
         if i.kind != "card" or not i.ref_id:
             continue
@@ -292,7 +293,7 @@ def _hidden_cards(uow: UnitOfWork, items: Sequence[BoardItem]) -> set[str]:
                 out.add(i.id)
         else:
             note = uow.notes.get(i.ref_id)
-            if note is None or note.locked:
+            if note is None or note.locked or note.id in pages:
                 out.add(i.id)
     return out
 

@@ -43,6 +43,7 @@ EXPORTED = frozenset(
         "career_expectations",
         "checklists",
         "daily_plans",
+        "dialogue_pages",
         "dialogues",
         "documents",
         "evidence_links",

@@ -88,6 +88,19 @@ As built:
   on, and "Agreed" for the conversation. It is added to, never written over. A line that was written into it and is gone
   now (removed or reworded there) is not written again; it is listed as "was in the note", not chosen. What is typed
   afterwards goes in without the removed words. An Undo of an addition is no removal.
+- **Rewording in the app.** A line the app wrote and nobody has touched since is replaced by its new wording, in place.
+  One changed in the note stays, the new wording goes beside it, and the screen says how many older wordings are still on
+  the page (an estimate: a line rewritten completely is counted as older only if it stands where the app's line stood).
+  A checklist line is never reworded. Undo brings back exactly what was there. The record of what was written keeps
+  where a line came from and a fingerprint, no words.
+- **Typed text.** Several lines typed in a field are several lines on the page. Two lines of your own with the same words
+  keep their own texts. A field that holds two versions after a change in two places says "Two versions, please tidy"
+  and is left out of the page until it is one again; "Make the page" names what was left out. The marker line itself is
+  never written.
+- **The period** of a new occasion follows the last one of its kind. When that one lies in the future, the kind's usual
+  length is taken instead.
+- What was agreed stays readable on the next page if the earlier page is locked later: it was written there as ordinary
+  lines of an ordinary note. The "Agreed last time" block on the screen stops showing it.
 - **The lock.** Everything typed for an occasion is one stored document. When the page of the occasion is locked, that
   document is encrypted with the lock key in the same step, and decrypted when the lock is removed from the page. With the
   lock closed the screen shows the title and facts only; with it open, the text is shown and cannot be changed. A save
@@ -98,9 +111,37 @@ As built:
   Text that was refused stays in a field on that window, marked "Not saved: this page is locked", with Copy, and
   leaving the page asks first. If the locked page is deleted for good, the text stays encrypted until "Keep it unencrypted again".
 - **Where it goes.** The fields of an occasion are not indexed for search, not shown in the share view and not given to
-  any model. The page is an ordinary note. "Export everything" has the
+  any model. The page is an ordinary note, with the two limits below.
+- **The page is in nobody's and no project's collection.** A page is known by the record of the occasion
+  (`dialogue_pages`), which stays when the occasion is deleted or the tag is removed. It is left out of: a person's page;
+  backlinks and "mentioned in"; the note graph (no lines from it); open points by person or project (they stay in the
+  list of all open points); the people a note is marked with; a project's notes, last activity and weeks; the weekly tidy
+  proposals; team and one-to-one sheets. The owner's own search and the list of notes show it as any note.
+- **No model sees the page**, locked or not: the assistant's sources and answers, writing help, "ask" (search, open,
+  marked and chosen notes, prepare), prompts, minutes, brainstorm cards, and the tidy proposals. Letting the owner
+  include it by choice belongs to step 4. "Export everything" has the
   occasions and their lines; of a locked occasion nothing but its title and facts, and a chosen note is named only as the
   lists name it (one in the trash not at all).
+- **Text kept in the browser** (unsent copies and half-typed lines) of something that is then locked or deleted. One
+  list in `lib/keptFields.ts` says which kept text belongs to what; it is checked when a lock is heard (this window or
+  another), when the window gets the focus and at the start of the app. Nothing of it stays in the browser. What the
+  server still takes (the lock open) is sent; the rest is shown once as "Not saved", with Copy, and is gone when the
+  window closes.
+
+  | Kept text | Covered |
+  |---|---|
+  | Fields of a dialogue, the half-typed own line | yes (the list; locked or deleted) |
+  | Own lines of a preparation sheet for a meeting | yes (the list; the meeting's note locked) |
+  | Own lines of a sheet opened from a person | nothing needed: they belong to no note |
+  | A board's title | yes (the list, and not kept while the board is locked) |
+  | Text of a note | nothing needed: the note editor drops its copy on lock, or puts it into a locked copy |
+  | Text on a board (the outbox) | nothing needed: the board does the same |
+  | Items deleted elsewhere from a board ("Restore / Discard") | **not covered**: a copy written before the board was locked stays until restored or discarded, as the message there says. It is the only copy |
+  | A quick line for a note that was not sent | **partly**: kept only while the note was known as not locked. Locked afterwards, it stays until it is sent again or the app is next started, which puts it into a locked note without showing it |
+  | Assistant's answers, a prompt's answer, values filled into blanks | nothing needed: dropped on lock |
+  | Recently used notes, prompts and marked pictures | nothing needed: ids and fingerprints, no words |
+  | Task, day, week, sprint, project, series, skill, person, document and occasion titles; boxes for new tasks and points; review doubts; scratch | nothing needed: not part of anything that can be locked |
+
 - **What the records cannot say.** Work outside the app; anything before the first entry; who had a task before the person
   who has it now; a finished task counts on the day it was marked done; evidence on the day it was recorded or last
   changed; a skill shows only if it was rated in the period. "One page" holds for a few short lines: a long text prints

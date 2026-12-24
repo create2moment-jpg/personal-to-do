@@ -33,6 +33,7 @@ export function PageBar({ dialogue, flushes }: { dialogue: DialogueOut; flushes:
       if (note.id && hasUnsavedText(note.id)) return void toast.error("The page has text that is not saved yet", { description: "Nothing was added. Try again in a moment." });
       const made = await api.dialoguePage(dialogue.id, again);
       fresh(made.id);
+      if (made.left_out.length) toast.warning(`Left out: ${made.left_out.join(", ")}`, { duration: 20_000, closeButton: true, description: "Two versions, please tidy. Then add to the page again." });
       const show = { label: "Open", onClick: () => open(made.id) };
       const version = made.undo;
       if (!made.added || version === null) return void toast.success(note.id && !again ? "The page is up to date" : `Made “${made.title}”`, { action: show });

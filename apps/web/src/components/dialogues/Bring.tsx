@@ -61,6 +61,8 @@ function Editable({ dialogue, name, item, label, server, flushes, rows, hideLabe
     <label className="dlg-field">
       <span className={hideLabel ? "sr-only" : undefined}>{label}</span>
       <textarea ref={f.ref} className="input" rows={rows} maxLength={name === "ask" || name === "agree" ? 20000 : 4000} value={f.value} onChange={(e) => f.change(e.target.value)} onBlur={() => void f.flush()} />
+      {/* both texts of a change in two places: not written into the page until it is one again */}
+      {f.value.includes("--- Conflict copy:") && <em className="dlg-tidy">Two versions, please tidy</em>}
     </label>
   );
 }
