@@ -701,7 +701,8 @@ export const api = {
   removeDialogueItem: (id: string, item: string) => request<void>("DELETE", `/api/dialogues/${id}/items/${item}`),
   orderDialogue: (id: string, ids: string[]) => request<void>("PUT", `/api/dialogues/${id}/order`, { ids } satisfies DialogueOrderIn),
   dialogueField: (id: string, name: string, item: string) => request<DialogueFieldOut>("GET", `/api/dialogues/${id}/field?name=${name}${item ? `&item=${item}` : ""}`),
-  keepDialogueField: (id: string, body: DialogueFieldIn, keepalive = false) => request<void>("PUT", `/api/dialogues/${id}/field`, body satisfies DialogueFieldIn, keepalive),
+  // sent by the app by itself (a pause in typing, a retry, the start): it never asks for the password
+  keepDialogueField: (id: string, body: DialogueFieldIn, keepalive = false) => request<void>("PUT", `/api/dialogues/${id}/field`, body satisfies DialogueFieldIn, keepalive, false),
   unsealDialogue: (id: string) => request<void>("POST", `/api/dialogues/${id}/unseal`),
   undoDialoguePage: (id: string, body: DialoguePageUndoIn) => request<void>("POST", `/api/dialogues/${id}/page/undo`, body satisfies DialoguePageUndoIn),
   dialogueAgain: (id: string, body: DialogueAgainIn) => request<void>("POST", `/api/dialogues/${id}/page/again`, body satisfies DialogueAgainIn),

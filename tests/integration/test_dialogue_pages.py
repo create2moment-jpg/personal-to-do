@@ -277,3 +277,18 @@ def test_of_a_page_only_an_agreed_point_becomes_a_task_and_no_mind_map(c: Contai
         c.board_outcomes.to_mindmap(board, "k" * 12, note)
     task = c.tasks.get(make("Send the zqxplan"))
     assert (task.title, task.description) == ("Send the zqxplan", "")
+
+
+def test_a_card_of_the_page_on_a_board_says_its_title_only(c: Container) -> None:
+    _, _, page = made_page(c)
+    plain = c.notes.create("Cut-over", body="open words")
+    board = c.boards.create("For the team")
+    cards = [
+        {"id": f"card{i}", "kind": "card", "ref_type": "note", "ref_id": n, "x": 0, "y": 300 * i}
+        for i, n in enumerate((page, plain.id))
+    ]
+    c.boards.apply_changes(board.id, cards, [])
+    refs = c.boards.get(board.id).refs
+    assert refs[f"note:{plain.id}"]["excerpt"] == "open words"
+    assert refs[f"note:{page}"]["title"] == c.notes.get(page).title
+    assert refs[f"note:{page}"]["excerpt"] == ""
