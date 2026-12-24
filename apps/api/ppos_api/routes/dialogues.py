@@ -85,9 +85,13 @@ def occasion(ident: str, c: ContainerDep) -> dict[str, Any]:
         "review_id": d.review_id,
         "note": asdict(o.note),
         "sealed": d.sealed,
-        "content": {k: v for k, v in asdict(o.content).items() if k in ("items", "ask", "agree")}
-        if o.content
-        else None,
+        "content": None
+        if o.content is None
+        else {
+            "items": [asdict(x) | {"source": o.sources.get(x.id, "")} for x in o.content.items],
+            "ask": o.content.ask,
+            "agree": o.content.agree,
+        },
         "before": None
         if before is None
         else {
@@ -158,7 +162,6 @@ def holds(ident: str, c: ContainerDep) -> dict[str, Any]:
                 "person_id": p.person_id,
                 "name": p.name,
                 "total": p.total,
-                "open": p.open,
                 "lines": [_line(x) for x in p.lines],
             }
             for p in h.handed

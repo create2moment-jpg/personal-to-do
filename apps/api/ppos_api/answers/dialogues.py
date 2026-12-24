@@ -28,6 +28,7 @@ class DialogueItemOut(Answer):
     changed: str
     learned: str
     next: str
+    source: str
 
 
 class DialogueContentOut(Answer):
@@ -113,7 +114,6 @@ class HoldsHandedOut(Answer):
     person_id: str
     name: str
     total: int
-    open: int
     lines: list[HoldsLineOut]
 
 

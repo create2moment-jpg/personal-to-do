@@ -69,7 +69,6 @@ class HandedPart:
     person_id: str
     name: str
     total: int
-    open: int
     lines: list[Line] = field(default_factory=list)
 
 
@@ -244,9 +243,7 @@ class PeriodService:
 
             handed: dict[str, HandedPart] = {}
             for row in uow.dialogues.handed(a, b, SHOWN):
-                who = handed.setdefault(
-                    row["grp"], HandedPart(row["grp"], row["name"], row["n"], row["still"])
-                )
+                who = handed.setdefault(row["grp"], HandedPart(row["grp"], row["name"], row["n"]))
                 who.lines.append(self._handed(row, linked))
 
             review, label = review_lines(uow, d.review_id)
@@ -269,9 +266,8 @@ class PeriodService:
 
     def _handed(self, row: Any, linked: dict[str, list[str]]) -> Line:
         line = self._task(row, linked)
-        done = row["status"] == "done"
-        line.tag = "done" if done else "open"
-        line.at = self._day(row["completed_at"] if done else row["with_since"])
+        line.tag = "handed"  # since when, and nothing about how it went
+        line.at = self._day(row["with_since"]) if row["with_since"] else None
         return line
 
     def _skills(self, uow: UnitOfWork, a: str, b: str) -> list[Line]:

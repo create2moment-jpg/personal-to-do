@@ -1117,6 +1117,7 @@ export interface DialogueItemOut {
   changed: string;
   learned: string;
   next: string;
+  source: string;
 }
 
 export interface DialogueNoteOut {
@@ -1682,7 +1683,6 @@ export interface HoldsHandedOut {
   person_id: string;
   name: string;
   total: number;
-  open: number;
   lines: HoldsLineOut[];
 }
 

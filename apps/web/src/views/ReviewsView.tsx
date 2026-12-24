@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle, Printer } from "lucide-react";
+import { ChevronLeft, CalendarRange, Check, ClipboardCopy, FileText, Loader2, Lock, RefreshCw, Info, Sparkles, Trash2, Unlock, XCircle, Printer } from "lucide-react";
 import { printPage } from "../lib/printPage";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -47,7 +47,7 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
   };
 
   return (
-    <div className="knowledge-layout reviews-layout">
+    <div className="knowledge-layout reviews-layout" data-pane={dialogues ? (dialogue ? "detail" : "list") : undefined}>
       <aside className="notes-sidebar">
         <div className="notes-sidebar-head">
           <h1 className="page-title" style={{ fontSize: "1.43rem" }}>
@@ -94,6 +94,11 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
         </div>
       </aside>
       <div className="editor-wrap">
+        {dialogues && (
+          <button className="notes-back btn sm ghost" aria-label="Back to the list of dialogues" onClick={() => ui.navigate("reviews", "dialogues")}>
+            <ChevronLeft /> Dialogues
+          </button>
+        )}
         {dialogue ? (
           <DialogueDoc key={dialogue} id={dialogue} />
         ) : dialogues ? (

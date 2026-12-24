@@ -397,6 +397,11 @@ export class FieldSaver {
     return { save_key: keys.at(-1)!, earlier_keys: keys.slice(0, -1) };
   }
 
+  /** Its copy was taken out of the storage: try again, so that it is known whether there is one. */
+  persistAgain(): void {
+    if (this.dirty) this.persist();
+  }
+
   private persist(): void {
     const copy: PendingCopy = {
       value: this.value,

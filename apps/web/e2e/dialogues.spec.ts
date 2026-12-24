@@ -143,7 +143,18 @@ test("locked with its page, also while open elsewhere: none of the typed text is
   await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage))).not.toContain("private unsent");
   await other.request.post("/api/lock/lock");
   await page.unroute(`**/api/dialogues/${id}/field*`);
+  // refused now: the text stays in a field, is said to be not saved, can be copied, and leaving asks first
+  const unsent = page.getByRole("region", { name: "Not saved" });
+  await expect(unsent.getByLabel("What I want to agree on")).toHaveValue(`private unsent ${stamp}`, { timeout: 20_000 });
+  await expect(unsent).toContainText("Not saved: this page is locked");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await unsent.getByRole("button", { name: "Copy" }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(`private unsent ${stamp}`);
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("private unsent");
+  let asked = "";
+  page.once("dialog", (d) => ((asked = d.type()), void d.accept()));
   await page.reload();
+  expect(asked).toBe("beforeunload");
   await expect(page.getByText("What you typed here is locked with its page.")).toBeVisible();
   await expect(page.locator("body")).not.toContainText(`private question ${stamp}`);
   await expect(page.locator("body")).not.toContainText(`my private line ${stamp}`);
@@ -179,4 +190,42 @@ test("reached from the preparation sheet, from Ctrl+K, and in Today when two wee
   await page.keyboard.type("new review or dialogue");
   await page.getByRole("option", { name: "New review or dialogue" }).click();
   await expect(page.getByRole("dialog", { name: "New review or dialogue" })).toBeVisible();
+});
+
+test("too narrow for two columns: one part at a time, each keeps its place, the page's buttons stay in reach", async ({ page }) => {
+  const stamp = Date.now();
+  for (let i = 0; i < 12; i++) await task(page, `Narrow ${i} ${stamp}`);
+  const id = await occasion(page, `Narrow talk ${stamp}`);
+  for (const width of [1366, 390]) {
+    await page.setViewportSize({ width, height: 700 });
+    await page.goto(`/#/reviews/d-${id}`);
+    const parts = page.getByRole("group", { name: "Part" });
+    const holds = page.getByRole("region", { name: "What the period holds" });
+    const bring = page.getByRole("region", { name: "What I bring" });
+    const make = page.getByRole("button", { name: /Make the page|Add to the page/ });
+    await expect(holds).toBeVisible();
+    await expect(bring).toBeHidden();
+    await expect(make).toBeInViewport();
+    const before = await page.locator(".dlg-bring .dlg-item").count();
+    const line = holds.getByRole("button", { name: /^Bring: / }).last();
+    await line.scrollIntoViewIfNeeded();
+    const scrolled = () => page.locator(".editor-wrap").evaluate((e) => e.scrollTop);
+    await line.click();
+    await expect(parts.getByRole("button", { name: /^What I bring · [1-9]/ })).toBeVisible();
+    const place = await scrolled();
+    expect(place).toBeGreaterThan(0);
+    await parts.getByRole("button", { name: /^What I bring/ }).click();
+    await expect(bring).toBeVisible();
+    await expect(holds).toBeHidden();
+    await expect(bring.locator(".dlg-item")).toHaveCount(before + 1);
+    await expect(make).toBeInViewport();
+    await parts.getByRole("button", { name: "The period" }).click();
+    expect(Math.abs((await scrolled()) - place)).toBeLessThan(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  // wide: both, and no switch
+  await page.setViewportSize({ width: 1920, height: 1000 });
+  await expect(page.getByRole("region", { name: "What the period holds" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "What I bring" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Part" })).toBeHidden();
 });

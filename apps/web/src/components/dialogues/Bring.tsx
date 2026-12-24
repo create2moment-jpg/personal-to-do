@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { DialogueItemOut, DialogueOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
+import { heldLine, holdLine } from "../../lib/keptFields";
 import { ensureUnlocked } from "../../lib/lock";
 import { randomId } from "../../lib/noteSaver";
 import { tryUndo } from "../../lib/tryUndo";
@@ -28,7 +29,7 @@ const ITEM_FIELDS = [
   ["learned", "What I learned"],
   ["next", "What I want next"],
 ] as const;
-const FROM: Record<DialogueItemOut["kind"], string> = { task: "finished or handed over task", evidence: "evidence", skill: "skill", goal: "goal", document: "document", note: "note", review: "from your review", own: "your own line" };
+const FROM: Record<DialogueItemOut["kind"], string> = { task: "task", evidence: "evidence", skill: "skill", goal: "goal", document: "document", note: "note", review: "from your review", own: "your own line" };
 
 function Field({ dialogue, name, item = "", label, server, flushes, rows = 1, hideLabel }: { dialogue: DialogueOut; name: string; item?: string; label: string; server: string; flushes: Flushes; rows?: number; hideLabel?: boolean }) {
   const locked = dialogue.note.state === "locked";
@@ -169,7 +170,7 @@ function Row({ dialogue, item, flushes, onRemove }: { dialogue: DialogueOut; ite
         <div className="dlg-item-title">
           {item.kind === "own" ? <Field dialogue={dialogue} name="text" item={item.id} label="Your line" hideLabel server={item.text} flushes={flushes} /> : <span className="dlg-text">{item.text}</span>}
           <span className="faint dlg-sub">
-            {FROM[item.kind]}
+            {item.source || FROM[item.kind]}
             {dialogue.gone.some((g) => g.head && g.item === item.id) && <span className="chip">was in the note</span>}
           </span>
         </div>
@@ -188,22 +189,15 @@ function Row({ dialogue, item, flushes, onRemove }: { dialogue: DialogueOut; ite
   );
 }
 
-const draftKey = (id: string) => `ppos:dialogue-line:${id}`;
-
-/** A line of the owner's own. Typed and not yet added, it is kept in this browser (a locked page: not at all). */
+/** A line of the owner's own. Typed and not yet added, it is kept in this browser (a locked page: on the page only). */
 function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => Promise<unknown> }) {
   const qc = useQueryClient();
   const keep = !dialogue.sealed && dialogue.note.state !== "locked";
-  const [text, setText] = useState(() => (keep && localStorage.getItem(draftKey(dialogue.id))) || "");
+  const [text, setText] = useState(() => heldLine(dialogue.id));
   const sending = useRef<{ text: string; id: string } | null>(null);
   const change = (v: string) => {
     setText(v);
-    try {
-      if (v && keep) localStorage.setItem(draftKey(dialogue.id), v);
-      else localStorage.removeItem(draftKey(dialogue.id));
-    } catch {
-      /* kept on the page only */
-    }
+    holdLine(dialogue.id, v, keep);
   };
   const add = async () => {
     const said = text.trim();
@@ -214,7 +208,7 @@ function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => 
       await api.addDialogueItem(dialogue.id, { id: sending.current.id, kind: "own", text: said });
       sending.current = null;
       setText((now) => (now.trim() === said ? "" : now));
-      if (localStorage.getItem(draftKey(dialogue.id))?.trim() === said) localStorage.removeItem(draftKey(dialogue.id));
+      if (heldLine(dialogue.id).trim() === said) holdLine(dialogue.id, "", keep);
       await refresh();
     } catch (e) {
       toast.error(errorText(e));

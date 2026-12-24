@@ -79,21 +79,21 @@ export function PageBar({ dialogue, flushes }: { dialogue: DialogueOut; flushes:
   const live = note.state === "live";
   return (
     <div className="dlg-page">
-      <span className="dlg-where faint">
+      <span className={live ? "dlg-where faint quiet" : "dlg-where faint"}>
         {note.state === "locked" ? `“${note.title}” is locked: nothing can be written into it.` : note.state === "trash" ? "The page is in the trash. Restore it there, or make a new one." : live ? `The page: “${note.title}”` : "No page yet."}
       </span>
       {(live || note.state === "locked") && (
-        <button type="button" className="btn sm ghost" onClick={() => open(note.id!)}>
-          <FileText /> Open
+        <button type="button" className="btn sm ghost" aria-label="Open" title="Open the page" onClick={() => open(note.id!)}>
+          <FileText /> <span className="dlg-word">Open</span>
         </button>
       )}
       {live && (
         <>
-          <button type="button" className="btn sm ghost" onClick={() => void copy()}>
-            <ClipboardCopy /> Copy as text
+          <button type="button" className="btn sm ghost" aria-label="Copy as text" title="Copy as text" onClick={() => void copy()}>
+            <ClipboardCopy /> <span className="dlg-word">Copy as text</span>
           </button>
-          <button type="button" className="btn sm ghost" onClick={() => void print()}>
-            <Printer /> Print
+          <button type="button" className="btn sm ghost" aria-label="Print" title="Print" onClick={() => void print()}>
+            <Printer /> <span className="dlg-word">Print</span>
           </button>
         </>
       )}
