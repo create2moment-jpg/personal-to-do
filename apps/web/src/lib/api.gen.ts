@@ -199,6 +199,7 @@ export interface BoardIn {
   title?: string;
   template?: string;
   emoji?: string | null;
+  locked?: boolean;
 }
 
 export interface BoardOriginOut {

@@ -35,6 +35,11 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
   locked too, after your password. When the app cannot know that (deleted for good), it says so and offers the locked board first.
 - "Restore this board" on a locked board with the lock closed goes on to the password instead of still saying "deleted".
 - The new board gets the name of the deleted one.
+- The same when the board was open here without a lock, and was locked and deleted elsewhere: the page asks about the lock when it
+  finds the board gone and again when you press the button. The new locked board is made in one step, never unlocked for a moment.
+- If this browser cannot keep a copy (storage full or blocked), the screen says so, the text waits in the page when you leave, and
+  closing the page asks first. "All boards" says how to come back to a kept copy, and the app reminds you when it starts.
+- Pictures whose file is gone are named when a new board is made.
 
 ### Fixed: "(locked)" could end up in your own text
 

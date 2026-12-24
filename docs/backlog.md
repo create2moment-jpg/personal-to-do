@@ -230,6 +230,9 @@ with a reason).
 | B-166 | The server log shows an error (`No response returned`) when a page goes away before its answer: say nothing, or one short line (cause to be confirmed) | 2026-12-23 | done 2026-12-23 | Server |
 | B-167 | After a board rename, Undo in a note can bring an older link back (a line with it deleted, the board renamed, Ctrl+Z); it then names no board | 2026-12-23 | idea, priority 4 — the editor would have to replay later renames over what Undo returns, without touching a name another board has by now | Boards |
 | B-168 | A link left behind when a board got a name no link can hold, was then locked and renamed again, stays old: a locked board does not remember earlier names | 2026-12-23 | idea, priority 5 — rare; the link can be corrected by hand | Boards |
+| B-169 | Boards: when "Restore as a new board" stops half-way, a second try makes a second new board; go on with the first one instead | 2026-12-24 | idea, priority 4 | Boards |
+| B-170 | A scratch pad open in several windows during a restore ends as the pad and up to four copies "(other window)", some with the same text: one copy per different text | 2026-12-24 | idea, priority 4 — nothing is lost | Scratchpad |
+| B-171 | Rare texts: thousands of `[` in one line take about 2 s to read; a stored picture's name broken by a line break in raw HTML is not seen in an earlier version of a board; a picture address in capitals is not shown in the editor | 2026-12-24 | idea, priority 5 — the app never writes such text itself | Notes, Boards |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

@@ -10,6 +10,7 @@ import { onLockSignal } from "./lockSignal";
 const screens = new Map<string, () => Promise<unknown>>();
 export function showBoard(id: string, takeOver: () => Promise<unknown>): () => void {
   screens.set(id, takeOver);
+  readableGone(id); // it is on screen now
   return () => void (screens.get(id) === takeOver && screens.delete(id));
 }
 
@@ -22,14 +23,37 @@ export async function leftBehind(id: string): Promise<boolean> {
 }
 const toastId = (id: string) => `board-readable-${id}`;
 /** The copies were saved or removed: nothing to warn about any more. */
-export const readableGone = (id: string) => void toast.dismiss(toastId(id));
+export const readableGone = (id: string) => {
+  toast.dismiss(toastId(id));
+  toast.dismiss(keptId(id));
+};
+
+const keptId = (id: string) => `board-kept-${id}`;
+const reminded = new Set<string>();
+/** Changes to a deleted board are still in this browser: how to come back to them. The board is not in the list, so without this
+ *  they could not be found again. Said when its screen is left, and once each time the app starts. */
+export function sayKept(id: string, board: { title: string; locked?: boolean } | null, open: () => void): void {
+  reminded.add(id);
+  toast(board ? `Your changes to the deleted board “${board.title}” are kept` : "Your changes to a deleted board are kept", {
+    id: keptId(id),
+    description: `They are in this browser${board?.locked ? ", readable there although the board was locked" : ""}. Open the board to put them on a board or discard them. You are reminded when the app starts.`,
+    duration: 30_000,
+    action: { label: "Open", onClick: open },
+  });
+}
 
 /** Look for such copies, and say so. Asks the server only when there are any. */
 export async function warnReadable(open: (id: string) => void): Promise<void> {
   const left: string[] = [];
   for (const id of outboxBoards()) if (await leftBehind(id)) left.push(id);
   if (!left.length) return;
-  const boards = await api.boards().catch(() => []); // offline: looked for again later
+  const boards = await api.boards().catch(() => null); // offline: looked for again later
+  if (!boards) return;
+  const gone = left.filter((id) => !reminded.has(id) && !screens.has(id) && !isHeld(id) && !boards.some((b) => b.id === id));
+  if (gone.length) {
+    const trash = await api.deletedBoards().catch(() => []);
+    for (const id of gone) sayKept(id, trash.find((b) => b.id === id) ?? null, () => open(id));
+  }
   for (const b of boards) {
     if (!b.locked || !left.includes(b.id)) continue;
     if (isHeld(b.id)) continue; // "Not saved yet" is up for it and says this too
