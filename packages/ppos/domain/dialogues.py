@@ -247,11 +247,25 @@ def _may(content: Content) -> list[list[str]]:
     return [[s, x] for s, x in content.written if Wanted(s, "", x).id not in content.again]
 
 
+def _put_under(body: str, heading: str, text: str) -> str:
+    """``text`` at the end of the part of this name. A part that is not there yet goes above
+    "Agreed", which stays last, or else to the end: the page keeps the order of the talk."""
+    if _section(body, heading) is not None:
+        return add_news(body, [(heading, text)], [], as_is=True)
+    part = write([(heading, text)]).strip()
+    at = next(
+        (p.start for p in parts(body) if p.level and heading_key(p.text) == heading_key(AGREED)),
+        len(body),
+    )
+    head, tail = body[:at].rstrip(), body[at:]
+    return f"{head}\n\n{part}\n" + (f"\n{tail}" if tail else "")
+
+
 def _flat(body: str, heading: str, wants: list[Wanted]) -> str:
     missing = list(dict.fromkeys(w.text for w in wants if not _present(body, w)))
     if not missing:
         return body
-    return add_news(body, [(heading, "\n".join(missing))], [], as_is=True)
+    return _put_under(body, heading, "\n".join(missing))
 
 
 def _bring(body: str, items: list[Item], written: set[tuple[str, str]]) -> str:
@@ -278,7 +292,7 @@ def _bring(body: str, items: list[Item], written: set[tuple[str, str]]) -> str:
             cr = "\r" if lines[at].endswith("\r") else ""
             body = "\n".join([*lines[:end], *(x + cr for x in add), *lines[end:]])
     if fresh:
-        body = add_news(body, [(BRING, "\n".join(fresh))], [], as_is=True)
+        body = _put_under(body, BRING, "\n".join(fresh))
     return body
 
 

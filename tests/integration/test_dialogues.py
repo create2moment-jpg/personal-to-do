@@ -105,6 +105,14 @@ def test_the_page_holds_each_line_once_and_keeps_what_the_owner_wrote(
     assert "- Led the eval work\n  - What it changed: Releases are trusted now" in body
     assert "## Agreed" in body
     assert "- \\# not a heading" in body  # stays a line
+    order = [
+        "Development dialogue on ",
+        "## What I bring",
+        "## What I want to ask",
+        "## What I want to agree on",
+        "## Agreed",
+    ]
+    assert sorted(order, key=body.index) == order
     again = c.dialogues.make_page(ident)
     assert again.note.body == body and again.note.version == first.note.version
 
