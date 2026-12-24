@@ -33,6 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ppos import __version__
+from ppos.infrastructure import folders, scratch
 from ppos.infrastructure.backup_crypto import (
     BackupCryptoError,
     decrypt_file,
@@ -56,6 +57,7 @@ from ppos.infrastructure.restore_count import (
     read_restore_epoch,
     set_restore_epoch,
 )
+from ppos.infrastructure.scratch import name_in_use, process_alive, process_tag
 from ppos.infrastructure.unused_record import RECORD as UNUSED_RECORD
 from ppos.infrastructure.vault_store import live_vault_kept
 from ppos.infrastructure.wal import fold_log, keep_damaged_log
@@ -80,6 +82,8 @@ LIVE_SECRETS = (
     "config/devices.json",
     "config/install_id",  # names the device cookie: it goes with the device list
     "config/pairing_codes.json",
+    scratch.PLACES_FILE,  # where this computer's scratch folders are (B-165)
+    f"{scratch.PLACES_FILE}.tmp",
     "config/server.json",
     "config/vault_attempts",  # wrong passphrases tried on this computer
     "config/vault_attempts.tmp",
@@ -140,7 +144,6 @@ def _sha256(path: Path) -> str:
 STAGING_PREFIX = ".staging-"
 PREVIOUS_PREFIX = ".pre-restore-"
 INNER_JOURNAL = ".restore-journal.json"
-STAGING_ENV = "PPOS_STAGING_DIR"  # optional: scratch for backups/decryption (not for the swap)
 
 
 PREVIOUS_MARKER = ".ppos-previous.json"  # inside a kept previous-data folder: its safety backup
@@ -162,27 +165,6 @@ def swaps_contents(settings: Settings) -> bool:
     if not root.is_dir():
         return False
     return os.path.ismount(root) or not _parent_writable(root.parent)
-
-
-def process_tag(pid: int) -> str:
-    """Names one process: its number and when it started, as numbers are used again."""
-    started = "0"
-    with suppress(OSError, IndexError):  # Linux only; elsewhere the number has to do
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
-        started = text.rpartition(")")[2].split()[19]
-    return f"{pid}-{started}"
-
-
-_SCRATCH_OWNER = re.compile(r"-(\d+)-(\d+)-[^-]+$")
-
-
-def _in_use(scratch: Path) -> bool:
-    """Is this the scratch folder of ANOTHER process that is still at work?"""
-    owner = _SCRATCH_OWNER.search(scratch.name)
-    if os.name != "posix" or owner is None:
-        return False
-    pid = int(owner[1])
-    return _alive(pid) and process_tag(pid) == f"{owner[1]}-{owner[2]}"
 
 
 def explain_os_error(exc: OSError, what: str = "the backup") -> str:
@@ -216,13 +198,13 @@ def stage_dir(settings: Settings, kind: str) -> Path:
     not cleaned after a crash); ``recover_interrupted_restore`` removes what a crash left.
     """
     root = settings.local_data_dir
-    kind_by = f"{kind}-{process_tag(os.getpid())}-"  # who is at work: see ``_in_use``
+    kind_by = f"{kind}-{process_tag(os.getpid())}-"  # who is at work: see ``name_in_use``
     try:
-        configured = os.environ.get(STAGING_ENV)
-        if configured and kind != "restore-new":
-            base = Path(configured)
+        base = scratch.configured()
+        if base is not None and kind != "restore-new":
             base.mkdir(parents=True, exist_ok=True)
-            return Path(tempfile.mkdtemp(prefix=f"{_tmp_prefix(settings)}{kind_by}", dir=base))
+            scratch.remember(settings)  # before anything lands there
+            return Path(tempfile.mkdtemp(prefix=f"{scratch.PREFIX}{kind_by}", dir=base))
         if swaps_contents(settings):
             return Path(tempfile.mkdtemp(prefix=f"{STAGING_PREFIX}{kind_by}", dir=root))
         parent = root.parent
@@ -239,6 +221,10 @@ def _tmp_prefix(settings: Settings) -> str:
 @contextmanager
 def staging(settings: Settings, kind: str) -> Iterator[Path]:
     path = stage_dir(settings, kind)
+    if path.name.startswith(scratch.PREFIX):  # in PPOS_STAGING_DIR: see ``scratch``
+        with scratch.held(settings, path):
+            yield path
+        return
     try:
         yield path
     finally:
@@ -438,18 +424,6 @@ def _same(one: Path, other: Path) -> bool:
     return one.is_file() and other.is_file() and filecmp.cmp(one, other, shallow=False)
 
 
-def _mount_points() -> set[str]:
-    """Also a bind mount of the same disk, which looks like any folder (Linux)."""
-    try:
-        lines = Path("/proc/self/mountinfo").read_bytes().splitlines()
-    except OSError:
-        return set()
-    escaped = re.compile(rb"\\([0-7]{3})")
-    return {
-        os.fsdecode(escaped.sub(lambda m: bytes([int(m[1], 8)]), line.split()[4])) for line in lines
-    }
-
-
 def only_in(
     folder: Path, root: Path, files: Mapping[str, str] | None = None, *, move: bool = False
 ) -> list[str]:
@@ -458,7 +432,8 @@ def only_in(
     namesake in ``root`` goes there first. Nothing is ever deleted or written over, links are moved
     as links, and a mounted disk is not looked into."""
     base = folder.resolve()
-    mounts, device = _mount_points(), base.stat().st_dev
+    # the folder itself may be mounted over; what a link leads to may well be a disk of its own
+    mount = folders.mount_of(base if folder.is_symlink() else base.parent)
     left: list[str] = []
 
     def walk(rel: str) -> None:
@@ -476,7 +451,7 @@ def only_in(
                     continue
                 there = os.path.lexists(target)
                 if stat.S_ISDIR(info.st_mode):
-                    if str(source) in mounts or info.st_dev != device:
+                    if mount is None or folders.mount_of(source) != mount:
                         left.append(item)
                     elif not there and not _holds_backed(source, item, files):
                         put(item, source, target)
@@ -505,12 +480,14 @@ def only_in(
     return left
 
 
+_STAYS = "The folder with your previous data stays at"
+
+
 def _say_kept(folder: Path, names: list[str], notes: list[str] | None) -> None:
     if names and notes is not None:
         shown = ", ".join(names[:5]) + (" …" if len(names) > 5 else "")
         notes.append(
-            f"The folder with your previous data stays at {folder}: it holds files of yours that "
-            f"could not be put back ({shown})."
+            f"{_STAYS} {folder}: it holds files of yours that could not be put back ({shown})."
         )
 
 
@@ -1210,7 +1187,7 @@ def _finish_swap(
             with suppress(OSError):
                 folder.rmdir()
         if scratch:
-            shutil.rmtree(leftover, ignore_errors=True)
+            folders.discard(leftover)
     ensure_data_dir(settings)
 
 
@@ -1369,19 +1346,6 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def _alive(pid: Any) -> bool:
-    """Is that ANOTHER process that runs now?"""
-    try:
-        if int(pid) in (0, os.getpid()):
-            return False
-        os.kill(int(pid), 0)
-    except PermissionError:  # it runs, as another user
-        return True
-    except (OSError, ValueError, TypeError, OverflowError):
-        return False
-    return True
-
-
 def app_is_running(settings: Settings) -> bool:
     """Does another ``ppos serve`` use this data folder now? The number of a process that crashed
     may belong to something else by now, so its port has to answer too."""
@@ -1389,7 +1353,7 @@ def app_is_running(settings: Settings) -> bool:
         path = settings.local_data_dir / "config" / "server.json"
         info = json.loads(path.read_text(encoding="utf-8"))
         host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(info["host"], info["host"])  # noqa: S104
-        if not _alive(info["pid"]):
+        if not process_alive(info["pid"]):
             return False
         # after a crash the number can belong to another program: when it started says so
         if "process" in info and info["process"] != process_tag(int(info["pid"])):
@@ -1404,7 +1368,7 @@ def _at_work(journal: dict[str, Any]) -> str:
     """Of the process that wrote the journal of a swap: ``working``, ``gone``, or ``maybe`` (a
     process with its number runs, and nothing says whether it is the same one)."""
     pid = journal["pid"]
-    if not _alive(pid):
+    if not process_alive(pid):
         return "gone"
     with suppress(OSError, IndexError):  # a killed one that nobody has collected yet
         stat = Path(f"/proc/{int(pid)}/stat").read_text(encoding="utf-8", errors="replace")
@@ -1500,14 +1464,18 @@ def recover_interrupted_restore(
         jp.with_name(jp.name + ".tmp").unlink(missing_ok=True)
     prefix = f"{_tmp_prefix(settings)}*"
     left = list(root.parent.glob(prefix)) if root.parent.is_dir() else []
+    # only a restore's own scratch is never put in PPOS_STAGING_DIR. If the folder beside the data
+    # is (or was) the shared one too, no other name says whose a folder there is
+    certain = f"{_tmp_prefix(settings)}restore-new-"
+    if any(not p.name.startswith(certain) for p in left) and scratch.used(settings, root.parent):
+        left = [p for p in left if p.name.startswith(certain)]
     left += root.glob(f"{STAGING_PREFIX}*") if root.is_dir() else []
-    elsewhere = os.environ.get(STAGING_ENV)
-    at_work = any(_in_use(p) for p in Path(elsewhere).glob(prefix)) if elsewhere else False
+    at_work = scratch.clean(settings)
     for leftover in left:
-        if _in_use(leftover):  # another command unpacks or packs there now
+        if name_in_use(leftover):  # another command unpacks or packs there now
             at_work = True
         elif leftover.is_dir():
-            shutil.rmtree(leftover, ignore_errors=True)
+            folders.discard(leftover)
     if not at_work:
         clean_partial_backups(settings, older_than_seconds=0)
     if result and notify:
@@ -1552,7 +1520,7 @@ def _recover_folder(
     if not aside.exists():  # nothing had moved yet: the data is as it was
         outcome = "unchanged"
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     elif new.exists() or not root.exists():  # the new folder never went live: put back
         outcome = "rolled_back"
         if root.exists():  # something created an empty workspace meanwhile: keep it aside
@@ -1560,7 +1528,7 @@ def _recover_folder(
             root.rename(kept)
         aside.rename(root)
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     else:  # both renames happened: finish the job
         outcome = "completed"
         _finish_swap(settings, aside)
@@ -1596,7 +1564,7 @@ def _recover_contents(
         if aside.is_dir() and not any(aside.iterdir()):
             aside.rmdir()
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     else:  # put every item back where it was
         outcome = "rolled_back"
         for name in new_items:  # new items that already moved in go back to their folder
@@ -1613,7 +1581,7 @@ def _recover_contents(
         if aside.is_dir() and not any(aside.iterdir()):
             aside.rmdir()
         if staged:
-            shutil.rmtree(new, ignore_errors=True)
+            folders.discard(new)
     return {"outcome": outcome, "kept": str(kept) if kept else None}
 
 
@@ -1704,6 +1672,7 @@ def _restore_backup(
                 raise BackupError(f"checksum mismatch for {rel}; backup is corrupt")
         (stage / MANIFEST).unlink()
         _drop_foreign(stage)
+        scratch.remember(settings)  # the list comes along into the restored data
         _keep_live_secrets(root, stage)
         # since when files were unused says nothing about other data: it starts again (B-093)
         (stage / UNUSED_RECORD).unlink(missing_ok=True)
@@ -1899,7 +1868,10 @@ def _after_swap(
     # is kept and reported (Settings lists it with Put back / Delete, `ppos uninstall` names it).
     kept = aside
     # A database that could not be read is kept too: the bare file lacks its newest changes.
-    proven = aside is not None and not (notes or made.raw_database)
+    # (that files of the owner stay behind is no reason not to look at the rest too)
+    others = [n for n in notes if not n.startswith(_STAYS)]
+    proven = aside is not None and not (others or made.raw_database)
+    names: list[str] = []  # why it is kept, for Settings to say later
     files = _safety_is_good(safety, settings) if aside is not None and proven else None
     if aside is not None and files:
         root = settings.local_data_dir
@@ -1908,12 +1880,22 @@ def _after_swap(
         except OSError:
             left = ["."]
         if not left:
-            shutil.rmtree(aside, ignore_errors=True)
+            try:
+                folders.remove_tree(aside)
+            except folders.MountedError:
+                notes.append(f"{_STAYS} {aside}: a disk or folder is mounted in it.")
+            except OSError:
+                pass  # what stays is listed in Settings
             kept = aside if aside.exists() else None
-        elif not any(str(aside) in n for n in notes):
+        else:
+            names = left
+            notes[:] = others  # one sentence, with all the names
             _say_kept(aside, left, notes)
     if kept is not None:
-        _mark_previous(kept, safety.name)
+        if not names:
+            with suppress(OSError):
+                names = only_in(kept, settings.local_data_dir)
+        _mark_previous(kept, safety.name, names)
     pending.unlink(missing_ok=True)
     return {
         "restored_from": restored_from,
@@ -1963,31 +1945,60 @@ def previous_copies(settings: Settings) -> list[tuple[Path, int]]:
         found += root.glob(f"{PREVIOUS_PREFIX}*")
     out = []
     for p in sorted(found):
-        if p.is_dir() and not p.is_symlink():
+        if p.is_dir() and (not p.is_symlink() or _linked_copy(root, p)):
             size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
             out.append((p, size))
     return out
 
 
+def _linked_copy(root: Path, path: Path) -> bool:
+    """A link this app renamed aside: the data folder had become one while the app ran. (At a start
+    the link is followed, and the folder it leads to is the data folder.)"""
+    stamp = path.name.removeprefix(f"{root.name}.pre-restore-")
+    return (
+        _OWN_STAMP.fullmatch(stamp) is not None
+        and (path / DB_REL).is_file()
+        and path.resolve() != root.resolve()
+    )
+
+
 def delete_previous_copy(settings: Settings, name: str) -> None:
     for p, _ in previous_copies(settings):
         if p.name == name:
-            if any(m.startswith(f"{p.resolve()}/") for m in _mount_points()):
+            if p.is_symlink():  # nothing is ever deleted through a link
+                raise BackupError(
+                    f"That copy is a link to {p.resolve()}, so it is not deleted from here. Delete "
+                    "what is there yourself, when you have what you need from it."
+                )
+            try:
+                folders.remove_tree(p)
+            except folders.MountedError as exc:
                 raise BackupError(
                     "A disk or folder is mounted inside that folder, so deleting it would delete "
                     "what is on the disk. Unmount it first. Nothing was deleted."
-                )
-            shutil.rmtree(p)
+                ) from exc
             return
     raise BackupError("no such previous-data folder")
 
 
-def _mark_previous(folder: Path, safety_name: str) -> None:
-    """Remember which safety backup was made of the data in ``folder`` (best effort)."""
+def _mark_previous(folder: Path, safety_name: str, kept_for: list[str] | None = None) -> None:
+    """Remember which safety backup was made of the data in ``folder``, and the files because of
+    which it was kept (best effort)."""
     with suppress(OSError):
         (folder / PREVIOUS_MARKER).write_text(
-            json.dumps({"safety_backup": safety_name}), encoding="utf-8"
+            json.dumps({"safety_backup": safety_name, "kept_for": (kept_for or [])[:50]}),
+            encoding="utf-8",
         )
+
+
+def only_there(folder: Path, root: Path) -> list[str]:
+    """For Settings and the question before deleting: the files noted when the folder was kept
+    (those still there), and what a backup never carries."""
+    noted: list[str] = []
+    with suppress(OSError, ValueError, KeyError, TypeError, RecursionError):  # a damaged marker
+        data = json.loads((folder / PREVIOUS_MARKER).read_text(encoding="utf-8"))
+        noted = [n for n in data["kept_for"] if isinstance(n, str) and os.path.lexists(folder / n)]
+    return list(dict.fromkeys([*noted, *only_in(folder, root)]))
 
 
 def checked_backup_for(settings: Settings, name: str) -> str | None:
@@ -2003,7 +2014,7 @@ def checked_backup_for(settings: Settings, name: str) -> str | None:
     try:
         want = json.loads((match / PREVIOUS_MARKER).read_text(encoding="utf-8"))["safety_backup"]
         path = backup_path(settings, str(want))
-    except (OSError, ValueError, KeyError, TypeError, BackupError):
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, BackupError):
         return None
     if is_encrypted(path) or not _safety_is_good(path, settings):
         return None
@@ -2114,12 +2125,12 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
             shutil.copytree(match, copy, dirs_exist_ok=True, symlinks=True)
             _swap_in(settings, copy, aside, staged=True, **swap)
         except BaseException:
-            shutil.rmtree(copy, ignore_errors=True)
+            folders.discard(copy)
             raise
         # it goes only when all of it arrived (its vault: live_vault_kept joined it, loses none)
         arrived = only_in(match, root, {DB_REL: ""})
         if not [n for n in arrived if n.split("/")[0] != VAULT_DIR]:
-            shutil.rmtree(match, ignore_errors=True)
+            folders.discard(match)
     else:
         _swap_in(settings, match, aside, staged=False, **swap)
     if put_back_log:

@@ -3,13 +3,14 @@ and the chosen lines written into the note without a line lost or doubled."""
 
 from __future__ import annotations
 
+import random
 from datetime import date, timedelta
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from ppos.application.preparation import Sheet
+from ppos.application.preparation import Sheet, _as_text, _raw, _read
 from ppos.bootstrap import Container
 from ppos.domain.tasks import TaskStatus
 from ppos.shared.errors import ConflictError, LockedError, NotFoundError, ValidationError
@@ -68,6 +69,10 @@ def opens(c: Container, kind: str, ident: str) -> bool:
             "board": uow.boards.get,
         }[kind](ident)
     return found is not None
+
+
+def all_said(sheet: Sheet) -> str:
+    return "\n".join(f"{s.title} {x.text}" for s in sheet.sections for x in s.lines)
 
 
 def test_a_one_to_one_has_its_parts_and_every_line_opens_its_source(container: Container) -> None:
@@ -146,7 +151,7 @@ def test_a_team_meeting_goes_by_project_and_then_by_person(container: Container)
     assert [s.title for s in sheet.sections] == ["Last time", "Harbour", "Ana Lee", "Bo Kim"]
     assert lines(sheet, f"project:{project.id}") == ["order the gravel", "Draft the plan"]
     assert lines(sheet, f"person:{ana}") == []
-    assert lines(sheet, f"person:{bo}") == ["holidays", "Tidy the shed"]
+    assert lines(sheet, f"person:{bo}") == ["Tidy the shed"]  # no talking points on a team sheet
     body = c.preparation.put(team, None, keys(sheet), []).note.body
     assert "## Harbour\n- order the gravel\n- Draft the plan (Ana Lee)" in body
 
@@ -176,7 +181,9 @@ def test_only_the_chosen_lines_are_written_and_only_new_ones_the_second_time(
     without = c.preparation.put(coming, None, [k for k in keys(sheet) if k not in budget], [])
     assert "- budget\n" not in without.note.body  # left out: what the owner took out stays out
     c.preparation.undo(without.note.id, without.note.rev, without.undo or 0)
-    third = c.preparation.put(coming, None, keys(sheet), ["another"])
+    sheet = c.preparation.sheet(meeting_id=coming)
+    gone = [x.key for s in sheet.sections for x in s.lines if x.gone]
+    third = c.preparation.put(coming, None, keys(sheet), ["another"], again=gone)
     new = third.note.body
     assert all(line in new.split("\n") for line in mine.split("\n"))
     for text in ("- budget", "Book the hall", "slides", "another", "my own line", "Draft the plan"):
@@ -280,7 +287,7 @@ def test_the_api(container: Container, client: TestClient) -> None:
 def test_own_lines_are_kept_and_go_with_their_meeting_or_person(container: Container) -> None:
     c = container
     _, coming, ana = all_of_it(c)
-    assert c.preparation.sheet(person_id=ana).draft_key == f"meeting:{coming}"
+    assert c.preparation.sheet(person_id=ana).draft_key == f"meeting:{coming}:{ana}"
     c.preparation.keep_lines(f"meeting:{coming}", "first\nsecond", "")
     with pytest.raises(ConflictError):
         c.preparation.keep_lines(f"meeting:{coming}", "other", "")  # typed over an older text
@@ -432,3 +439,390 @@ def test_a_person_deleted_and_brought_back_keeps_their_lines(container: Containe
     c.preparation.keep_lines(f"person:{ana}", "keep me")
     c.meetings.undo_forget_person(c.meetings.forget_person(ana))
     assert c.preparation.own_lines(f"person:{ana}") == "keep me"
+
+
+# --- what may stand on which sheet -------------------------------------------------
+def in_series(c: Container, meeting_id: str, key: str = "weekly") -> str:
+    with c.people._uow() as uow:
+        m = uow.meetings.get(meeting_id)
+        assert m
+        m.series_key = key
+        uow.meetings.upsert_series(key, m.title, "weekly")
+        uow.meetings.update(m)
+        uow.commit()
+    return meeting_id
+
+
+def noted(sheet: Sheet) -> list[str]:
+    return sorted(lines(sheet, "waiting"))
+
+
+def kept(c: Container, meeting_id: str, text: str) -> None:
+    c.preparation.keep_lines(f"meeting:{meeting_id}", text)
+
+
+THREE = ("Ana Lee", "Ben Ode", "Cy Poe")
+
+
+def test_what_was_noted_on_a_one_to_one_never_reaches_anybody_else(container: Container) -> None:
+    c = container
+    alone = meet(c, -6, "Catch up", note="her box")
+    kept(c, alone, "Ana asked about pay")
+    ana = pid(c)
+    team = meet(c, 2, "Team", people=THREE)
+    bens = meet(c, 3, "Catch up", people=("Ben Ode",))
+    sheet = c.preparation.sheet(meeting_id=team)
+    assert noted(sheet) == [] and "her box" not in lines(sheet) and not sheet.elsewhere
+    assert noted(c.preparation.sheet(meeting_id=bens)) == []
+    assert noted(c.preparation.sheet(person_id=pid(c, "Ben Ode"))) == []
+    body = c.preparation.put(team, None, keys(sheet), ["x"]).note.body
+    assert "pay" not in body and "her box" not in body
+    hers = meet(c, 4, "Another name")
+    for own in (c.preparation.sheet(meeting_id=hers), c.preparation.sheet(person_id=ana)):
+        assert noted(own) == ["Ana asked about pay"]
+
+
+def test_what_was_noted_on_a_group_reaches_only_the_same_people(container: Container) -> None:
+    c = container
+    first = meet(c, -6, "Team", people=THREE)
+    kept(c, first, "budget")
+    same = meet(c, 2, "Elsewhere", people=THREE)
+    fewer = meet(c, 3, "Elsewhere", people=THREE[:2])
+    more = meet(c, 4, "Elsewhere", people=(*THREE, "Di Fox"))
+    one = meet(c, 5, people=THREE[:1])
+    assert noted(c.preparation.sheet(meeting_id=same)) == ["budget"]
+    for other in (fewer, more, one):
+        sheet = c.preparation.sheet(meeting_id=other)
+        assert noted(sheet) == [] and not sheet.elsewhere
+    assert noted(c.preparation.sheet(person_id=pid(c))) == []
+
+
+def test_a_series_that_somebody_joined_only_says_that_lines_are_there(
+    container: Container,
+) -> None:
+    c = container
+    first = in_series(c, meet(c, -6, "Team", people=THREE))
+    kept(c, first, "budget\nsecond")
+    joined = in_series(c, meet(c, 2, "Team", people=(*THREE, "Di Fox")))
+    sheet = c.preparation.sheet(meeting_id=joined)
+    assert noted(sheet) == [] and "budget" not in lines(sheet)
+    assert [(x.meeting_id, x.lines, x.day) for x in sheet.elsewhere] == [
+        (first, 2, date(2026, 11, 18))
+    ]
+    assert "budget" not in c.preparation.put(joined, None, keys(sheet), ["x"]).note.body
+    assert c.preparation.own_lines(f"meeting:{first}") == "budget\nsecond"
+    # somebody left: nobody new is in it, whatever the series is called now
+    left = in_series(c, meet(c, 9, "Renamed", people=THREE[:2]))
+    assert noted(c.preparation.sheet(meeting_id=left)) == ["budget", "second"]
+    # only one is left: a one-to-one never gets what was for the group
+    one = in_series(c, meet(c, 16, people=THREE[:1]))
+    sheet = c.preparation.sheet(meeting_id=one)
+    assert noted(sheet) == [] and len(sheet.elsewhere) == 1
+    # a one-to-one series that is somebody else's now
+    hers = in_series(c, meet(c, -5, "1:1"), "pair")
+    kept(c, hers, "about Ana")
+    his = in_series(c, meet(c, 6, "1:1", people=("Ben Ode",)), "pair")
+    sheet = c.preparation.sheet(meeting_id=his)
+    assert noted(sheet) == [] and [x.meeting_id for x in sheet.elsewhere] == [hers]
+
+
+def test_meetings_without_people_go_by_series_or_project_and_title(container: Container) -> None:
+    c = container
+    project = c.projects.create("Harbour")
+
+    def of_project(days: float, title: str, people: Any = ()) -> str:
+        made = meet(c, days, title, people=people)
+        c.meetings.update(made, {"project_id": project.id})
+        return made
+
+    kept(c, of_project(-6, "Stand up"), "by title")
+    kept(c, in_series(c, meet(c, -5, "Planning", people=())), "by series")
+    kept(c, meet(c, -4, "Stand up", people=()), "no project")
+    assert noted(c.preparation.sheet(meeting_id=of_project(2, "Stand up"))) == ["by title"]
+    assert noted(c.preparation.sheet(meeting_id=of_project(3, "Review"))) == []
+    later = in_series(c, meet(c, 4, "Planned", people=()))
+    assert noted(c.preparation.sheet(meeting_id=later)) == ["by series"]
+    # people have joined: not the same company any more
+    withthem = of_project(5, "Stand up", ("Ana Lee",))
+    assert noted(c.preparation.sheet(meeting_id=withthem)) == []
+
+
+def test_a_team_sheet_has_nothing_that_is_about_one_person(container: Container) -> None:
+    c = container
+    project, other = c.projects.create("Harbour"), c.projects.create("Ben's plan")
+    c.projects.update(other.id, {"next_step": "talk about his rating"})
+    c.people.add("Ana Lee")
+    c.people.add("Ben Ode")
+    ana, ben = pid(c), pid(c, "Ben Ode")
+    c.people.update(ben, None, "- his pay")
+    hers = meet(c, -8, "Catch up")
+    c.meetings.update(hers, {"project_id": project.id})
+    note = c.meeting_notes.open(hers).note_id
+    c.notes.update(note, {"body": "## Open points\n\n- [ ] [[Ben Ode]] is too slow\n"})
+    c.notes.create(title="Feedback", body="- [ ] [[Ben Ode]] needs coaching\n")
+    c.tasks.create("Plan Ben Ode's warning")
+    meet(c, -9, "Team", people=("Ana Lee", "Ben Ode"), note="he seems unhappy")
+    c.tasks.create(
+        "Fix the pier", with_person_id=ben, project_id=other.id, due_date=date(2026, 11, 1)
+    )
+    team = meet(c, 2, "Team", people=("Ana Lee", "Ben Ode"))
+    c.meetings.update(team, {"project_id": project.id})
+    sheet = c.preparation.sheet(meeting_id=team)
+    said = lines(sheet)
+    assert "Fix the pier" in said
+    for private in ("pay", "rating", "slow", "coaching", "warning", "Catch up", "unhappy"):
+        assert not any(private in x for x in said), private
+    assert all(x.due is None for s in sheet.sections for x in s.lines)
+    # on his own sheet they are there, and late is said; what was said to Ana about him is not
+    own = c.preparation.sheet(person_id=ben)
+    assert {"his pay", "Plan Ben Ode's warning", "Ben Ode needs coaching"} <= set(lines(own))
+    assert not any("slow" in x for x in lines(own))
+    assert any(x.due for s in own.sections for x in s.lines)
+    assert ana
+
+
+def test_what_was_taken_out_of_the_note_is_added_only_by_hand(container: Container) -> None:
+    c = container
+    mid = meet(c, 1)
+    ana = pid(c)
+    c.people.update(ana, None, "- the raise\n- the move")
+    sheet = c.preparation.sheet(meeting_id=mid)
+    first = c.preparation.put(mid, None, keys(sheet), [])
+    body = first.note.body.replace("- the raise", "- the raise, gently").replace("- the move", "")
+    c.notes.update(first.note.id, {"body": body})
+    sheet = c.preparation.sheet(meeting_id=mid)
+    gone = {x.text: x.key for s in sheet.sections for x in s.lines if x.gone}
+    assert set(gone) == {"the raise", "the move"}
+    # a page that had not seen the change sends the keys as before: nothing comes back
+    after = c.preparation.put(mid, None, keys(sheet), ["the move too"])
+    assert "- the move\n" not in after.note.body and "- the raise\n" not in after.note.body
+    back = c.preparation.put(mid, None, [gone["the move"]], [], again=[gone["the move"]])
+    assert "- the move\n" in back.note.body and "- the raise\n" not in back.note.body
+    # a line of the owner's own always goes in
+    assert c.preparation.put(mid, None, [], ["the raise"]).there == ["the raise"]
+
+
+def test_a_note_locked_meanwhile_takes_no_new_line(container: Container) -> None:
+    c = container
+    mid = meet(c, 1)
+    ana = pid(c)
+    key = f"meeting:{mid}"
+    c.preparation.keep_lines(key, "before")
+    c.locks.setup(PASSWORD)
+    c.notes.lock(c.meeting_notes.open(mid).note_id)
+    for text in ("before\nafter", "before, edited"):
+        with pytest.raises(LockedError, match="This note is locked now"):
+            c.preparation.keep_lines(key, text)
+    with pytest.raises(LockedError):
+        c.preparation.change_lines(key, add="after")
+    assert c.preparation.own_lines(key) == "before"
+    c.preparation.change_lines(key, remove="before")
+    c.preparation.change_lines(key, add="before")  # its Undo
+    c.preparation.keep_lines(key, "")
+    c.preparation.keep_lines(key, "before")
+    assert c.preparation.own_lines(key) == "before"
+    # from the person: a separate, open note, and the lines are kept with the person
+    sheet = c.preparation.sheet(person_id=ana)
+    assert sheet.note.apart and sheet.note.state != "locked"
+    assert sheet.draft_key == f"person:{ana}"
+    c.preparation.keep_lines(sheet.draft_key, "apart")
+    assert c.preparation.put(None, ana, [], ["apart"]).there == ["apart"]
+
+
+ODD_LINES = [
+    "&nbsp;", "a\u2028b", "page\x0cbreak", "&amp;", "&copy", "a\\*b", "c:\\_x", "<b>", "x &lt; y",
+    "```", "~~~ x", "[ ] box", "- [x] done", "1. one", "> q", "| a |", "---", "a\\", "\\",
+]  # fmt: skip
+
+
+def test_every_odd_line_goes_in_once_and_leaves_the_box(container: Container) -> None:
+    c = container
+    mid = meet(c, 1)
+    nid = c.meeting_notes.open(mid).note_id
+    # the same words, where no reader sees them
+    c.notes.update(nid, {"body": "```\nin code\n```\n\n<!--\nhidden\n-->\n\n## To say\n"})
+    own = [*ODD_LINES, "in code", "hidden"]
+    out = c.preparation.put(mid, None, [], own)
+    assert out.there == own
+    again = c.preparation.put(mid, None, [], own)
+    assert again.there == own and again.note.body == out.note.body and not again.added
+    body = out.note.body.split("\n")
+    for said in ("- a b", "- page break", "- &amp;nbsp;", "- in code", "- hidden"):
+        assert body.count(said) == 1, said
+
+
+def test_any_typed_line_is_read_back_as_it_was_typed() -> None:
+    r = random.Random(1)
+    parts = [
+        "a",
+        " ",
+        "\\",
+        "*",
+        "_",
+        "`",
+        "&",
+        "#",
+        ";",
+        "<",
+        ">",
+        "!",
+        "-",
+        "[",
+        "]",
+        "x",
+        "1",
+        ".",
+    ]
+    parts += ["|", "~", "$", "+", "amp", "lt", "nbsp", "\u2028", "\xa0", "/", "?"]
+    for _ in range(20000):
+        line = "".join(r.choice(parts) for _ in range(r.randint(1, 9))).strip()
+        if line:
+            assert _read(_as_text(" ".join(line.split()))) == _raw(line), repr(line)
+
+
+def test_lines_typed_on_a_one_to_one_stand_apart_when_somebody_joins(container: Container) -> None:
+    c = container
+    mid = meet(c, 1, "Catch up")
+    ana = pid(c)
+    was = c.preparation.sheet(meeting_id=mid)
+    c.preparation.keep_lines(was.draft_key, "about her pay")
+    c.meetings.update(mid, {"people": ["Ana Lee", "Ben Ode"]})
+    sheet = c.preparation.sheet(meeting_id=mid)
+    assert sheet.kind == "team" and sheet.own == "" and "about her pay" not in lines(sheet)
+    assert [(x.names, x.lines) for x in sheet.stood] == [(("Ana Lee",), 1)]
+    body = c.preparation.put(mid, None, keys(sheet), ["for both"]).note.body
+    assert "pay" not in body
+    # a page that had not seen it yet saves to the company it showed
+    c.preparation.keep_lines(was.draft_key, "about her pay\nand her leave", "about her pay")
+    sheet = c.preparation.sheet(meeting_id=mid)
+    assert sheet.own == "" and [x.lines for x in sheet.stood] == [2]
+    # the same once it is over: only for her
+    c.meetings.update(mid, {"start_at": NOW - timedelta(days=2)})
+    later = meet(c, 3, "Catch up", people=("Ana Lee", "Ben Ode"))
+    assert noted(c.preparation.sheet(meeting_id=later)) == []
+    assert noted(c.preparation.sheet(person_id=ana)) == ["about her pay", "and her leave"]
+
+
+def test_use_here_and_back_to_the_same_people(container: Container) -> None:
+    c = container
+    mid = meet(c, 1, "Catch up")
+    c.preparation.keep_lines(c.preparation.sheet(meeting_id=mid).draft_key, "one")
+    c.meetings.update(mid, {"people": ["Ana Lee", "Ben Ode"]})
+    sheet = c.preparation.sheet(meeting_id=mid)
+    c.preparation.keep_lines(sheet.draft_key, "two")
+    c.meetings.update(mid, {"people": ["Ana Lee"]})
+    alone = c.preparation.sheet(meeting_id=mid)
+    assert alone.own == "one" and [x.names for x in alone.stood] == [("Ana Lee", "Ben Ode")]
+    c.preparation.use_lines(alone.stood[0].key, alone.draft_key)
+    alone = c.preparation.sheet(meeting_id=mid)
+    assert alone.own == "one\ntwo" and not alone.stood
+
+
+def test_a_person_deleted_leaves_a_group_a_group(container: Container) -> None:
+    c = container
+    before = meet(c, -6, "Team", people=("Ana Lee", "Ben Ode"))
+    coming = meet(c, 1, "Team", people=("Ana Lee", "Ben Ode"))
+    for mid, text in ((before, "from before"), (coming, "for the two")):
+        c.preparation.keep_lines(c.preparation.sheet(meeting_id=mid).draft_key, text)
+    c.meetings.forget_person(pid(c, "Ben Ode"))
+    hers = meet(c, 3, "Catch up")
+    for mid in (coming, hers):
+        sheet = c.preparation.sheet(meeting_id=mid)
+        assert sheet.own == "" and noted(sheet) == []
+    stood = c.preparation.sheet(meeting_id=coming).stood
+    assert [x.names for x in stood] == [("Ana Lee", "Ben Ode")]
+
+
+def test_fewer_of_a_group_keep_the_box(container: Container) -> None:
+    c = container
+    mid = meet(c, 1, "Team", people=THREE)
+    c.preparation.keep_lines(c.preparation.sheet(meeting_id=mid).draft_key, "plan")
+    c.meetings.update(mid, {"people": list(THREE[:2])})
+    sheet = c.preparation.sheet(meeting_id=mid)
+    assert sheet.own == "plan" and not sheet.stood
+    c.preparation.keep_lines(sheet.draft_key, "plan\nafter", "plan")
+    c.meetings.update(mid, {"people": list(THREE)})  # back again: what came after is apart
+    sheet = c.preparation.sheet(meeting_id=mid)
+    assert sheet.own == "" and [x.lines for x in sheet.stood] == [2]
+
+
+def test_what_undo_took_back_is_chosen_again(container: Container) -> None:
+    c = container
+    mid = meet(c, 1)
+    ana = pid(c)
+    c.people.update(ana, None, "- the raise")
+    nid = c.meeting_notes.open(mid).note_id
+    first = c.preparation.put(mid, None, keys(c.preparation.sheet(meeting_id=mid)), [])
+    c.preparation.undo(nid, first.note.rev, first.undo or 0)
+
+    def gone() -> list[str]:
+        sheet = c.preparation.sheet(meeting_id=mid)
+        return [x.text for s in sheet.sections for x in s.lines if x.gone]
+
+    assert gone() == []
+    c.notes.update(nid, {}, force_snapshot=True, reason="saved")
+    c.notes.update(nid, {"body": c.notes.get(nid).body + "typed\n"})
+    assert gone() == []
+    # put again, and this time the owner takes it out: that is remembered, also past an Undo
+    second = c.preparation.put(mid, None, keys(c.preparation.sheet(meeting_id=mid)), [])
+    c.notes.update(nid, {"body": second.note.body.replace("- the raise", "")})
+    assert gone() == ["the raise"]
+    third = c.preparation.put(mid, None, [], ["x"])
+    c.preparation.undo(nid, third.note.rev, third.undo or 0)
+    assert gone() == ["the raise"]
+
+
+def test_a_deleted_persons_one_to_one_never_stands_on_a_meeting_with_nobody(
+    container: Container,
+) -> None:
+    c = container
+    harbour = c.projects.create("Harbour")
+    hers = meet(c, -6, "Pay talk")
+    c.meetings.update(hers, {"project_id": harbour.id})
+    nid = c.meeting_notes.open(hers).note_id
+    c.notes.update(nid, {"body": "## Decisions\n- a raise in May\n\n- [ ] tell payroll\n"})
+    team = meet(c, 2, "Harbour weekly", people=())
+    c.meetings.update(team, {"project_id": harbour.id})
+    c.meetings.forget_person(pid(c))
+    said = all_said(c.preparation.sheet(meeting_id=team))
+    assert "Pay talk" not in said and "raise" not in said and "payroll" not in said
+    # the same project under the same title is the same work
+    before = meet(c, -3, "Harbour weekly", people=())
+    c.meetings.update(before, {"project_id": harbour.id})
+    assert "Harbour weekly" in all_said(c.preparation.sheet(meeting_id=team))
+
+
+def test_no_new_line_while_the_locked_note_is_in_the_trash(container: Container) -> None:
+    c = container
+    c.locks.setup(PASSWORD)
+    mid = meet(c, 1)
+    key = c.preparation.sheet(meeting_id=mid).draft_key
+    nid = c.meeting_notes.open(mid).note_id
+    c.notes.lock(nid)
+    c.locks.unlock(PASSWORD)
+    c.notes.delete(nid)
+    with pytest.raises(LockedError):
+        c.preparation.keep_lines(key, "in the open")
+    with pytest.raises(LockedError):
+        c.preparation.change_lines(key, add="in the open")
+    assert c.preparation.own_lines(key) == ""
+
+
+def test_a_deleted_persons_one_to_one_never_stands_on_another_persons(container: Container) -> None:
+    c = container
+    harbour = c.projects.create("Harbour")
+    hers = meet(c, -6, "Pay talk")
+    c.meetings.update(hers, {"project_id": harbour.id})
+    nid = c.meeting_notes.open(hers).note_id
+    c.notes.update(
+        nid,
+        {
+            "body": "## Decisions\n- a raise in May\n\n- [ ] tell payroll\n",
+            "project_id": harbour.id,
+        },
+    )
+    his = meet(c, 2, "Ben / me", people=("Ben Cole",))
+    c.meetings.update(his, {"project_id": harbour.id})
+    c.meetings.forget_person(pid(c))
+    said = all_said(c.preparation.sheet(meeting_id=his))
+    assert "Pay talk" not in said and "raise" not in said and "payroll" not in said

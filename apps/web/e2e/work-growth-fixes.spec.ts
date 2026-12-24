@@ -390,7 +390,7 @@ test("an interrupted restore is announced, and the folder that holds real data o
       json: {
         ...body,
         restore_notice: { outcome: "rolled_back", message: notice, kept: null },
-        previous_copies: [{ name: "data.pre-restore-20261206T215632Z", path: "/tmp/data.pre-restore-20261206T215632Z", size: 5_000_000 }],
+        previous_copies: [{ name: "data.pre-restore-20261206T215632Z", path: "/tmp/data.pre-restore-20261206T215632Z", size: 5_000_000, own_files: [] }],
       },
     });
   });

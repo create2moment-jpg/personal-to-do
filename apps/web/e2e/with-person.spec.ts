@@ -6,11 +6,15 @@ const openCapture = async (page: Page) => {
   return page.getByLabel("Capture text");
 };
 
+// the list shows the first 200; in the shared test workspace a new task is only there by "Newest"
+const newestFirst = (page: Page) => page.getByRole("group", { name: "Sort" }).getByRole("button", { name: "Newest" }).click();
+
 test("with somebody: asked in quick capture, shown on the card, set from the card, listed on the person", async ({ page, request }) => {
   const sam = await (await request.post("/api/people-overview", { data: { name: "Orla Quist" } })).json();
   await request.post("/api/people-overview", { data: { name: "Orla Berg" } });
   await page.goto("/#/backlog");
   await expect(page.getByRole("heading", { name: "Backlog" })).toBeVisible();
+  await newestFirst(page);
 
   let box = await openCapture(page);
   await box.fill("Draft the harbour plan with:Orla");
@@ -51,6 +55,7 @@ test("with somebody: asked in quick capture, shown on the card, set from the car
 
   const loose = await (await request.post("/api/tasks", { data: { title: "Sweep the yard alone" } })).json();
   await page.reload();
+  await newestFirst(page);
   await expect(page.locator(".task-card", { hasText: "Sweep the yard alone" })).toBeVisible();
   await page.getByRole("button", { name: "With somebody" }).click();
   await expect(page.locator(".task-card", { hasText: "Sweep the yard alone" })).toHaveCount(0);

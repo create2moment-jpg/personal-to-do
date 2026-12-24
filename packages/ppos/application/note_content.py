@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from ppos.application.notes import NoteService
+from ppos.application.notes import NoteService, came_from
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.domain.note_content import Part, insert, lost_words, parts
 from ppos.domain.note_homes import NoteHome
@@ -142,6 +142,7 @@ class NoteContentService:
             undo.links = links.steps
             if target is None:
                 target = self._new(uow, source, m.title, texts.piece)
+                came_from(uow, source.id, target.id)
                 undo.created, undo.created_rev = target.id, target.rev
             else:
                 why = "copied text here" if texts.left is None else "moved text here"

@@ -247,7 +247,7 @@ async function newNoteFor(noteId: string) {
     const trashed = await api.deletedNotes({ ids: [noteId] });
     const locked = wasLockedNote(noteId) || list.some((u) => u.locked) || trashed.items.some((n) => n.locked);
     // a locked note's pictures go into a locked note, stored encrypted from the first moment
-    const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true }) : null;
+    const empty = locked ? await api.createNote({ title, kind: "general", body: "", locked: true, copy_of: noteId }) : null;
     const text: string[] = [];
     const tags: string[] = []; // uploads made before their note is
     for (const u of list) {
@@ -257,7 +257,7 @@ async function newNoteFor(noteId: string) {
       text.push(markdownOf(u.file, done || (await upload(u.file, empty?.id, tag))));
     }
     const body = text.join("\n\n");
-    const made = empty ? await api.updateNote(empty.id, { body, base_rev: empty.rev }) : await api.createNote({ title, kind: "general", body });
+    const made = empty ? await api.updateNote(empty.id, { body, base_rev: empty.rev }) : await api.createNote({ title, kind: "general", body, copy_of: noteId });
     list.forEach(forget);
     for (const tag of tags) void api.claimUpload(tag, made.id).catch(() => undefined);
     void queryClient.invalidateQueries({ queryKey: ["notes"] });

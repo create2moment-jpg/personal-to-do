@@ -55,6 +55,7 @@ PREPARED, REFRESHED, ADDED = "prepared", "prepared again", "news added"
 OVERWRITTEN = "before overwrite"
 _WHOLLY_THE_APPS = {PREPARED, REFRESHED}  # "created" is also the label of the owner's own notes
 _THE_APPS = {PREPARED, REFRESHED, ADDED}
+UNDONE = "preparation undone"  # the text "Put into the note" found, put back
 _KEPT_AS_WRITTEN = {"created", *_THE_APPS}
 
 
@@ -63,6 +64,13 @@ def _is_a(ext: str, data: bytes) -> bool:
         return image_ext(data) == ext
     except ValidationError:
         return False
+
+
+def came_from(uow: UnitOfWork, source_id: str | None, note_id: str) -> None:
+    """A new note that holds text of the page of a review or dialogue is such a page too: it stays
+    out of what collects notes and away from the model, like its source (B-180)."""
+    if source_id and source_id in uow.dialogues.pages():
+        uow.dialogues.add_page(note_id)
 
 
 class NoteService:
@@ -265,9 +273,10 @@ class NoteService:
         reason: str = "created",
         request: Request | None = None,
         also: Callable[[UnitOfWork, Note], None] | None = None,
+        copy_of: str | None = None,
         **fields: Any,
     ) -> Note:
-        """``also``: written in the same transaction.
+        """``also``: written in the same transaction. ``copy_of``: the note this text comes from.
 
         ``locked``: the note is encrypted from the start (a copy of a locked note), so its text
         never reaches the database, history, search index or link index unsealed. ``reason``:
@@ -280,6 +289,7 @@ class NoteService:
             )
             if also:
                 also(uow, note)
+            came_from(uow, copy_of, note.id)
             uow.commit()
             return note
 
@@ -442,7 +452,8 @@ class NoteService:
                     open_window = not note.needs_snapshot(now, self._interval)
                     held = uow.notes.get_version(note.id, note.version)
                     # the label of a text the app wrote tells later that it is not the owner's
-                    apps = held is not None and held.reason in _THE_APPS
+                    # "Undo" stays said of its version: the sheet reads there what was taken back
+                    apps = held is not None and held.reason in {*_THE_APPS, UNDONE}
                     if reason and not note.locked and (apps or (reason == "saved" and open_window)):
                         note.version += 1  # the text as it is now, kept as a version of its own
                         uow.notes.add_version(_snapshot(note, now, reason))
@@ -1125,6 +1136,7 @@ class NoteService:
             title=name,
             body=body,
             tags=[t for t in tpl.tags if t != "template"],
+            copy_of=tpl.id,
         )
 
 

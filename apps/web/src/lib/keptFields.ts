@@ -17,7 +17,9 @@ import { askWhich, sayDeleted } from "./askWhich";
 import { holdTab, tabAlive } from "./boardSync";
 import { errorCode, errorStatus, FieldSaver, type FieldStore, readPending } from "./fieldSaver";
 import { onLockSignal } from "./lockSignal";
-import { afterComposition, replaceFocusedText } from "./takeover";
+import { afterComposition, quiet } from "./takeover";
+import { OWN_TEXT } from "./ownLines";
+import { UNDONE } from "./fieldMerge";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
 import type { DialogueFieldIn } from "./api.gen";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
@@ -29,6 +31,8 @@ interface Kind {
   read: (id: string) => Promise<string>;
   /** `base`: the text it was typed over. The server refuses it (409) when it holds another one by now. */
   write: (id: string, value: string, base: string, keepalive: boolean, keys: SaveKeys) => Promise<unknown>;
+  /** A box of lines: two windows are merged line by line (fieldMerge.ts). */
+  lines?: boolean | ((id: string) => boolean);
   /** One line of text: a changed server text is asked about instead of putting both into the field. */
   oneLine?: boolean;
   /** How the server stores it, for comparing. */
@@ -250,6 +254,8 @@ export const KINDS = {
   },
   "dialogue.field": {
     label: "What you typed for the dialogue",
+    // what to ask, what to agree on and a line of one's own are boxes of lines
+    lines: (at) => ["ask", "agree", "text"].includes(at.split(":")[1]!),
     read: async (at) => {
       const [id, name, item] = at.split(":") as [string, string, string];
       return (await api.dialogueField(id, name, item)).text;
@@ -271,10 +277,14 @@ export const KINDS = {
   },
   "prepare.lines": {
     label: "Your lines for the meeting",
+    lines: true,
     read: async (key) => (await api.prepareLines(key)).text,
     write: async (key, v, base, keepalive, keep) => {
-      await api.keepPrepareLines({ key, text: v, base: { text: base }, ...keep }, keepalive);
-      again("prepare");
+      try {
+        await api.keepPrepareLines({ key, text: v, base: { text: base }, ...keep }, keepalive);
+      } finally {
+        again("prepare"); // also when refused: the note may have been locked elsewhere
+      }
     },
   },
   "document.title": {
@@ -329,7 +339,8 @@ function inTurn<T>(field: string, job: () => Promise<T>): Promise<T> {
 
 export class Kept {
   readonly saver: FieldSaver;
-  readonly listeners = new Set<(v: string) => void>();
+  /** The fields that show the text. `old`: what it changed from, for a field with the caret in it to keep it in place. */
+  readonly listeners = new Set<(v: string, old?: string) => void>();
   readonly savedListeners = new Set<(v: string) => void>();
   private same: (v: string) => string;
   /** A locked board's: typed text stays on the page, none of it in this browser's storage. */
@@ -389,7 +400,9 @@ export class Kept {
           return keepalive ? put() : inTurn(`${kind}|${id}`, put); // a page that is closing cannot wait for its turn
         },
         fetchServer: () => k.read(id),
-        onValue: (v) => this.listeners.forEach((l) => l(v)),
+        onValue: (v, old) => this.listeners.forEach((l) => l(v, old)),
+        quiet,
+        lines: typeof k.lines === "function" ? k.lines(id) : k.lines,
         keepBoth: !k.oneLine,
         ask: (theirs, mine, choose) => askWhich(label(), toastId, show(theirs), show(mine), choose),
         notify: (e) => {
@@ -399,6 +412,15 @@ export class Kept {
             return;
           }
           if (e.kind === "error" && e.status === 507) return; // the banner says it: kept, and sent again
+          if (e.kind === "error" && e.status === 423 && kind === "prepare.lines") {
+            this.keepSecret(true); // locked meanwhile: no copy of it stays in this browser
+            void resumeKept(); // says it, with a way to copy the text
+            return;
+          }
+          if (e.kind === "error" && e.status === 422 && kind === "prepare.lines" && this.saver.value.length > OWN_TEXT) {
+            toast.error("Too long to save", { id: toastId, duration: 12_000, closeButton: true, description: `${e.kept ? "What you typed stays on this page and in this browser." : "What you typed stays on this page."} Shorten it and it is saved.` });
+            return;
+          }
           if (e.kind === "error") {
             toast.error(`${k.label} not saved yet: ${friendly(e.message)}`, {
               id: toastId,
@@ -411,6 +433,7 @@ export class Kept {
           }
           toast.dismiss(toastId);
           if (e.kind === "ok") toast.success(`${k.label} saved`, { id: `${toastId}-ok`, duration: 3000 });
+          else if (e.kind === "conflict" && e.undone) toast.warning(`${k.label} ${UNDONE[e.undone]}`, { id: `${toastId}-c`, duration: 12_000, closeButton: true });
           else if (e.kind === "conflict") toast.warning(`${k.label} changed elsewhere: both texts are kept`, { id: `${toastId}-c`, duration: 12_000, closeButton: true, description: "Yours is under a “Conflict copy” line." });
           else toast(`Sending the ${k.label.toLowerCase()} you typed earlier`, { id: `${toastId}-r`, duration: 4000 });
         },
@@ -423,6 +446,11 @@ export class Kept {
     const hide = secret && !this.secret;
     this.secret = secret;
     if (hide) this.unstore();
+  }
+
+  /** Its own "not saved yet" goes: one message says it. */
+  hush(): void {
+    toast.dismiss(`keep-${this.key}`);
   }
 
   shut(closed: boolean): void {
@@ -515,6 +543,8 @@ type OwnerState = "open" | "locked" | "closed" | "gone";
 export interface KeptOwner {
   /** What it is, for the message. */
   name: string;
+  /** What the message says when it is locked, in place of "Not saved: this … is locked". */
+  locked?: string;
   /** The storage key of a kept text: whom it belongs to; null: not of this kind. */
   of: (key: string) => string | null;
   state: (owner: string) => Promise<OwnerState>;
@@ -537,8 +567,10 @@ registerKeptOwner(dialogueOwner);
 // the lines of a preparation sheet go into the meeting's note (a person's own lines belong to no note)
 registerKeptOwner({
   name: "meeting",
-  of: (key) => /^ppos:keep:prepare\.lines\|meeting:([^@]+)@/.exec(key)?.[1] ?? null,
-  state: async (id) => ((await api.prepareSheet({ meetingId: id })).note.state === "locked" ? "locked" : "open"),
+  locked: "This note is locked now",
+  of: (key) => /^ppos:keep:prepare\.lines\|meeting:([^:@]+)/.exec(key)?.[1] ?? null,
+  // a locked note takes no new line, whether or not the lock is open
+  state: async (id) => ((await api.prepareSheet({ meetingId: id })).note.state === "locked" ? "closed" : "open"),
 });
 registerKeptOwner({
   name: "board",
@@ -576,7 +608,7 @@ function sayUnsent(owner: KeptOwner, id: string, state: OwnerState, texts: strin
   }
   if (said.get(at) === all_) return;
   said.set(at, all_);
-  toast.warning(`Not saved: this ${owner.name} is ${state === "gone" ? "deleted" : "locked"}`, {
+  toast.warning(state !== "gone" && owner.locked ? owner.locked : `Not saved: this ${owner.name} is ${state === "gone" ? "deleted" : "locked"}`, {
     id: at,
     duration: Infinity,
     closeButton: true,
@@ -614,6 +646,7 @@ async function checkKept(): Promise<void> {
       const mine = shutOwner(owner, id);
       // (with the lock closed a try would only bring up the password question, unasked)
       if (state === "locked") await Promise.all(mine.filter((k) => k.saver.dirty).map((k) => (k.saver.failing ? k.saver.retry() : k.saver.flush())));
+      if (state !== "locked") mine.filter((k) => k.saver.dirty).forEach((k) => k.hush());
       const lines = [...heldLines].filter(([key]) => owner.of(key) === id).map(([, text]) => text);
       sayUnsent(owner, id, state, [...mine.filter((k) => k.saver.dirty).map((k) => k.saver.value), ...lines]);
       mine.forEach((k) => k.savedListeners.add(() => void toast.dismiss(`unsent-${owner.name}:${id}`)));
@@ -649,10 +682,20 @@ export function changeKept(kind: KindName, id: string, server: string, change: (
   const old = kept.saver.value;
   const next = change(old);
   if (next === old) return;
-  replaceFocusedText(document.activeElement, old, next);
   kept.saver.change(next);
-  kept.listeners.forEach((l) => l(next));
+  kept.listeners.forEach((l) => l(next, old));
   void kept.saver.flush();
+}
+
+/** The lines of a box the server never took, out of that box (and its copy in this browser), to go elsewhere. */
+export function takeUnsaved(kind: KindName, id: string): string[] {
+  const saver = all.get(storageKey(kind, id))?.saver;
+  if (!saver?.dirty) return [];
+  const had = new Set(saver.base.split("\n").map((l) => l.trim()));
+  const lines = saver.value.split("\n").map((l) => l.trim()).filter((l) => l && !had.has(l));
+  saver.discard();
+  if (kind === "prepare.lines") toast.dismiss(`unsent-meeting:${id.split(":")[1]}`); // they are in another box now
+  return lines;
 }
 
 /** Copies of a person's role that a page from before the update left under another name. */

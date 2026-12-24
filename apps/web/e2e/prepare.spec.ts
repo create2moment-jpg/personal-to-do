@@ -126,10 +126,32 @@ test("the meeting's note locked from Notes after the sheet could not save: no co
   await page.goto(`/#/notes/${made.note_id}`);
   await page.getByRole("button", { name: "Lock", exact: true }).click();
   await expect.poll(stored).not.toContain(`salary question ${stamp}`);
-  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this meeting is locked" });
+  const toast = page.locator("[data-sonner-toast]").filter({ hasText: "This note is locked now" });
   await expect(toast).toContainText(`salary question ${stamp}`);
-  // it can be sent again: then it is on the server, and the message goes
+  // a locked note takes no new line: it is not sent, also when the server is back
   await page.unroute("**/api/prepare/lines");
-  await expect(toast).toHaveCount(0, { timeout: 30_000 });
+  await page.reload();
   expect(await stored()).not.toContain(`salary question ${stamp}`);
+});
+
+test("a meeting whose note is locked: removing a line that cannot be saved leaves no copy of the others in the browser", async ({ page }) => {
+  const stamp = Date.now();
+  const { configured } = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
+  await page.request.post(configured ? "/api/lock/unlock" : "/api/lock/setup", { data: { password: PASSWORD } });
+  const soon = await meeting(page, `Shut ${stamp}`, 2, [`Sol ${stamp}`, `Tea ${stamp}`]);
+  await page.request.put("/api/prepare/lines", { data: { key: `meeting:${soon.id}`, text: `first ${stamp}\nraise ${stamp}` } });
+  const made = (await (await page.request.post(`/api/meetings/${soon.id}/note`, { data: {} })).json()) as { note_id: string };
+  await page.request.post(`/api/notes/${made.note_id}/lock`);
+  await page.route("**/api/prepare/lines", (r) => (r.request().method() === "PUT" ? r.abort() : r.continue()));
+  await page.goto("/#/today");
+  await page.getByRole("button", { name: /Search or jump to/ }).click();
+  await expect(page.getByPlaceholder(/^Search, or do/)).toBeFocused();
+  await page.keyboard.type(`prepare Shut ${stamp}`);
+  await page.getByRole("option", { name: new RegExp(`Shut ${stamp}`) }).first().click();
+  const sheet = page.getByRole("dialog", { name: "Prepare" });
+  const tried = page.waitForRequest((r) => r.url().endsWith("/api/prepare/lines") && r.method() === "PUT");
+  await sheet.getByRole("button", { name: `Remove: first ${stamp}` }).click();
+  await tried;
+  await expect(sheet.getByRole("button", { name: `Remove: raise ${stamp}` })).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(`raise ${stamp}`);
 });

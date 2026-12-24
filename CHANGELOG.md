@@ -32,12 +32,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 - The card shows the name. The person's page has **With …**: what they have, since when, the last change, late first, and
   what was finished in the last four weeks. Backlog and board have a filter **With somebody**. Search (`person:`), export
   and import know it.
+- Fixed: a long text field open in two windows could double on every save while both were typed in (task description and
+  notes, the day and week review, sprint notes, talking points, review texts). A text already held is not added again.
 - **Prepare** (on a meeting, a person, and in `Ctrl/⌘+K`) opens one sheet: last time, what is open between you, what
   happened since, what to say. A team meeting is shown by project, then by person. Every line opens its source and can be
   left out. **Put into the note** writes the chosen lines into the meeting's own note: added to, never written over, with
   Undo. Your own lines on the sheet are kept until they are in the note, and leave the box only once they are in it; what
-  was noted for a person, or on a meeting that is over, shows on the next one. Of a locked note only the title is read, and
+  was noted for a person, or on a meeting that is over, shows later where the same people are; lines typed before
+  somebody was added to a meeting stand apart and are used only if you say so. Of a locked note only the title is read, and
   it is not chosen by itself. A meeting whose note is locked has no box: write in the note.
+- A team meeting's sheet is fit for a shared screen: no talking points, no jottings, no "late", nothing from a one-to-one.
+  What was noted earlier shows only for the same people. A line you took out of the note comes back only when you add it.
+  "Export everything" has your own lines, not those of a meeting whose note is locked.
 - **Prepare** takes the place of **Prep 1:1** on a person's page, and is on a meeting in the Week view too.
 - A meeting with one other person stays a one-to-one when it belongs to a project, with one part for the project: its next
   step, what is blocked, what changed. **Understand** in quick capture keeps `with:` and a handover you said.
@@ -53,6 +59,14 @@ migrations (`ppos migrate up`); a backup is taken first.
   deleted.
 - **Put back** no longer lets a browser in again that you had removed since the restore, and the API token stays the present one.
 - Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
+
+### Fixed: what a crash left in your own scratch folder is removed (B-165)
+
+- With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy, backup or restore is now
+  removed at the next start. The folder may be shared: each installation removes only what it can prove it made and that
+  no running process uses. Folders used earlier are remembered.
+- Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
+  That includes leftovers of earlier versions; look there once.
 
 ### Changed: quicker with years of data (B-176)
 

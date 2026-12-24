@@ -104,11 +104,12 @@ class SqliteDialogueRepository:
         """The notes that were made as pages of occasions, those deleted since too."""
         return {r[0] for r in self._c.execute("SELECT note_id FROM dialogue_pages")}
 
+    def add_page(self, note_id: str) -> None:
+        self._c.execute("INSERT OR IGNORE INTO dialogue_pages (note_id) VALUES (?)", (note_id,))
+
     def put(self, d: Dialogue) -> None:
         if d.note_id:
-            self._c.execute(
-                "INSERT OR IGNORE INTO dialogue_pages (note_id) VALUES (?)", (d.note_id,)
-            )
+            self.add_page(d.note_id)
         values = (
             d.id,
             d.title,

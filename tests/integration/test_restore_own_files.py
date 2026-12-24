@@ -5,12 +5,13 @@ restores killed with -9."""
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tarfile
 import textwrap
 import time
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -177,40 +178,62 @@ def test_what_is_written_after_the_safety_backup_is_not_lost(
     assert (aside / "documents" / "kept.txt").read_text() == "changed"
 
 
-def _mounts_below(folder: Path) -> list[str]:
+def mounts_below(folder: Path) -> list[str]:
     lines = Path("/proc/self/mounts").read_text().splitlines()
     points = [line.split()[1].replace("\\040", " ") for line in lines]
-    return [p for p in points if p.startswith(f"{folder}/")]
+    return [p for p in points if p.startswith(f"{folder.resolve()}/")]
 
 
-@pytest.fixture
-def mounts_gone(tmp_path: Path) -> Iterator[None]:
-    """A mount goes along when a folder above it is renamed: undone wherever it is by now."""
-    yield
-    for point in _mounts_below(tmp_path.resolve()):
-        subprocess.run(["umount", point], check=False)
-    assert _mounts_below(tmp_path.resolve()) == []
+def bound(binds: list[tuple[Path, Path]], body: str) -> str:
+    """Run ``body`` in a process that alone sees these bind mounts (of the same disk); they end
+    with it. Returns what it printed."""
+    mounts = "".join(
+        f"mount --bind {shlex.quote(str(a))} {shlex.quote(str(b))} && " for a, b in binds
+    )
+    probe = subprocess.run(["unshare", "-m", "true"], check=False, capture_output=True)
+    if probe.returncode:
+        pytest.skip("mounting is not allowed here")
+    run = f"{mounts}exec {shlex.quote(sys.executable)} -c {shlex.quote(textwrap.dedent(body))}"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path), "PYTHONDONTWRITEBYTECODE": "1"}
+    done = subprocess.run(
+        ["unshare", "-m", "--propagation", "private", "sh", "-c", run],
+        cwd=REPO_ROOT, env=env, check=False, capture_output=True, text=True,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    return done.stdout
 
 
+@pytest.mark.parametrize("where", ["documents/share", "cache/share", "cache"])
 def test_a_disk_mounted_inside_is_never_emptied(
-    workspace: tuple[Settings, Path], mounts_gone: None, tmp_path: Path
+    workspace: tuple[Settings, Path], tmp_path: Path, where: str
 ) -> None:
-    """A bind mount of the same disk, which looks like any folder."""
     settings, archive = workspace
-    inside = settings.local_data_dir / "documents" / "share"
+    inside = settings.local_data_dir / where
     theirs = tmp_path / "their share"
-    theirs.mkdir()
-    (theirs / "file.txt").write_text("on the share")
-    inside.mkdir()
-    if subprocess.run(["mount", "--bind", str(theirs), str(inside)], check=False).returncode:
-        pytest.skip("cannot mount here")
-    result = restore_into_running_app(settings, archive)
-    assert (theirs / "file.txt").read_text() == "on the share"
-    aside = Path(result["previous_data"])
-    with _app(settings) as c:
-        r = c.delete(f"/api/backup/previous/{aside.name}")
-        assert r.status_code == 400 and "mounted" in r.text, r.text
-    assert (theirs / "file.txt").read_text() == "on the share"
+    (theirs / "deeper").mkdir(parents=True)
+    (theirs / "deeper" / "file.txt").write_text("on the share")
+    inside.mkdir(exist_ok=True)
+    out = bound(
+        [(theirs, inside)],
+        f"""
+        from pathlib import Path
+        from fastapi.testclient import TestClient
+        from ppos.infrastructure import backup
+        from ppos.infrastructure.config import Settings
+        from ppos_api.main import create_app
+        settings = Settings(local_data_dir=Path({str(settings.local_data_dir)!r}))
+        result = backup.restore_into_running_app(settings, Path({str(archive)!r}))
+        aside = Path(result["previous_data"])
+        app = create_app(settings)
+        auth = {{"Authorization": "Bearer " + app.state.api_token}}
+        with TestClient(app, base_url="http://127.0.0.1", headers=auth) as client:
+            answer = client.delete("/api/backup/previous/" + aside.name)
+        print(answer.status_code, "mounted" in answer.text, "mounted" in result.get("note", ""))
+        """,
+    )
+    assert (theirs / "deeper" / "file.txt").read_text() == "on the share"
+    assert out.split()[-3:-1] == ["400", "True"], out
+    assert mounts_below(tmp_path) == []
 
 
 RESTORE = """
@@ -319,3 +342,69 @@ def test_put_back_keeps_a_browser_out_that_was_removed(
     put_back_previous_copy(settings, kept.name)
     assert (config / "devices.json").read_text() == "[]"
     assert (config / "api_token").read_text() == "new token"
+
+
+def _listed(settings: Settings) -> list[dict[str, object]]:
+    with _app(settings) as c:
+        return list(c.get("/api/backup").json()["previous_copies"])
+
+
+def test_settings_names_later_why_a_folder_was_kept(
+    workspace: tuple[Settings, Path], mode: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also a file of the app that changed between the safety backup and the swap, next to a
+    name of the owner's that is taken."""
+    settings, archive = workspace
+    root = settings.local_data_dir
+    (root / "boards" / "a board file").write_text("x")
+    archive = create_backup(settings, label="with-boards").path
+    with tarfile.open(archive) as tar:  # it brings a folder "boards", so that name is taken
+        assert any(n.startswith("boards/") for n in tar.getnames())
+    elsewhere = root.parent / "my boards"
+    shutil.move(root / "boards", elsewhere)
+    (root / "boards").symlink_to(elsewhere)
+    (root / "documents" / "kept.txt").write_text("a document")
+
+    def late(step: str) -> None:
+        if step == "staged":
+            (root / "documents" / "kept.txt").write_text("changed")
+
+    monkeypatch.setattr(backup, "_checkpoint", late)
+    result = restore_into_running_app(settings, archive)
+    assert "documents/kept.txt" in result["note"] and "boards" in result["note"]
+    assert result["note"].count("stays at") == 1
+    (listed,) = _listed(settings)
+    assert set(listed["own_files"]) == {"boards", "documents/kept.txt"}
+
+
+def test_a_copy_that_is_a_link_is_listed_and_not_deleted_through(
+    workspace: tuple[Settings, Path],
+) -> None:
+    """The data folder became a link while the app ran (at a start the link is resolved)."""
+    settings, archive = workspace
+    root = settings.local_data_dir
+    real = root.parent / "on my other disk"
+    root.rename(real)
+    root.symlink_to(real)
+    result = restore_into_running_app(settings, archive)
+    aside = Path(result["previous_data"])
+    assert aside.is_symlink() and not root.is_symlink()
+    assert [p for p, _ in previous_copies(settings)] == [aside]
+    with pytest.raises(backup.BackupError, match=str(real)):
+        backup.delete_previous_copy(settings, aside.name)
+    assert (real / backup.DB_REL).is_file() and aside.is_symlink()
+    put_back_previous_copy(settings, aside.name)
+    assert root.is_symlink() and root.resolve() == real
+
+
+def test_a_damaged_marker_does_not_break_the_backup_page(workspace: tuple[Settings, Path]) -> None:
+    settings, archive = workspace
+    restore_backup(settings, archive, force=True)
+    (kept, _), *_ = previous_copies(settings)
+    with _app(settings) as c:
+        for text in ("[" * 200_000, "{", '{"kept_for": 7, "safety_backup": []}', "\x00"):
+            (kept / backup.PREVIOUS_MARKER).write_text(text)
+            r = c.get("/api/backup")
+            assert r.status_code == 200, r.text
+            assert kept.name in r.text
+            assert backup.checked_backup_for(settings, kept.name) is None

@@ -10,6 +10,7 @@ from datetime import date
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 
 from ppos.ai.provider import AIOutputError
 from ppos.ai.runtime import LLMConfig
@@ -20,10 +21,12 @@ from ppos.bootstrap import Container, build_container
 from ppos.domain.ask import Look
 from ppos.domain.book import NodeKind
 from ppos.domain.note_homes import NoteHome, Placement
+from ppos.domain.notes import NoteKind
 from ppos.infrastructure.config import Settings
 from ppos.infrastructure.jobs import InlineJobRunner
 from ppos.shared.clock import FixedClock
 from ppos.shared.errors import ValidationError
+from ppos_api.main import create_app
 from tests.conftest import NOW
 from tests.integration.test_assistant import server  # noqa: F401 - the fake local model
 from tests.integration.test_dialogues import bring, occasion, person
@@ -181,3 +184,72 @@ def test_the_model_is_given_nothing_of_the_page(c: Container, sent: Sent) -> Non
     ]
     # the owner's own search finds it
     assert note in [s.id for s in c.assistant.search("zqxbody", 8)[0]]
+
+
+def test_a_note_made_from_a_page_is_a_page_too(c: Container, sent: Sent) -> None:
+    """Every way the app has of making a note out of a page's text (B-180)."""
+    _pid, _ident, note = made_page(c)
+    app = create_app(c.settings, FixedClock(NOW))
+    auth = {"Authorization": f"Bearer {app.state.api_token}"}
+    with TestClient(app, base_url="http://127.0.0.1", headers=auth) as http:
+        page = http.get(f"/api/notes/{note}").json()
+        plain = c.notes.create(title="Own words", body="zqxbody typed by hand").id
+        made: dict[str, str] = {}
+
+        def post(way: str, path: str, data: dict[str, object]) -> None:
+            r = http.post(path, json=data)
+            assert r.status_code < 300, (way, r.text)
+            out = r.json()
+            made[way] = out["target"]["id"] if "target" in out else out["id"]
+
+        copy = {"title": page["title"], "body": page["body"], "copy_of": note}
+        post("save as a new note", "/api/notes", copy | {"title": "Saved"})
+        post("keep mine as a copy", "/api/notes", copy | {"copy_label": "my copy"})
+        post("a retried create", "/api/notes", copy | {"title": "Once", "client_key": "k" * 12})
+        post("a copy of a copy", "/api/notes", copy | {"copy_of": made["save as a new note"]})
+        move = {"source_id": note, "source_rev": page["rev"], "piece": "zqxbody\n"}
+        post("copied into a new note", "/api/notes/content/move", move | {"title": "Copied"})
+        post(
+            "moved into a new note",
+            "/api/notes/content/move",
+            move | {"title": "Moved", "left": page["body"], "piece": "## Decisions\n"},
+        )
+        c.notes.update(note, {"kind": NoteKind.TEMPLATE})
+        post("from a template", "/api/notes/from-template", {"template_id": note})
+        c.notes.update(note, {"kind": NoteKind.GENERAL})
+
+        # an exported copy, brought back: as a second note, and after the note is gone for good
+        def ids() -> set[str]:
+            with c.uow.read() as uow:
+                return {i for i, _t, _k, _u in uow.notes.titles()}
+
+        def bring_back(files: bytes) -> set[str]:
+            before = ids()
+            c.vault.import_files("notes.zip", files, newer="copy")
+            return ids() - before
+
+        out = c.vault.export_zip()
+        c.clock.advance(hours=2)  # edited here since the export: the file comes in beside it
+        c.notes.update(note, {"body": c.notes.get(note).body + "\nzqxbody changed since\n"})
+        beside = bring_back(out)
+        (made["imported beside"],) = beside
+        # in the trash and back: the same note
+        c.notes.delete(made["save as a new note"])
+        c.notes.restore_deleted(made["save as a new note"])
+        c.notes.restore(note, c.notes.versions(note)[-1].version)
+        # a page's copy that is gone for good, back from the exported file
+        gone = made["keep mine as a copy"]
+        c.notes.delete(gone)
+        c.notes.purge_deleted(gone)
+        back = {c.notes.get(i).title: i for i in bring_back(out)}
+        made["imported after it was purged"] = next(v for k, v in back.items() if "my copy" in k)
+        made |= {f"imported again: {k}": v for k, v in back.items()}
+
+    with c.uow.read() as uow:
+        pages = uow.dialogues.pages()
+    assert {way for way, new in made.items() if new not in pages} == set()
+    assert note in pages and plain not in pages
+    model, _meaning = c.assistant.search("zqxbody", 50, model=True)
+    assert [h.id for h in model if h.id in pages] == []
+    assert plain in [h.id for h in model]
+    assert sent == ["zqxbody"]  # the words searched for, nothing of any page

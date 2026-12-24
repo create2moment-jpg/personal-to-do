@@ -33,7 +33,7 @@ from ppos.infrastructure.backup import (
     foreign_entries,
     list_backups,
     old_safety_backups,
-    only_in,
+    only_there,
     previous_copies,
     prune_backups,
     prune_safety_backups,
@@ -44,6 +44,7 @@ from ppos.infrastructure.backup import (
     staging,
 )
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
+from ppos.infrastructure.scratch import leftovers
 from ppos.infrastructure.synced_folders import look
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 from ppos_api.answers import declared
@@ -67,12 +68,12 @@ def _previous(ws: Workspace) -> list[dict[str, Any]]:
         return [
             {
                 "name": p.name,
-                "path": str(p),
+                "path": f"{p} (a link to {p.resolve()})" if p.is_symlink() else str(p),
                 "size": size,
-                # files of the owner that no backup carries: said before the folder is deleted
+                # files that only this folder has: said before it is deleted
                 "own_files": [
                     n.encode("utf-8", "replace").decode("utf-8")
-                    for n in only_in(p, ws.settings.local_data_dir)[:5]
+                    for n in only_there(p, ws.settings.local_data_dir)[:5]
                 ],
             }
             for p, size in previous_copies(ws.settings)
@@ -87,6 +88,7 @@ def _out(ws: Workspace) -> dict[str, Any]:
     safety = [b for b in files if b.safety]
     safety_bytes = sum(b.size for b in safety)
     newest = str(ws.settings.backups_dir / files[0].name) if files else "<backup file>"
+    staging_left, staging_other = leftovers(ws.settings)
     return {
         "folder": str(ws.settings.backups_dir),
         # the newest backup OF YOUR DATA: a safety backup made before a restore holds the data
@@ -107,6 +109,9 @@ def _out(ws: Workspace) -> dict[str, Any]:
         "backups": [_file(b) for b in files[:_LIST_CAP]],
         # entries in the data folder that are not this app's: left out of backups on purpose
         "foreign_entries": foreign_entries(ws.settings.local_data_dir)[:20],
+        # unencrypted scratch in PPOS_STAGING_DIR that is left alone, and what else is there
+        "staging_left": staging_left[:20],
+        "staging_other": staging_other[:20],
         "auto": auto_settings(ws.settings),
         # a restore that a crash interrupted was finished or undone at start-up: say which
         "restore_notice": restore_notice(ws.settings),

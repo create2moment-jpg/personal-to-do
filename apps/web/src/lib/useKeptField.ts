@@ -14,17 +14,22 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
   kept.keepSecret(!!opts.secret);
   const [value, setValue] = useState(() => kept.saver.value);
 
-  useEffect(() => {
-    setValue(kept.saver.value);
-    kept.listeners.add(setValue);
-    return () => {
-      kept.listeners.delete(setValue);
-      if (kept.saver.dirty) void kept.saver.flush(); // leaving the field: now, not after the pause
-    };
-  }, [kept]);
   /** The field itself (`ref` below): the only element whose caret is ever moved. */
   const element = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const attach = useCallback((el: HTMLInputElement | HTMLTextAreaElement | null) => void (element.current = el), []);
+  useEffect(() => {
+    setValue(kept.saver.value);
+    // this field's own element: another one may hold the same text
+    const show = (v: string, old?: string) => {
+      if (old !== undefined) replaceFocusedText(element.current, old, v);
+      setValue(v);
+    };
+    kept.listeners.add(show);
+    return () => {
+      kept.listeners.delete(show);
+      if (kept.saver.dirty) void kept.saver.flush(); // leaving the field: now, not after the pause
+    };
+  }, [kept]);
   const [composed, setComposed] = useState(0);
   useEffect(() => {
     if (afterComposition(() => setComposed((n) => n + 1))) return; // text from elsewhere waits for the letter being composed

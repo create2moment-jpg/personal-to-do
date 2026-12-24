@@ -81,7 +81,11 @@ def test_a_note_is_not_locked_with_the_key_of_the_old_data(tmp_path: Path, lock:
         note, archive = _data(client.app.state.container, lock)  # type: ignore[attr-defined]
     assert client.post("/api/lock/setup", json={"password": PW}).status_code < 300
     _outside(settings, archive)
+    deadline = time.monotonic() + 30
     r = client.post(f"/api/notes/{note}/lock")
+    while r.status_code == 503 and time.monotonic() < deadline:  # the timer saw the restore first
+        time.sleep(0.05)
+        r = client.post(f"/api/notes/{note}/lock")
     assert r.status_code == 423, r.text
     assert "text" in client.get(f"/api/notes/{note}").json()["body"]
 

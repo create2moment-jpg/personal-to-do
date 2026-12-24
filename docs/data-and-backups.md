@@ -69,6 +69,27 @@ not from older backups.
 compared (an encrypted one is opened with its passphrase). A file that fails is not kept. `ppos backup` does neither, so a
 damaged database can still be copied with it.
 
+### A scratch folder of your own (`PPOS_STAGING_DIR`)
+
+While a copy or backup is made, or an encrypted file is opened for a restore, unencrypted files of your data lie in a
+temporary folder, normally beside the data folder (inside it where that is not possible). `PPOS_STAGING_DIR` puts them
+elsewhere, for instance on a disk with more room. Several installations may share that folder. The restore itself still
+unpacks beside the data folder.
+
+A crash can leave such a folder (`ppos-scratch-…`) behind. The next start of the app or of a `ppos` command removes it
+when all of this is certain: this installation (this data folder, on a computer with the same name) made it, no process
+works in it, everything in it belongs to your user, and nothing is mounted in it (bind mounts included). Each folder carries a note of who made it
+(`.ppos-scratch.json`) and is locked while in use.
+
+Anything else is never touched and is named in Settings → Backup & restore, with the reason: leftovers of earlier
+versions, those of other installations, a damaged note, another user's files, a file system without file locks. Such a
+folder may hold your data unencrypted; delete it yourself when no copy, backup or restore is running. On Windows nothing
+in this folder is removed by itself; it is only named. A container or computer that was renamed (a re-created Docker
+container gets a new name) only names what was left before.
+
+The folders you have used are noted in `config/staging-places.json` (not part of backups), so changing or removing the
+setting does not lose them; one that is not there now is skipped.
+
 ## Automatic copies in a second place
 
 Settings → Backup & Data → **Copies in a second place**. Off until you set it up.
