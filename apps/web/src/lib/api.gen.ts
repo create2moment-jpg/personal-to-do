@@ -1049,6 +1049,11 @@ export interface DialogueAgainIn {
   on: boolean;
 }
 
+export interface DialogueAllowIn {
+  allow: boolean;
+  model?: string;
+}
+
 export interface DialogueBeforeOut {
   id: string;
   title: string;
@@ -1194,6 +1199,27 @@ export interface DialogueRowOut {
   period_to: string;
   person_id: string | null;
   person: string;
+}
+
+export interface DialogueSuggestIn {
+  what: "shorter" | "changed" | "missing";
+  item?: string;
+}
+
+export interface DialogueSuggestOut {
+  model: string;
+  ask: number;
+  shorter: SuggestShorterOut[];
+  questions: SuggestQuestionOut[];
+  missing: SuggestPartOut[];
+  spoken: string[];
+  note: string;
+}
+
+export interface DialogueSuggestStateOut {
+  ready: boolean;
+  model: string;
+  allowed: boolean;
 }
 
 export interface DialogueUndoIn {
@@ -3703,15 +3729,33 @@ export interface SuggestIn {
   error?: string;
 }
 
+export interface SuggestPartOut {
+  kind: "project" | "goal" | "note" | "document";
+  ref: string;
+  name: string;
+}
+
 export interface SuggestProposalOut {
   text: string;
   sources: SuggestSourceOut[];
   flag: string;
 }
 
+export interface SuggestQuestionOut {
+  text: string;
+  flag: string;
+}
+
 export interface SuggestReadyOut {
   ready: boolean;
   model: string;
+}
+
+export interface SuggestShorterOut {
+  field: "text" | "changed" | "learned" | "next";
+  was: string;
+  text: string;
+  flag: string;
 }
 
 export interface SuggestSourceOut {

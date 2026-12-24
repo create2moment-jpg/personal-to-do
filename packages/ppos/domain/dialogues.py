@@ -20,7 +20,8 @@ from ppos.domain.wikilinks import heading_key
 from ppos.shared.errors import ValidationError
 
 KINDS = ("review", "development", "other")
-# the model reads no page of a review or dialogue; a choice to let it comes with step 4
+# the model reads no page of a review or dialogue. What the owner typed for one goes to it only
+# after they allow that for the occasion (application/suggest)
 NOT_FOR_MODEL = "the page of a review or dialogue is not given to the model"
 LONGEST_PERIOD = 731  # days: two years
 MOST_ITEMS = 40
@@ -131,6 +132,8 @@ class Content:
     prior: dict[str, Any] = field(default_factory=dict)  # before the last addition, for its Undo
     again: list[str] = field(default_factory=list)  # taken out of the page, and chosen once more
     salt: str = ""  # keys the fingerprints; stored, and encrypted, with everything else
+    # the local model (its address and name) the owner allowed to read lines of this occasion
+    allowed: str = ""
 
     def item(self, ident: str) -> Item | None:
         return next((x for x in self.items if x.id == ident), None)

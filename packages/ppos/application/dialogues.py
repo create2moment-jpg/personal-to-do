@@ -437,6 +437,15 @@ class DialogueService:
 
         self._edit(ident, act)
 
+    def allow_model(self, ident: str, model: str) -> None:
+        """The owner allows ``model`` to read lines of this occasion; "" takes it back. Kept
+        with what they typed, so no setting of the app can grant it."""
+
+        def act(uow: UnitOfWork, d: Dialogue, content: Content) -> None:
+            content.allowed = model
+
+        self._edit(ident, act)
+
     def unseal(self, ident: str) -> None:
         """For typed text whose locked note was removed for good: keep it unencrypted again."""
         with self._uow() as uow:

@@ -452,6 +452,7 @@ def build_container(
         clock,
     )
     preparation = PreparationService(uow, clock, workspace.tz, notes, meeting_notes)
+    dialogue_service = DialogueService(uow, clock, workspace.tz, notes, locks, periods.words)
     return Container(
         settings=settings,
         clock=clock,
@@ -542,7 +543,7 @@ def build_container(
         note_marks=note_marks,
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, workspace.tz),
-        dialogues=DialogueService(uow, clock, workspace.tz, notes, locks, periods.words),
+        dialogues=dialogue_service,
         periods=periods,
         preparation=preparation,
         suggest=SuggestService(
@@ -554,6 +555,9 @@ def build_container(
             lambda: ai.detect_model() or ai.model,
             locks.is_unlocked,
             preparation,
+            lambda: f"{ai.config.base_url} {ai.config.model}",
+            dialogue_service,
+            periods,
         ),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),

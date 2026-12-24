@@ -7,23 +7,30 @@ forgotten: it is in no table, export or log; the record says only that the model
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, tzinfo
 from typing import ClassVar
 
-from ppos.application.ask_veil import Veil, veil_now
+from ppos.application.ask_veil import Veil, restore, veil_now
 from ppos.application.brainstorm import RunTemplate
+from ppos.application.dialogue_period import PeriodService
+from ppos.application.dialogues import DialogueService, Opened
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.preparation import Line, PreparationService, Sheet
 from ppos.application.prompt_run import fenced
 from ppos.domain import hidden
+from ppos.domain.brainstorm import source_numbers
+from ppos.domain.dialogues import ITEM_FIELDS, Item, two_versions
 from ppos.domain.suggest import (
+    MOST_ASKED_BACK,
     MOST_FORGOTTEN,
     MOST_QUESTIONS,
     UNTOUCHED_DAYS,
     doubts,
     judges,
+    lost,
     proposals,
     read_answer,
 )
@@ -31,6 +38,11 @@ from ppos.shared.clock import Clock
 from ppos.shared.errors import ConflictError, ValidationError
 
 SHEET_TEMPLATE = "16_prepare/sheet/v1.md"
+SHORTER_TEMPLATE = "16_prepare/shorter/v1.md"
+CHANGED_TEMPLATE = "16_prepare/changed/v1.md"
+MISSING_TEMPLATE = "16_prepare/missing/v1.md"
+MOST_PARTS = 30
+LONG_FIELD = 1_500
 MOST_LINES = 80  # what a small local model can still keep apart
 MOST_CHARS = 9_000
 LONG_LINE = 300
@@ -71,6 +83,47 @@ class SheetSuggestion:
     note: str = ""  # what was left out, and why
 
 
+@dataclass
+class Shorter:
+    field: str  # text | changed | learned | next
+    was: str  # the owner's text it was made from: it replaces nothing else
+    text: str
+    flag: str = ""
+
+
+@dataclass
+class Question:
+    text: str
+    flag: str = ""
+
+
+@dataclass(frozen=True)
+class Part:
+    """A project, goal or feedback of the period: the name is the record's, not the model's."""
+
+    kind: str  # project | goal | note | document
+    ref: str
+    name: str
+
+
+@dataclass
+class DialogueSuggestion:
+    model: str  # "": read from the records, no model was asked
+    ask: int = 0  # not allowed yet: how many lines would go; nothing was sent
+    shorter: list[Shorter] = field(default_factory=list)
+    questions: list[Question] = field(default_factory=list)
+    missing: list[Part] = field(default_factory=list)
+    spoken: list[str] = field(default_factory=list)  # parts a line of the owner's speaks of
+    note: str = ""
+
+
+@dataclass
+class _Request:
+    template: str
+    values: dict[str, str]
+    lines: int  # how many the owner is told of
+
+
 @dataclass(frozen=True)
 class _Shown:
     said: str  # as the model gets it, without its number
@@ -85,6 +138,7 @@ class Dropped:
         "source": "named no line it comes from",
         "judging": "judged or guessed about a person",
         "locked": "named something locked",
+        "told": "told instead of asking",
     }
 
     def __init__(self) -> None:
@@ -115,6 +169,9 @@ class SuggestService:
         model_name: Callable[[], str],
         unlocked: Callable[[], bool],
         preparation: PreparationService,
+        model_at: Callable[[], str],
+        dialogues: DialogueService,
+        periods: PeriodService,
     ) -> None:
         self._uow = uow
         self._clock = clock
@@ -124,6 +181,9 @@ class SuggestService:
         self.model_name = model_name
         self._unlocked = unlocked
         self._preparation = preparation
+        self._model_at = model_at  # which model: its address and name
+        self._dialogues = dialogues
+        self._periods = periods
 
     def require(self) -> None:
         if why := self.why_not():
@@ -259,6 +319,236 @@ class SuggestService:
         out.note = dropped.said()
         kind, ident = ("meeting", meeting_id) if meeting_id else ("person", person_id)
         self._record(kind, ident or "", model, ref, len(shown))
+        return out
+
+    # --- a review or development dialogue ----------------------------------------
+    def _occasion(self, ident: str) -> Opened:
+        o = self._dialogues.get(ident)
+        if o.content is None or o.dialogue.sealed or o.note.state == "locked":
+            raise ValidationError("this dialogue is locked: nothing of it is given to the model")
+        return o
+
+    def _allowed(self, o: Opened) -> bool:
+        return o.content is not None and o.content.allowed == self._model_at()
+
+    def state(self, ident: str) -> tuple[bool, str, bool]:
+        """(a model may be used, its name, this dialogue allows it)."""
+        o = self._dialogues.get(ident)
+        ready = not self.why_not()
+        return ready, self.model_name() if ready else "", ready and self._allowed(o)
+
+    def allow(self, ident: str, on: bool, model: str = "") -> None:
+        """``model``: the name the owner was shown; another one set meanwhile is not allowed."""
+        if on:
+            self.require()
+            self._occasion(ident)
+            if model != self.model_name():
+                raise ConflictError("The model was changed meanwhile: press Suggest again.")
+        self._dialogues.allow_model(ident, self._model_at() if on else "")
+
+    def _chosen(self, o: Opened) -> list[Item]:
+        """The chosen lines that may be read: not a note that is locked or gone."""
+        assert o.content
+        out = []
+        with self._uow.read() as uow:
+            pages = uow.dialogues.pages()
+            for item in o.content.items:
+                if item.kind == "note":
+                    note = uow.notes.get(item.ref)
+                    if note is None or note.locked or note.id in pages:
+                        continue
+                out.append(item)
+        return out
+
+    @staticmethod
+    def _typed(item: Item) -> list[tuple[str, str, str]]:
+        """(field, what it is called, the owner's words) of a chosen line."""
+        fields = [("text", "Your line")] if item.kind == "own" else []
+        return [
+            (name, label, value)
+            for name, label in [*fields, *ITEM_FIELDS]
+            if (value := str(getattr(item, name)).strip()) and not two_versions(value)
+        ]
+
+    def _as_line(self, veil: Veil, item: Item, most: int, between: str) -> str:
+        said = [] if item.kind == "own" else [veil.scrub(" ".join(item.text.split()))]
+        for name, label, value in self._typed(item):
+            words = veil.scrub(" ".join(value.split())[:most])
+            said.append(words if name == "text" else f"{label}: {words}")
+        return between.join(said)
+
+    def dialogue(self, ident: str, what: str, item: str = "") -> DialogueSuggestion:
+        self.require()
+        was_open = self._unlocked()
+        veil = veil_now(self._uow)
+        o = self._occasion(ident)
+        if what == "missing":
+            return self._missing(ident, o, veil, was_open)
+        found = next((x for x in self._chosen(o) if x.id == item), None)
+        if found is None:
+            raise ValidationError("choose a line of What I bring first")
+        if what == "shorter":
+            return self._shorter(ident, o, veil, was_open, found)
+        return self._changed(ident, o, veil, was_open, found)
+
+    def _answer(
+        self,
+        ident: str,
+        veil: Veil,
+        was_open: bool,
+        request: _Request,
+        keys: str,
+    ) -> tuple[dict[str, object], Opened, str]:
+        """The model's answer and the occasion as it is after it."""
+        raw, model, ref = self._ask(request.template, request.values)
+        answer = read_answer(veil.read(raw), keys)
+        if answer is None:
+            raise unusable()
+        self._still(veil, was_open)
+        after = self._occasion(ident)
+        if not self._allowed(after):
+            raise ConflictError("The permission was taken back while the model worked.")
+        self._record("dialogue", ident, model, ref, request.lines)
+        return answer, after, model
+
+    def _shorter(
+        self, ident: str, o: Opened, veil: Veil, was_open: bool, item: Item
+    ) -> DialogueSuggestion:
+        typed = self._typed(item)
+        if not typed:
+            raise ValidationError("write something for this line first")
+        held: dict[str, str] = {}
+        # locked names are held back and put into the answer again: it stays the owner's text
+        masked = [veil.mask(" ".join(v.split()), held, whole=True) for _, _, v in typed]
+        if not self._allowed(o):
+            return DialogueSuggestion(self.model_name(), ask=1)
+        lines = "\n".join(f"[{n}] {x}" for n, x in enumerate(masked, 1))
+        request = _Request(SHORTER_TEMPLATE, {"lines": lines}, 1)
+        answer, after, model = self._answer(ident, veil, was_open, request, "shorter")
+        now = next((x for x in self._chosen(after) if x.id == item.id), None)
+        stands = {(name, value) for name, _, value in self._typed(now)} if now else set()
+        out = DialogueSuggestion(model)
+        dropped = Dropped()
+        known, today = self._known(), self._clock.today()
+        done: set[int] = set()
+        for text, numbers in proposals(answer, "shorter", longest=4000):
+            if len(numbers) != 1 or not 1 <= numbers[0] <= len(typed) or numbers[0] in done:
+                dropped.add("source")
+                continue
+            n = numbers[0]
+            done.add(n)
+            name, _, value = typed[n - 1]
+            back = restore(text, held)
+            stand_ins = [Counter(w for w in held if w in x) for x in (masked[n - 1], text)]
+            if stand_ins[0] != stand_ins[1] or hidden.holds(back):
+                dropped.add("locked")
+            elif judges(back, own=value):
+                dropped.add("judging")
+            elif len(back) < len(" ".join(value.split())) and (name, value) in stands:
+                flags = [doubts(back, [value], known, today), lost(back, value, today)]
+                out.shorter.append(Shorter(name, value, back, ". ".join(x for x in flags if x)))
+        out.note = dropped.said()
+        if not out.shorter and not out.note:
+            out.note = "The model had no shorter wording."
+        return out
+
+    def _changed(
+        self, ident: str, o: Opened, veil: Veil, was_open: bool, item: Item
+    ) -> DialogueSuggestion:
+        line = self._as_line(veil, item, LONG_FIELD, "\n")
+        if not self._allowed(o):
+            return DialogueSuggestion(self.model_name(), ask=1)
+        request = _Request(CHANGED_TEMPLATE, {"lines": line}, 1)
+        answer, _after, model = self._answer(ident, veil, was_open, request, "questions")
+        out = DialogueSuggestion(model)
+        dropped = Dropped()
+        known, today = self._known(), self._clock.today()
+        for text, _numbers in proposals(answer, "questions"):
+            if len(out.questions) >= MOST_ASKED_BACK:
+                break
+            if not text.endswith("?"):
+                dropped.add("told")
+            elif judges(text):
+                dropped.add("judging")
+            elif hidden.holds(text):
+                dropped.add("locked")
+            else:
+                out.questions.append(Question(text, doubts(text, [line], known, today)))
+        out.note = dropped.said()
+        return out
+
+    def _uncovered(self, ident: str, items: list[Item]) -> list[Part]:
+        """The projects, goals and feedback of the period that no chosen line is filed under."""
+        holds = self._periods.holds(ident)
+        chosen = {x.key for x in items}
+        projects: set[str] = set()
+        goals = {x.ref for x in items if x.kind == "goal"}
+        for line in [*holds.evidence, *holds.skills]:
+            if line.key in chosen:
+                goals.update(line.goals)
+        out: list[Part] = []
+        with self._uow.read() as uow:
+            linked = self._periods.project_goals(uow)
+            for item in items:
+                if item.kind == "task" and (task := uow.tasks.get(item.ref)):
+                    projects.add(task.project_id or "")
+                    goals.update(linked.get(task.project_id or "", []))
+                    goals.update([task.goal_id] if task.goal_id else [])
+            out += [
+                Part("project", p.id, p.name)
+                for p in holds.projects
+                if p.id and (p.done or p.stories) and p.id not in projects
+            ]
+            out += [
+                Part("goal", g.goal.ref, g.goal.text)
+                for g in holds.goals
+                if g.goal.ref not in goals
+            ]
+            pages = uow.dialogues.pages()
+            for line in holds.feedback:
+                note = uow.notes.get(line.ref) if line.kind == "note" else None
+                if line.key in chosen or (note and (note.locked or note.id in pages)):
+                    continue
+                out.append(Part(line.kind, line.ref, line.text))
+        return out
+
+    def _missing(self, ident: str, o: Opened, veil: Veil, was_open: bool) -> DialogueSuggestion:
+        items = self._chosen(o)
+        parts = self._uncovered(ident, items)[:MOST_PARTS]
+        if not parts:
+            done = "Every project, goal and feedback of the period has a chosen line."
+            return DialogueSuggestion("", note=done)
+        # only what the owner wrote can speak of a part it is not filed under
+        own = {n for n, x in enumerate(items, 1) if self._typed(x)}
+        if not own:
+            return DialogueSuggestion("", missing=parts)
+        lines = [
+            f"[{n}] {self._as_line(veil, x, LONG_LINE, ' | ')}" for n, x in enumerate(items, 1)
+        ]
+        said = [
+            f"[{n}] {'feedback' if p.kind in ('note', 'document') else p.kind}: "
+            f"{veil.scrub(_one(p.name))}"
+            for n, p in enumerate(parts, 1)
+        ]
+        if not self._allowed(o):
+            return DialogueSuggestion(self.model_name(), ask=len(lines) + len(said))
+        values = {"lines": "\n".join(lines), "parts": "\n".join(said)}
+        request = _Request(MISSING_TEMPLATE, values, len(lines) + len(said))
+        answer, after, model = self._answer(ident, veil, was_open, request, "covered")
+        covered: set[int] = set()
+        entries = answer["covered"]
+        assert isinstance(entries, list)
+        for e in entries:
+            if isinstance(e, dict) and own & set(source_numbers(e.get("by"))):
+                covered.update(source_numbers(e.get("part")))
+        still = set(self._uncovered(ident, self._chosen(after)))
+        out = DialogueSuggestion(model)
+        for n, part in enumerate(parts, 1):
+            if part in still:
+                if n in covered:
+                    out.spoken.append(part.name)
+                else:
+                    out.missing.append(part)
         return out
 
     def _known(self) -> list[str]:

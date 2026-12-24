@@ -412,6 +412,24 @@ def _suggest(c: TestClient) -> Answers:
     model.says = '{"questions": [{"text": "How far is it?", "from": [1]}]}'
     body = {"person_id": pid, "keys": keys}
     yield ("POST", "/api/suggest/sheet"), c.post("/api/suggest/sheet", json=body)
+    talk = {"id": "dialogue-suggest", "title": "Talk", "day": "2026-11-24"}
+    c.post("/api/dialogues", json=talk)
+    line = {"id": "line-suggest", "kind": "own", "text": "A long line of my own about the work"}
+    c.post("/api/dialogues/dialogue-suggest/items", json=line)
+    one = "/api/suggest/dialogue/dialogue-suggest"
+    yield ("GET", "/api/suggest/dialogue/{ident}"), c.get(one)
+    c.put(f"{one}/allow", json={"allow": True, "model": "stand-in"})
+    project = c.post("/api/projects", json={"name": "Uncovered"}).json()["id"]
+    done = c.post("/api/tasks", json={"title": "Done there", "project_id": project}).json()["id"]
+    c.patch(f"/api/tasks/{done}", json={"status": "done"})
+    for what, says in (
+        ("shorter", '{"shorter": [{"text": "My work", "from": [1]}]}'),
+        ("changed", '{"questions": [{"text": "What is new?"}]}'),
+        ("missing", '{"covered": []}'),
+    ):
+        model.says = says
+        ask = {"what": what, "item": "line-suggest"}
+        yield ("POST", "/api/suggest/dialogue/{ident}"), c.post(one, json=ask)
 
 
 class _Says:
@@ -427,7 +445,12 @@ class _Says:
 
 AREAS: dict[str, Area] = {
     "suggest": Area(
-        [("GET", "/api/suggest"), ("POST", "/api/suggest/sheet")],
+        [
+            ("GET", "/api/suggest"),
+            ("POST", "/api/suggest/sheet"),
+            ("GET", "/api/suggest/dialogue/{ident}"),
+            ("POST", "/api/suggest/dialogue/{ident}"),
+        ],
         _suggest,
     ),
     "dialogues": Area(

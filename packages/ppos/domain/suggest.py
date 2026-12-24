@@ -16,7 +16,7 @@ from typing import Any
 
 from ppos.domain.assistant import strip_think
 from ppos.domain.brainstorm import number_doubt, one_line, source_numbers, storable
-from ppos.domain.grounding import name_candidates, strip_cites
+from ppos.domain.grounding import check_numbers, name_candidates, strip_cites
 
 MOST_QUESTIONS = 5
 MOST_FORGOTTEN = 5
@@ -91,9 +91,15 @@ def doubts(text: str, sources: Sequence[str], known: Sequence[str], today: date)
     return ". ".join(x for x in said if x)
 
 
-def _clean(value: object) -> str:
-    text = one_line(value, LONGEST)
-    return one_line(strip_cites(text), LONGEST).lstrip("-*•> ").strip()
+def lost(text: str, original: str, today: date) -> str:
+    """Numbers and dates of the owner's text that a shorter wording no longer says, or ""."""
+    gone = check_numbers(original, [text], today=today).missing
+    return f"No longer says: {', '.join(gone)}" if gone else ""
+
+
+def _clean(value: object, longest: int) -> str:
+    text = one_line(value, longest)
+    return one_line(strip_cites(text), longest).lstrip("-*•> ").strip()
 
 
 def read_answer(raw: str, *keys: str) -> dict[str, Any] | None:
@@ -110,11 +116,13 @@ def read_answer(raw: str, *keys: str) -> dict[str, Any] | None:
     return None
 
 
-def proposals(answer: dict[str, Any], key: str) -> list[tuple[str, list[int]]]:
+def proposals(
+    answer: dict[str, Any], key: str, longest: int = LONGEST
+) -> list[tuple[str, list[int]]]:
     """(words, numbers of the lines it names) for each entry under ``key``."""
     entries = answer.get(key)
     out = []
     for e in entries[:20] if isinstance(entries, list) else []:
-        if isinstance(e, dict) and (text := _clean(e.get("text"))):
+        if isinstance(e, dict) and (text := _clean(e.get("text"), longest)):
             out.append((text, source_numbers(e.get("from"))))
     return out

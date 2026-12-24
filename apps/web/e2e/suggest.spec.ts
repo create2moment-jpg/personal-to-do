@@ -70,7 +70,7 @@ test("the sheet: without a model nothing; with one, asked by keyboard, each prop
   await expect(sheet.getByRole("textbox", { name: "Your own lines" })).toHaveValue(first);
   await expect(proposals.getByText(first, { exact: true })).toHaveCount(0);
   // the focus is on what moved up, not lost
-  expect(await page.evaluate(() => !!document.activeElement?.closest(".sug-sheet"))).toBe(true);
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest(".sug-sheet"))).toBe(true);
   await proposals.getByRole("button", { name: /^Dismiss:/ }).first().press("Enter");
   await expect(proposals.locator(".sug-item")).toHaveCount(0);
   await expect(sheet.getByRole("button", { name: "Suggest" })).toBeFocused();
@@ -130,4 +130,99 @@ test("on a phone nothing sticks out", async ({ page, request }) => {
   await sheet.getByRole("button", { name: "Suggest" }).click();
   await expect(sheet.locator(".sug-item").first()).toBeVisible();
   expect(await sheet.evaluate((el) => [...el.querySelectorAll("*")].filter((x) => x.getBoundingClientRect().right > window.innerWidth + 1).length)).toBe(0);
+});
+
+const LONG = "The team can now build the whole test bench on its own, without waiting for me.";
+
+async function talk(request: APIRequestContext, stamp: number) {
+  const id = `d${Math.random().toString(36).slice(2, 14)}`;
+  const day10 = new Date(Date.now() + 10 * day).toISOString().slice(0, 10);
+  await post(request, "/api/dialogues", { id, title: `Talk ${stamp}`, day: day10 });
+  const line = await request.post(`/api/dialogues/${id}/items`, { data: { id: `line-${stamp}`, kind: "own", text: `Test bench ${stamp}`, changed: LONG } });
+  expect(line.ok(), await line.text()).toBeTruthy();
+  const project = await post<{ id: string }>(request, "/api/projects", { name: `Portal ${stamp}` });
+  const done = await post<{ id: string }>(request, "/api/tasks", { title: `Start page ${stamp}`, project_id: project.id });
+  await request.patch(`/api/tasks/${done.id}`, { data: { status: "done" } });
+  return id;
+}
+const content = async (request: APIRequestContext, id: string) => ((await (await request.get(`/api/dialogues/${id}`)).json()) as { content: { items: { text: string; changed: string }[] } }).content;
+
+test("a dialogue: asked before anything is sent, allowed and taken back; no word changes without Use, with Undo", async ({ page, request }) => {
+  const stamp = Date.now();
+  await useModel(request, true);
+  const id = await talk(request, stamp);
+  await page.goto(`/#/reviews/d-${id}`);
+  const bring = page.getByRole("region", { name: "What I bring" });
+  const line = bring.getByRole("listitem").first();
+  await line.getByRole("button", { name: `Suggest for: Test bench ${stamp}` }).press("Enter");
+  const shorter = line.getByRole("button", { name: "Say it shorter" });
+  await shorter.press("Enter");
+  const consent = line.getByRole("group", { name: "Before anything is sent" });
+  await expect(consent).toContainText("These 1 line goes to fake-llm on this computer. Nothing is kept there by Personal OS.");
+  await expect(consent.getByRole("button", { name: "Allow for this dialogue" })).toBeFocused();
+  await consent.getByRole("button", { name: "Not now" }).press("Enter");
+  await expect(consent).toHaveCount(0);
+
+  await shorter.press("Enter");
+  await expect(consent.getByRole("button", { name: "Allow for this dialogue" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  const result = line.getByRole("region", { name: "Shorter wording" }).filter({ hasText: "The team can now" });
+  await expect(result).toBeVisible();
+  await expect(shorter).toBeFocused();
+  const changed = line.getByLabel("What it changed");
+  await expect(changed).toHaveValue(LONG);
+  expect((await content(request, id)).items[0]!.changed).toBe(LONG);
+  await result.getByRole("button", { name: "Use" }).press("Enter");
+  await expect(changed).toHaveValue("The team can now");
+  await expect.poll(async () => (await content(request, id)).items[0]!.changed).toBe("The team can now");
+  await page.locator("[data-sonner-toast]").filter({ hasText: "Replaced" }).getByRole("button", { name: "Undo" }).click();
+  await expect(changed).toHaveValue(LONG);
+  await expect.poll(async () => (await content(request, id)).items[0]!.changed).toBe(LONG);
+
+  // typed after the proposal: there is nothing to replace any more
+  await shorter.click();
+  await expect(line.getByRole("region", { name: "Shorter wording" }).first()).toBeVisible();
+  await changed.fill(`${LONG} And more.`);
+  await expect(line.getByRole("region", { name: "Shorter wording" }).filter({ hasText: "The team can now" })).toHaveCount(0);
+
+  await line.getByRole("button", { name: "What did it change?" }).click();
+  await expect(line.getByRole("region", { name: "Questions back" })).toContainText("Who noticed it first?");
+
+  await bring.getByRole("button", { name: "Suggest", exact: true }).click();
+  const missing = bring.getByRole("region", { name: "Without a chosen line" });
+  await expect(missing).toContainText(`Portal ${stamp}`);
+  await missing.getByRole("button", { name: `Use: Portal ${stamp}` }).press("Enter");
+  await expect(bring.getByRole("listitem").filter({ has: page.getByRole("button", { name: `Suggest for: Portal ${stamp}` }) })).toHaveCount(1);
+  await page.locator("[data-sonner-toast]").filter({ hasText: "Added to What I bring" }).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(async () => (await content(request, id)).items.length).toBe(1);
+
+  await bring.getByRole("button", { name: "Take back" }).click();
+  await line.getByRole("button", { name: "What did it change?" }).click();
+  await expect(line.getByRole("group", { name: "Before anything is sent" })).toBeVisible();
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]));
+  expect(stored).not.toContain("Who noticed it first");
+  // left and come back: nothing of an answer is there
+  await page.goto("/#/today");
+  await page.goto(`/#/reviews/d-${id}`);
+  await expect(bring.getByRole("listitem").first()).toBeVisible();
+  await expect(bring.locator(".sug-result, .sug-consent")).toHaveCount(0);
+});
+
+test("a dialogue on a phone, and without a model", async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 780 });
+  const stamp = Date.now();
+  const id = await talk(request, stamp);
+  await useModel(request, false);
+  await page.goto(`/#/reviews/d-${id}`);
+  await page.getByRole("button", { name: /^What I bring/ }).click();
+  const bring = page.getByRole("region", { name: "What I bring" });
+  await expect(bring.getByRole("listitem").first()).toBeVisible();
+  await expect(bring.getByRole("button", { name: /Suggest/ })).toHaveCount(0);
+  await useModel(request, true);
+  await page.reload();
+  await page.getByRole("button", { name: /^What I bring/ }).click();
+  await bring.getByRole("button", { name: `Suggest for: Test bench ${stamp}` }).click();
+  await bring.getByRole("button", { name: "Say it shorter" }).click();
+  await expect(bring.getByRole("group", { name: "Before anything is sent" })).toBeVisible();
+  expect(await page.evaluate(() => [...document.querySelectorAll(".dlg-bring *")].filter((x) => x.getBoundingClientRect().right > window.innerWidth + 1).length)).toBe(0);
 });
