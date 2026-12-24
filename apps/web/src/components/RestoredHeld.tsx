@@ -27,7 +27,7 @@ export function RestoredHeld() {
     const t = window.setInterval(look, 1000);
     return () => window.clearInterval(t);
   }, []);
-  const hide = () => (setChecked(false), setSecret(""));
+  const hide = () => setChecked(false); // a password being typed stays: the lock state can arrive late
   useEffect(() => onLockSignal((s) => void (s.type === "lock-closed" && hide())), []);
   useEffect(() => {
     if (!checked) return;
@@ -36,7 +36,7 @@ export function RestoredHeld() {
     return () => window.clearInterval(t);
   }, [checked]);
   if (!held.length && !kept.length) return null;
-  const close = () => (setOpen(false), hide(), setError(""));
+  const close = () => (setOpen(false), hide(), setSecret(""), setError(""));
   const show = () => {
     setOpen(true);
     setConfigured(null);
