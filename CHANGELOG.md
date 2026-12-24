@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a saved prompt on the open note; templates that ask (B-134)
+
+- **Run a prompt on this note** (Improve menu, `Ctrl/⌘+K`, `/`): pick a page of the Prompt Book, fill its blanks, and your
+  local model runs it on the selection or the whole note. The answer is a proposal: replace the selection, insert below,
+  make a linked note, copy, try again or discard. One Undo takes an applied answer back.
+- A locked note is never given to the model, what is locked elsewhere is taken out of the text, and nothing of an answer is
+  kept when the lock closes meanwhile.
+- A **template with blanks** (`{{who}}`) asks for them before the new note is made or the template is inserted.
+  Cancel makes nothing; a blank left empty stays in the note. `/template` now asks too.
+- The blanking of locked names for text that comes back (drawing from words) now also covers a title inside a link address.
+
 ### Added: meetings, people and the weeks of a project (B-179)
 
 - A **meeting or a series can belong to a project**: chosen in its form, or with `+project` in quick capture (`meeting:`

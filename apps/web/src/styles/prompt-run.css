@@ -26,3 +26,4 @@
 .prompt-error { color: var(--red-text); }
 .prompt-pick-note { padding: 1.1rem 1.2rem; }
 .prompt-proposal > :not(.prompt-answer) { flex-shrink: 0; }
+@media print { .prompt-proposal { display: none; } .editor-wrap, .notes-pane-body { margin-bottom: 0 !important; } }

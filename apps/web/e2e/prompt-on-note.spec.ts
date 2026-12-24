@@ -112,6 +112,31 @@ for (const size of [
   });
 }
 
+test("two notes side by side: the proposal stays inside its own pane; Ctrl+K goes to it", async ({ page, request }) => {
+  const name = `Split ${uid()}`;
+  await makePrompt(request, name, "Say it.");
+  const left = await makeNote(request, `Left ${uid()}`, "Left words.");
+  const right = await makeNote(request, `Right ${uid()}`, "Right words.");
+  await page.addInitScript((id) => localStorage.setItem("ppos-notes-beside", id), right);
+  await page.goto(`/#/notes/${left}`);
+  const pane = page.locator('[data-note-pane="main"]');
+  await pane.getByRole("textbox", { name: "Note text" }).click();
+  await choose(page, name);
+  await runIt(page);
+  await expect(proposal(page).getByRole("button", { name: "Insert below" })).toBeVisible();
+  const inside = async () => {
+    const a = (await proposal(page).boundingBox())!;
+    const p = (await pane.boundingBox())!;
+    const text = (await pane.locator(".notes-pane-body").boundingBox())!;
+    return a.x >= p.x - 1 && a.x + a.width <= p.x + p.width + 1 && a.y >= text.y + text.height - 1;
+  };
+  await expect.poll(inside).toBe(true);
+  await page.keyboard.press("Control+k");
+  await page.getByPlaceholder(/Search|command/i).first().fill("go to the proposal");
+  await page.getByRole("option", { name: "Go to the proposal" }).click();
+  await expect(proposal(page)).toBeFocused();
+});
+
 test("the selected text: it is all that is sent, Replace puts the answer in its place, one Undo takes it back", async ({ page, request }) => {
   const name = `Tidy ${uid()}`;
   await makePrompt(request, name, "Tidy this.");
