@@ -436,13 +436,16 @@ def note_graph(c: ContainerDep, note: str | None = None, depth: int = 1) -> dict
 class FromTemplateIn(BaseModel):
     template_id: str
     title: str = Field(default="", max_length=300)
+    blanks: dict[str, str] | None = Field(
+        default=None, max_length=40, description="Answers to the template's own blanks"
+    )
 
 
 @router.post(
     "/api/notes/from-template", response_model=NoteOut, status_code=status.HTTP_201_CREATED
 )
 def from_template(body: FromTemplateIn, c: ContainerDep) -> NoteOut:
-    return NoteOut.model_validate(c.notes.from_template(body.template_id, body.title))
+    return NoteOut.model_validate(c.notes.from_template(body.template_id, body.title, body.blanks))
 
 
 @router.get("/api/notes/{note_id}/connections", responses=declared(NoteConnectionsOut))

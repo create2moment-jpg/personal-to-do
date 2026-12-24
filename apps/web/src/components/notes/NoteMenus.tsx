@@ -1,12 +1,18 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { FolderSync, LayoutTemplate } from "lucide-react";
+import { FolderSync, LayoutTemplate, Plus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api, type ImportReport } from "../../lib/api";
 import { apiFetch } from "../../lib/bind";
-import { useNotes } from "../../lib/queries";
+import { parseBlanks, rememberValues } from "../../lib/blanks";
+import { errorText } from "../../lib/errors";
+import { fillOutsideCode, fillTemplate, outsideCode } from "../../lib/fillTemplate";
+import { splitFrontMatter } from "../../lib/noteMarkdown";
+import { useNotes, useSettings } from "../../lib/queries";
 import { useUi } from "../../lib/ui-store";
+import { BlankForm } from "../blanks/BlankForm";
 import { ImportReview } from "../noteImport";
+import { Dialog } from "../primitives";
 
 /** New note from one of the templates (notes of the kind Template). */
 export function TemplateMenu() {
@@ -14,6 +20,34 @@ export function TemplateMenu() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const { data: templates = [] } = useNotes("template");
+  const [asking, setAsking] = useState<{ id: string; title: string; name: string; text: string; locked: boolean } | null>(null);
+  const zone = useSettings().data?.timezone;
+
+  const make = async (id: string, name: string, blanks: Record<string, string> | null = null) => {
+    try {
+      const n = await api.noteFromTemplate(id, name, blanks);
+      void qc.invalidateQueries({ queryKey: ["notes"] });
+      ui.navigate("notes", n.id);
+      return n.id;
+    } catch (e) {
+      toast.error(errorText(e));
+      return null;
+    }
+  };
+  /** A template with blanks of its own asks for them first: until then there is no note. */
+  const choose = async (id: string, title: string) => {
+    const name = prompt("Title for the new note", `${title.replace(/\s*template$/i, "")} ${new Date().toISOString().slice(0, 10)}`.trim());
+    if (name === null) return;
+    try {
+      const tpl = await api.note(id);
+      const text = fillTemplate(splitFrontMatter(tpl.body).text.trim(), name.trim() || "Untitled", new Date(), zone);
+      if (!tpl.sealed && parseBlanks(outsideCode(text)).length) return setAsking({ id, title, name, text, locked: !!tpl.locked });
+    } catch (e) {
+      return void toast.error(errorText(e));
+    }
+    await make(id, name);
+  };
+
   return (
     <span style={{ position: "relative" }}>
       <button className="btn sm ghost" aria-expanded={open} aria-label="New note from a template" title="New note from a template" onClick={() => setOpen((o) => !o)}>
@@ -25,13 +59,9 @@ export function TemplateMenu() {
             <button
               key={t.id}
               role="menuitem"
-              onClick={async () => {
+              onClick={() => {
                 setOpen(false);
-                const name = prompt("Title for the new note", `${t.title.replace(/\s*template$/i, "")} ${new Date().toISOString().slice(0, 10)}`.trim());
-                if (name === null) return;
-                const n = await api.noteFromTemplate(t.id, name);
-                void qc.invalidateQueries({ queryKey: ["notes"] });
-                ui.navigate("notes", n.id);
+                void choose(t.id, t.title);
               }}
             >
               {t.title}
@@ -44,6 +74,24 @@ export function TemplateMenu() {
           )}
         </div>
       )}
+      <Dialog open={!!asking} onClose={() => setAsking(null)} label="New note from a template" width={640}>
+        {asking && (
+          <BlankForm
+            text={outsideCode(asking.text)}
+            title={asking.title}
+            locked={asking.locked}
+            notes={[asking.id]}
+            act={{ label: "Create note", icon: <Plus />, cancel: () => setAsking(null), hint: "A blank left empty stays as written.", shown: (values) => fillOutsideCode(asking.text, values) }}
+            onCopy={async (_, values) => {
+              // the form stays until the note is there: after a failure what was typed is still in it
+              const made = await make(asking.id, asking.name, values);
+              if (!made) return false;
+              if (!asking.locked) rememberValues(outsideCode(asking.text), values, [made]); // they are in that note now
+              setAsking(null);
+            }}
+          />
+        )}
+      </Dialog>
     </span>
   );
 }

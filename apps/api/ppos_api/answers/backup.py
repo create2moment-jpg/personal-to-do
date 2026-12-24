@@ -40,6 +40,7 @@ class PreviousCopyOut(Answer):
     name: str
     path: str
     size: int
+    own_files: list[str]
 
 
 class StagingLeftOut(Answer):

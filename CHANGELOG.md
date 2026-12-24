@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: a restore in the app no longer deletes your own files in the data folder (B-182)
+
+- Files and folders that you keep in the data folder yourself are in no backup. A restore in the app, or Put back, removed
+  them together with the folder it had moved aside. **Now they are put back where they were**, also your links, what you
+  keep in `exports/` and empty folders; the same after `ppos restore`.
+- Where that is not possible (the name is taken in the restored data, another disk), the moved-aside folder stays. You are
+  told, and Settings names the files, also before you delete that folder. A folder with a mounted disk inside is never
+  deleted.
+- Lost files from an earlier restore are not in the safety backup. Look for them in other backups of your disk.
+
 ### Fixed: what a crash left in your own scratch folder is removed (B-165)
 
 - With `PPOS_STAGING_DIR` set, an unencrypted archive left there by a crash during a copy, backup or restore is now
@@ -13,6 +23,25 @@ migrations (`ppos migrate up`); a backup is taken first.
   no running process uses. Folders used earlier are remembered.
 - Everything else is left alone and named in Settings → Backup & restore: what it is, where, and that you may delete it.
   That includes leftovers of earlier versions; look there once.
+
+### Changed: quicker with years of data (B-176)
+
+- **Today** and the **board list** show their first rows at once; the rest follow a moment later. Counts, "Move all" and
+  printing cover every row, as before.
+- A large note that holds something the editor keeps as written **opens sooner**.
+- Dates and times in long lists, the unlinked mentions of a note with much code, and the **backup** are quicker. A backup
+  is a little larger (about 1% on the test data); old and new backups open as before.
+
+### Added: a saved prompt on the open note; templates that ask (B-134)
+
+- **Run a prompt on this note** (Improve menu, `Ctrl/⌘+K`, `/`): pick a page of the Prompt Book, fill its blanks, and your
+  local model runs it on the selection or the whole note. The answer is a proposal: replace the selection, insert below,
+  make a linked note, copy, try again or discard. One Undo takes an applied answer back.
+- A locked note is never given to the model, what is locked elsewhere is taken out of the text, and nothing of an answer is
+  kept when the lock closes while it is being written.
+- A **template with blanks** (`{{who}}`) asks for them before the new note is made or the template is inserted.
+  Cancel makes nothing; a blank left empty stays in the note. `/template` now asks too.
+- The blanking of locked names for text that comes back (drawing from words) now also covers a title inside a link address.
 
 ### Added: meetings, people and the weeks of a project (B-179)
 

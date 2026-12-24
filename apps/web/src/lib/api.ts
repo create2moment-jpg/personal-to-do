@@ -1,4 +1,4 @@
-import type { AiApplyIn, AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardIn, BoardRevisionOut, BoardsPurgedOut, BookIn, BookMoveIn, BookPatch, CalendarImportOut, CallCreate, CaptureReadByAiOut, CaptureRequest, CareerLinkIn, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, ClaimIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DailyPlanUpdate, DailyReviewUpdate, DatesParseRequest, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, DocumentPatch, EstimatesGivenOut, EstimatesUndoneOut, EvidenceLinkedOut, ExpectationEvidenceOut, ExpectationIn, ExpectationPatch, ExplainIn, FactPatch, FactRef, FileIn, ForgottenOut, FromTemplateIn, GoalIn, GoalPatch, GoalsLinkIn, HabitIn, HabitOut, HabitRowOut, IcsImportIn, ImproveIn, LinkMentionIn, LockIdleIn, LockSetUpOut, LockUnlockIn, MarkDone, MeetingNoteOpen, MeetingUpdate, NodeIn, NodePatch, NoteCreate, NoteFileOut, NoteLinePutAwayIn, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, OwnEvidenceIn, PasswordIn, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadIn, PictureReadingOut, PointUndo, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, ProjectCreate, ProjectUpdate, PurgeIn, PutBackIn, QueuedOut, RatingIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, RunIn, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanPatch, SeriesPlanSavedOut, SeriesSavedOut, SeriesUpdate, SetupIn, SkillIn, SkillPatch, SpeechStatusOut, SprintComplete, SprintCreate, SprintTasksAdd, SprintUpdate, TaskCountOut, TaskCreate, TaskMove, TaskUpdate, TestIn, TimeboxApplyIn, TimeboxIn, TimezoneDetect, TrashEmptiedOut, UndoRecordOut, UndoTokenOut, UpdateRunIn, UseIn, VersionName, VersionsRemovedOut, WeekRolledOut, WeeklyPlanUpdate, WithoutEstimateOut, WorkflowScheduleOut, WorkflowsApplyIn, WorkflowsScheduleIn, DrawingIn, RemoveIn } from "./api.gen";
+import type { AiApplyIn, AutoIn, BackupIn, BackupMadeOut, BoardImageOut, BoardImportedOut, BoardIn, BoardRevisionOut, BoardsPurgedOut, BookIn, BookMoveIn, BookPatch, CalendarImportOut, CallCreate, CaptureReadByAiOut, CaptureRequest, CareerLinkIn, CheckIn, ChecklistIn, ChecklistOut, ChecklistsApplyIn, ClaimIn, CleanSafetyIn, CopyChangeIn, CopyCheckIn, CopyIn, CopyOpensOut, CopySetUpIn, DailyPlanUpdate, DailyReviewUpdate, DatesParseRequest, DayMarksOut, DayReviewDraftOut, DayRolledOut, DefaultEstimateBody, DocumentPatch, EstimatesGivenOut, EstimatesUndoneOut, EvidenceLinkedOut, ExpectationEvidenceOut, ExpectationIn, ExpectationPatch, ExplainIn, FactPatch, FactRef, FileIn, ForgottenOut, FromTemplateIn, GoalIn, GoalPatch, GoalsLinkIn, HabitIn, HabitOut, HabitRowOut, IcsImportIn, ImproveIn, LinkMentionIn, LockIdleIn, LockSetUpOut, LockUnlockIn, MarkDone, MeetingNoteOpen, MeetingUpdate, NodeIn, NodePatch, NoteCreate, NoteFileOut, NoteLinePutAwayIn, NoteTagOut, NoteTitleOut, NoteTrashOut, NotesImportedOut, OwnEvidenceIn, PasswordIn, PersonDetailOut, PersonIn, PersonPatch, PersonRowOut, PictureReadIn, PictureReadingOut, PointUndo, PrepTarget, PrepUndo, PreparedOut, PreviousCheckOut, ProjectCountsOut, ProjectCreate, ProjectUpdate, PurgeIn, PutBackIn, QueuedOut, RatingIn, RemoveVersionsIn, RestoreIn, RevOut, RollOverRequest, RollOverUndoneOut, RunIn, ScheduledOut, SchemasScheduleIn, SeriesEndedOut, SeriesPlanPatch, SeriesPlanSavedOut, SeriesSavedOut, SeriesUpdate, SetupIn, SkillIn, SkillPatch, SpeechStatusOut, SprintComplete, SprintCreate, SprintTasksAdd, SprintUpdate, TaskCountOut, TaskCreate, TaskMove, TaskUpdate, TestIn, TimeboxApplyIn, TimeboxIn, TimezoneDetect, TrashEmptiedOut, UndoRecordOut, UndoTokenOut, UpdateRunIn, UseIn, VersionName, VersionsRemovedOut, WeekRolledOut, WeeklyPlanUpdate, WithoutEstimateOut, WorkflowScheduleOut, WorkflowsApplyIn, WorkflowsScheduleIn, DrawingIn, RemoveIn, NotePromptIn, NotePromptsOut } from "./api.gen";
 import { askInOrder, lockWasClosed, lockWasOpen } from "./lockOrder";
 import { sendLockSignal } from "./lockSignal";
 import { RESTORED_MESSAGE, isRestored } from "./restoreGuard";
@@ -102,6 +102,12 @@ import { friendlyMessage } from "./errors";
 import { apiFetch } from "./bind";
 import { coverLifted, getCover } from "./lockCover";
 import { wellFormed } from "./titleFit";
+
+export type NotePromptEvent =
+  | { type: "start"; model: string; sent: number; total: number; cut: boolean; used: string[] }
+  | { type: "delta"; text: string }
+  | { type: "done"; text: string; note: string }
+  | { type: "error"; message: string; drop?: boolean };
 
 /** What a vault import did (or, for a preview, would do). */
 export type ImportReport = NotesImportedOut;
@@ -319,7 +325,7 @@ export const api = {
   noteConnections: (id: string) => request<NoteConnections>("GET", `/api/notes/${id}/connections`),
   noteGraph: (focus?: string, depth = 1) => request<NoteGraphData>("GET", `/api/notes/graph${focus ? `?note=${encodeURIComponent(focus)}&depth=${depth}` : ""}`),
   linkMention: (noteId: string, sourceId: string) => request<Note>("POST", `/api/notes/${noteId}/link-mention`, { source_id: sourceId } satisfies LinkMentionIn),
-  noteFromTemplate: (templateId: string, title = "") => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title } satisfies FromTemplateIn),
+  noteFromTemplate: (templateId: string, title = "", blanks: Record<string, string> | null = null) => request<Note>("POST", "/api/notes/from-template", { template_id: templateId, title, blanks } satisfies FromTemplateIn),
   /** `base_rev` is the revision the edit is based on (a stale one is refused with 409); `snapshot` closes the version window. */
   /** `ask`: open the password box when the note turns out to be locked. A save nobody pressed must not (B-172). */
   updateNote: (id: string, changes: Partial<Note> & { snapshot?: boolean; base_rev?: number | null; reason?: string; keep_stored?: boolean }, keepalive = false, ask = true) =>
@@ -667,6 +673,8 @@ export const api = {
   assistantIndex: () => request<AssistantStatus>("POST", "/api/assistant/index"),
   assistantSearch: (q: string) => request<{ sources: AssistantSource[]; semantic: boolean }>("GET", `/api/assistant/search?q=${encodeURIComponent(q)}`),
   captureAi: (text: string) => request<CaptureReadByAiOut>("POST", "/api/capture/ai", { text } satisfies CaptureRequest),
+  notePrompts: () => request<NotePromptsOut>("GET", "/api/assistant/note-prompt"),
+  notePromptStream: (body: NotePromptIn, onEvent: (e: NotePromptEvent) => void, signal: AbortSignal) => streamEvents<NotePromptEvent>("/api/assistant/note-prompt/stream", body, onEvent, signal),
   rewriteNote: (text: string, style: string) => request<{ original: string; text: string; style: string; model: string; new_numbers: string[]; changes?: string[] }>("POST", "/api/assistant/rewrite", { text, style }),
   ask: (question: string) => request<AssistantAnswer>("POST", "/api/assistant/ask", { question }),
   planDay: (day?: string) => request<DayPlanProposal>("POST", "/api/assistant/plan-day", { day: day ?? null }),

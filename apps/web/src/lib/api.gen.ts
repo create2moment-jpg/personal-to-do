@@ -1324,6 +1324,7 @@ export interface FoundBoard {
 export interface FromTemplateIn {
   template_id: string;
   title?: string;
+  blanks?: Record<string, string> | null;
 }
 
 export interface GenerateIn {
@@ -2158,6 +2159,18 @@ export interface NotePointsOut {
   points: OpenPointOut[];
 }
 
+export interface NotePromptIn {
+  note_id: string;
+  prompt_id: string;
+  values?: Record<string, string>;
+  text: string;
+}
+
+export interface NotePromptsOut {
+  pages: PromptPageOut[];
+  why: string;
+}
+
 export type NoteSort = "updated" | "created" | "title";
 
 export interface NoteSummaryOut {
@@ -2617,6 +2630,7 @@ export interface PreviousCopyOut {
   name: string;
   path: string;
   size: number;
+  own_files: string[];
 }
 
 export interface ProgressOut {
@@ -2724,6 +2738,13 @@ export interface ProjectUpdate {
   emoji?: string | null;
   kind?: ProjectKind | null;
   next_step?: string | null;
+}
+
+export interface PromptPageOut {
+  id: string;
+  title: string;
+  book: string;
+  rated: boolean;
 }
 
 export interface ProposalOut {

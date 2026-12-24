@@ -20,6 +20,7 @@ import { NoteConnections } from "../components/NoteConnections";
 import { NoteGraph } from "../components/NoteGraph";
 import { NoteTagEditor } from "../components/NoteTags";
 import { NoteTemplatePicker } from "../components/NoteTemplatePicker";
+import { NotePrompt } from "../components/prompt/NotePrompt";
 import { filterSlash, NoteEmbeds, slashQuery, type SlashCommand } from "../components/noteBlocks";
 import { BesidePicker, NotesSplit } from "../components/NotesSplit";
 import { effectiveBeside, loadBeside, saveBeside, wantsBeside } from "../components/notesSplit";
@@ -1312,6 +1313,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
           onJumpHeading={(i) => editor && revealHeading(editor, i)}
         />
       </motion.article>
+      {editor && <NotePrompt key={noteId} editor={editor} noteId={noteId} title={title ?? note.title} locked={!!note.locked} saveVersion={saveVersion} />}
       <NoteMindMap note={mindMap && note ? { id: noteId, title: note.title } : null} onClose={() => setMindMap(false)} />
       <HistorySheet
         open={historyOpen}

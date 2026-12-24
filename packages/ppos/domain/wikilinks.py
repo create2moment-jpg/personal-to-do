@@ -9,9 +9,11 @@ code blocks are ignored, as in Obsidian.
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.domain.blanks import fill_blanks, parse_blanks
 from ppos.domain.md_links import stored_ranges, without_stored
 from ppos.domain.text_format import tag_ranges, words_of_start, words_only
 
@@ -57,6 +59,25 @@ def _in(ranges: list[tuple[int, int]], pos: int) -> bool:
     return any(a <= pos < b for a, b in ranges)
 
 
+def _inside(ranges: list[tuple[int, int]]) -> Callable[[int], bool]:
+    """``_in`` for many positions in one text: each is looked up by its place among the ranges,
+    not compared with every one of them (a long note can have hundreds of both)."""
+    starts: list[int] = []
+    ends: list[int] = []
+    for a, b in sorted(ranges):
+        if ends and a <= ends[-1]:
+            ends[-1] = max(ends[-1], b)
+        else:
+            starts.append(a)
+            ends.append(b)
+
+    def inside(pos: int) -> bool:
+        at = bisect_right(starts, pos)
+        return at > 0 and pos < ends[at - 1]
+
+    return inside
+
+
 def _split_inner(inner: str) -> tuple[str, str | None, str | None]:
     raw = inner.replace(_ESC_PIPE, "|")
     target, _, alias = raw.partition("|")
@@ -71,10 +92,10 @@ def _split_inner(inner: str) -> tuple[str, str | None, str | None]:
 def parse_links(body: str) -> list[WikiLink]:
     if "[[" not in body and "[\\[" not in body:
         return []
-    code = code_ranges(body)
+    in_code = _inside(code_ranges(body))
     out: list[WikiLink] = []
     for m in _LINK.finditer(body, max(0, body.find("[") - 1)):
-        if _in(code, m.start()):
+        if in_code(m.start()):
             continue
         target, heading, alias = _split_inner(m.group(2))
         if target:
@@ -185,7 +206,10 @@ def mention_finder(title: str) -> Callable[[str], list[tuple[int, int]]]:
             return []
         blocked = code_ranges(body) + tag_ranges(body)
         blocked += [(lk.start, lk.end) for lk in parse_links(body)]
-        return [f for f in found if not _in(blocked, f[0])] if blocked else found
+        if not blocked:
+            return found
+        inside = _inside(blocked)
+        return [f for f in found if not inside(f[0])]
 
     return find
 
@@ -356,3 +380,26 @@ def render_template(body: str, values: dict[str, str]) -> str:
         lambda m: m[0] if _in(code, m.start()) else values.get(m[1].lower(), m[0]),
         body,
     )
+
+
+def fill_outside_code(body: str, values: dict[str, str]) -> str:
+    """The answers put into the blanks ({{who}}, {{who=default}}, {{env:a|b}}) outside code;
+    one left empty takes its default or first choice, else stays as written."""
+    code = sorted(_template_code(body))
+    outside, at = [], 0
+    for a, b in code:
+        outside.append(body[at:a])
+        at = max(at, b)
+    outside.append(body[at:])
+    given = {
+        b.name: values.get(b.name) or b.default or (b.options[0] if b.options else "")
+        for b in parse_blanks("\n".join(outside))
+    }
+    out, at = [], 0
+    for a, b in code:
+        if a < at:  # inside one already taken
+            continue
+        out += [fill_blanks(body[at:a], given), body[a:b]]
+        at = b
+    out.append(fill_blanks(body[at:], given))
+    return "".join(out)

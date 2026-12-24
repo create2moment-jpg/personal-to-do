@@ -7,6 +7,7 @@ import type { BoardMeta, SketchItem } from "../../lib/board";
 import { errorText } from "../../lib/errors";
 import { destinations, HOMES_KEY, homesApi } from "../../lib/noteHomes";
 import { useUi } from "../../lib/ui-store";
+import { useFirstThen } from "../../lib/useFirstThen";
 import { cx, relativeTime } from "../../lib/util";
 import { DeletedBoards } from "../boardTrash";
 import { Dialog, EmptyState } from "../primitives";
@@ -130,6 +131,7 @@ export function BoardList() {
     .filter((b) => within(b, where) && (!q || b.title.toLocaleLowerCase().includes(q.toLocaleLowerCase()) || (!b.locked && snippets.has(b.id))))
     .sort((a, b) => Number(!!b.starred) - Number(!!a.starred) || (ORDER[sort as Sort] ?? ORDER.updated)(a, b));
 
+  const rows = useFirstThen(shown); // hundreds of boards must not hold the page back
   const refresh = () => void qc.invalidateQueries({ queryKey: ["boards"] });
   const attempt = (work: Promise<unknown>) => void work.then(refresh, (e) => toast.error(errorText(e)));
   const open = (b: BoardMeta, fresh = false) => {
@@ -264,7 +266,7 @@ export function BoardList() {
         )
       ) : (
         <ul className="board-grid">
-          {shown.map((b) => (
+          {rows.map((b) => (
             <li key={b.id} className="board-card">
               <button className="card board-tile" onClick={() => ui.navigate("boards", b.id)}>
                 <Thumb board={b} />

@@ -11,6 +11,7 @@ import socket
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -24,6 +25,7 @@ from ppos.infrastructure import backup, scratch
 from ppos.infrastructure.backup import create_backup, recover_at_start, restore_backup, staging
 from ppos.infrastructure.config import REPO_ROOT, Settings
 from ppos_api.main import create_app
+from tests.integration.test_restore_own_files import bound, mounts_below
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="kill -9, file locks and links")
 PASS = "a long enough passphrase"
@@ -418,6 +420,111 @@ def test_a_leftover_beside_the_data_in_a_shared_parent(
     assert old.exists() and list(named(mine)) == [str(old)]
 
 
+@pytest.mark.parametrize("where", ["inside", "deeper", "the folder itself", "between"])
+def test_a_bind_mount_in_a_leftover_is_not_emptied(
+    tmp_path: Path, shared: Path, where: str
+) -> None:
+    """A bind mount of the same disk: the same device number as everything around it."""
+    mine, outside = installation(tmp_path / "a"), tmp_path / "outside"
+    neighbours(shared, outside)
+    folder = leftover(mine)
+    theirs = tmp_path / "their share"
+    theirs.mkdir()
+    (theirs / "file.txt").write_text("on the share")
+    if where == "the folder itself":  # a folder with a note of ours, mounted over the leftover
+        shutil.copytree(folder, theirs, dirs_exist_ok=True)
+        point = folder
+    else:
+        point = folder / "deeper" / "share" if where == "deeper" else folder / "share"
+        point.mkdir(parents=True)
+    before = tree(shared, outside, theirs)
+    # "between": it is mounted after the look at all of it, just before going down
+    patch = "scratch.folders.all_below = lambda *a: True" if where == "between" else ""
+    out = bound(
+        [(theirs, point)],
+        f"""
+        from pathlib import Path
+        from ppos.infrastructure import backup, scratch
+        from ppos.infrastructure.config import Settings
+        settings = Settings(local_data_dir=Path({str(mine.local_data_dir)!r}))
+        {patch}
+        backup.recover_at_start(settings)
+        print(dict((i["path"], i["why"]) for i in scratch.leftovers(settings)[0]))
+        """,
+    )
+    assert (theirs / "file.txt").read_text() == "on the share"
+    if where == "between":  # the rest of the leftover may go; nothing through the mount
+        assert tree(shared, outside, theirs).keys() >= {str(point), str(folder / NOTE)}
+    else:
+        assert tree(shared, outside, theirs) == before
+        assert "mounted" in out, out
+    assert mounts_below(tmp_path) == []
+
+
+def test_a_bind_mount_in_scratch_beside_the_data_is_not_emptied(tmp_path: Path) -> None:
+    mine = installation(tmp_path / "a")
+    cut = mine.local_data_dir.parent / ".data.tmp-verify-99999999-1-abc12345"
+    theirs = tmp_path / "their share"
+    theirs.mkdir()
+    (theirs / "file.txt").write_text("on the share")
+    (cut / "share").mkdir(parents=True)
+    bound(
+        [(theirs, cut / "share")],
+        f"""
+        from pathlib import Path
+        from ppos.infrastructure import backup
+        from ppos.infrastructure.config import Settings
+        backup.recover_at_start(Settings(local_data_dir=Path({str(mine.local_data_dir)!r})))
+        """,
+    )
+    assert (theirs / "file.txt").read_text() == "on the share" and cut.exists()
+    assert mounts_below(tmp_path) == []
+
+
+def test_asking_whether_a_place_is_shared_does_not_hang(
+    tmp_path: Path, shared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine = installation(tmp_path / "a")
+    create_backup(mine)  # the place is noted
+    cut = mine.local_data_dir.parent / ".data.tmp-copy-99999999-1-abc12345"
+    cut.mkdir()
+    real = os.path.realpath
+    hangs = threading.Event()
+
+    def realpath(path: Any, **kw: Any) -> str:
+        if str(path) == str(shared):
+            hangs.wait(20)
+        return real(path, **kw)
+
+    monkeypatch.setattr(scratch.os.path, "realpath", realpath)
+    monkeypatch.setattr(scratch, "_WAIT", 0.3)
+    start = time.monotonic()
+    recover_at_start(mine)
+    assert time.monotonic() - start < 5 and cut.exists()  # no answer: nothing uncertain goes
+    hangs.set()
+
+
+def test_our_backups_and_a_home_folder_are_not_listed_as_someone_elses(
+    tmp_path: Path, shared: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mine = installation(tmp_path / "a")
+    ours = [
+        "ppos-20260101T000000123456Z-manual.tar.gz",
+        "ppos-20260101T000000123456Z-auto.tar.gz.enc.partial",
+        "ppos-copy-20260101T000000123456Z-0123abcd-4567cdef.tar.gz.enc",
+    ]
+    for name in ours:
+        (shared / name).write_text("x")
+    old = shared / ".data.tmp-put-back-99999999-1-abc12345"
+    old.mkdir()
+    (shared / "letter.txt").write_text("mine")
+    assert scratch.leftovers(mine)[1] == [str(shared / "letter.txt")]
+    assert str(old) in named(mine)
+    for home in (shared, shared / "me"):  # the place is the home folder, or above it
+        monkeypatch.setenv("HOME", str(home))
+        assert scratch.leftovers(mine)[1] == []
+
+
 # ------------------------------------------------------------------- in use
 SLEEPER = """
     with backup.staging(settings, "copy") as tmp:
@@ -611,6 +718,7 @@ def mounted(folder: Path, options: str) -> Iterator[None]:
         yield
     finally:
         subprocess.run(["umount", str(folder)], check=False)
+        assert str(folder) not in Path("/proc/self/mounts").read_text()
 
 
 def test_settings_names_what_is_left(tmp_path: Path, shared: Path) -> None:

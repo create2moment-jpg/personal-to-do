@@ -75,6 +75,9 @@ test("/template puts a filled template at the cursor, keeps the rest, and undoes
   const dialog = page.getByRole("dialog", { name: "Insert a template" });
   await dialog.getByPlaceholder("Which template?").fill(`Meet ${s}`);
   await page.keyboard.press("Enter");
+  // {{thing}} is a question of the template's own: left empty, it stays as written
+  await expect(dialog.getByLabel("Thing")).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(dialog).toHaveCount(0);
   await expect(editor.locator("h2")).toHaveText(`Target ${s} on ${today()}`);
   await expect(editor).toContainText("first line");

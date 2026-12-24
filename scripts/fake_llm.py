@@ -282,6 +282,25 @@ def agent_notes(user_message: str) -> str:
     return "\n".join([*(f"TASK {r}" for r in refs), "TASK Send the minutes | tomorrow | P2"])
 
 
+def run_on_note(user_message: str) -> str:
+    """A saved prompt on a note. Words in the instruction steer the tests: "long" (many lines),
+    "hostile" (markup that must do nothing); "slowly" is streamed with pauses."""
+    wish = re.search(r"^Instruction:\n<<<\n(.*?)\n>>>$", user_message, re.DOTALL | re.MULTILINE)
+    text = _block(user_message, "Text")
+    asked = wish[1].strip() if wish else ""
+    lines = [x.strip("#-* ") for x in text.splitlines() if x.strip("#-* ")]
+    if "hostile" in asked:
+        return (
+            'Done. <img src="http://tracker.example/a.png" onerror="window.hit=1">\n\n'
+            "<script>window.hit=2</script>\n\n![p](http://tracker.example/b.png)\n\n"
+            "[open](javascript:window.hit=3)\n\n- [ ] delete everything"
+        )
+    if "long" in asked:
+        return "## Points\n\n" + "\n".join(f"- Point {n} of the long answer" for n in range(1, 41))
+    first = lines[0] if lines else ""
+    return f"## Summary\n\n- **First**: {first}\n- Asked: {asked.splitlines()[0] if asked else ''}"
+
+
 class Handler(BaseHTTPRequestHandler):
     def _embeddings(self, payload: dict[str, object]) -> None:
         inputs = payload.get("input") or []
@@ -334,6 +353,8 @@ class Handler(BaseHTTPRequestHandler):
             answer = capture_line(user)
         elif user.startswith("Explain the changes between"):
             answer = explain_changes(user)
+        elif user.startswith("Carry out the instruction on my note."):
+            answer = run_on_note(user)
         elif user.startswith("Rewrite my note text"):
             answer = rewrite_note(user)
         elif user.startswith("Sort these sticky notes into themes"):
@@ -355,7 +376,8 @@ class Handler(BaseHTTPRequestHandler):
         model = payload.get("model") or "fake-llm"
         message = {"role": "assistant", "content": answer}
         if payload.get("stream") and self.path.rstrip("/").endswith("/chat/completions"):
-            return self._stream(answer, str(model))
+            slow = user.startswith("Carry out") and "slowly" in user.split("Text:")[0]
+            return self._stream(answer, str(model), 0.6 if slow else 0)
         if self.path.rstrip("/").endswith("/chat/completions"):
             self._json(
                 {
@@ -367,7 +389,7 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json({"model": model, "message": message})
 
-    def _stream(self, answer: str, model: str) -> None:
+    def _stream(self, answer: str, model: str, pause: float = 0) -> None:
         """Server-sent events in small word chunks, like llama.cpp / vLLM."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
@@ -376,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
         first = {"choices": [{"index": 0, "delta": {"role": "assistant"}}], "model": model}
         self.wfile.write(f"data: {json.dumps(first)}\n\n".encode())
         for piece in pieces:
+            time.sleep(pause)
             event = {"choices": [{"index": 0, "delta": {"content": piece}}], "model": model}
             self.wfile.write(f"data: {json.dumps(event)}\n\n".encode())
             self.wfile.flush()

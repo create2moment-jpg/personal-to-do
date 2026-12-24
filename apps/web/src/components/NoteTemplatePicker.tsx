@@ -1,17 +1,19 @@
 import type { Editor } from "@tiptap/core";
 import { closeHistory } from "@tiptap/pm/history";
 import { Command } from "cmdk";
-import { Search } from "lucide-react";
+import { CornerDownLeft, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
-import { fillTemplate } from "../lib/fillTemplate";
+import { parseBlanks } from "../lib/blanks";
+import { fillOutsideCode, fillTemplate, outsideCode } from "../lib/fillTemplate";
 import { requestUnlock } from "../lib/lock";
 import { editorText, splitFrontMatter } from "../lib/noteMarkdown";
 import { guardMarkdown } from "../lib/noteGuard";
 import { useNotes, useSettings } from "../lib/queries";
 import type { Note } from "../lib/types";
+import { BlankForm } from "./blanks/BlankForm";
 import { TEMPLATE_EVENT } from "./noteBlocks";
 import { Dialog } from "./primitives";
 
@@ -40,7 +42,23 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
   const { data: all, isLoading } = useNotes("template");
   const templates = (all ?? []).filter((t) => t.id !== note.id);
   const busy = useRef(false);
+  const [asking, setAsking] = useState<{ id: string; title: string; text: string; locked: boolean } | null>(null);
   const zone = useSettings().data?.timezone;
+
+  /** At the cursor, a selection is left as it is; a step of its own in Undo. */
+  const put = (text: string) => {
+    if (editor.isDestroyed || !editor.isEditable) {
+      toast("This note can’t be changed right now");
+      return false;
+    }
+    editor
+      .chain()
+      .command(({ tr }) => (closeHistory(tr), true))
+      .insertContentAt(editor.state.selection.to, guardMarkdown(text))
+      .scrollIntoView()
+      .run();
+    close();
+  };
 
   const insert = async (id: string) => {
     if (busy.current) return;
@@ -57,14 +75,9 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
       const text = fillTemplate(splitFrontMatter(editorText(tpl.body)).text.trim(), title.trim() || "Untitled", new Date(), zone);
       if (!text) return void toast("That template is empty");
       if (editor.isDestroyed || !editor.isEditable) return void toast("This note can’t be changed right now");
-      // at the cursor, a selection is left as it is; a step of its own in Undo
-      editor
-        .chain()
-        .command(({ tr }) => (closeHistory(tr), true))
-        .insertContentAt(editor.state.selection.to, guardMarkdown(text))
-        .scrollIntoView()
-        .run();
-      close();
+      // a template with blanks of its own asks for them first
+      if (parseBlanks(outsideCode(text)).length) return setAsking({ id, title: tpl.title, text, locked: !!(tpl.locked || note.locked) });
+      put(text);
     } catch (e) {
       toast.error(errorText(e));
     } finally {
@@ -72,6 +85,17 @@ function List({ editor, note, title, close }: { editor: Editor; note: Pick<Note,
     }
   };
 
+  if (asking)
+    return (
+      <BlankForm
+        text={outsideCode(asking.text)}
+        title={asking.title}
+        locked={asking.locked}
+        notes={[note.id, asking.id]}
+        act={{ label: "Insert", icon: <CornerDownLeft />, hint: "A blank left empty stays as written.", cancel: close, shown: (values) => fillOutsideCode(asking.text, values) }}
+        onCopy={(_, values) => put(fillOutsideCode(asking.text, values))}
+      />
+    );
   return (
     <Command label="Insert a template">
       <div style={{ position: "relative" }}>

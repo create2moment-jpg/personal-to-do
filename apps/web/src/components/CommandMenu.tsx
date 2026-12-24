@@ -12,6 +12,7 @@ import { api, WROTE_EVENT } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
 import { tableCommands } from "../lib/tableCommands";
+import { promptOffer } from "../lib/promptRuns";
 import { runCommand } from "../lib/commandRuns";
 import { keyLabel, useKeymap } from "../lib/keymap";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
@@ -416,6 +417,16 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           {onBoard && (
             <Command.Item value="draw a diagram flowchart tree from words" onSelect={run(() => does("cmd.draw"))}>
               <Workflow /> Draw a diagram <Hint id="cmd.draw" />
+            </Command.Item>
+          )}
+          {promptOffer() && (
+            <Command.Item value="run a prompt on this note prompt book ai" onSelect={run(promptOffer()!)}>
+              <Sparkles /> Run a prompt on this note…
+            </Command.Item>
+          )}
+          {document.querySelector(".prompt-proposal") && (
+            <Command.Item value="go to the proposal prompt" onSelect={run(() => void setTimeout(() => document.querySelector<HTMLElement>(".prompt-proposal")?.focus(), 60))}>
+              <Sparkles /> Go to the proposal
             </Command.Item>
           )}
           {tableCommands().map((t) => (
