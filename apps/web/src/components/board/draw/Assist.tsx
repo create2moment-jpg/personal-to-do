@@ -6,6 +6,7 @@ import type { DrawTextOut, DrawProposalOut, DrawSuggestOut } from "../../../lib/
 import { unreadable } from "../../../lib/diagramAssist";
 import { errorText } from "../../../lib/errors";
 import { leftOutLocked } from "../../../lib/leftOut";
+import { Waited } from "../../Waited";
 
 const UNUSABLE = "The model's answer could not be used, also on a second try. Your text is unchanged.";
 
@@ -37,7 +38,14 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
   const [waiting, setWaiting] = useState<string | null>(null); // an answer that came while the text was being changed
   const [ideas, setIdeas] = useState<DrawProposalOut[]>([]);
   const run = useRef(0);
-  useEffect(() => () => void run.current++, []); // the panel closed: an answer still on the way is dropped
+  const asking = useRef<AbortController | null>(null); // dropped, the model stops too
+  useEffect(
+    () => () => {
+      run.current++; // the panel closed: an answer still on the way is dropped
+      asking.current?.abort();
+    },
+    [],
+  );
   // a model at work may miss the check: the line stays, with its Stop button
   if (!busy && (!ai.data?.enabled || !ai.data.reachable)) return null;
 
@@ -48,6 +56,8 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
   };
   const start = (what: "draft" | "suggest") => {
     const mineRun = ++run.current;
+    asking.current?.abort();
+    asking.current = new AbortController();
     setBusy(what);
     setSaid(null);
     setWaiting(null);
@@ -65,7 +75,7 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
     const stopped = start("draft");
     try {
       const r = await twice(
-        (error) => request<DrawTextOut>("POST", `/api/boards/${boardId}/diagram/draft`, { wish: wish.trim(), current, error }),
+        (error) => request<DrawTextOut>("POST", `/api/boards/${boardId}/diagram/draft`, { wish: wish.trim(), current, error }, false, true, asking.current!.signal),
         (a) => unreadable(a.text, current),
         stopped,
       );
@@ -88,7 +98,7 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
     const usable = (a: DrawSuggestOut) => a.proposals.filter((p) => p.text !== current.trim() && !unreadable(p.text, current));
     try {
       const r = await twice(
-        (error) => request<DrawSuggestOut>("POST", `/api/boards/${boardId}/diagram/suggest`, { current, error }),
+        (error) => request<DrawSuggestOut>("POST", `/api/boards/${boardId}/diagram/suggest`, { current, error }, false, true, asking.current!.signal),
         (a) => (usable(a).length ? null : a.proposals.length ? (unreadable(a.proposals[0]!.text, current) ?? "it is the same diagram") : 'there is no proposal starting with "=== "'),
         stopped,
       );
@@ -105,6 +115,7 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
   };
   const stop = () => {
     run.current++;
+    asking.current?.abort();
     setBusy(null);
   };
 
@@ -125,7 +136,10 @@ export function Assist({ boardId, text, now, setText }: { boardId: string; text:
       <div role="status" aria-live="polite" className="bd-row bd-said">
         {busy && (
           <>
-            <span className="faint">Your model is thinking.</span>
+            <span className="faint">
+              Your model is thinking.
+              <Waited />
+            </span>
             <button type="button" className="btn sm ghost" onClick={stop}>
               Stop
             </button>

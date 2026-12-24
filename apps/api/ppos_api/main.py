@@ -84,6 +84,7 @@ from ppos_api.routes import (
 )
 from ppos_api.routes import time as time_routes
 from ppos_api.schemas import HealthOut
+from ppos_api.stop_on_leave import StopOnLeave
 from ppos_api.workspace import open_workspace
 
 log = logging.getLogger("ppos.api")
@@ -308,6 +309,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         return response
 
     app.add_middleware(secrets_vault.NoStore)  # also on what the guard refuses
+    app.add_middleware(StopOnLeave)  # listens for the hang-up while a model is waited for
     app.add_middleware(_PageGone)  # outermost
 
     @app.get("/healthz", include_in_schema=False)

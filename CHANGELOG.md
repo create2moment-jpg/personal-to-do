@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: Stop now stops the model
+
+- **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two
+  seconds, also while it is only thinking and for answers that arrive in one piece. Before, a model could go on for up to an hour.
+- While the model is at work the seconds are shown (Ask, Draw from words, Ideas, minutes, Improve).
+- Draw from words: half a stand-in for a locked title no longer leaves a stray bracket. Your own text holding `\u27e6` no longer
+  makes the model's answer unreadable.
+
 ### Fixed: "(locked)" could end up in your own text
 
 - A `[[link]]` to a note that does not exist yet was shown to the model as "(locked)", and a proposal could save it that way. A link

@@ -7,6 +7,7 @@ explicitly allowed. There is no cloud fallback.
 from __future__ import annotations
 
 import base64
+import http.client
 import json
 import time
 import urllib.error
@@ -16,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 from urllib.parse import urlparse
 
+from ppos.ai.stop import HttpHandler, HttpsHandler, stopped
 from ppos.shared.errors import PposError
 
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1", "host.docker.internal"}
@@ -76,6 +78,11 @@ def _too_long() -> AIOutputError:
         "the model server's reply is longer than the app reads (an answer: 32,768 characters) — "
         "ask for less, or lower Max output tokens in Settings → Local AI"
     )
+
+
+def _not_stopped() -> None:
+    if stopped():
+        raise AIUnavailableError("stopped: nobody is waiting for this answer any more")
 
 
 def _too_slow(seconds: float) -> AIUnavailableError:
@@ -163,7 +170,8 @@ class _HttpProvider:
         self.model = model
         self.timeout = timeout
         self._api_key = api_key or None  # never logged, never persisted
-        handlers: list[urllib.request.BaseHandler] = [_NoRedirect()]
+        # HttpHandler, HttpsHandler: a request that is stopped can cut its connection
+        handlers: list[urllib.request.BaseHandler] = [_NoRedirect(), HttpHandler(), HttpsHandler()]
         if is_local(base_url):  # a proxy (an office's, set for the whole computer) would read it
             handlers.append(urllib.request.ProxyHandler({}))
         self._open = urllib.request.build_opener(*handlers).open
@@ -181,10 +189,13 @@ class _HttpProvider:
             headers=self._headers(),
             method="POST" if payload is not None else "GET",
         )
+        _not_stopped()
         try:
             with self._open(req, timeout=timeout) as resp:
                 limit = _MAX_BODY.get(path, _MAX_CHAT_BODY)
-                return json.loads(b"".join(_chunks(resp, limit, timeout)))
+                got = b"".join(_chunks(resp, limit, timeout))
+                _not_stopped()  # a cut connection can look like the end of the answer
+                return json.loads(got)
         except AIOutputError as exc:
             if path in ("/models", "/api/tags"):  # who asks for these expects "not there"
                 raise AIUnavailableError(
@@ -198,7 +209,8 @@ class _HttpProvider:
             ) from exc
         except TimeoutError as exc:  # it was reached: it did not finish in time
             raise _too_slow(timeout) from exc
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            _not_stopped()
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"
@@ -394,6 +406,7 @@ class OpenAICompatibleProvider(_HttpProvider):
             headers=self._headers(),
             method="POST",
         )
+        _not_stopped()
         try:
             with self._open(req, timeout=self.timeout) as resp:
                 written = 0
@@ -416,6 +429,7 @@ class OpenAICompatibleProvider(_HttpProvider):
                         if written > MAX_ANSWER_CHARS:
                             raise _too_long()
                         yield str(piece)
+                _not_stopped()  # half an answer is never taken for a whole one
         except urllib.error.HTTPError as exc:
             hint = _hint(exc.code)
             raise AIUnavailableError(
@@ -423,7 +437,8 @@ class OpenAICompatibleProvider(_HttpProvider):
             ) from exc
         except TimeoutError as exc:
             raise _too_slow(self.timeout) from exc
-        except (urllib.error.URLError, OSError) as exc:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+            _not_stopped()
             raise AIUnavailableError(
                 f"cannot reach the model at {self.base_url} — is your local model server "
                 "(llama.cpp, Ollama, …) running?"
