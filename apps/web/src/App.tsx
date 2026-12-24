@@ -30,7 +30,7 @@ import { GoalsView } from "./views/GoalsView";
 import { InsightsView } from "./views/InsightsView";
 import { ScheduledWorkflowRunner, WorkflowsView } from "./views/WorkflowsView";
 import { RecoveryNotice } from "./components/RecoveryNotice";
-import { UnlockDialog } from "./components/Lock";
+import { LockCover, UnlockDialog } from "./components/Lock";
 import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
 import { VaultView } from "./views/VaultView";
@@ -452,6 +452,7 @@ export function App() {
         <ResumeKept />
         <ScheduledWorkflowRunner />
         <UnlockDialog />
+        <LockCover />
         <RecoveryNotice />
         <VaultClip />
       </div>

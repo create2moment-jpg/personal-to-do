@@ -187,7 +187,9 @@ export interface SaveKeys {
 export const KEEPALIVE_BYTES = 60_000;
 
 export async function request<T>(method: string, path: string, body?: unknown, keepalive = false, asksToUnlock = method !== "GET", signal?: AbortSignal): Promise<T> {
-  if (method !== "GET" && isRestored() && !path.startsWith("/api/backup")) throw new Error(RESTORED_MESSAGE);
+  // Unlocking and locking change no data: closing must always work, and after a restore unlocking is how held text of a
+  // locked note is read (components/RestoredHeld).
+  if (method !== "GET" && isRestored() && !path.startsWith("/api/backup") && path !== "/api/lock/unlock" && path !== "/api/lock/lock") throw new Error(RESTORED_MESSAGE);
   const json = body === undefined ? undefined : JSON.stringify(body, (_k, v) => (typeof v === "string" ? wellFormed(v) : v)); // a lone half of an emoji cannot be stored: it never goes out
   const res = await apiFetch(path, {
     method,
@@ -556,7 +558,7 @@ export const api = {
   lockStatus: () => askInOrder(() => request<LockStatus>("GET", "/api/lock")),
   lockSetup: (password: string) => request<LockSetUpOut>("POST", "/api/lock/setup", { password } satisfies SetupIn).then((s) => (lockWasOpen(), s)),
   unlock: (secret: { password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/unlock", secret satisfies LockUnlockIn).then((s) => (lockWasOpen(), s)),
-  lockNow: () => request<void>("POST", "/api/lock/lock").then(() => lockWasClosed()),
+  lockNow: () => request<void>("POST", "/api/lock/lock", undefined, false, true, AbortSignal.timeout(8_000)).then(() => lockWasClosed()),
   /** A person is using the open locked content without reading anything new (presenting). Never unlocks. */
   lockUse: () => askInOrder(() => request<LockStatus>("POST", "/api/lock/use")),
   changeLockPassword: (body: { new_password: string; current_password?: string; recovery_key?: string }) => request<LockStatus>("POST", "/api/lock/password", body satisfies PasswordIn).then((s) => (lockWasOpen(), s)),

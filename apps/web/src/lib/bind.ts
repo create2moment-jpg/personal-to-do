@@ -1,6 +1,7 @@
 import { buildToSend, markOutdated } from "./appVersion";
 import { useEffect, useState } from "react";
 import { lookForDiskFull } from "./diskFull";
+import { dataToSend, markRestored, RESTORED_MESSAGE, seeData } from "./restoreGuard";
 
 /**
  * The bind secret (threat model T3, NM3).
@@ -84,27 +85,38 @@ function isApi(input: RequestInfo | URL): boolean {
   }
 }
 
-/** `fetch` for this app's API: adds the bind secret (when this browser has one). Use it for EVERY /api call. */
-export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
-  const res = await send(input, init);
+/** `fetch` for this app's API: adds the bind secret (when this browser has one), and to a change the version of the app and
+ *  the state of the data this page was loaded from. Use it for EVERY /api call. Throws `RESTORED_MESSAGE` when the server
+ *  refused a change because the data was restored since. `addsOnly`: for adding something new after a restore (held text). */
+export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}, how: { addsOnly?: boolean } = {}): Promise<Response> {
+  const res = await send(input, init, how.addsOnly);
   lookForDiskFull(res);
   return res;
 }
 
-function send(input: RequestInfo | URL, init: RequestInit): Promise<Response> {
+function send(input: RequestInfo | URL, init: RequestInit, addsOnly?: boolean): Promise<Response> {
   if (!isApi(input)) return fetch(input, init);
   const secret = getBind();
   const changes = !["GET", "HEAD"].includes((init.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase());
   const build = changes ? buildToSend() : null;
-  if (!secret && !build) return fetch(input, init);
+  const data = changes && !addsOnly ? dataToSend() : null;
+  if (!secret && !build && !data) return fetch(input, init).then(look);
   const headers = new Headers(init.headers ?? (input instanceof Request ? input.headers : undefined));
   if (secret) headers.set("X-PPOS-Bind", secret);
-  if (!build) return fetch(input, { ...init, headers });
-  headers.set("X-PPOS-Build", build);
-  return fetch(input, { ...init, headers }).then((res) => {
-    if (res.headers?.has("X-PPOS-Updated")) markOutdated();
-    return res;
-  });
+  if (build) headers.set("X-PPOS-Build", build);
+  if (data) headers.set("X-PPOS-Data", data);
+  return fetch(input, { ...init, headers }).then(look);
+}
+
+/** What an answer says besides its content. */
+function look(res: Response): Response {
+  if (res.headers?.has("X-PPOS-Updated")) markOutdated();
+  if (res.headers?.has("X-PPOS-Restored")) {
+    markRestored();
+    throw new Error(RESTORED_MESSAGE);
+  }
+  seeData(res.headers?.get("X-PPOS-Data"));
+  return res;
 }
 
 // ---- URLs for what cannot send a header: pictures, downloads, links that open a file ----

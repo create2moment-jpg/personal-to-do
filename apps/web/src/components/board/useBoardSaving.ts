@@ -9,7 +9,7 @@ import { holds, mendArrow } from "../../lib/boardArrows";
 import { describeSaveError } from "../../lib/noteSaver";
 import { isRestored, RESTORED_MESSAGE } from "../../lib/restoreGuard";
 import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
-import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits } from "../../lib/boardHeld";
+import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits, watchBoard, without } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
@@ -175,6 +175,21 @@ export function useBoardSaving(board: WithView) {
     flushDraftsRef.current();
     if (unsavedHere()) pendingBox.current = syncRef.current.outbox(itemsRef.current);
   };
+  useEffect(
+    () =>
+      watchBoard(boardId, () => {
+        const box = lockedRef.current ? (pendingBox.current ?? (unsavedHere() ? syncRef.current.outbox(itemsRef.current) : null)) : null;
+        if (!box || !(box.up.length + box.del.length)) return null;
+        const drop = (taken: Set<string>) => {
+          const rest = without(box, taken);
+          pendingBox.current = rest.up.length + rest.del.length ? rest : null;
+          syncRef.current.up = new Set();
+          syncRef.current.del = new Set();
+        };
+        return { title: metaRef.current?.title ?? "Locked board", items: box.up.map((u) => u.item), removed: box.del.length, drop };
+      }),
+    [boardId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
   /** What is known about a board that is not there: "Recently deleted" (or the list, when it is back) has its title and whether it was locked. */
   const lookUpDeleted = async (): Promise<{ board: BoardMeta | null; forGood: boolean; lockUnknown: boolean }> => {
     const trash = await api.deletedBoards().catch(() => null);
@@ -210,6 +225,8 @@ export function useBoardSaving(board: WithView) {
   };
   const load = useCallback(
     async (opts: { keepView?: boolean; restoring?: boolean } = {}): Promise<boolean> => {
+      // restored data: locked text held here is read and kept from the message at the top, never replayed onto the board
+      if (isRestored() && (isHeld(boardId) || (lockedRef.current && pendingBox.current))) return void setLockedOut(true), false;
       discards.get(boardId)?.end(); // the board is on screen: an Undo for what was discarded before would come too late
       // this locked board was left with unsaved edits, which waited in memory: they belong to this screen again
       const left = takeHeldEdits(boardId);

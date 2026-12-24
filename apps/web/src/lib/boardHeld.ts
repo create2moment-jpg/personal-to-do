@@ -26,6 +26,39 @@ export function heldText(box: Outbox): string {
 }
 
 const held = new Map<string, HeldEdits>();
+/** What a locked board has not saved: the changed items as they are now, and how many were removed. */
+export interface LiveBoard {
+  title: string;
+  items: BoardItem[];
+  removed: number;
+  /** These are stored somewhere now. */
+  drop: (taken: Set<string>) => void;
+}
+const screens = new Map<string, () => LiveBoard | null>();
+export function watchBoard(boardId: string, read: () => LiveBoard | null): () => void {
+  screens.set(boardId, read);
+  return () => void (screens.get(boardId) === read && screens.delete(boardId));
+}
+export const without = (box: Outbox, taken: Set<string>): Outbox => ({ ...box, up: box.up.filter((u) => !taken.has(u.item.id)) });
+/** Unsaved changes of locked boards, whether their screen is open or not. */
+export function liveBoards(): (LiveBoard & { id: string })[] {
+  const out = [...screens].flatMap(([id, read]) => {
+    const b = read();
+    return b ? [{ id, ...b }] : [];
+  });
+  for (const [id, h] of held) {
+    const box = h.box();
+    if (out.some((b) => b.id === id) || !full(box)) continue;
+    const drop = (taken: Set<string>) => {
+      const left = takeHeldEdits(id);
+      if (!left) return;
+      const rest = without(left.box, taken);
+      holdEdits(id, { box: () => rest, meta: left.meta, items: () => left.items, adopted: left.adopted, retry: () => undefined, stop: () => undefined });
+    };
+    out.push({ id, title: h.meta?.title ?? "Locked board", items: box.up.map((u) => u.item), removed: box.del.length, drop });
+  }
+  return out;
+}
 const watchers = new Set<(boardId: string) => void>();
 let guarded = false;
 

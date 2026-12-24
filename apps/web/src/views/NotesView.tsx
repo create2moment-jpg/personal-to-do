@@ -82,6 +82,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { type ExternalToast, toast } from "sonner";
 import { EmptyState, Sheet } from "../components/primitives";
 import { onLockSignal } from "../lib/lockSignal";
+import { useTextHeldBack } from "../lib/restoreHeld";
 import { api } from "../lib/api";
 import { ensureUnlocked, lockedPicturesNote, onUnlocked, requestUnlock } from "../lib/lock";
 import { keys } from "../lib/queries";
@@ -263,6 +264,7 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
   useEffect(() => showNote(noteId), [noteId]);
   useEffect(() => void (note && rememberNote(noteId)), [!!note, noteId]); // eslint-disable-line react-hooks/exhaustive-deps
   const small = useSmallWindow();
+  const heldBack = useTextHeldBack(noteId, !!note?.locked);
   if (note?.locked) setSecretNote(noteId, true); // the locked panel learns it too
   // one editor at a time: while the small window writes this note, the pane does not
   if (small?.target.kind === "note" && small.target.id === noteId)
@@ -286,6 +288,13 @@ function NoteGate({ noteId, ...pane }: { noteId: string } & PaneProps) {
       </div>
     );
   if (!note || !note.kind) return <div className="doc faint">Loading…</div>;
+  if (heldBack)
+    return (
+      <div className="locked-panel" role="region" aria-label="Held text">
+        <Lock size={28} />
+        <p>What you typed into this locked note is held by this page only. Do not reload before you have it.</p>
+      </div>
+    );
   if (note.sealed)
     return (
       <div className="locked-panel" role="region" aria-label="Locked note">

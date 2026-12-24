@@ -1496,6 +1496,11 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .lock-dialog form { display: grid; gap: 10px; }
 .lock-dialog h3 { margin: 0; display: flex; gap: 8px; align-items: center; }
 .lock-dialog p { margin: 0; }
+.restored-held section { display: grid; gap: 6px; }
+.restored-held h4 { margin: 0; }
+.lock-cover { position: fixed; inset: 0; z-index: 2000; display: grid; place-items: center; padding: 20px; background: var(--bg); text-align: center; }
+.lock-cover > div { max-width: 440px; display: grid; gap: 10px; }
+.restored-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .lock-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; }
 .lock-error { color: var(--red-text); font-size: 0.9rem; }
 .recovery-key { font-family: var(--font-mono, ui-monospace, monospace); font-size: 1.1rem; letter-spacing: 0.04em; padding: 12px; border: 1px dashed var(--border); border-radius: var(--radius-lg); text-align: center; user-select: all; word-break: break-all; }

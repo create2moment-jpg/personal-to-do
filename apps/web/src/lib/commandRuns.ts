@@ -47,7 +47,7 @@ const RUNS: Record<string, (c: CommandContext) => void> = {
   "cmd.marks": ({ ui }) => ui.navigate("notes", "marks"),
   "cmd.updates": ({ ui }) => (askForCheck(), ui.navigate("settings", "about-update")),
   "cmd.commands": () => openCommands(),
-  "cmd.lock-app": ({ qc }) => void lockNow(qc).catch((e: Error) => toast.error(e.message)),
+  "cmd.lock-app": ({ qc }) => void lockNow(qc),
   "cmd.edit-layout": () => beginLayoutEdit(),
   "cmd.layouts": ({ ui }) => ui.navigate("settings", "layouts"),
   "cmd.sidebar-settings": ({ ui }) => ui.navigate("settings", "sidebar"),

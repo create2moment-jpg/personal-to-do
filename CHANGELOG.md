@@ -49,6 +49,8 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed: a row of stars in a note could stop the app
 
+- "Lock now" works in a page that was open before a restore. It hides what is readable at once and says when the app could not be locked.
+- The new board made from held changes after a restore keeps pen strokes, pictures and speaker notes, names what it could not keep, and a cut connection no longer leaves empty unlocked boards.
 - A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
   the notes list, a save or the open points read it. Such a line is now read at once.
 
@@ -60,11 +62,20 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed: Stop now stops the model
 
+- Text typed into a locked note or locked board that was not yet saved when data was restored is no longer lost without a word: the page says it still holds it, and after the password of the data as it is now it can be read, copied, or kept as a new locked note or board.
 - **Stop**, closing a panel that was waiting, or closing the tab now closes the connection to the local model within about two
   seconds, also while it is only thinking and for answers that arrive in one piece. Before, a model could go on for up to an hour.
 - While the model is at work the seconds are shown (Ask, Draw from words, Ideas, minutes, Improve).
 - Draw from words: half a stand-in for a locked title no longer leaves a stray bracket. Your own text holding `\u27e6` no longer
   makes the model's answer unreadable.
+### Fixed: a page left open over a restore could still save into it for some seconds
+- A page noticed a restore done elsewhere only within about 5 seconds. Now each page tells with every save which state of the data it
+  was loaded from, and the app refuses a save from before the restore. Nothing is written; your text is kept, the page says so and
+  offers to reload, as before. This also holds for the last save of a page that is being closed, for uploads and for a restore from
+  the command line. Scripts are not affected.
+### Fixed: a row of stars in a note could stop the app
+- A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
+  the notes list, a save or the open points read it. Such a line is now read at once.
 
 ### Fixed: the screen of a deleted board could lose text
 

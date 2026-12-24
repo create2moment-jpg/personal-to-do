@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { ClipboardCheck, ClipboardX, KeyRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useVault, vault } from "../../lib/vault";
@@ -90,7 +91,7 @@ export function VaultIndicator() {
   const now = useSecond(open);
   if (!open) return null;
   return (
-    <button className="lock-indicator" onClick={() => void vault.lock().catch(() => undefined)} title="The vault is open in this window. Click to lock it now.">
+    <button className="lock-indicator" onClick={() => void vault.lock().catch((e: Error) => toast.error(`This window is locked, but the app could not be told: ${e.message}`))} title="The vault is open in this window. Click to lock it now.">
       <KeyRound size={13} /> <span>Vault open · {minutesLeft(deadline - now)} · Lock now</span>
     </button>
   );

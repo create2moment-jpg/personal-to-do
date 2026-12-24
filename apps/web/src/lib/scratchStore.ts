@@ -17,7 +17,7 @@
  *   on this computer, and leaving the page asks first.
  */
 
-import { isRestored } from "./restoreGuard";
+import { isRestored, isRestoredError } from "./restoreGuard";
 import { type PadWhere, type ScratchApi, ScratchHttpError, type ServerPad } from "./scratchApi";
 import { padLabel } from "./scratchClean";
 
@@ -995,7 +995,7 @@ export class ScratchStore {
 
   private async failed(p: LocalPad, e: unknown): Promise<"ok" | "offline"> {
     const status = e instanceof ScratchHttpError ? e.status : undefined;
-    if (p.attempt && (status === undefined || status >= 500)) this.maybeSent(p, p.attempt); // the server may have taken it
+    if (p.attempt && !isRestoredError(e) && (status === undefined || status >= 500)) this.maybeSent(p, p.attempt); // the server may have taken it
     p.attempt = undefined;
     if (status === undefined) {
       this.persist(p);
