@@ -1,3 +1,4 @@
+import { keyLabel, pressed } from "../../lib/keymap";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { tryUndo } from "../../lib/tryUndo";
 import { CalendarDays, ChevronRight, Clock, Files, Filter, Folder, FolderKanban, Hash, type LucideIcon, MoreHorizontal, Plus, Users } from "lucide-react";
@@ -216,7 +217,7 @@ function Row({ id, place, onPick, onDropNotes, icon: Icon, emoji, label, count, 
       ) : (
         <span className="rail-fold" />
       )}
-      <button className="rail-place" aria-current={active ? "page" : undefined} title={hint} aria-keyshortcuts={folder?.ask && "M"} onClick={() => (id !== undefined ? onPick(id) : fold?.toggle())} onKeyDown={folder?.ask && ((e) => e.key.toLowerCase() === "m" && !e.ctrlKey && !e.metaKey && !e.altKey && (e.preventDefault(), e.stopPropagation(), folder.ask!()))}>
+      <button className="rail-place" aria-current={active ? "page" : undefined} title={hint} aria-keyshortcuts={folder?.ask && (keyLabel("list.move") || undefined)} onClick={() => (id !== undefined ? onPick(id) : fold?.toggle())} onKeyDown={folder?.ask && ((e) => pressed(e.nativeEvent, "list.move") && (e.preventDefault(), e.stopPropagation(), folder.ask!()))}>
         {emoji ? <span className="rail-emoji">{emoji}</span> : <Icon />}
         <span className="rail-label">{label}</span>
         {!!count && <span className="rail-count">{count}</span>}
@@ -492,7 +493,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
           />
           {!folds.folded("areas") &&
             openAreas.map((a) => (
-              <Row key={a.id} {...common} id={`area:${a.id}`} icon={Folder} label={a.name} count={a.hasChildren && folds.folded(a.id) ? a.total : a.count} depth={a.depth + 1} fold={a.hasChildren ? foldOf(a.id) : undefined} drop={{ to: { home: "area", area_id: a.id }, where: a.path.join(" › ") }} menu={areaMenu(a)} folder={folderRow(a)} dim={dragged === a.id} hint={`${a.path.join(" › ")}\nDrag it to another place, or press M to move it`} />
+              <Row key={a.id} {...common} id={`area:${a.id}`} icon={Folder} label={a.name} count={a.hasChildren && folds.folded(a.id) ? a.total : a.count} depth={a.depth + 1} fold={a.hasChildren ? foldOf(a.id) : undefined} drop={{ to: { home: "area", area_id: a.id }, where: a.path.join(" › ") }} menu={areaMenu(a)} folder={folderRow(a)} dim={dragged === a.id} hint={`${a.path.join(" › ")}\nDrag it to another place, or press ${keyLabel("list.move")} to move it`} />
             ))}
           {simple("library")}
           {simple("archive")}

@@ -1,3 +1,4 @@
+import { keyLabel } from "../../lib/keymap";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { lookOf } from "../../lib/boardLook";
 import { pictureOf, SLIDE_BACKGROUND } from "../../lib/boardPicture";
@@ -20,8 +21,8 @@ export function BoardMenu({ board }: { board: LoadedBoard }) {
   const chosen = menu ? items.filter((i) => sel.has(i.id) && i.kind !== "comment") : [];
   if (chosen.length) {
     const one = chosen.length === 1 ? chosen[0]! : null;
-    entries.push({ label: "Copy look", keys: "Ctrl+Alt+C", run: board.copyLook, disabled: !one || !lookOf(one), gap: true });
-    entries.push({ label: "Paste look", keys: "Ctrl+Alt+V", run: board.pasteLook, disabled: !copiedLook });
+    entries.push({ label: "Copy look", keys: keyLabel("board.copy-look") || undefined, run: board.copyLook, disabled: !one || !lookOf(one), gap: true });
+    entries.push({ label: "Paste look", keys: keyLabel("board.paste-look") || undefined, run: board.pasteLook, disabled: !copiedLook });
     const changing = chosen.filter(canChangeType);
     TYPES.filter(([to]) => changing.some((i) => typeOf(i) !== to)).forEach(([to, name], n) => entries.push({ label: `Change to ${name.toLowerCase()}`, run: () => board.changeTypeOfSelected(to), gap: n === 0 }));
   }

@@ -3786,6 +3786,7 @@ export interface WorkspaceSettingsOut {
   speaking: boolean;
   speaking_language: string;
   layouts: Record<string, unknown>;
+  shortcuts: Record<string, string>;
   layouts_rev: string;
   work_minutes: number;
   timezone_confirmed: boolean;
@@ -3806,5 +3807,7 @@ export interface WorkspaceSettingsUpdate {
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
   layouts?: Record<string, unknown> | null;
+  shortcuts?: Record<string, string> | null;
+  shortcut_changes?: Record<string, string | null> | null;
   expected_layouts_rev?: string | null;
 }

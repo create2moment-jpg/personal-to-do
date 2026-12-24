@@ -1,3 +1,4 @@
+import { keyLabel, useKeymap } from "../lib/keymap";
 import { motion } from "framer-motion";
 import { isSubtask } from "../lib/types";
 import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, GripVertical, Lock as LockIcon, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
@@ -30,7 +31,11 @@ interface SidebarProps {
   counts: boolean;
 }
 
+/** The tooltip of a page: its name, and the owner's key for it. */
+const tipOf = (n: NavItem) => (keyLabel(`go.${n.id}`) ? `${n.label} · ${keyLabel(`go.${n.id}`)}` : n.label);
+
 export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: showCounts }: SidebarProps) {
+  useKeymap(); // the tooltips show the owner's keys
   const [navPrefs, setNav] = useNavPrefs();
   const editing = useEditing();
   const rail = mode === "icons";
@@ -77,11 +82,11 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
         draggable={false}
         {...(target ? dropProps(target, (o) => setOver(o ? n.id : null), (pageId) => pageId && ui.navigate("book", pageId)) : {})}
         className={cx("nav-item", active && "active", n.phase && "later", over === n.id && "drop-over")}
-        title={rail ? undefined : n.phase ? `Coming in ${n.phase}` : n.shortcut ? `${n.label} · ${n.shortcut}` : n.label}
+        title={rail ? undefined : n.phase ? `Coming in ${n.phase}` : tipOf(n)}
         aria-label={rail ? n.label : undefined}
         aria-current={active ? "page" : undefined}
-        onMouseEnter={(e) => showTip(n.shortcut ? `${n.label} · ${n.shortcut}` : n.label, e.currentTarget)}
-        onFocus={(e) => showTip(n.shortcut ? `${n.label} · ${n.shortcut}` : n.label, e.currentTarget)}
+        onMouseEnter={(e) => showTip(tipOf(n), e.currentTarget)}
+        onFocus={(e) => showTip(tipOf(n), e.currentTarget)}
         onMouseLeave={() => setTip(null)}
         onBlur={() => setTip(null)}
       >
@@ -113,7 +118,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
       <button className="search-trigger" onClick={ui.openPalette} aria-label={rail ? "Search or jump to…" : undefined} onMouseEnter={(e) => showTip(`Search · ${MOD}K`, e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={(e) => showTip(`Search · ${MOD}K`, e.currentTarget)} onBlur={() => setTip(null)}>
         <Search />
         <span className="label">Search or jump to…</span>
-        <Kbd>{MOD}K</Kbd>
+        {keyLabel("app.palette") && <Kbd>{keyLabel("app.palette").replace(`${MOD} `, MOD)}</Kbd>}
       </button>
 
       <div className="nav-groups">
@@ -141,7 +146,7 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
         )}
         {item(SETTINGS_ITEM)}
         <button className="btn primary capture-cta" onClick={() => ui.openCapture()} aria-label={rail ? "New capture" : undefined} onMouseEnter={(e) => showTip("New capture · C", e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={(e) => showTip("New capture · C", e.currentTarget)} onBlur={() => setTip(null)}>
-          <Plus /> <span>New capture</span> <Kbd>C</Kbd>
+          <Plus /> <span>New capture</span> {keyLabel("app.capture") && <Kbd>{keyLabel("app.capture")}</Kbd>}
         </button>
       </div>
       {tip && (

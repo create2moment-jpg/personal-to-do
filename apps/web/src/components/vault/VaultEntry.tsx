@@ -1,9 +1,9 @@
+import { keyLabel } from "../../lib/keymap";
 import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
 import { tryUndo } from "../../lib/tryUndo";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
-import { MOD } from "../../lib/platform";
 import { relativeTime, cx } from "../../lib/util";
 import { type Draft, type EntryDetail, type EntryField, type EntryKind, type EntrySummary, isDirty, safeUrl, useVault, vault, VaultLocked } from "../../lib/vault";
 import { EmptyState, Keys } from "../primitives";
@@ -197,7 +197,7 @@ function EntryView({ entry: e, fields, detail }: { entry: EntrySummary; fields: 
       </header>
       {e.has_secret && (
         <button type="button" className="btn primary vt-copy" id="vault-copy" onClick={() => copySecret(e)}>
-          <Copy /> Copy {kind.secret.toLowerCase()} <Keys combo={`${MOD} C`} />
+          <Copy /> Copy {kind.secret.toLowerCase()} {keyLabel("vault.copy") && <Keys combo={keyLabel("vault.copy")} />}
         </button>
       )}
       <div className="vt-rows">
@@ -349,7 +349,7 @@ function EntryForm({ draft: d }: { draft: Draft }) {
       </fieldset>
       <div className="vt-foot">
         <button className="btn primary" disabled={saving || !v.title.trim()}>
-          {saving ? "Saving…" : d.state === "failed" ? "Try again" : "Save"} <Keys combo={`${MOD} S`} />
+          {saving ? "Saving…" : d.state === "failed" ? "Try again" : "Save"} {keyLabel("vault.save") && <Keys combo={keyLabel("vault.save")} />}
         </button>
         <button type="button" className="btn ghost" disabled={saving} onClick={() => vault.dropDraft(d.id)}>
           {isDirty(d) || d.isNew ? "Discard" : "Close"}

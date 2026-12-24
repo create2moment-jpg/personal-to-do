@@ -1,3 +1,4 @@
+import { actionWithCombo } from "../../lib/keymap";
 import { Check, Copy, Download, FilePlus2, MoreHorizontal, Pencil, Star, TextCursorInput, Trash2, Upload, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -135,7 +136,7 @@ function Quick({ layout }: { layout: Layout }) {
     }
     const next = comboOf(e.nativeEvent);
     if (!next) return;
-    const why = shortcutProblem(next, layout.id, layouts, st.doc.quick, IS_APPLE);
+    const why = shortcutProblem(next, layout.id, layouts, st.doc.quick, IS_APPLE) ?? actionWithCombo(next);
     if (why) return setProblem(why);
     setQuick(layout.id, { key: next });
     stop();

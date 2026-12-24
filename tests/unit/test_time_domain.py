@@ -125,3 +125,9 @@ def test_an_all_day_event_takes_the_working_day() -> None:
     assert day_time(TUE, [skipped], {}, S).meeting_minutes == 0
     assert day_time(TUE, [offsite, mt(9, 60, id="a")], {}, S).meeting_minutes == S.work_minutes
     assert day_time(date(2026, 11, 28), [offsite], {}, S).capacity_minutes == 0  # Saturday
+
+
+def test_damaged_stored_shortcuts_do_not_stop_the_settings_loading() -> None:
+    assert WorkspaceSettings().merged({"shortcuts": "broken"}).shortcuts == {}
+    stored = {"app.capture": 3, "app.help": "h"}
+    assert WorkspaceSettings().merged({"shortcuts": stored}).shortcuts == {"app.help": "h"}

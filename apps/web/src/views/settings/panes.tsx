@@ -9,12 +9,13 @@ import { BoardVersionSpace } from "../../components/BoardVersionSpace";
 import { FreeSpace } from "../../components/FreeSpace";
 import { DurationInput } from "../../components/DurationPicker";
 import { ExportAll } from "../../components/ExportAll";
+import { ShortcutSettings } from "../../components/ShortcutSettings";
+import { keyHint, keyLabel, useKeymap } from "../../lib/keymap";
 import { LayoutsPane } from "./LayoutsPane";
 import { UpdateSettings, useRunningVersion } from "../../components/UpdateSettings";
 import { GadgetSettings } from "../../components/GadgetSettings";
 import { LockSettings } from "../../components/Lock";
 import { Keys } from "../../components/primitives";
-import { MOD } from "../../lib/platform";
 import { ReminderSettings } from "../../components/Reminders";
 import { Advanced, Group, Row, Segmented, Select, Stepper, Switch } from "../../components/settings/controls";
 import { setMisc, useMiscPrefs } from "../../lib/miscPrefs";
@@ -28,11 +29,7 @@ import { HOLD_KEYS } from "../../lib/speaking";
 import { buildSettingsFile, parseSettingsFile, applySettingsWrites } from "../../lib/settingsIO";
 import type { CategoryId } from "../../lib/settingsRegistry";
 import { setSidebarPinned, isSidebarPinned } from "../../lib/sidebarState";
-import { SHORTCUT_GROUPS, shortcutRowId, slug } from "../../lib/shortcuts";
-import { layoutShortcutRows } from "../../lib/layoutEdit";
 import { openShare } from "../../lib/shareView";
-import { useLayoutStore } from "../../lib/layoutStore";
-import { IS_APPLE } from "../../lib/platform";
 import { ACCENTS, type Accent, type Appearance, DEFAULTS, displayBasePx, FONT_SIZE_RANGE, FONTS, loadAppearance, setAppearance, START_VIEWS, useAppearance } from "../../lib/theme";
 import type { WorkspaceSettings } from "../../lib/types";
 import { useUi } from "../../lib/ui-store";
@@ -219,7 +216,7 @@ export function AppearancePane() {
           label="App zoom"
           help={
             <>
-              Scales text and layout, remembered on this device only. Shortcuts: <Keys combo={`${MOD} Alt =`} /> bigger, <Keys combo={`${MOD} Alt -`} /> smaller, <Keys combo={`${MOD} Alt 0`} /> reset.
+              Scales text and layout, remembered on this device only. Shortcuts: <Keys combo={keyLabel("app.zoom-in") || "none"} /> bigger, <Keys combo={keyLabel("app.zoom-out") || "none"} /> smaller, <Keys combo={keyLabel("app.zoom-reset") || "none"} /> reset.
             </>
           }
         >
@@ -333,7 +330,7 @@ export function SidebarPane() {
             </div>
           ))}
         </div>
-        <p className="sx-foot">Hidden items stay reachable from the command menu (⌘K) and the G shortcuts. Settings always stays in the sidebar.</p>
+        <p className="sx-foot">Hidden items stay reachable from the command menu (⌘K) and the "go to" shortcuts. Settings always stays in the sidebar.</p>
       </section>
       </Advanced>
       <ResetGroup
@@ -574,7 +571,7 @@ export function TasksPane() {
           <GiveEstimate />
         </Row>
       </Group>
-      <Group title="Quick-add language" footer="Works in quick capture (C) and in every “Add” row. Put the words anywhere in the line.">
+      <Group title="Quick-add language" footer={`Works in quick capture${keyHint("app.capture")} and in every “Add” row. Put the words anywhere in the line.`}>
         <Row id="tasks-quick-add" stack>
           <dl className="sx-syntax">
             {SYNTAX.map(([k, v]) => (
@@ -880,42 +877,14 @@ export function BackupPane() {
 
 export function KeyboardPane() {
   const ui = useUi();
-  useLayoutStore();
-  const layoutRows = layoutShortcutRows(IS_APPLE);
+  useKeymap();
   return (
     <>
-      {SHORTCUT_GROUPS.map((g) => (
-        <Group key={g.title} title={g.title} id={`kbd-group-${slug(g.title)}`}>
-          {g.items.map(([label, combo]) => (
-            <div key={label} className="sx-row compact-row" data-row-id={shortcutRowId(label)}>
-              <div className="sx-label">{label}</div>
-              <div className="sx-control">
-                <span className="sx-kbd-row">
-                  <Keys combo={combo} />
-                </span>
-              </div>
-            </div>
-          ))}
-        </Group>
-      ))}
-      {layoutRows.length > 0 && (
-        <Group title="Layouts" id="kbd-group-layouts" footer="Changed in Settings, Layouts.">
-          {layoutRows.map(([label, combo]) => (
-            <div key={label} className="sx-row compact-row">
-              <div className="sx-label">{label}</div>
-              <div className="sx-control">
-                <span className="sx-kbd-row">
-                  <Keys combo={combo} />
-                </span>
-              </div>
-            </div>
-          ))}
-        </Group>
-      )}
-      <Group footer="The others are fixed. They are the same list as the shortcuts dialog.">
+      <ShortcutSettings />
+      <Group>
         <Row id="shortcuts" label="Shortcuts dialog" help="Open the list as a dialog from anywhere.">
           <button type="button" className="sx-btn" onClick={ui.openShortcuts}>
-            Show <Keys combo="?" />
+            Show {keyLabel("app.help") && <Keys combo={keyLabel("app.help")} />}
           </button>
         </Row>
       </Group>

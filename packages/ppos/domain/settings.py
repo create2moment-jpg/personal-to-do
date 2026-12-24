@@ -32,6 +32,9 @@ class WorkspaceSettings:
     # Screen layouts (sidebar, right panel, Today widgets, Week sizes): one JSON document the app
     # owns and validates. Here it is only kept (and size-checked) so it is in backups and exports.
     layouts: dict[str, Any] = field(default_factory=dict)
+    # The owner's own keyboard shortcuts, action id -> key ("" = none). The app owns the ids and
+    # checks the keys; here only the shape is kept in bounds.
+    shortcuts: dict[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.timezone not in _zones():
@@ -52,6 +55,8 @@ class WorkspaceSettings:
         if self.estimate_step_minutes not in (5, 10, 15, 30):
             raise ValidationError("estimate step must be 5, 10, 15 or 30 minutes")
         _check_layouts(self.layouts)
+        # a damaged entry is dropped, never a reason for the other settings not to load
+        object.__setattr__(self, "shortcuts", _kept_shortcuts(self.shortcuts))
 
     @property
     def layouts_rev(self) -> str:
@@ -93,6 +98,25 @@ class WorkspaceSettings:
 MAX_LAYOUTS_BYTES = 600_000
 MAX_OWN_LAYOUTS = 60
 MAX_LAYOUTS_DEPTH = 64  # a layout needs about 8; much deeper than this cannot be copied or stored
+
+
+# More than the app has actions; an id this version does not know is kept (a newer one wrote it).
+MAX_SHORTCUTS = 400
+MAX_SHORTCUT_TEXT = 60
+
+
+def _kept_shortcuts(doc: Any) -> dict[str, str]:
+    if not isinstance(doc, dict):
+        return {}
+    kept = {
+        k: v
+        for k, v in doc.items()
+        if isinstance(k, str)
+        and isinstance(v, str)
+        and 0 < len(k) <= MAX_SHORTCUT_TEXT
+        and len(v) <= MAX_SHORTCUT_TEXT
+    }
+    return dict(list(kept.items())[:MAX_SHORTCUTS])
 
 
 def _check_layouts(doc: Any) -> None:

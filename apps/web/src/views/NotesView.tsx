@@ -1,3 +1,4 @@
+import { keyHint, pressed } from "../lib/keymap";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLockTogether } from "../components/drawing/LockWithDrawings";
 import { openFromNote } from "../components/drawing/NoteDrawing";
@@ -795,11 +796,14 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // ⌘S saves a version.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      const version = pressed(e, "note.version");
+      // Ctrl/⌘+S never opens the browser's "save page", whatever the key for a version is
+      if (version || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s")) {
         // with two notes open, only the pane that has focus saves a version (nothing focused: the main pane)
         const owner = (document.activeElement as HTMLElement | null)?.closest("[data-note-id]");
         if (owner ? owner.getAttribute("data-note-id") !== noteId : paneRef.current.beside) return;
         e.preventDefault();
+        if (!version) return;
         void saveVersion().then((ok) => (ok ? toast.success("Version saved") : toast.error("Couldn’t save a version — your text is kept and will be retried")));
       }
     };
@@ -1018,7 +1022,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             <Star className={note.starred ? "starred" : undefined} />
           </button>
           {pane.onOpenBeside && <BesidePicker currentId={noteId} onPick={pane.onOpenBeside} />}
-          <button className="btn icon sm ghost" disabled={held} aria-label="Open in a small window" title="Small window, beside other programs (Alt Shift W)" onClick={() => openSmallWindow({ kind: "note", id: noteId })}>
+          <button className="btn icon sm ghost" disabled={held} aria-label="Open in a small window" title={`Small window, beside other programs${keyHint("app.small")}`} onClick={() => openSmallWindow({ kind: "note", id: noteId })}>
             <PictureInPicture2 />
           </button>
           <button
@@ -1315,7 +1319,7 @@ const wordsOf = (t: string) => withoutFormats(t).replace(/\\([\\`*_{}[\]()#+\-.!
 /** What History says about why a version was kept. */
 const REASONS: Record<string, string> = {
   autosave: "autosave",
-  saved: "saved (⌘S)",
+  saved: "saved by you",
   created: "created",
   "before improve": "before improve",
   improved: "AI improvement",

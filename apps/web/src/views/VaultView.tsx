@@ -1,3 +1,4 @@
+import { keyHint, keyLabel, pressed } from "../lib/keymap";
 import { ArrowLeft, Lock, Settings2, Trash2, Plus, Search, ShieldOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { copySecret, copyUser, failed, KINDS, VaultEntry } from "../components/vault/VaultEntry";
@@ -135,28 +136,28 @@ function OpenVault() {
     const inPage = e.target === document.body || (e.target instanceof Element && e.target.closest("#main") !== null);
     if (!inPage) return;
     const loose = inSearch || e.target === document.body || (e.target instanceof Element && (e.target.id === "main" || e.target.closest(".vt-items") !== null));
-    if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyL") {
+    if (pressed(e, "vault.lock")) {
       own();
       void vault.lock().catch(failed);
-    } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyN") {
+    } else if (pressed(e, "vault.new")) {
       own();
       add("login");
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "s" && selected && drafts[selected]) {
+    } else if (pressed(e, "vault.save") && selected && drafts[selected]) {
       own(); // wherever the focus is: the form is on the screen
       if (drafts[selected]!.state !== "conflict") void vault.save(selected).catch(failed);
     } else if (typing) {
       return;
-    } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) {
+    } else if (pressed(e, "vault.copy") || pressed(e, "vault.user")) {
       const marked = inSearch ? search.current!.selectionStart !== search.current!.selectionEnd : String(window.getSelection()) !== "";
       if (marked || !current || drafts[current.id]) return;
-      if (e.key.toLowerCase() === "c") {
+      if (pressed(e, "vault.copy")) {
         own();
         copySecret(current);
-      } else if (e.key.toLowerCase() === "b") {
+      } else {
         own();
         copyUser(current);
       }
-    } else if (e.ctrlKey || e.metaKey || e.altKey) {
+    } else if ((e.ctrlKey || e.metaKey || e.altKey) && !pressed(e, "vault.search")) {
       return;
     } else if (!loose && (place !== "entries" || e.key.startsWith("Arrow"))) {
       return;
@@ -184,7 +185,7 @@ function OpenVault() {
         setPane("list");
         search.current?.focus();
       }
-    } else if (!inSearch && e.key === "/") {
+    } else if (!inSearch && pressed(e, "vault.search")) {
       own();
       setPane("list");
       search.current?.focus();
@@ -215,7 +216,7 @@ function OpenVault() {
         <span className="vt-bar-left" title="Using the vault starts the time again">
           Locks in <b>{minutesLeft(deadline - now)}</b>
         </span>
-        <button type="button" className="btn" onClick={() => void vault.lock().catch(failed)} title="Lock in every window · Alt L">
+        <button type="button" className="btn" onClick={() => void vault.lock().catch(failed)} title={`Lock in every window${keyHint("vault.lock")}`}>
           <Lock /> Lock now
         </button>
       </header>
@@ -246,7 +247,7 @@ function OpenVault() {
                 value={query}
                 onChange={(e) => find(e.target.value)}
               />
-              {!query && <Kbd>/</Kbd>}
+              {!query && keyLabel("vault.search") && <Kbd>{keyLabel("vault.search")}</Kbd>}
             </div>
             <NewEntry onAdd={add} />
           </div>
@@ -334,7 +335,7 @@ function NewEntry({ onAdd }: { onAdd: (kind: EntryKind) => void }) {
   }, [open]);
   return (
     <div className="vt-new" ref={box}>
-      <button type="button" className="btn primary" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="New entry · Alt N">
+      <button type="button" className="btn primary" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title={`New entry${keyHint("vault.new")}`}>
         <Plus /> New
       </button>
       {open && (

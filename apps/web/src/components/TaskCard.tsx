@@ -1,3 +1,4 @@
+import { pressed } from "../lib/keymap";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { AlarmClock, CalendarClock, Clock, Flag, ListChecks, Lock, Repeat, Star } from "lucide-react";
@@ -81,7 +82,7 @@ export function TaskCard(props: TaskCardProps) {
       onKeyDown={(e) => {
         dragKeyDown?.(e); // Space picks the card up for keyboard drag/drop
         if (e.key === "Enter") onOpen(task.id);
-        if ((e.key === "x" || e.key === "X") && onToggleDone && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (onToggleDone && pressed(e.nativeEvent, "task.done")) {
           e.preventDefault();
           onToggleDone(task);
         }

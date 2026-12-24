@@ -31,7 +31,6 @@ export interface NavItem {
   id: ViewId;
   label: string;
   icon: LucideIcon;
-  shortcut?: string; // "g t" style sequence
   phase?: string; // set = not built yet
 }
 
@@ -39,44 +38,44 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
   {
     label: "Plan",
     items: [
-      { id: "today", label: "Today", icon: Sun, shortcut: "G T" },
-      { id: "board", label: "Task board", icon: SquareKanban, shortcut: "G A" },
-      { id: "week", label: "Week", icon: CalendarRange, shortcut: "G W" },
-      { id: "roadmap", label: "Roadmap", icon: Waypoints, shortcut: "G H" },
-      { id: "sprint", label: "Sprint", icon: Rocket, shortcut: "G R" },
-      { id: "upcoming", label: "Upcoming", icon: CalendarDays, shortcut: "G U" },
-      { id: "backlog", label: "Backlog", icon: Inbox, shortcut: "G B" },
-      { id: "projects", label: "Projects", icon: FolderKanban, shortcut: "G P" },
-      { id: "meetings", label: "Meetings & time", icon: Clock3, shortcut: "G M" },
-      { id: "people", label: "People", icon: Users, shortcut: "G E" },
+      { id: "today", label: "Today", icon: Sun },
+      { id: "board", label: "Task board", icon: SquareKanban },
+      { id: "week", label: "Week", icon: CalendarRange },
+      { id: "roadmap", label: "Roadmap", icon: Waypoints },
+      { id: "sprint", label: "Sprint", icon: Rocket },
+      { id: "upcoming", label: "Upcoming", icon: CalendarDays },
+      { id: "backlog", label: "Backlog", icon: Inbox },
+      { id: "projects", label: "Projects", icon: FolderKanban },
+      { id: "meetings", label: "Meetings & time", icon: Clock3 },
+      { id: "people", label: "People", icon: Users },
     ],
   },
   {
     label: "Think",
     items: [
-      { id: "notes", label: "Notes", icon: NotebookPen, shortcut: "G N" },
-      { id: "book", label: "Prompt Book", icon: BookOpenText, shortcut: "G K" },
-      { id: "knowledge", label: "Knowledge", icon: Library, shortcut: "G D" },
-      { id: "ai", label: "Assistant", icon: Sparkles, shortcut: "G J" },
-      { id: "boards", label: "Boards", icon: LayoutDashboard, shortcut: "G O" },
-      { id: "scratch", label: "Scratchpad", icon: SquarePen, shortcut: "G X" },
-      { id: "workflows", label: "Workflows", icon: Workflow, shortcut: "G F" },
-      { id: "vault", label: "Vault", icon: KeyRound, shortcut: "G Y" },
+      { id: "notes", label: "Notes", icon: NotebookPen },
+      { id: "book", label: "Prompt Book", icon: BookOpenText },
+      { id: "knowledge", label: "Knowledge", icon: Library },
+      { id: "ai", label: "Assistant", icon: Sparkles },
+      { id: "boards", label: "Boards", icon: LayoutDashboard },
+      { id: "scratch", label: "Scratchpad", icon: SquarePen },
+      { id: "workflows", label: "Workflows", icon: Workflow },
+      { id: "vault", label: "Vault", icon: KeyRound },
     ],
   },
   {
     label: "Grow",
     items: [
-      { id: "career", label: "Career", icon: TrendingUp, shortcut: "G C" },
-      { id: "goals", label: "Goals", icon: Target, shortcut: "G G" },
-      { id: "skills", label: "Skills", icon: Brain, shortcut: "G L" },
-      { id: "reviews", label: "Reviews", icon: FileText, shortcut: "G V" },
-      { id: "analytics", label: "Insights", icon: BarChart3, shortcut: "G I" },
+      { id: "career", label: "Career", icon: TrendingUp },
+      { id: "goals", label: "Goals", icon: Target },
+      { id: "skills", label: "Skills", icon: Brain },
+      { id: "reviews", label: "Reviews", icon: FileText },
+      { id: "analytics", label: "Insights", icon: BarChart3 },
     ],
   },
 ];
 
-export const SETTINGS_ITEM: NavItem = { id: "settings", label: "Settings", icon: Settings, shortcut: "G S" };
+export const SETTINGS_ITEM: NavItem = { id: "settings", label: "Settings", icon: Settings };
 
 export const ALL_NAV: NavItem[] = [...NAV_GROUPS.flatMap((g) => g.items), SETTINGS_ITEM];
 

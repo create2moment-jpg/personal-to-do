@@ -1,11 +1,13 @@
 import { layoutShortcutRows } from "../lib/layoutEdit";
 import { useLayoutStore } from "../lib/layoutStore";
 import { IS_APPLE } from "../lib/platform";
-import { SHORTCUTS } from "../lib/shortcuts";
+import { useKeymap } from "../lib/keymap";
+import { currentShortcuts } from "../lib/shortcuts";
 import { Dialog, Keys } from "./primitives";
 
 export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   useLayoutStore(); // a shortcut changed in the list shows here
+  useKeymap(); // the owner's own keys
   return (
     <Dialog open={open} onClose={onClose} label="Keyboard shortcuts" width={720}>
       <div style={{ padding: "18px 22px 0" }}>
@@ -15,7 +17,7 @@ export function ShortcutsDialog({ open, onClose }: { open: boolean; onClose: () 
         </p>
       </div>
       <div className="shortcuts-grid">
-        {[...SHORTCUTS, ...layoutShortcutRows(IS_APPLE)].map(([label, combo]) => (
+        {[...currentShortcuts(), ...layoutShortcutRows(IS_APPLE)].map(([label, combo]) => (
           <div key={label} className="shortcut">
             <span>{label}</span>
             <span>

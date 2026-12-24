@@ -1,3 +1,4 @@
+import { keyLabel, useKeymap } from "../../lib/keymap";
 import { Map as MapIcon, Maximize, Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -24,6 +25,7 @@ function ZoomPercent({ live, zoom }: { live: LiveView; zoom: number }) {
 
 /** The tools at the side of the canvas, and zoom. */
 export function BoardTools({ board }: { board: LoadedBoard }) {
+  useKeymap(); // the tools name the owner's keys
   const { tool, setTool, gridSnap, setGridSnap, voting, liveView, vp, showMap, toggleMap, zoomAt, fit, undo, redo, smart } = board;
   // the offer to keep drawings from a show goes with the board it was made for
   useEffect(() => () => void toast.dismiss(SLIDE_INK_TOAST), []);
@@ -32,7 +34,7 @@ export function BoardTools({ board }: { board: LoadedBoard }) {
       <div className="b-tools" role="toolbar" aria-label="Board tools" onPointerDown={(e) => e.stopPropagation()}>
         {TOOLS.map((t) => (
           <Fragment key={t.id}>
-          <button disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={`${t.label} (${t.key})`} title={inShareView && t.key === "F" ? t.label : `${t.label} — ${t.key}`} onClick={() => setTool(t.id)}>
+          <button disabled={voting} className={cx("btn icon ghost", tool === t.id && "on")} aria-pressed={tool === t.id} aria-label={keyLabel(`board.tool.${t.id}`) ? `${t.label} (${keyLabel(`board.tool.${t.id}`)})` : t.label} title={(inShareView && t.id === "frame") || !keyLabel(`board.tool.${t.id}`) ? t.label : `${t.label} — ${keyLabel(`board.tool.${t.id}`)}`} onClick={() => setTool(t.id)}>
             <t.icon />
           </button>
           {t.id === "shape" && tool === "shape" && <ShapeToolMenu board={board} />}

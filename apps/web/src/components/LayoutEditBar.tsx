@@ -1,3 +1,6 @@
+import { ACTIONS } from "../lib/actions";
+import { startsAny } from "../lib/keymap";
+import { isPlain, stepsOf } from "../lib/keys";
 import { Check, Plus, Redo2, RotateCcw, Undo2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -66,8 +69,9 @@ function useEditKeys(changed: boolean, ask: () => void) {
         return;
       }
       if (dialog) return;
-      const backtick = e.code === "Backquote" && e.ctrlKey;
-      const paused = (mod && k === "k") || backtick || (!mod && !e.altKey && !typing(e.target) && ["c", "g", "?", "/", "\\", "["].includes(e.key.toLowerCase()));
+      const step = stepsOf(e)[0];
+      const app = ACTIONS.filter((a) => a.scope === "app" && (a.id.startsWith("go.") || PAUSED.includes(a.id))).map((a) => a.id);
+      const paused = !!step && startsAny(e, app) && (!isPlain(step) || !typing(e.target));
       if (paused) {
         stop();
         toast("Shortcuts are paused while you edit the layout", { id: "edit-keys", description: "Press Save or Cancel (Esc) first." });
@@ -79,6 +83,9 @@ function useEditKeys(changed: boolean, ask: () => void) {
 }
 
 /** The toolbar of edit mode: layout name, hidden widgets to add, Undo, Redo, Reset, Save, Save as new, Cancel. Nothing is stored until Save. */
+/** Keys that wait until the layout is saved or cancelled. */
+const PAUSED = ["app.palette", "app.scratch2", "app.capture", "app.help", "app.search", "app.week-focus", "app.sidebar"];
+
 export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string; narrow?: boolean; fewer?: boolean }) {
   const draft = useDraft();
   const [asNew, setAsNew] = useState<string | null>(null);

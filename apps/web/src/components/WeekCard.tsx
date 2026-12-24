@@ -1,3 +1,4 @@
+import { pressed } from "../lib/keymap";
 import { AlarmClock, CalendarClock, ChevronDown, Lock, Repeat, ListChecks } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { startTaskDrag } from "../lib/drop";
@@ -166,19 +167,18 @@ export function WeekCard(p: TaskCardProps & { dependencyBlocked: boolean }) {
       e.preventDefault();
       est_.adjust(e.key === "+" || e.key === "=" ? 1 : -1);
     }
-    if (e.key === "." && bulletsOn && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (bulletsOn && pressed(e.nativeEvent, "task.bullet")) {
       e.preventDefault();
       setAdding(true);
     }
-    if ((e.key === "x" || e.key === "X") && onToggleDone && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    if (onToggleDone && pressed(e.nativeEvent, "task.done")) {
       e.preventDefault();
       onToggleDone(task);
     }
     // keyboard path to the status: I = in progress, B = blocked (again: back to planned)
-    if (onSetStatus && !done && !e.metaKey && !e.ctrlKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === "i") (e.preventDefault(), onSetStatus(task, state === "in_progress" ? "planned" : "in_progress"));
-      if (k === "b") (e.preventDefault(), onSetStatus(task, state === "blocked" ? "planned" : "blocked"));
+    if (onSetStatus && !done) {
+      if (pressed(e.nativeEvent, "task.progress")) (e.preventDefault(), onSetStatus(task, state === "in_progress" ? "planned" : "in_progress"));
+      else if (pressed(e.nativeEvent, "task.blocked")) (e.preventDefault(), onSetStatus(task, state === "blocked" ? "planned" : "blocked"));
     }
   };
 

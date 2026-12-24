@@ -7,16 +7,16 @@ import type { Handle } from "../../lib/boardGuides";
 import { exportPdf, exportPng, exportPptx, exportSvg } from "../boardExtras";
 
 export type Tool = "select" | "hand" | "sticky" | "text" | "shape" | "frame" | "connector" | "pen" | "table";
-export const TOOLS: { id: Tool; label: string; key: string; icon: typeof Square }[] = [
-  { id: "select", label: "Select", key: "V", icon: MousePointer2 },
-  { id: "hand", label: "Pan", key: "H", icon: Hand },
-  { id: "sticky", label: "Sticky note", key: "S", icon: StickyNote },
-  { id: "text", label: "Text", key: "T", icon: Type },
-  { id: "shape", label: "Shape", key: "R", icon: Square },
-  { id: "frame", label: "Frame", key: "F", icon: Frame },
-  { id: "connector", label: "Arrow (drag from an item or from anywhere)", key: "L", icon: ArrowUpRight },
-  { id: "pen", label: "Pen (draw freehand)", key: "P", icon: PenLine },
-  { id: "table", label: "Table", key: "B", icon: TableIcon },
+export const TOOLS: { id: Tool; label: string; icon: typeof Square }[] = [
+  { id: "select", label: "Select", icon: MousePointer2 },
+  { id: "hand", label: "Pan", icon: Hand },
+  { id: "sticky", label: "Sticky note", icon: StickyNote },
+  { id: "text", label: "Text", icon: Type },
+  { id: "shape", label: "Shape", icon: Square },
+  { id: "frame", label: "Frame", icon: Frame },
+  { id: "connector", label: "Arrow (drag from an item or from anywhere)", icon: ArrowUpRight },
+  { id: "pen", label: "Pen (draw freehand)", icon: PenLine },
+  { id: "table", label: "Table", icon: TableIcon },
 ];
 
 export const EXPORTS = [

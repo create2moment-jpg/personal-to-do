@@ -1,3 +1,4 @@
+import { keyLabel, pressed } from "../../lib/keymap";
 import { queryOptions, useQueries } from "@tanstack/react-query";
 import { Lock, Star } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -163,13 +164,13 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
       if (e.shiftKey && n) selectTo(tabRow, true, false);
       if (e.shiftKey) selectTo(to, true, true);
       go(to);
-    } else if (e.ctrlKey || e.metaKey) {
+    } else if ((e.ctrlKey || e.metaKey) && !pressed(e.nativeEvent, "list.select") && !pressed(e.nativeEvent, "list.move")) {
       return;
-    } else if (e.key.toLowerCase() === "x" && n) {
+    } else if (n && pressed(e.nativeEvent, "list.select")) {
       e.preventDefault();
       e.stopPropagation();
       selectTo(tabRow, !selected.has(n.id), e.shiftKey);
-    } else if (e.key.toLowerCase() === "m" && n) {
+    } else if (n && pressed(e.nativeEvent, "list.move")) {
       e.preventDefault();
       e.stopPropagation();
       if (selected.has(n.id)) onMove([...selected]);
@@ -211,7 +212,7 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
                 onClick={(e) => (selecting ? selectTo(i, !on, e.shiftKey) : onOpen(n, e))}
                 draggable
                 onDragStart={(e) => startNoteDrag(e, n.id, n.title, on ? [...selected] : [n.id])}
-                title={selecting ? undefined : `${n.title}\nDrag it to a place on the left, or press M to move it. Ctrl/Cmd+click opens it beside the current note.`}
+                title={selecting ? undefined : `${n.title}\nDrag it to a place on the left, or press ${keyLabel("list.move")} to move it. Ctrl/Cmd+click opens it beside the current note.`}
               >
                 <span className="n-title">
                   {n.starred && <Star size={12} className="n-star" aria-label="Starred" />}

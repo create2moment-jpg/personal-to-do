@@ -356,3 +356,14 @@
 .pw-panel i { display: block; height: 0.8rem; border-radius: 0.2rem; background: var(--surface); border: 1px solid var(--border-strong); }
 @media (max-width: 899px) { .sx-pv-app { grid-template-columns: 1fr; } .pv-side { display: none; } .sx-syntax > div { grid-template-columns: 1fr; gap: 0.1rem; } }
 .sx-inline { display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; justify-content: flex-end; }
+
+/* Settings → Shortcuts */
+.kbd-top { display: flex; gap: 0.6rem; align-items: flex-start; }
+.kbd-top .sx-search { flex: 1; min-width: 0; }
+.kbd-control { gap: 0.35rem; }
+.sx-btn.kbd-key { display: inline-flex; align-items: center; justify-content: center; gap: 0.2857rem; min-width: 5.5rem; }
+.sx-btn.kbd-key.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.kbd-note { grid-column: 1 / -1; font-size: 0.8571rem; color: var(--text-2); }
+.kbd-clash { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; color: var(--text); }
+.kbd-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.kbd-choices .sx-btn { height: auto; min-height: 2rem; }

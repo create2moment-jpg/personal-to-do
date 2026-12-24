@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: your own keyboard shortcuts (B-159)
+
+- **Settings → Shortcuts** lists every action with its key, also the commands of the command menu that had none, in groups and
+  with a search. Click a key and press the new one; two keys one after the other (`G` then `V`) work too.
+- A clash is said at once and names the other action: swap, take the key, or choose again. One action or all of them go back to
+  the default. Keys the browser or the desktop keeps for itself are refused with the reason.
+- The shortcuts dialog, the command menu, the sidebar and the board tools show your keys. No default has changed. Stored with
+  the workspace settings, so they are in backups.
+- A single letter does nothing while you type in a field or the editor. **Shift+1** ("fit everything" on a board) now works on
+  keyboards that send `!` for it.
+
 ### Internal: web types for most calls that answered with a plain dictionary (B-095)
 
 - Habits, checklists, people, backups, tasks in bulk, roll-overs, the calendar, meetings, boards, notes, the lock,

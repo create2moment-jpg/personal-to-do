@@ -1,3 +1,4 @@
+import { pressed } from "../../../lib/keymap";
 import { ArrowLeft, CopyPlus, Maximize, Pencil, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -322,7 +323,7 @@ function Canvas({ board, items, refs, at }: { board: LoadedBoard; items: BoardIt
       onKeyDown={(e) => {
         const step = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[e.key];
         if (step) liveView.move({ ...liveView.current, x: liveView.current.x + step[0]!, y: liveView.current.y + step[1]! });
-        else if (e.key === "+" || e.key === "-") liveView.zoomBy(e.key === "+" ? 1.2 : 1 / 1.2, screen.w / 2, screen.h / 2);
+        else if (pressed(e.nativeEvent, "board.zoom-in") || pressed(e.nativeEvent, "board.zoom-out")) liveView.zoomBy(pressed(e.nativeEvent, "board.zoom-in") ? 1.2 : 1 / 1.2, screen.w / 2, screen.h / 2);
         else return;
         e.preventDefault();
       }}

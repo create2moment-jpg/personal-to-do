@@ -15,9 +15,9 @@ import { ScratchPanel } from "./components/scratch/ScratchPanel";
 import { scratchPanel, scratchStore } from "./lib/scratchRuntime";
 import { Sidebar } from "./components/Sidebar";
 import { TaskSheet } from "./components/TaskSheet";
-import { ALL_NAV, GOTO_KEYS } from "./lib/nav";
+import { ALL_NAV } from "./lib/nav";
 import { type ScheduleOptions, UiContext, type UiActions, type ViewId } from "./lib/ui-store";
-import { cx, isTypingTarget } from "./lib/util";
+import { cx } from "./lib/util";
 import { ComingSoonView } from "./views/ComingSoonView";
 import { BacklogView, UpcomingView } from "./views/ListViews";
 import { MeetingsView } from "./views/MeetingsView";
@@ -54,7 +54,8 @@ import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
 import { layoutForPress, switchToLayout } from "./lib/layoutEdit";
-import { comboOf, SHARE_COMBO, SMALL_COMBO } from "./lib/layoutKeys";
+import { appAction, endChord, pressed, setOverrides } from "./lib/keymap";
+import { type CommandContext, runCommand } from "./lib/commandRuns";
 import { SmallWindowHost } from "./components/small/SmallWindow";
 import { targetHere, toggleSmallWindow } from "./lib/smallWindow";
 import { openShare } from "./lib/shareView";
@@ -155,7 +156,6 @@ export function App() {
       })
       .catch(() => undefined); // an unknown zone name: keep the default; Settings can change it
   }, [confirmedZone]);
-  const gPressed = useRef(0);
   useEffect(() => {
     scratchStore(); // recovers text left unsaved by the last session and sends it, even if the pad is never opened
   }, []);
@@ -212,19 +212,22 @@ export function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
+  // the owner's own keys, from the workspace settings
+  useEffect(() => void (settings && setOverrides(settings.shortcuts)), [settings]);
+  const commandContext = useRef<CommandContext>(null!);
+  commandContext.current = { ui, qc: queryClient };
+
   // before the first paint: a key pressed as soon as the app is on screen counts
   useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      // every key here comes from the one list of actions, with the owner's own keys over it (lib/keymap)
+      if (pressed(e, "app.palette")) {
         e.preventDefault();
         setPaletteOpen((o) => !o);
         return;
       }
-      // Scratchpad: Alt+P, or Ctrl and the key left of 1. Matched by physical key (code), so it also works on
-      // other keyboard layouts; a held key does not toggle it again and again.
-      const plain = !e.metaKey && !e.shiftKey;
-      const scratchKey = plain && ((e.altKey && !e.ctrlKey && e.code === "KeyP") || (e.ctrlKey && !e.altKey && e.code === "Backquote"));
-      if (scratchKey) {
+      // Scratchpad: a held key does not toggle it again and again
+      if (pressed(e, "app.scratch") || pressed(e, "app.scratch2")) {
         e.preventDefault();
         if (!e.repeat && !document.querySelector('[role="dialog"], .board-shell.presenting')) {
           if (view === "scratch") window.dispatchEvent(new Event("ppos-scratch-focus"));
@@ -233,13 +236,13 @@ export function App() {
         return;
       }
       // Share view: the open board on its own, else a new empty one
-      if (comboOf(e) === SHARE_COMBO) {
+      if (pressed(e, "app.share")) {
         e.preventDefault();
         if (!e.repeat && !isEditing() && !document.querySelector('[role="dialog"], .board-shell.presenting')) void openShare(view === "boards" && arg ? parseBoardArg(arg).boardId! : null);
         return;
       }
       // the small window: from a click or a key press only, so at once
-      if (comboOf(e) === SMALL_COMBO) {
+      if (pressed(e, "app.small")) {
         e.preventDefault();
         if (!e.repeat && !document.querySelector('[role="dialog"], .board-shell.presenting')) toggleSmallWindow(targetHere(window.location.hash));
         return;
@@ -254,37 +257,32 @@ export function App() {
       // while presenting, the plain keys are the show's (G is its grid: "G then S" must not leave for another screen)
       if (document.querySelector(".board-shell.presenting")) return;
       const overlayOpen = moreOpen || capture.open || paletteOpen || shortcutsOpen || taskId !== null || callDraft !== null || schedule !== null;
-      // "[" also on keyboards where it needs AltGr (German, ...): there Ctrl+Alt (or the AltGraph state) is held
-      const bracket = e.key === "[" && !e.metaKey && ((!e.ctrlKey && !e.altKey) || e.getModifierState?.("AltGraph") || (e.ctrlKey && e.altKey));
-      if (bracket && !overlayOpen && !isTypingTarget(e.target)) {
+      if (overlayOpen) return;
+      if (pressed(e, "app.sidebar")) {
         e.preventDefault();
         const mode = loadAppearance().sidebar;
         if (mode === "hover") toggleSidebarPinned();
         else setAppearance({ ...loadAppearance(), sidebar: mode === "icons" ? "always" : "icons" });
         return;
       }
-      if (overlayOpen || isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (Date.now() - gPressed.current < 900) {
-        const target = GOTO_KEYS[e.key.toLowerCase()];
-        gPressed.current = 0;
-        if (target) {
-          e.preventDefault();
-          navigate(target);
-          return;
-        }
-      }
-      if (e.key === "g" || e.key === "G") {
-        gPressed.current = Date.now();
-      } else if (e.key === "c" || e.key === "C") {
+      // "go to" and commands first, so that the second key of "g c" is not also "c"
+      const hit = appAction(e, (a) => a.id.startsWith("go.") || a.id.startsWith("cmd."));
+      if (hit) {
+        e.preventDefault();
+        endChord();
+        if (e.repeat) return;
+        if (hit.id.startsWith("go.")) navigate(hit.id.slice(3) as ViewId);
+        else runCommand(hit.id, commandContext.current);
+      } else if (pressed(e, "app.capture")) {
         e.preventDefault();
         setCapture({ open: true });
-      } else if (e.key === "?") {
+      } else if (pressed(e, "app.help")) {
         e.preventDefault();
         setShortcutsOpen(true);
-      } else if (e.key === "/") {
+      } else if (pressed(e, "app.search")) {
         e.preventDefault();
         setPaletteOpen(true);
-      } else if (e.key === "\\" && view === "week") {
+      } else if (view === "week" && pressed(e, "app.week-focus")) {
         e.preventDefault();
         toggleFocusMode(); // Week focus mode: hides the sidebar, the dock and the Topics panel
       }

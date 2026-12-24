@@ -355,7 +355,7 @@ export const api = {
   },
   pictureReading: () => request<PictureReadingOut>("GET", "/api/pictures/reading"),
   readPicture: (folder: "note-files" | "boards", name: string) => request<{ words: number }>("POST", "/api/pictures/read", { folder, name } satisfies PictureReadIn),
-  updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
+  updateSettings: (changes: Partial<WorkspaceSettings> & { expected_layouts_rev?: string; shortcut_changes?: Record<string, string | null> }) => request<WorkspaceSettings>("PATCH", "/api/settings", changes),
 
   sprints: () => request<Sprint[]>("GET", "/api/sprints"),
   currentSprint: () => request<Sprint | null>("GET", "/api/sprints/current"),

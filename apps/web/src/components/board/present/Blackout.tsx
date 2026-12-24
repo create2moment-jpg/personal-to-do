@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { pressed } from "../../../lib/keymap";
 
 const MODIFIERS = ["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock"];
 
@@ -11,8 +12,10 @@ export function Blackout() {
   useEffect(() => {
     // before every other listener for keys: while the screen is black the key is only for coming back
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || MODIFIERS.includes(e.key)) return; // the browser's and the system's own keys
-      if (!on.current && e.key.toLowerCase() !== "b") return;
+      if (MODIFIERS.includes(e.key)) return;
+      const toggles = pressed(e, "present.black");
+      if (!toggles && (e.ctrlKey || e.metaKey || e.altKey)) return; // the browser's and the system's own keys
+      if (!on.current && !toggles) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;

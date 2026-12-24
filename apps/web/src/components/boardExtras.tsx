@@ -1,3 +1,4 @@
+import { keyHint } from "../lib/keymap";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, CircleDot, Search, X, LayoutGrid, MonitorSpeaker } from "lucide-react";
 import { cx } from "../lib/util";
 import { useEffect, useRef } from "react";
@@ -273,13 +274,13 @@ export function PresentBar({ index, total, title, step, steps, atStart, atEnd, p
       <button className="btn icon sm ghost" aria-label={steps ? "Next" : "Next slide"} disabled={atEnd} onClick={() => onStep(1)}>
         <ChevronRight />
       </button>
-      <button className={cx("btn icon sm ghost", pointer && "on")} aria-label="Pointer" aria-pressed={pointer} title="Pointer (P): press for on and off, or hold it. Drag to draw a line that fades" onClick={onPointer}>
+      <button className={cx("btn icon sm ghost", pointer && "on")} aria-label="Pointer" aria-pressed={pointer} title={`Pointer${keyHint("present.pointer")}: press for on and off, or hold it. Drag to draw a line that fades`} onClick={onPointer}>
         <CircleDot />
       </button>
-      <button className={cx("btn icon sm ghost", overview && "on")} aria-label="All slides" aria-pressed={overview} title="All slides (G). Or type a slide number and press Enter" onClick={onOverview}>
+      <button className={cx("btn icon sm ghost", overview && "on")} aria-label="All slides" aria-pressed={overview} title={`All slides${keyHint("present.grid")}. Or type a slide number and press Enter`} onClick={onOverview}>
         <LayoutGrid />
       </button>
-      <button className="btn icon sm ghost" aria-label="Presenter window" title="Presenter window (S): your notes, the next slide and the time. F for full screen again" onClick={onPresenter}>
+      <button className="btn icon sm ghost" aria-label="Presenter window" title={`Presenter window${keyHint("present.presenter")}: your notes, the next slide and the time. F for full screen again`} onClick={onPresenter}>
         <MonitorSpeaker />
       </button>
       <button className="btn sm ghost" onClick={onExit}>
