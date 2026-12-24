@@ -16,6 +16,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - One recording sign everywhere, with the time, a level bar, Stop and Cancel. Never on password, number or date fields,
   the Vault page, the unlock box or a share view.
 
+### Added: voice set up with one click (B-178)
+
+- **Settings → Notes → Speaking → Set up voice** (or `ppos voice install`) adds a speech engine and model that run only on
+  this computer: about 500 MB once, with progress and Cancel. German and English are recognised by themselves. whisper.cpp
+  keeps working.
+- **My words**: names and terms the engine should prefer ("Lidar", "Punktwolke").
+- A long recording comes back piece by piece; a voice note may be 10 minutes. A part that was not understood is said, not
+  silently dropped.
+- The engine is no dependency of the app: installing or updating never fails because of it.
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.

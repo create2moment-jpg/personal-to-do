@@ -6,7 +6,8 @@
     .venv/bin/python scripts/third_party_notices.py --rust   # after a new pyrage: fetch the texts
 
 Python: the packages pinned in requirements.lock, read from the active environment
-(run it in the project's .venv). npm: the production packages in apps/web/package-lock.json,
+(run it in the project's .venv); what voice set-up adds is listed from
+requirements-voice.lock. npm: the production packages in apps/web/package-lock.json,
 read from apps/web/node_modules (run `npm ci` first). Identical licence texts are printed once.
 
 The wheel of pyrage holds compiled Rust libraries, listed in the SBOM inside it, but not their
@@ -191,6 +192,67 @@ def rust_packages() -> list[dict[str, object]]:
     return [{**c, "texts": [kept["texts"][k] for k in c["texts"]]} for c in kept["crates"]]
 
 
+_MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy of this
+software and associated documentation files (the "Software"), to deal in the Software
+without restriction, including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE."""
+
+
+def voice() -> list[str]:
+    """What "Set up voice" adds. It is not part of the app and may not be installed where this
+    runs, so only the versions come from the lock file."""
+    pinned = re.findall(
+        r"^(sherpa[A-Za-z0-9_-]*)==([^\s;\\]+)",
+        (ROOT / "requirements-voice.lock").read_text(encoding="utf-8"),
+        re.M,
+    )
+    return [
+        "## Speaking instead of typing (added only on “Set up voice”)",
+        "",
+        "Not shipped with the app: fetched onto your computer when you ask for it, from PyPI",
+        "(`requirements-voice.lock`) and from the releases of sherpa-onnx on GitHub.",
+        "",
+        "| What | Version | Licence |",
+        "|---|---|---|",
+        *(
+            f"| {name} (https://github.com/k2-fsa/sherpa-onnx) | {v} | Apache-2.0 |"
+            for name, v in pinned
+        ),
+        "| ONNX Runtime, inside sherpa-onnx-core (https://github.com/microsoft/onnxruntime) "
+        "| bundled | MIT |",
+        "| Silero VAD, the file `silero_vad.onnx` (https://github.com/snakers4/silero-vad) "
+        "| as released by sherpa-onnx | MIT |",
+        "| Parakeet TDT 0.6b v3, the speech model, by NVIDIA "
+        "(https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) | int8 | CC-BY-4.0 |",
+        "",
+        "**Parakeet TDT 0.6b v3** © NVIDIA Corporation, licensed under Creative Commons",
+        "Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/). Changed:",
+        "converted to ONNX and quantised to 8 bit by the sherpa-onnx project; Personal OS uses it",
+        "as released there. No warranty is given.",
+        "",
+        "The Apache Licence 2.0: https://www.apache.org/licenses/LICENSE-2.0",
+        "",
+        "ONNX Runtime: Copyright (c) Microsoft Corporation. Silero VAD: Copyright (c) 2020-present",
+        "Silero Team. Both under the MIT licence:",
+        "",
+        "```text",
+        _MIT,
+        "```",
+        "",
+    ]
+
+
 def render() -> str:
     py, js, rust = python_packages(), npm_packages(), rust_packages()
     lines = [
@@ -218,6 +280,7 @@ def render() -> str:
                     key = hashlib.sha256(body.encode()).hexdigest()
                     texts.setdefault(key, (t.strip(), []))[1].append(f"{p['name']} {p['version']}")
         lines.append("")
+    lines += voice()
     lines += [
         "## Word list",
         "",

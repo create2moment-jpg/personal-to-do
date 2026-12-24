@@ -660,7 +660,7 @@ def build_parser() -> argparse.ArgumentParser:
         dest="source",
         metavar="FILE",
         help="install: for a computer without internet, the model archive (with silero_vad.onnx "
-        "beside it) or a folder with both",
+        "beside it) or a folder with both (and the two engine packages, if not installed)",
     )
     p.set_defaults(func=cmd_voice)
 

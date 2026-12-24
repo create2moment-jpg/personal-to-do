@@ -167,7 +167,8 @@ def test_a_stream_given_up_after_a_piece_ends_the_engine(tmp_path: Path) -> None
         "from ppos.infrastructure.speech import parakeet\n"
         "init = parakeet.ParakeetEngine.__init__\n"
         f"parakeet.ParakeetEngine.__init__ = lambda self: init(self, {command!r})\n"
-        "parakeet.engine_present = lambda: True\n"
+        "from ppos.infrastructure.speech import engine_package\n"
+        "engine_package.present = lambda: True\n"
     )
     server = Server(tmp_path, stand_in_engine=True)
     try:

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ppos.infrastructure.speech import engine_present, installed, parakeet
+from ppos.infrastructure.speech.engine_package import can_install
 from ppos.infrastructure.speech.fetch import Installer, why
 from ppos.shared.errors import ValidationError
 
@@ -18,7 +19,9 @@ def _progress() -> Callable[[str, int, int], None]:
 
     def told(state: str, done: int, total: int) -> None:
         live = sys.stderr.isatty()
-        if state == "checking":
+        if state == "installing":
+            now = "installing the speech engine"
+        elif state == "checking":
             now = "checking and unpacking (about a minute)"
         elif live:
             now = f"fetching {done // 1_000_000} of {total // 1_000_000} MB"
@@ -36,7 +39,7 @@ def cmd_voice(args: argparse.Namespace) -> int:
     if args.source and args.action != "install":
         raise ValidationError("--from goes with install")
     if args.action == "status":
-        engine = "installed" if engine_present() else "no package for this computer"
+        engine = "installed" if engine_present() else "not installed (ppos voice install)"
         model = str(parakeet.model_dir()) if installed() else "not set up (ppos voice install)"
         print(f"engine (sherpa-onnx): {engine}\nmodel: {model}")
         return 0
@@ -44,15 +47,12 @@ def cmd_voice(args: argparse.Namespace) -> int:
         installer.remove()
         print("the speech model was removed")
         return 0
-    if installed():
+    if installed() and engine_present():
         print(f"already set up: {parakeet.model_dir()}")
         return 0
-    if not engine_present():
-        raise ValidationError(
-            "the speech engine (sherpa-onnx) is not installed for this computer; "
-            "whisper.cpp works (docs/speaking.md)"
-        )
-    if not args.source:
+    if not can_install():
+        raise ValidationError("this installation cannot add the engine (docs/speaking.md)")
+    if not args.source and not installed():
         print(f"fetching about {installer.total // 1_000_000} MB from github.com, once")
     try:
         installer.run(source=Path(args.source) if args.source else None, told=_progress())
