@@ -111,6 +111,8 @@ keys on the right (hidden on touch), arrows move through it, Esc closes. A text 
 - Prefer **undo** over confirmation. Confirmation only for destructive,
   non-undoable actions (until soft delete lands).
 - Updates are optimistic; errors roll back and explain themselves in a toast.
+- Several messages lie in a stack. A tap, a click or the small "n more" pill opens them as a list that scrolls; Escape or "Show
+  fewer" closes it. The closing cross is 24 px (44 px to touch). The bottom bar and the Week page's bar stay free.
 - Empty states teach the next action (e.g. "Capture something with C").
 - Unbuilt features are clearly labelled "Soon" with an honest preview — no dead
   buttons.

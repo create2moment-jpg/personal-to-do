@@ -37,7 +37,10 @@ _PAIRS = tuple(
         r"(?<!\w)_(?=[^\s_])(.+?)(?<=[^\s_])_(?!\w)",
     )
 )
-_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$])")
+_ESCAPED = re.compile(r"\\([\\`*_{}\[\]()#+\-.!|<>~$&:])")
+# an address in a note's line; signs that close formatting or a sentence after it are not of it
+_HELD = re.compile(r"(?:https?://|mailto:|www\.)[^\s<>]*[^\s<>*_~=.,;:]", re.IGNORECASE)
+_BRACKETED = re.compile(r"(?<!\\)<((?:https?://|mailto:)[^\s<>]+)>", re.IGNORECASE)
 _RULE = re.compile(r"[ \t]*(?:\|?[ \t:|-]{3,}|[-*_](?:[ \t]*[-*_]){2,}[ \t]*)$")
 _DASHES = re.compile(r"[ \t]*\|?[ \t:-]*-{3,}[ \t:|-]*$")
 _HEADER = "\x00"  # put before a table's header row
@@ -94,8 +97,18 @@ def _plain(text: str) -> str:
         )
 
     text = unwrap(text, lambda link: not link.picture, address)
+    # the signs of formatting inside an address are part of it: it stands aside meanwhile
+    held: list[str] = []
+
+    def aside(m: re.Match[str]) -> str:
+        held.append(m.group(0))
+        return f"\x01{len(held) - 1}\x01"
+
+    text = _BRACKETED.sub(r"\1", text.replace("\x01", ""))
+    text = _HELD.sub(aside, text)
     for pair in _PAIRS:
         text = pair.sub(r"\1", text)
+    text = re.sub("\x01(\\d+)\x01", lambda m: held[int(m.group(1))], text)
     return _ESCAPED.sub(r"\1", text)
 
 
@@ -279,9 +292,35 @@ class OpenLine:
     until: str
 
 
+# a web or mail address with its scheme: it ends before what Markdown would read as its own
+_ADDRESS = re.compile(r"(?:https?://|mailto:)(?:(?!!\[)[^\s<>\[\]`])+", re.IGNORECASE)
+# what closes a sentence after it (and a bracket it did not open) is not of it
+_CLOSES = ".,;:!?'\""
+# the signs of Markdown in words; ":" before "//" or an address of another scheme shows a "\"
+_SIGNS = r"([\\`*_\[\]<>~&]|:(?=//))"
+
+
+def _trimmed(address: str) -> str:
+    while address and (
+        address[-1] in _CLOSES
+        or any(address[-1] == b and address.count(b) > address.count(a) for a, b in ("()", "{}"))
+    ):
+        address = address[:-1]
+    return address
+
+
 def escape(text: str) -> str:
-    """So that Markdown shows the words as they are."""
-    return re.sub(r"([\\`*_\[\]<>~])", r"\\\1", text)
+    """So that Markdown shows the words as they are. An address with its scheme goes in angle
+    brackets: nothing inside them is read, so it shows and opens what was typed."""
+    out, last = [], 0
+    for m in _ADDRESS.finditer(text):
+        address = _trimmed(m.group(0))
+        if address.endswith(("//", "mailto:")) or len(address) <= len("https:/"):
+            continue  # a scheme alone is a word
+        out += [re.sub(_SIGNS, r"\\\1", text[last : m.start()]), f"<{address}>"]
+        last = m.start() + len(address)
+    written = "".join(out) + re.sub(_SIGNS, r"\\\1", text[last:])
+    return re.sub(r"^([ \t]*)#", r"\1\\#", written)  # no heading
 
 
 def render(

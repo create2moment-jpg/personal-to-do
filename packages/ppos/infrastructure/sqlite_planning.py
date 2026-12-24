@@ -28,6 +28,9 @@ def _req(v: str | None) -> datetime:
     return d
 
 
+_KEPT_LINKS = "kept_links"  # not a setting: see application.kept_links
+
+
 class SqliteSettingsRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
         self._c = conn
@@ -35,8 +38,19 @@ class SqliteSettingsRepository:
     def all(self) -> dict[str, Any]:
         return {
             r["key"]: json.loads(r["value"])
-            for r in self._c.execute("SELECT key, value FROM workspace_settings")
+            for r in self._c.execute(
+                "SELECT key, value FROM workspace_settings WHERE key <> ?", (_KEPT_LINKS,)
+            )
         }
+
+    def kept_links(self) -> dict[str, Any]:
+        row = self._c.execute(
+            "SELECT value FROM workspace_settings WHERE key = ?", (_KEPT_LINKS,)
+        ).fetchone()
+        return json.loads(row["value"]) if row else {}
+
+    def set_kept_links(self, value: dict[str, Any]) -> None:
+        self.set_many({_KEPT_LINKS: value})
 
     def set_many(self, values: dict[str, Any]) -> None:
         now = datetime.now(timezone.utc).isoformat()

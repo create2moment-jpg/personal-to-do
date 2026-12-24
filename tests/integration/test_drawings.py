@@ -118,6 +118,60 @@ def test_a_rename_that_could_not_be_followed_is_caught_up_at_the_next(
     assert c.notes.get(note).body == "[[board:Kitchen new|Kitchen new]]"
 
 
+@pytest.mark.parametrize("how", ["made", "renamed", "restored", "imported"])
+def test_a_boards_earlier_name_is_forgotten_when_another_board_gets_it(
+    container: Container, how: str
+) -> None:
+    c = container
+    other = c.boards.create(title="Alpha" if how == "restored" else "Other").id
+    if how == "restored":
+        c.boards.delete(other)
+    a = c.boards.create(title="Alpha").id
+    note = c.notes.create(title="N", body="[[board:Alpha]]").id
+    c.boards.update(a, {"title": "Alpha ["})
+    if how == "made":
+        other = c.boards.create(title="alpha").id
+    elif how == "renamed":
+        c.boards.update(other, {"title": "Alpha"})
+    elif how == "restored":
+        c.boards.restore_deleted(other)
+    else:
+        other = c.boards.import_board("Alpha", [], "miro").id
+    c.boards.delete(other)
+    c.boards.update(a, {"title": "Gamma"})
+    assert c.notes.get(note).body == "[[board:Alpha]]"
+
+
+def test_a_board_link_written_after_the_rename_is_not_taken_along(container: Container) -> None:
+    c = container
+    a = c.boards.create(title="Alpha").id
+    stays = c.notes.create(title="Stays", body="[[board:Alpha]]").id
+    edited = c.notes.create(title="Edited", body="[[board:Alpha]]").id
+    c.boards.update(a, {"title": "Alpha ["})
+    c.notes.update(edited, {"body": "none"})
+    c.notes.update(edited, {"body": "one day [[board:Alpha]]"})
+    later = c.notes.create(title="Plan", body="one day [[board:Alpha]]").id
+    c.boards.update(a, {"title": "Gamma"})
+    assert c.notes.get(stays).body == "[[board:Gamma]]"
+    assert c.notes.get(edited).body == "one day [[board:Alpha]]"
+    assert c.notes.get(later).body == "one day [[board:Alpha]]"
+
+
+@pytest.mark.parametrize("first", ["a", "b"])
+def test_two_boards_that_left_one_name_badly(container: Container, first: str) -> None:
+    c = container
+    a = c.boards.create(title="Alpha").id
+    for_a = c.notes.create(title="S", body="[[board:Alpha]]").id
+    c.boards.update(a, {"title": "Alpha ["})
+    b = c.boards.create(title="Alpha").id
+    for_b = c.notes.create(title="S2", body="[[board:Alpha]]").id
+    c.boards.update(b, {"title": "Alpha ]"})
+    for which in (first, "b" if first == "a" else "a"):
+        c.boards.update(a if which == "a" else b, {"title": "Gamma" if which == "a" else "Bravo"})
+    assert c.notes.get(for_a).body == "[[board:Alpha]]"
+    assert c.notes.get(for_b).body == "[[board:Bravo]]"
+
+
 def test_the_drawings_locked_note_is_caught_up_and_others_are_said(container: Container) -> None:
     c = container
     c.locks.setup("correct horse")

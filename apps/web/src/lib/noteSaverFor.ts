@@ -5,7 +5,7 @@ import { api } from "./api";
 import { onUnlocked, requestUnlock } from "./lock";
 import { createNoteCopy } from "./lockedCopy";
 import { allSavers, type Changes, isSecretNote, NoteSaver, saverFor } from "./noteSaver";
-import { keys } from "./queries";
+import { keys, sayRenamedLinks } from "./queries";
 import { copyKey } from "./recoveryCopy";
 import type { Note } from "./types";
 
@@ -15,10 +15,8 @@ export function afterSave(qc: QueryClient, n: Note) {
   qc.setQueryData(keys.note(n.id), n);
   for (const k of ["notes", "note-titles", "note-connections", "note-graph", "open-points"]) void qc.invalidateQueries({ queryKey: [k] });
   void qc.invalidateQueries({ queryKey: keys.versions(n.id) });
-  if (n.links_updated) {
-    void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
-    toast.success(`Updated links in ${n.links_updated} note${n.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
-  }
+  if (n.links_updated) void qc.invalidateQueries({ queryKey: ["note"] }); // notes whose [[links]] were rewritten: any open pane reloads them
+  sayRenamedLinks(n);
   if (n.links_locked) toast.warning(`${n.links_locked} locked note${n.links_locked === 1 ? "" : "s"} can’t be checked`, { description: "If they link to the old title, unlock them to update those links." });
 }
 

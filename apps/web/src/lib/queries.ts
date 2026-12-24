@@ -45,6 +45,14 @@ onLockSignal((s) => {
   });
 });
 
+/** What a rename did to the [[links]] to a note, or why they could not follow it (as for a board's name). */
+export function sayRenamedLinks(n: { title: string; links_updated?: number; links_why?: string }) {
+  if (n.links_why) return void toast.warning(n.links_why === "taken" ? `Another note is called “${n.title}” too` : `“${n.title}” cannot be written in a link`, { id: "note-links-why", description: "Links in other notes keep the old name until you rename this note again." });
+  if (!n.links_updated) return;
+  toast.dismiss("note-links-why"); // the links have followed after all
+  toast.success(`Updated links in ${n.links_updated} note${n.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
+}
+
 export const keys = {
   today: (day: string) => ["today", day] as const,
   tasks: (params: object) => ["tasks", params] as const,
@@ -229,7 +237,7 @@ export function useUpdateNote(id: string) {
       void qc.invalidateQueries({ queryKey: keys.versions(id) });
       for (const k of ["note-titles", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
       if (note.links_updated) void qc.invalidateQueries({ queryKey: ["note"] }); // open panes show the rewritten links
-      if (note.links_updated) toast.success(`Updated links in ${note.links_updated} note${note.links_updated === 1 ? "" : "s"}`, { description: "Every [[link]] to the old title now points here." });
+      sayRenamedLinks(note);
     },
   });
 }

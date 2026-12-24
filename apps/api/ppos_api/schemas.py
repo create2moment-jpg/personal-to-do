@@ -216,6 +216,7 @@ class NoteOut(Out):
     created_at: datetime
     updated_at: datetime
     links_updated: int = 0  # after a rename: other notes whose [[links]] were updated
+    links_why: str = ""  # ... and why they could not follow: unlinkable or taken
     links_locked: int = 0  # ... and locked notes that still link to the old title
     rev: int = 0  # revision to send back as base_rev when saving
     locked: bool = False  # encrypted with the lock password

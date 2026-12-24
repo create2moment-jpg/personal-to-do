@@ -5,7 +5,8 @@ import { MotionConfig } from "framer-motion";
 import type { ReactNode } from "react";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { toast, Toaster } from "sonner";
+import { toast } from "sonner";
+import { Messages } from "./components/Messages";
 import { App } from "./App";
 import { answerSaveAsks } from "./lib/saveTabs";
 import { ShareApp } from "./components/share/ShareApp";
@@ -52,7 +53,7 @@ function Motion({ children }: { children: ReactNode }) {
 
 function ThemedToaster() {
   const [a] = useAppearance();
-  return <Toaster position="bottom-center" theme={a.theme} richColors={false} closeButton toastOptions={{ style: { fontFamily: "var(--font)" } }} />;
+  return <Messages theme={a.theme} />;
 }
 
 // a tab that became a share view and then went Back to the app's page: the browser may bring that page back as it was

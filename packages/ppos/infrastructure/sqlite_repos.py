@@ -539,13 +539,16 @@ class SqliteNoteRepository:
 
     def replace_links(
         self, source_id: str, links: list[tuple[str, str, str | None, str | None, int]]
-    ) -> None:
-        self._c.execute("DELETE FROM note_links WHERE source_id = ?", (source_id,))
+    ) -> set[str]:
+        lost = self._c.execute(
+            "DELETE FROM note_links WHERE source_id = ? RETURNING target_key", (source_id,)
+        ).fetchall()
         self._c.executemany(
             "INSERT INTO note_links (source_id, target_key, target, heading, alias, position)"
             " VALUES (?,?,?,?,?,?)",
             [(source_id, *link) for link in links],
         )
+        return {r[0] for r in lost} - {link[0] for link in links}
 
     def links_from(self, source_id: str) -> list[tuple[str, str, str | None, str | None]]:
         rows = self._c.execute(

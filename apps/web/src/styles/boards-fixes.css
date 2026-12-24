@@ -92,7 +92,7 @@
 .about-grid dd { margin: 0; }
 
 /* ---- presenting: toasts would sit over the slide controls, so they wait until Present ends */
-:root:has(.board-shell.presenting) [data-sonner-toaster] { display: none; }
+:root:has(.board-shell.presenting) [data-sonner-toaster], :root:has(.board-shell.presenting) .msg-more { display: none; }
 
 /* ---- keyboard focus on a board item or frame: a clear ring (selection uses the same outline) */
 .b-item:focus-visible, .b-frame:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }

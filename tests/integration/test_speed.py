@@ -149,7 +149,8 @@ def test_the_work_of_a_read_stays_small(counted: tuple[TestClient, Counter], pat
 # what: (thousands of steps). None may read the whole search index for one row (B-094).
 WRITE_LIMITS = {"note": 40, "task": 40, "rename": 1500}
 # statements: what a save runs today. Nothing may come into the path of a save on the side (B-093)
-WRITE_STATEMENTS = {"note": 20, "task": 17, "rename": 3607}
+# (rename: one more since it asks, by index, for a name links still have from an earlier rename)
+WRITE_STATEMENTS = {"note": 20, "task": 17, "rename": 3608}
 
 
 @pytest.mark.parametrize("what", WRITE_LIMITS)

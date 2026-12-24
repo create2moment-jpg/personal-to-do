@@ -2,6 +2,7 @@
  * Copies of a locked note's text are locked too: one helper for every place that keeps typed text as a new note, plus
  * what has to happen to browser copies when a note is locked or the lock is opened.
  */
+import { toast } from "sonner";
 import { api, type PutAway } from "./api";
 import { keptLines, type Kept as Line } from "./captureKept";
 import { lineGone, tellGone } from "./lineQueue";
@@ -54,11 +55,18 @@ export async function createNoteCopy(sourceId: string, data: NewCopy, opts: { as
  */
 export async function readableCopiesGone(id: string, recover: () => void, ms = 6000): Promise<boolean> {
   const until = Date.now() + ms;
-  for (;;) {
-    recover();
-    if (!peekOutboxes(id).length) return true;
-    if (Date.now() > until) return false;
-    await new Promise((r) => setTimeout(r, 250));
+  let waiting: string | number | undefined;
+  try {
+    for (;;) {
+      recover();
+      if (!peekOutboxes(id).length) return true;
+      if (Date.now() > until) return false;
+      // seconds with nothing on screen would read as a click that did nothing
+      waiting ??= toast.loading("Waiting for text typed earlier to be saved", { description: "It may be in another window with this note. The note is locked after that." });
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  } finally {
+    if (waiting !== undefined) toast.dismiss(waiting);
   }
 }
 

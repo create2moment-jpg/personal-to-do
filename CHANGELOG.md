@@ -29,6 +29,18 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A single letter does nothing while you type in a field or the editor. **Shift+1** ("fit everything" on a board) now works on
   keyboards that send `!` for it.
 
+### Fixed: several messages at once, and small things around them
+- A stack of messages opens with a tap or click, scrolls when there are many, and says "n more"; the keyboard and a screen reader
+  reach every one. The closing cross is larger (44 px to touch on a phone).
+- A kept line is said once when its note is locked. Locking says at once when it waits for text typed earlier.
+- Spoken words go to the end of a note that was never clicked into, as a paragraph of their own.
+- Minutes: an address shows and opens exactly what was typed (no backslash, no formatting, no disguised link or picture).
+- A note renamed to a title no link can hold (`[`, `]`, `|`, `#`) leaves the links as they were and says so; the next rename takes
+  them along.
+- The same for boards, and only for links that meant the renamed note or board: one written later, or after another got the old
+  name, stays as it is. A board renamed like this before this update keeps the old name in its links; correct those by hand.
+- Nothing about a locked note or board is remembered for this: a locked board's links that stayed old are corrected by hand.
+
 ### Fixed: a locked note's picture or file could stay readable
 A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
 pasted) was not seen when locking: it stayed readable with the lock closed, and locking did not say so. Every way of writing that

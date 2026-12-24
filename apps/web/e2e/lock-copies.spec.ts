@@ -131,7 +131,10 @@ test("lock copies: locking in one window stops the other one writing readable co
   await second.evaluate((n) => (location.hash = `#/notes/${n}`), id);
   await expect(second.locator(".ProseMirror")).toContainText("start");
   await second.getByRole("button", { name: "Lock", exact: true }).click();
+  const waits = second.getByText("Waiting for text typed earlier to be saved");
+  await expect(waits).toBeVisible({ timeout: 3000 }); // said at once, not after the seconds it takes
   await expect(second.getByText("Not locked:")).toBeVisible({ timeout: 15_000 }); // the first window still holds text
+  await expect(waits).toHaveCount(0);
   await request.post(`/api/notes/${id}/lock`); // locked anyway, from another device
   await expect.poll(() => readable(page), { timeout: 20_000 }).toEqual([]);
   await type(page, " SECRETMORE");

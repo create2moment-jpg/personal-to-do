@@ -67,7 +67,7 @@ for (const arrived of [false, true])
       const copy = await note(request, found[0]!.id);
       expect([copy.locked, copy.body.includes(word)]).toEqual([true, true]);
       await expect(toasts(other, "Note locked")).not.toContainText(word);
-      await opens(other, "Note locked", found[0]!.id);
+      await opens(other, "kept as a locked copy", found[0]!.id);
     } else {
       expect((await note(request, made.id)).body).toContain(word);
       await opens(other, "It was added after all", made.id);
@@ -184,7 +184,8 @@ test("a window that still holds a line drops it when it is put away, and it is n
   await holdUp(page, "No answer came");
   const other = await context.newPage();
   await lockIt(other, request, made.id);
-  await expect(toasts(other, "Note locked")).toContainText("kept as a locked copy");
+  await expect(toasts(other, "Note locked")).toBeVisible();
+  await expect(toasts(other, "kept as a locked copy")).toHaveCount(1); // said once, not also inside "Note locked"
   await expect(page.getByLabel("Capture text")).toHaveValue("");
   await expect(toasts(page, "kept as a locked copy")).toBeVisible();
   await expect(toasts(page, "No answer came")).toHaveCount(0);
