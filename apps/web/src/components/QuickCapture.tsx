@@ -1,3 +1,4 @@
+import { keyHint, pressed } from "../lib/keymap";
 import { deletedSince } from "../lib/quickAdd";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -344,7 +345,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
             if (before !== null && e.target.value === "") setBefore(null);
           }}
           onKeyDown={(e) => {
-            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "i") {
+            if (pressed(e.nativeEvent, "capture.understand")) {
               e.preventDefault();
               void understand();
               return;
@@ -356,7 +357,7 @@ function CaptureBody({ open, initial, onClose, onDraft, asking, onKeep }: { open
           }}
         />
         {ai?.enabled && !line.on && text.trim().length >= 3 && before === null && (
-          <button className="btn sm ghost understand-btn" onClick={() => void understand()} disabled={understanding} title="Turn plain language into a capture line (⌘/Ctrl+I)">
+          <button className="btn sm ghost understand-btn" onClick={() => void understand()} disabled={understanding} title={`Turn plain language into a capture line${keyHint("capture.understand")}`}>
             {understanding ? <Loader2 className="spin" /> : <Sparkles />} Understand
           </button>
         )}

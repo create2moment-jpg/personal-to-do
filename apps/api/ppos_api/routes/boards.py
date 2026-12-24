@@ -17,6 +17,18 @@ from ppos.domain.board_versions import BoardVersion
 from ppos.domain.boards import TEMPLATES, Board
 from ppos.domain.pictures import on_board
 from ppos.shared.errors import ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.boards import (
+    BoardCardOut,
+    BoardContentOut,
+    BoardImageOut,
+    BoardImportedOut,
+    BoardRevisionOut,
+    BoardSavedOut,
+    BoardsPurgedOut,
+    BoardVersionContentOut,
+    VersionsRemovedOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.schemas import BasedOn
@@ -131,7 +143,7 @@ class PurgeIn(BaseModel):
     boards: list[ShownBoard] = Field(max_length=1000)
 
 
-@router.post("/trash/purge")
+@router.post("/trash/purge", responses=declared(BoardsPurgedOut))
 def purge_deleted_boards(body: PurgeIn, c: ContainerDep) -> dict[str, list[str]]:
     """Delete the listed boards for good, each only if it is still in the trash with the same
     ``deleted_at`` the person was shown. Answers which were purged and which were skipped."""
@@ -175,7 +187,7 @@ def version_space(c: ContainerDep, before: AwareDatetime | None = None) -> Board
     return BoardVersionSpaceOut(**asdict(c.boards.versions.space(before)))
 
 
-@router.post("/versions/remove")
+@router.post("/versions/remove", responses=declared(VersionsRemovedOut))
 def remove_versions(body: RemoveVersionsIn, c: ContainerDep) -> dict[str, int]:
     """Remove the versions without a name made before a moment. Nothing else ever does."""
     return {"removed": c.boards.versions.remove_unnamed(body.before)}
@@ -200,7 +212,7 @@ def keep_before_restore(board_id: str, c: ContainerDep) -> None:
     c.boards.versions.keep_before_restore(board_id)
 
 
-@router.get("/{board_id}/versions/{number}")
+@router.get("/{board_id}/versions/{number}", responses=declared(BoardVersionContentOut))
 def get_version(board_id: str, number: int, c: ContainerDep) -> dict[str, Any]:
     """Everything that was on the board, to look at."""
     v = c.boards.versions.get(board_id, number)
@@ -246,7 +258,7 @@ def board_image(name: str, request: Request, c: ContainerDep) -> Response:
     return picture(request, c, on_board(name), c.boards.image)
 
 
-@router.get("/{board_id}")
+@router.get("/{board_id}", responses=declared(BoardContentOut))
 def get_board(board_id: str, c: ContainerDep) -> dict[str, Any]:
     v = c.boards.get(board_id)
     return {
@@ -286,7 +298,7 @@ class ChangesIn(BaseModel):
     keep: Literal["tidy", "draw", "restore"] | None = None
 
 
-@router.post("/{board_id}/changes")
+@router.post("/{board_id}/changes", responses=declared(BoardSavedOut))
 def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     """Save edits. An upsert may carry ``base`` (the item's ``updated_at`` as the editor last
     saw it), just the fields it changed and their values at that revision (``base_values``);
@@ -322,20 +334,20 @@ def changes(board_id: str, body: ChangesIn, c: ContainerDep) -> Response:
     )
 
 
-@router.get("/{board_id}/revision")
+@router.get("/{board_id}/revision", responses=declared(BoardRevisionOut))
 def revision(board_id: str, c: ContainerDep) -> dict[str, Any]:
     """Cheap change check for tabs that poll: the version moves with every saved edit."""
     version, updated = c.boards.revision(board_id)
     return {"version": version, "updated_at": updated.isoformat()}
 
 
-@router.post("/{board_id}/items/{item_id}/to-task")
+@router.post("/{board_id}/items/{item_id}/to-task", responses=declared(BoardCardOut))
 def to_task(board_id: str, item_id: str, c: ContainerDep) -> dict[str, Any]:
     card = c.boards.to_task(board_id, item_id)
     return {"id": card.id, "ref_type": card.ref_type, "ref_id": card.ref_id}
 
 
-@router.post("/{board_id}/images")
+@router.post("/{board_id}/images", responses=declared(BoardImageOut))
 async def upload_image(board_id: str, request: Request, c: ContainerDep) -> dict[str, str]:
     """Store an image (PNG, JPEG, GIF, WebP; type checked from the bytes) for this board."""
     data = await request.body()
@@ -346,7 +358,9 @@ async def upload_image(board_id: str, request: Request, c: ContainerDep) -> dict
 MAX_IMPORT = 100 * 1024 * 1024
 
 
-@router.post("/import", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/import", status_code=status.HTTP_201_CREATED, responses=declared(BoardImportedOut, 201)
+)
 async def import_board(filename: str, request: Request, c: ContainerDep) -> dict[str, Any]:
     """Import a Miro board: CSV export, item JSON, or a .rtb backup when it is readable."""
     data = await request.body()

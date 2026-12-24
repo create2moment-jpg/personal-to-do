@@ -1,3 +1,4 @@
+import { keyHint } from "../../lib/keymap";
 import type { QueryClient } from "@tanstack/react-query";
 import { tryUndo } from "../../lib/tryUndo";
 import { ArrowLeft, Copy, Download, History, Lock, LockOpen, MessageSquare, MoreHorizontal, Presentation, ScreenShare, Search, SquarePlus, Trash2, Vote } from "lucide-react";
@@ -158,7 +159,7 @@ export function BoardTopBar({ board }: { board: LoadedBoard }) {
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
       </span>
       <div className="board-actions">
-        <button className="btn icon sm ghost" aria-label="Find" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={find}>
+        <button className="btn icon sm ghost" aria-label="Find" aria-pressed={finder !== null} title={`Find on this board${keyHint("board.find")}`} onClick={find}>
           <Search />
         </button>
         <span className="bar-split">

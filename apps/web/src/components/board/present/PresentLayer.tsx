@@ -1,3 +1,4 @@
+import { pressed } from "../../../lib/keymap";
 import { useEffect, useRef, useState } from "react";
 import { slideArea } from "../../../lib/board";
 import { framesOfItems, notYet } from "../../../lib/boardSteps";
@@ -59,16 +60,18 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
   // P: press for on and off, or hold it for as long as it is needed
   useEffect(() => {
     let since = 0;
+    let held = ""; // the physical key that switched it on, so that letting go of it is known
     const down = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "p" || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!pressed(e, "present.pointer")) return;
       e.preventDefault();
       if (e.repeat) return;
       since = on.current ? 0 : performance.now();
+      held = e.code;
       on.current = !on.current;
       setPointer(on.current);
     };
     const up = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "p" || !since || performance.now() - since < HOLD_P_MS) return;
+      if (e.code !== held || !since || performance.now() - since < HOLD_P_MS) return;
       since = 0;
       on.current = false;
       setPointer(false);
@@ -99,7 +102,7 @@ export function PresentLayer({ board }: { board: LoadedBoard }) {
   };
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.key.toLowerCase() !== "z" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat || !pressed(e, "present.zoom")) return;
       e.preventDefault();
       zoomKey.current();
     };

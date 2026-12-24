@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: your own keyboard shortcuts (B-159)
+
+- **Settings → Shortcuts** lists every action with its key, also the commands of the command menu that had none, in groups and
+  with a search. Click a key and press the new one; two keys one after the other (`G` then `V`) work too.
+- A clash is said at once and names the other action: swap, take the key, or choose again. One action or all of them go back to
+  the default. Keys the browser or the desktop keeps for itself are refused with the reason.
+- The shortcuts dialog, the command menu, the sidebar and the board tools show your keys. No default has changed. Stored with
+  the workspace settings, so they are in backups.
+- A single letter does nothing while you type in a field or the editor. **Shift+1** ("fit everything" on a board) now works on
+  keyboards that send `!` for it.
+
 ### Fixed: a locked note's picture or file could stay readable
 A picture or file whose address was not written the usual way (`x\.png`, `x%2Epng`, `&#46;`, `./`, raw HTML and the like, typed or
 pasted) was not seen when locking: it stayed readable with the lock closed, and locking did not say so. Every way of writing that
@@ -16,6 +27,12 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 - A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
   the notes list, a save or the open points read it. Such a line is now read at once.
+
+### Internal: web types for most calls that answered with a plain dictionary (B-095)
+
+- Habits, checklists, people, backups, tasks in bulk, roll-overs, the calendar, meetings, boards, notes, the lock,
+  the model server, the scratch pad lists and more now have declared answer models, so the web app's types for them
+  are generated. No answer changes. Request bodies in `lib/api.ts` are checked against the server's models.
 
 ### Fixed: Stop now stops the model
 

@@ -1,3 +1,4 @@
+import { keyHint } from "../../lib/keymap";
 import { useState } from "react";
 import { toast } from "sonner";
 import { withGroups } from "../../lib/boardGroups";
@@ -47,7 +48,7 @@ export function useBoardActions(board: WithGestures) {
   /** One step to undo; what has nothing in common with the copied look is left as it is. */
   const pasteLook = () => {
     const look = copiedLook;
-    if (!look) return void toast.warning("Copy a look first", { description: "Ctrl+Alt+C on one item." });
+    if (!look) return void toast.warning("Copy a look first", { description: `“Copy look” on one item${keyHint("board.copy-look")}.` });
     if (selRef.current.size) update(selRef.current, (i) => withLook(i, look));
   };
   const changeTypeOfSelected = (to: ItemType) => {

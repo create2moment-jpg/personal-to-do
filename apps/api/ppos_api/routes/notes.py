@@ -23,6 +23,17 @@ from ppos.domain.notes import EntityType
 from ppos.domain.pictures import FOLDERS, MAX_FILE_BYTES, Picture
 from ppos.infrastructure.backup import staging
 from ppos.shared.errors import ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.notes import (
+    NoteConnectionsOut,
+    NoteFileOut,
+    NoteGraphOut,
+    NotesImportedOut,
+    NoteTagOut,
+    NoteTitleOut,
+    NoteTrashOut,
+    TrashEmptiedOut,
+)
 from ppos_api.deps import ContainerDep, WorkspaceDep
 from ppos_api.pictures import forget_cached_pictures, picture
 from ppos_api.routes.note_homes import ListFilter
@@ -95,7 +106,7 @@ def export_vault(c: ContainerDep) -> Response:
     )
 
 
-@router.post("/api/notes/import")
+@router.post("/api/notes/import", responses=declared(NotesImportedOut))
 async def import_vault(
     request: Request,
     c: ContainerDep,
@@ -152,7 +163,7 @@ async def _body(request: Request, limit: int, too_large: str) -> bytes:
     return b"".join(parts)
 
 
-@router.post("/api/notes/attachments")
+@router.post("/api/notes/attachments", responses=declared(NoteFileOut))
 async def upload_attachment(
     request: Request,
     c: ContainerDep,
@@ -182,7 +193,7 @@ def note_file(name: str, request: Request, c: ContainerDep) -> Response:
     return picture(request, c, Picture(FOLDERS["notes"], name), c.notes.attachment)
 
 
-@router.get("/api/notes/trash")
+@router.get("/api/notes/trash", responses=declared(NoteTrashOut))
 def deleted_notes(
     c: ContainerDep,
     limit: int = Query(default=50, ge=1, le=200),
@@ -198,7 +209,7 @@ def deleted_notes(
     }
 
 
-@router.delete("/api/notes/trash")
+@router.delete("/api/notes/trash", responses=declared(TrashEmptiedOut))
 def empty_note_trash(
     c: ContainerDep,
     until: str = Query(description="the list's ``snapshot``: nothing deleted later is removed"),
@@ -223,7 +234,7 @@ def purge_deleted_note(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/api/notes/tags")
+@router.get("/api/notes/tags", responses=declared(list[NoteTagOut]))
 def note_tags(c: ContainerDep) -> list[dict[str, Any]]:
     """All tags on notes, with counts (most used first)."""
     return c.notes.tags()
@@ -410,13 +421,13 @@ def mark_done(body: MarkDone, c: ContainerDep) -> PointTicked:
     return PointTicked(rev=rev)
 
 
-@router.get("/api/notes/titles")
+@router.get("/api/notes/titles", responses=declared(list[NoteTitleOut]))
 def note_titles(c: ContainerDep) -> list[dict[str, str]]:
     """Every note's id and title, for [[link]] autocomplete and resolving."""
     return c.notes.titles()
 
 
-@router.get("/api/notes/graph")
+@router.get("/api/notes/graph", responses=declared(NoteGraphOut))
 def note_graph(c: ContainerDep, note: str | None = None, depth: int = 1) -> dict[str, Any]:
     """The [[link]] graph: all notes, or ``depth`` steps around one note."""
     return c.notes.graph(note, depth)
@@ -434,7 +445,7 @@ def from_template(body: FromTemplateIn, c: ContainerDep) -> NoteOut:
     return NoteOut.model_validate(c.notes.from_template(body.template_id, body.title))
 
 
-@router.get("/api/notes/{note_id}/connections")
+@router.get("/api/notes/{note_id}/connections", responses=declared(NoteConnectionsOut))
 def connections(note_id: str, c: ContainerDep) -> dict[str, Any]:
     """Outgoing links, backlinks, unlinked mentions and the outline of a note."""
     return c.notes.connections(note_id)

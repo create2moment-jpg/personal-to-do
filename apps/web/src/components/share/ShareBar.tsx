@@ -1,3 +1,4 @@
+import { keyHint } from "../../lib/keymap";
 import { EyeOff, Maximize2, Presentation, Search, X } from "lucide-react";
 import { useState } from "react";
 import { endShare, setBlurCards, SHARE, useBlurCards } from "../../lib/shareView";
@@ -42,7 +43,7 @@ export function ShareBar({ board }: { board: LoadedBoard }) {
         {saveState === "saved" ? "Saved" : saveState === "saving" ? "Saving…" : saveState === "dirty" ? "Unsaved changes…" : "Not saved"}
       </span>
       <div className="board-actions">
-        <button className="btn icon sm ghost" aria-label="Find" aria-pressed={finder !== null} title="Find on this board — Ctrl+F" onClick={() => setFinder((f) => (f === null ? "" : null))}>
+        <button className="btn icon sm ghost" aria-label="Find" aria-pressed={finder !== null} title={`Find on this board${keyHint("board.find")}`} onClick={() => setFinder((f) => (f === null ? "" : null))}>
           <Search />
         </button>
         <span className="bar-split">

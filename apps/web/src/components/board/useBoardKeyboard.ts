@@ -1,5 +1,6 @@
-import { useContext, useEffect } from "react";
+import { useContext, useEffect, useRef } from "react";
 import { inShareView } from "../../lib/shareView";
+import { pressed } from "../../lib/keymap";
 import { toast } from "sonner";
 import { type BoardItem, DEFAULT_SIZE, formatTable, isBox, isPinned, MAX_TEXT, newId, snap, tableFromPaste } from "../../lib/board";
 import { freezeArrows, isLoose, type Side } from "../../lib/boardArrows";
@@ -38,6 +39,7 @@ export function useBoardKeyboard(board: WithActions) {
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
   });
+  const roomCode = useRef("");
   // ---- keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -46,7 +48,7 @@ export function useBoardKeyboard(board: WithActions) {
       const sel = selRef.current;
       const items = itemsRef.current;
       // make room: M is let go wherever the focus is by then
-      if (e.type === "keyup" && e.key.toLowerCase() === "m" && roomKey.current) setRoomKey(false);
+      if (e.type === "keyup" && e.code === roomCode.current && roomKey.current) setRoomKey(false);
       if (e.type === "keydown" && e.key === "Escape" && drag?.mode === "room") {
         e.preventDefault();
         cancelDrag();
@@ -54,18 +56,18 @@ export function useBoardKeyboard(board: WithActions) {
       }
       if (presentingRef.current !== null) {
         if (e.type !== "keydown") return;
-        if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys (print is not "pointer")
         // a button of the bar reached with Tab is pressed by these keys, as everywhere
         if ((e.key === "Enter" || e.key === " ") && (e.target as HTMLElement).closest?.(".b-present-bar button, .b-allslides button")) return;
+        // the show's own keys may be the owner's, with Ctrl or Alt too
+        const show = pressed(e, "present.grid") ? () => setOverview((o) => !o) : pressed(e, "present.presenter") ? openPresenter : pressed(e, "present.fullscreen") ? () => void (!document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined)) : null;
         const typed = typedRef.current;
-        if (/^[0-9]$/.test(e.key)) type(typed + e.key);
+        if (show) show();
+        else if (e.ctrlKey || e.metaKey || e.altKey) return; // the browser's own keys
+        else if (/^[0-9]$/.test(e.key)) type(typed + e.key);
         else if (typed && e.key === "Enter") goToTyped();
         else if (typed && e.key === "Backspace") type(typed.slice(0, -1));
         else if (typed && e.key === "Escape") type("");
         else if (zoomedRef.current && e.key === "Escape") zoomTo(null);
-        else if (e.key.toLowerCase() === "g") setOverview((o) => !o);
-        else if (e.key.toLowerCase() === "s") openPresenter();
-        else if (e.key.toLowerCase() === "f") void (!document.fullscreenElement && document.documentElement.requestFullscreen?.().catch(() => undefined));
         else if (overview) {
           if (e.key !== "Escape") return; // the grid has its own arrows; nothing moves behind it
           setOverview(false);
@@ -93,7 +95,7 @@ export function useBoardKeyboard(board: WithActions) {
         e.preventDefault();
         return;
       }
-      if (e.type === "keydown" && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !editing) {
+      if (e.type === "keydown" && pressed(e, "board.find") && !editing) {
         e.preventDefault();
         setFinder((f) => f ?? "");
         return;
@@ -107,8 +109,9 @@ export function useBoardKeyboard(board: WithActions) {
       }
       if (e.type !== "keydown") return;
       const k = e.key.toLowerCase();
-      if (!mod && !e.altKey && !e.shiftKey && k === "m") {
+      if (pressed(e, "board.room")) {
         e.preventDefault();
+        roomCode.current = e.code;
         if (!roomKey.current) setRoomKey(true);
       } else if (mod && k === "z") {
         e.preventDefault();
@@ -117,29 +120,29 @@ export function useBoardKeyboard(board: WithActions) {
       } else if (mod && k === "y") {
         e.preventDefault();
         redo();
-      } else if (mod && k === "a") {
+      } else if (pressed(e, "board.select-all")) {
         e.preventDefault();
         setSel(new Set(items.filter((i) => isBox(i) || isLoose(i)).map((i) => i.id)));
-      } else if (mod && k === "g") {
+      } else if (pressed(e, "board.group") || pressed(e, "board.ungroup")) {
         e.preventDefault(); // not the browser's "find next"
-        if (e.shiftKey) ungroupSelected();
+        if (pressed(e, "board.ungroup")) ungroupSelected();
         else groupSelected();
-      } else if (mod && e.altKey && (e.code === "KeyC" || e.code === "KeyV") && sel.size) {
-        // by the key, not the letter: with Alt a Mac writes another one
+      } else if ((pressed(e, "board.copy-look") || pressed(e, "board.paste-look")) && sel.size) {
         e.preventDefault();
-        if (e.code === "KeyC") copyLook();
+        if (pressed(e, "board.copy-look")) copyLook();
         else pasteLook();
-      } else if (mod && e.shiftKey && !e.altKey && k === "c" && sel.size) {
+      } else if (pressed(e, "board.copy-picture") && sel.size) {
         e.preventDefault(); // while something is selected this is not the browser's element picker
         copyAsPicture();
       } else if (mod && k === "c" && sel.size) {
         setClip(forClipboard(freezeArrows(withArrowsBetween(items.filter((i) => sel.has(i.id)), items), items), items));
         const words = boardClip.filter((i) => i.kind !== "drawing" && i.text).map((i) => i.text).join("\n");
         if (words) void navigator.clipboard?.writeText(words).catch(() => undefined); // also paste-able into a note or email
-      } else if (mod && (k === "v" || k === "d") && (k === "d" ? sel.size : clipboard.current.length)) {
+      } else if ((pressed(e, "board.duplicate") && sel.size) || (mod && k === "v" && clipboard.current.length)) {
         e.preventDefault();
-        const here = k === "d" || boardClipFrom === board.boardId;
-        const from = k === "d" ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current;
+        const twice = pressed(e, "board.duplicate");
+        const here = twice || boardClipFrom === board.boardId;
+        const from = twice ? withArrowsBetween(items.filter((i) => sel.has(i.id)), items) : clipboard.current;
         duplicate(!here && boardClipLocked ? withoutNotes(from) : from, here);
       } else if ((e.key === "Delete" || e.key === "Backspace") && sel.size) {
         e.preventDefault();
@@ -178,19 +181,20 @@ export function useBoardKeyboard(board: WithActions) {
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         update(sel, (i) => (isPinned(i) ? {} : { x: i.x + dx, y: i.y + dy }));
-      } else if (!mod && (k === "+" || k === "=")) zoomAt(1.2);
-      else if (!mod && k === "-") zoomAt(1 / 1.2);
-      else if (!mod && e.shiftKey && k === "1") fit();
-      else if (!mod && !e.shiftKey && !e.altKey && k === "n") {
+      } else if (pressed(e, "board.zoom-in")) zoomAt(1.2);
+      else if (pressed(e, "board.zoom-out")) zoomAt(1 / 1.2);
+      else if (pressed(e, "board.fit")) fit();
+      else if (pressed(e, "board.sticky")) {
         e.preventDefault();
         const vp = liveView.current;
         const it = add("sticky", { x: (screen.w / 2 - vp.x) / vp.zoom, y: (screen.h / 2 - vp.y) / vp.zoom });
         announce("Sticky note added in the middle of the view. Type to write on it, Escape when done.");
         kbdEdit.current = it.id;
-      } else if (!mod && !e.altKey && e.shiftKey && k === "f") {
+      } else if (pressed(e, "board.slides")) {
+        e.preventDefault();
         board.setSlidesOpen((o) => !o);
-      } else if (!mod && !e.altKey) { // Alt+P is the Scratchpad, not the pen
-        const t = TOOLS.find((x) => x.key.toLowerCase() === k || (k === "o" && x.id === "shape"));
+      } else {
+        const t = TOOLS.find((x) => pressed(e, `board.tool.${x.id}`));
         if (t) setTool(t.id);
       }
     };

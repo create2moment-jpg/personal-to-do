@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { keysOf } from "./keymap";
+import { type Press, stepsOf } from "./keys";
 
 /** App zoom: the steps offered (percent). The root font size is scaled by this, and the UI is rem-based. */
 export const ZOOM_STEPS = [80, 90, 100, 110, 125, 150] as const;
@@ -57,14 +59,10 @@ export function useZoom(): [number, (percent: number) => void] {
   return [value, setZoom];
 }
 
-/** Ctrl/⌘+Alt+= zooms in, Ctrl/⌘+Alt+- out, Ctrl/⌘+Alt+0 resets. The browser's own Ctrl+= is left alone. */
-export function zoomShortcut(e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "code" | "getModifierState">): "in" | "out" | "reset" | null {
-  if (!(e.ctrlKey || e.metaKey) || !e.altKey) return null;
-  if (e.getModifierState?.("AltGraph")) return null; // AltGr is Ctrl+Alt on Windows: it types characters, not shortcuts
-  if (e.code === "Equal" || e.code === "NumpadAdd") return "in";
-  if (e.code === "Minus" || e.code === "NumpadSubtract") return "out";
-  if (e.code === "Digit0" || e.code === "Numpad0") return "reset";
-  return null;
+/** Which zoom action this press is. With the default keys (Ctrl/⌘+Alt+= - 0) the browser's own Ctrl+= is left alone. */
+export function zoomShortcut(e: Press): "in" | "out" | "reset" | null {
+  const now = stepsOf(e);
+  return (["in", "out", "reset"] as const).find((a) => keysOf(`app.zoom-${a}`).some((k) => now.includes(k))) ?? null;
 }
 
 export function useZoomShortcuts() {

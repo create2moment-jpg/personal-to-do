@@ -45,6 +45,15 @@ from ppos.infrastructure.backup import (
 from ppos.infrastructure.backup_crypto import MIN_PASSPHRASE, BackupCryptoError
 from ppos.infrastructure.synced_folders import look
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.backup import (
+    BackupMadeOut,
+    BackupRestoredOut,
+    BackupStatusOut,
+    CopyOpensOut,
+    CopyStatusOut,
+    PreviousCheckOut,
+)
 from ppos_api.deps import WorkspaceDep
 from ppos_api.workspace import Workspace
 
@@ -134,13 +143,13 @@ class PutBackIn(BaseModel):
     confirm: bool = False
 
 
-@router.get("")
+@router.get("", responses=declared(BackupStatusOut))
 def status(ws: WorkspaceDep) -> dict[str, Any]:
     ws.auto_backup.run_if_due()  # a due daily backup is taken when you look; a failure is shown
     return _out(ws)
 
 
-@router.post("", status_code=201)
+@router.post("", status_code=201, responses=declared(BackupMadeOut, 201))
 def back_up_now(body: BackupIn, ws: WorkspaceDep) -> dict[str, Any]:
     passphrase = body.passphrase or None
     if passphrase is not None and len(passphrase) < MIN_PASSPHRASE:
@@ -152,7 +161,7 @@ def back_up_now(body: BackupIn, ws: WorkspaceDep) -> dict[str, Any]:
     return {**_out(ws), "created": info.path.name}
 
 
-@router.put("/auto")
+@router.put("/auto", responses=declared(BackupStatusOut))
 def set_auto(body: AutoIn, ws: WorkspaceDep) -> dict[str, Any]:
     auto = auto_backups_beyond(ws.settings, body.keep) if body.enabled else 0
     if auto and not body.confirm_prune:
@@ -174,7 +183,7 @@ class CleanSafetyIn(BaseModel):
     names: list[str] = Field(default_factory=list, max_length=1000)
 
 
-@router.post("/safety/clean")
+@router.post("/safety/clean", responses=declared(BackupStatusOut))
 def clean_safety(body: CleanSafetyIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Delete the old safety backups listed in Settings: only when the person asked, only the ones
     they were shown (a newer list than the one they saw is refused)."""
@@ -190,7 +199,7 @@ def clean_safety(body: CleanSafetyIn, ws: WorkspaceDep) -> dict[str, Any]:
     return _out(ws)
 
 
-@router.delete("/file/{name}")
+@router.delete("/file/{name}", responses=declared(BackupStatusOut))
 def delete_one(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     """Delete one backup (old ones, safety backups, your own): the person chose this file."""
     try:
@@ -202,7 +211,7 @@ def delete_one(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     return _out(ws)
 
 
-@router.get("/previous/{name}/check")
+@router.get("/previous/{name}/check", responses=declared(PreviousCheckOut))
 def check_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     """Is there a backup, checked just now, of what this previous-data folder holds?"""
     try:
@@ -211,7 +220,7 @@ def check_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
         raise NotFoundError("previous data", name) from exc
 
 
-@router.delete("/previous/{name}")
+@router.delete("/previous/{name}", responses=declared(BackupStatusOut))
 def delete_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     try:
         delete_previous_copy(ws.settings, name)
@@ -220,7 +229,7 @@ def delete_previous(name: str, ws: WorkspaceDep) -> dict[str, Any]:
     return _out(ws)
 
 
-@router.post("/previous/{name}/put-back")
+@router.post("/previous/{name}/put-back", responses=declared(BackupRestoredOut))
 def put_back(name: str, body: PutBackIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Make a kept previous-data folder the current data again (with a safety backup first)."""
     if not body.confirm:
@@ -278,7 +287,7 @@ class CopyCheckIn(BaseModel):
     passphrase: str = Field(max_length=500)
 
 
-@router.get("/copy")
+@router.get("/copy", responses=declared(CopyStatusOut))
 def copy_status(ws: WorkspaceDep) -> dict[str, Any]:
     ws.copier.tick()
     return ws.copier.status()
@@ -300,7 +309,7 @@ def synced_folders(ws: WorkspaceDep) -> SyncedFoldersOut:
     )
 
 
-@router.post("/copy", status_code=201)
+@router.post("/copy", status_code=201, responses=declared(CopyStatusOut, 201))
 def set_up_copy(body: CopySetUpIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Switch the copies on (or start again with another passphrase) and make the first one."""
     ws.copier.set_up(body.folder, body.passphrase, create=body.create)
@@ -308,7 +317,7 @@ def set_up_copy(body: CopySetUpIn, ws: WorkspaceDep) -> dict[str, Any]:
     return ws.copier.status()
 
 
-@router.put("/copy")
+@router.put("/copy", responses=declared(CopyStatusOut))
 def change_copy(body: CopyChangeIn, ws: WorkspaceDep) -> dict[str, Any]:
     ws.copier.change(
         enabled=body.enabled,
@@ -322,18 +331,18 @@ def change_copy(body: CopyChangeIn, ws: WorkspaceDep) -> dict[str, Any]:
     return ws.copier.status()
 
 
-@router.post("/copy/run", status_code=202)
+@router.post("/copy/run", status_code=202, responses=declared(CopyStatusOut, 202))
 def run_copy(ws: WorkspaceDep) -> dict[str, Any]:
     ws.copier.start()
     return ws.copier.status()
 
 
-@router.post("/copy/check")
+@router.post("/copy/check", responses=declared(CopyOpensOut))
 def check_copy_passphrase(body: CopyCheckIn, ws: WorkspaceDep) -> dict[str, bool]:
     return {"opens": ws.copier.passphrase_opens(body.passphrase)}
 
 
-@router.delete("/notice")
+@router.delete("/notice", responses=declared(BackupStatusOut))
 def dismiss_notice(ws: WorkspaceDep) -> dict[str, Any]:
     dismiss_restore_notice(ws.settings)
     return _out(ws)
@@ -373,7 +382,7 @@ def _reload(ws: Workspace) -> None:
     ws.container.data_replaced()
 
 
-@router.post("/restore")
+@router.post("/restore", responses=declared(BackupRestoredOut))
 def restore(body: RestoreIn, ws: WorkspaceDep) -> dict[str, Any]:
     """Replace everything with a listed backup (a safety backup is made first)."""
     if not body.confirm:
@@ -392,7 +401,7 @@ _TOO_LARGE = (
 )
 
 
-@router.post("/restore-upload")
+@router.post("/restore-upload", responses=declared(BackupRestoredOut))
 async def restore_upload(
     request: Request,
     ws: WorkspaceDep,

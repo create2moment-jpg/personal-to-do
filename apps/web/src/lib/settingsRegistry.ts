@@ -39,7 +39,7 @@ export const CATEGORIES: Category[] = [
   { id: "ai", label: "AI", group: "Work", blurb: "A model that runs on this computer, if you want one.", icon: Sparkles, tile: "#5b4fd6", local: false },
   { id: "privacy", label: "Privacy & Lock", group: "System", blurb: "Everything stays on this machine. Lock notes and boards if you share it.", icon: ShieldCheck, tile: "#2a7f4f", local: false },
   { id: "backup", label: "Backup & Data", group: "System", blurb: "Archives, restores and moving data in from other tools.", icon: DatabaseBackup, tile: "#4b5563", local: false },
-  { id: "keyboard", label: "Keyboard", group: "System", blurb: "Every action is reachable from the keyboard.", icon: Keyboard, tile: "#6b7280", local: false },
+  { id: "keyboard", label: "Shortcuts", group: "System", blurb: "Every action is reachable from the keyboard.", icon: Keyboard, tile: "#6b7280", local: false },
   { id: "about", label: "About", group: "System", blurb: "Version, data location and documentation.", icon: Info, tile: "#3b6fb6", local: false },
 ];
 
@@ -134,7 +134,7 @@ export const ROWS: RowMeta[] = [
   r("backup", "import-data", "Move data in from other tools", "Todoist, Trello, Notion, Jira, Excel, Markdown and more, with the `ppos import` command.", "import migrate todoist trello notion jira csv markdown onenote evernote"),
   r("backup", "backup-cli", "Back up, restore, export (command line)", "The same archives the buttons make: ppos backup, ppos restore, ppos export.", "terminal cli command"),
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),
-  ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys ${combo}`)),
+  ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys keyboard ${combo}`)),
   r("about", "about-version", "Version", "The app and database versions.", "build schema release"),
   r("about", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
   r("about", "about-data", "Data location", "Your data folder. It lives apart from the app; an update backs it up first.", "folder path directory where"),

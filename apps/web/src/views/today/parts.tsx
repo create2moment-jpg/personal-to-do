@@ -1,3 +1,4 @@
+import { keyLabel } from "../../lib/keymap";
 import { errorText } from "../../lib/errors";
 import { openTidy } from "../../lib/noteTidy";
 import { underWay } from "../../lib/addsUnderWay";
@@ -32,7 +33,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { MeetingRow } from "../../components/meetings";
-import { Kbd } from "../../components/primitives";
+import { Kbd, Keys } from "../../components/primitives";
 import { api } from "../../lib/api";
 import { invalidateTasks, queryClient } from "../../lib/queries";
 import { useKeptField } from "../../lib/useKeptField";
@@ -41,7 +42,6 @@ import { STATUS_LABEL,  type DailyReview, type Meeting, type Task, type TaskStat
 import { useUi } from "../../lib/ui-store";
 import {  cx, formatMinutes,       prettyDay, splitEstimate } from "../../lib/util";
 import "../../styles/planning.css";
-import { MOD } from "../../lib/platform";
 
 const GETTING_STARTED_KEY = "ppos.gettingStarted.dismissed";
 
@@ -79,13 +79,13 @@ export function GettingStarted({ empty }: { empty: boolean }) {
           <button className="link-btn" onClick={() => ui.openCapture()}>
             Capture a task
           </button>{" "}
-          — press <Kbd>C</Kbd> anywhere and type, for example <code>Call the dentist ~15m @tomorrow</code>.
+          — press <Kbd>{keyLabel("app.capture") || "New capture"}</Kbd> anywhere and type, for example <code>Call the dentist ~15m @tomorrow</code>.
         </li>
         <li>
           <button className="link-btn" onClick={() => ui.openPalette()}>
             Open the command menu
           </button>{" "}
-          with <Kbd>{MOD}</Kbd> <Kbd>K</Kbd> to search, jump anywhere, or say <code>move … to friday</code>.
+          with <Keys combo={keyLabel("app.palette") || "Search"} /> to search, jump anywhere, or say <code>move … to friday</code>.
         </li>
         <li>Plan the day: drag work from the Backlog into Planned, or give it a day with <code>@today</code>. Starred tasks are your top three.</li>
         <li>Close the day with the end-of-day review below, and look back each Friday in Week → Weekly review.</li>

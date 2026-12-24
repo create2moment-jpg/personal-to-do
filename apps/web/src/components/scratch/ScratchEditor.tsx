@@ -1,3 +1,4 @@
+import { keyHint } from "../../lib/keymap";
 import { useQueryClient } from "@tanstack/react-query";
 import { Archive, Clipboard, Copy, PictureInPicture2, ShieldAlert, Sparkles, WrapText, X } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
@@ -284,7 +285,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         <button type="button" className={cx("btn ghost icon sm", showArchive && "on")} aria-pressed={showArchive} aria-label="Archive and recently deleted" title="Archive" onClick={() => setShowArchive((v) => !v)}>
           <Archive />
         </button>
-        <button type="button" className="btn ghost icon sm" aria-label="Open in a small window" title="Small window, beside other programs (Alt Shift W)" onClick={() => (openSmallWindow({ kind: "scratch" }), onClose?.())}>
+        <button type="button" className="btn ghost icon sm" aria-label="Open in a small window" title={`Small window, beside other programs${keyHint("app.small")}`} onClick={() => (openSmallWindow({ kind: "scratch" }), onClose?.())}>
           <PictureInPicture2 />
         </button>
         {mode === "panel" && (

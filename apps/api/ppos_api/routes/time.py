@@ -9,6 +9,15 @@ from pydantic import BaseModel, ConfigDict
 
 from ppos.application.meetings import annotated
 from ppos.domain.meetings import Meeting, MeetingKind, Recurrence
+from ppos_api.answers import declared
+from ppos_api.answers.planning import (
+    CalendarImportOut,
+    ForgottenOut,
+    ScheduledOut,
+    SeriesEndedOut,
+    SeriesPlanSavedOut,
+    SeriesSavedOut,
+)
 from ppos_api.deps import ContainerDep
 from ppos_api.schemas import (
     CallCreate,
@@ -60,8 +69,14 @@ def detect_timezone(body: TimezoneDetect, c: ContainerDep) -> WorkspaceSettingsO
 
 @router.patch("/api/settings", response_model=WorkspaceSettingsOut)
 def update_settings(body: WorkspaceSettingsUpdate, c: ContainerDep) -> WorkspaceSettingsOut:
-    changes = body.model_dump(exclude_none=True, exclude={"expected_layouts_rev"})
-    c.settings_service.update(changes, expected_layouts_rev=body.expected_layouts_rev)
+    changes = body.model_dump(
+        exclude_none=True, exclude={"expected_layouts_rev", "shortcut_changes"}
+    )
+    c.settings_service.update(
+        changes,
+        expected_layouts_rev=body.expected_layouts_rev,
+        shortcut_changes=body.shortcut_changes,
+    )
     return _settings_out(c)
 
 
@@ -156,7 +171,11 @@ def list_series(c: ContainerDep) -> list[SeriesOut]:
     ]
 
 
-@router.post("/api/meetings/schedule", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/api/meetings/schedule",
+    status_code=status.HTTP_201_CREATED,
+    responses=declared(ScheduledOut, 201),
+)
 def schedule_meeting(body: ScheduleIn, c: ContainerDep) -> dict[str, object]:
     """Add a meeting you organise or attend — once or recurring."""
     rec = Recurrence(**body.recurrence.model_dump()) if body.recurrence else None
@@ -170,7 +189,7 @@ def schedule_meeting(body: ScheduleIn, c: ContainerDep) -> dict[str, object]:
     return {"series_key": result.series_key, "cadence": result.cadence, "title": result.title}
 
 
-@router.patch("/api/meeting-series/{series_key}/plan")
+@router.patch("/api/meeting-series/{series_key}/plan", responses=declared(SeriesPlanSavedOut))
 def edit_series_plan(series_key: str, body: SeriesPlanPatch, c: ContainerDep) -> dict[str, object]:
     changes = body.model_dump(exclude_unset=True)
     if body.recurrence is not None:
@@ -179,13 +198,19 @@ def edit_series_plan(series_key: str, body: SeriesPlanPatch, c: ContainerDep) ->
     return {"series_key": s.series_key, "cadence": s.cadence, "title": s.title, "kept": s.kept}
 
 
-@router.delete("/api/meeting-series/{series_key}", status_code=status.HTTP_200_OK)
+@router.delete(
+    "/api/meeting-series/{series_key}",
+    status_code=status.HTTP_200_OK,
+    responses=declared(SeriesEndedOut),
+)
 def end_series(series_key: str, c: ContainerDep) -> dict[str, int]:
     removed, kept = c.meetings.end_series(series_key)
     return {"removed": removed, "kept": kept}
 
 
-@router.patch("/api/meeting-series/{series_key:path}", response_model=dict)
+@router.patch(
+    "/api/meeting-series/{series_key:path}", response_model=dict, responses=declared(SeriesSavedOut)
+)
 def update_series(series_key: str, body: SeriesUpdate, c: ContainerDep) -> dict[str, str]:
     changes, base = body.parts()
     if "template_id" in changes:
@@ -211,7 +236,7 @@ def import_calendar(body: IcsImportIn, c: ContainerDep) -> IcsImportOut:
     )
 
 
-@router.get("/api/calendar/last-import")
+@router.get("/api/calendar/last-import", responses=declared(CalendarImportOut | None))
 def last_import(c: ContainerDep) -> dict[str, object] | None:
     return c.meetings.last_import()
 
@@ -221,7 +246,7 @@ def people(c: ContainerDep) -> list[NamedOut]:
     return [NamedOut.model_validate(p) for p in c.meetings.people()]
 
 
-@router.delete("/api/people/{person_id}")
+@router.delete("/api/people/{person_id}", responses=declared(ForgottenOut))
 def forget_person(person_id: str, c: ContainerDep) -> dict[str, str]:
     """Delete a person; the token undoes it (same person, talking points and links)."""
     return {"undo": c.meetings.forget_person(person_id)}

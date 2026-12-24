@@ -42,7 +42,10 @@ class SettingsService:
         self.get()
 
     def update(
-        self, changes: Mapping[str, Any], expected_layouts_rev: str | None = None
+        self,
+        changes: Mapping[str, Any],
+        expected_layouts_rev: str | None = None,
+        shortcut_changes: Mapping[str, str | None] | None = None,
     ) -> WorkspaceSettings:
         """Change some settings. ``expected_layouts_rev`` is the ``layouts_rev`` the caller's copy
         is based on: if the stored layouts are another version by now, nothing is changed."""
@@ -57,7 +60,13 @@ class SettingsService:
                 self._changes += 1
                 self._cache = None
                 raise ConflictError("The layouts were changed somewhere else in the meantime.")
-            updated = current.merged(dict(changes))  # validates
+            changes = dict(changes)
+            if shortcut_changes:
+                # laid over what is stored now, so two windows do not undo each other's keys
+                keys: dict[str, str | None] = dict(changes.get("shortcuts", current.shortcuts))
+                keys.update(shortcut_changes)
+                changes["shortcuts"] = {k: v for k, v in keys.items() if v is not None}
+            updated = current.merged(changes)  # validates
             uow.settings.set_many(updated.to_dict())
             off = "picture_text" in changes and not updated.picture_text
             if off and uow.picture_text.forget_all():  # switched off: what was read is not kept

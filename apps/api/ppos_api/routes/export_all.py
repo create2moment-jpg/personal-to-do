@@ -12,12 +12,16 @@ from pydantic import BaseModel, Field
 
 from ppos.application.export_all import BoardDrawn
 from ppos.shared.errors import LockedError, ValidationError
+from ppos_api.answers import declared
+from ppos_api.answers.scratch_export import (
+    ExportedBoardOut,
+)
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/export-all", tags=["export"])
 
 
-@router.get("/boards")
+@router.get("/boards", responses=declared(list[ExportedBoardOut]))
 def boards(c: ContainerDep, include_locked: bool = False) -> list[dict[str, Any]]:
     """The boards to draw, with the file name each gets in the zip. Asked first: it also says when
     an export is running or would be too large, before the page draws anything."""

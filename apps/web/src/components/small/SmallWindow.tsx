@@ -3,6 +3,7 @@
  * Scratchpad store and the same note saver as the rest of the app. Timers and listeners it depends on are the small
  * window's own: a tab in the background has its timers slowed down.
  */
+import { pressed } from "../../lib/keymap";
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Copy, Lock, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
@@ -20,7 +21,6 @@ import { noteSaverFor, rescueNote, saveOnceUnlocked } from "../../lib/noteSaverF
 import { keys } from "../../lib/queries";
 import { scratchPanel, useScratch } from "../../lib/scratchRuntime";
 import { closeSmallWindow, type SmallState, useSmallWindow } from "../../lib/smallWindow";
-import { SMALL_COMBO, comboOf } from "../../lib/layoutKeys";
 import { afterComposition, moveCaret, replaceFocusedText, watchCompositions } from "../../lib/takeover";
 import type { Note } from "../../lib/types";
 import { useBoxFollows } from "../../lib/useBoxFollows";
@@ -35,7 +35,7 @@ export function SmallWindowHost() {
     if (!small) return;
     const doc = small.win.document;
     const onKey = (e: KeyboardEvent) => {
-      if (comboOf(e) === SMALL_COMBO) {
+      if (pressed(e, "app.small")) {
         e.preventDefault();
         closeSmallWindow();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") e.preventDefault(); // saved as typed: no "save page" dialog

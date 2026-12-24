@@ -1,18 +1,18 @@
+import { keyHint } from "../../lib/keymap";
 import { Group, Ungroup } from "lucide-react";
 import { bounds, type BoardItem } from "../../lib/board";
 import { group, groupsOf } from "../../lib/boardGroups";
-import { MOD } from "../../lib/platform";
 
 export function GroupButtons({ items, sel, onGroup, onUngroup }: { items: BoardItem[]; sel: Set<string>; onGroup: () => void; onUngroup: () => void }) {
   return (
     <>
       {sel.size > 1 && group(items, sel) && (
-        <button className="btn icon sm ghost" aria-label="Group" title={`Group: select and move them as one (${MOD} G)`} onClick={onGroup}>
+        <button className="btn icon sm ghost" aria-label="Group" title={`Group: select and move them as one${keyHint("board.group")}`} onClick={onGroup}>
           <Group />
         </button>
       )}
       {groupsOf(sel, items).length > 0 && (
-        <button className="btn icon sm ghost" aria-label="Ungroup" title={`Ungroup (${MOD} Shift G)`} onClick={onUngroup}>
+        <button className="btn icon sm ghost" aria-label="Ungroup" title={`Ungroup${keyHint("board.ungroup")}`} onClick={onUngroup}>
           <Ungroup />
         </button>
       )}

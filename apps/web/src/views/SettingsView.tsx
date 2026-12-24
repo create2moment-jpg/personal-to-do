@@ -1,3 +1,4 @@
+import { pressed } from "../lib/keymap";
 import { Check, ChevronLeft, ChevronRight, Download, ListRestart, RotateCcw, Search, Upload, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -51,9 +52,8 @@ export function SettingsView({ section }: { section?: string } = {}) {
   // "/" and Ctrl/Cmd+F focus the search field (before the app's own "/" opens the command menu)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName));
-      const find = (e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === "f";
-      const slash = e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey;
+      const find = pressed(e, "settings.search2");
+      const slash = pressed(e, "settings.search"); // a plain key is never taken from a field
       if (!find && !slash) return;
       if (document.querySelector('[role="dialog"]')) return;
       e.preventDefault();

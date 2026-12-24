@@ -12,6 +12,12 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from ppos.ai.runtime import PRESETS, LLMConfig
+from ppos_api.answers import declared
+from ppos_api.answers.settings import (
+    AiStateOut,
+    AiStatusOut,
+    AiTestOut,
+)
 from ppos_api.deps import ContainerDep
 
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -54,12 +60,12 @@ def _state(c: ContainerDep) -> dict[str, object]:
     }
 
 
-@router.get("/config")
+@router.get("/config", responses=declared(AiStateOut))
 def get_config(c: ContainerDep) -> dict[str, object]:
     return _state(c)
 
 
-@router.put("/config")
+@router.put("/config", responses=declared(AiStateOut))
 def apply_config(body: ApplyIn, c: ContainerDep) -> dict[str, object]:
     c.ai.apply(body.to_config(), api_key=body.api_key, clear_key=body.clear_key)
     state = _state(c)
@@ -68,12 +74,12 @@ def apply_config(body: ApplyIn, c: ContainerDep) -> dict[str, object]:
     return state
 
 
-@router.post("/test")
+@router.post("/test", responses=declared(AiTestOut))
 def test_config(body: TestIn, c: ContainerDep) -> dict[str, object]:
     return asdict(c.ai.test(body.to_config(), api_key=body.api_key))
 
 
-@router.get("/status")
+@router.get("/status", responses=declared(AiStatusOut))
 def ai_status(c: ContainerDep) -> dict[str, object]:
     enabled = c.ai.name != "none"
     reachable = c.ai.reachable() if enabled else False

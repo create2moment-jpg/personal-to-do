@@ -1,4 +1,3 @@
-import { openTidy } from "../lib/noteTidy";
 import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
 import { BookOpenText, CalendarPlus, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag } from "lucide-react";
@@ -7,33 +6,29 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/commands";
 import { invalidateTasks } from "../lib/queries";
-import { askToMoveNote } from "./notes/moves";
 import { ask, askStore } from "../lib/ask";
 import { api, WROTE_EVENT } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
 import { tableCommands } from "../lib/tableCommands";
+import { runCommand } from "../lib/commandRuns";
+import { keyLabel, useKeymap } from "../lib/keymap";
 import { restoreSnapshots, snapshotWithDue } from "../lib/bulk";
 import { ALL_NAV } from "../lib/nav";
 import { snippetParts } from "../lib/highlight";
 import { clockTime, friendlyDate, isoDay } from "../lib/util";
 import type { Task, TaskStatus } from "../lib/types";
-import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "../lib/theme";
+import { DARK_PALETTES, type DarkPalette } from "../lib/theme";
 import type { DocHit, SearchFound, SearchHit } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { pasteScreenshot, pictureFromFile } from "./ShotHost";
 import { showBoardPicture, showPicture } from "../lib/readPicture";
-import { lockNow } from "./Lock";
 import { openShare } from "../lib/shareView";
 import { openSmallWindow, targetHere } from "../lib/smallWindow";
-import { vault } from "../lib/vault";
-import { beginLayoutEdit, switchToLayout } from "../lib/layoutEdit";
+import { switchToLayout } from "../lib/layoutEdit";
 import { comboLabel, shortcutsOf } from "../lib/layoutKeys";
 import { IS_APPLE } from "../lib/platform";
-import { openCommands } from "../lib/blankEvents";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
-import { askForCheck } from "../lib/updateRun";
 import { toggleSidebarPinned } from "../lib/sidebarState";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
@@ -69,6 +64,16 @@ const TASK_CAP = 1000;
 async function restoreTask(before: Task): Promise<void> {
   const bad = await restoreSnapshots([snapshotWithDue(before)]);
   if (bad) throw new Error("could not put it back");
+}
+
+/** The owner's key for a row of the menu, if it has one. */
+function Hint({ id }: { id: string }) {
+  const combo = keyLabel(id);
+  return combo ? (
+    <span className="cmd-hint">
+      <Keys combo={combo} />
+    </span>
+  ) : null;
 }
 
 /** A search snippet with its matches highlighted. */
@@ -115,6 +120,8 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   }, [q, stored]);
 
   const qc = useQueryClient();
+  const does = (id: string) => runCommand(id, { ui, qc });
+  useKeymap();
   const { data: tasks = [] } = useQuery({ queryKey: ["tasks", "command-menu"], queryFn: () => api.tasks({ top_level: true, status: OPEN, order: "newest", limit: TASK_CAP }), staleTime: 15_000 });
   const { data: checklists = [] } = useQuery({ queryKey: ["checklists"], queryFn: api.checklists, staleTime: 60_000 });
   // Days and times are read by the same grammar as quick capture (on the server), not re-invented here.
@@ -246,20 +253,20 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // the command typed exactly comes first too, also above search results
   const lockFirst = typedName.length >= 3 && ("lock".startsWith(typedName) || typedName === "lock now");
   const lockItem = (
-    <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
-      <Lock /> Lock now
+    <Command.Item value={LOCK_WORDS} onSelect={run(() => does("cmd.lock-app"))}>
+      <Lock /> Lock now <Hint id="cmd.lock-app" />
     </Command.Item>
   );
   const commandsFirst = typedName.length >= 4 && "commands".startsWith(typedName);
   const commandsItem = (
-    <Command.Item value="commands snippets fill in blanks ssh git curl copy" onSelect={run(openCommands)}>
-      <Terminal /> Commands…
+    <Command.Item value="commands snippets fill in blanks ssh git curl copy" onSelect={run(() => does("cmd.commands"))}>
+      <Terminal /> Commands… <Hint id="cmd.commands" />
     </Command.Item>
   );
   const goTo = (n: (typeof ALL_NAV)[number]) => (
     <Command.Item key={n.id} value={`go to ${n.label}`} onSelect={run(() => ui.navigate(n.id))}>
       <n.icon /> {n.label}
-      <span className="cmd-hint">{n.phase ? n.phase : n.shortcut ? <Keys combo={n.shortcut} /> : null}</span>
+      <span className="cmd-hint">{n.phase ? n.phase : keyLabel(`go.${n.id}`) ? <Keys combo={keyLabel(`go.${n.id}`)} /> : null}</span>
     </Command.Item>
   );
 
@@ -377,23 +384,23 @@ function MenuBody({ onClose }: { onClose: () => void }) {
 
         <Command.Group heading="Actions">
           <Command.Item value="new task capture" onSelect={run(() => ui.openCapture())}>
-            <Plus /> New task or capture <span className="cmd-hint"><Kbd>C</Kbd></span>
+            <Plus /> New task or capture <Hint id="app.capture" />
           </Command.Item>
-          <Command.Item value="paste a screenshot picture image clipboard" onSelect={run(() => void pasteScreenshot())}>
-            <ClipboardPaste /> Paste a screenshot
+          <Command.Item value="paste a screenshot picture image clipboard" onSelect={run(() => does("cmd.paste-screenshot"))}>
+            <ClipboardPaste /> Paste a screenshot <Hint id="cmd.paste-screenshot" />
           </Command.Item>
-          <Command.Item value="picture from a file image upload" onSelect={run(() => void pictureFromFile())}>
-            <ImagePlus /> Picture from a file
+          <Command.Item value="picture from a file image upload" onSelect={run(() => does("cmd.picture-file"))}>
+            <ImagePlus /> Picture from a file <Hint id="cmd.picture-file" />
           </Command.Item>
-          <Command.Item value="new meeting add schedule one-time" onSelect={run(() => ui.openScheduleMeeting())}>
-            <CalendarPlus /> New meeting
+          <Command.Item value="new meeting add schedule one-time" onSelect={run(() => does("cmd.new-meeting"))}>
+            <CalendarPlus /> New meeting <Hint id="cmd.new-meeting" />
           </Command.Item>
-          <Command.Item value="new recurring meeting series repeat weekly daily" onSelect={run(() => ui.openScheduleMeeting({ recurring: true }))}>
-            <Repeat /> New recurring meeting
+          <Command.Item value="new recurring meeting series repeat weekly daily" onSelect={run(() => does("cmd.new-recurring-meeting"))}>
+            <Repeat /> New recurring meeting <Hint id="cmd.new-recurring-meeting" />
           </Command.Item>
           {onBoard && (
-            <Command.Item value="draw a diagram flowchart tree from words" onSelect={run(() => window.dispatchEvent(new Event("ppos:draw")))}>
-              <Workflow /> Draw a diagram
+            <Command.Item value="draw a diagram flowchart tree from words" onSelect={run(() => does("cmd.draw"))}>
+              <Workflow /> Draw a diagram <Hint id="cmd.draw" />
             </Command.Item>
           )}
           {tableCommands().map((t) => (
@@ -408,60 +415,60 @@ function MenuBody({ onClose }: { onClose: () => void }) {
             </Command.Item>
           ))}
           <Command.Item value="share view new empty board sketch present draw only" onSelect={() => { onClose(); void openShare(null); /* at once: a later window is blocked */ }}>
-            <ScreenShare /> Share view: new empty board <span className="cmd-hint">on a board: <Keys combo="Alt Shift V" /></span>
+            <ScreenShare /> Share view: new empty board {keyLabel("app.share") && <span className="cmd-hint">on a board: <Keys combo={keyLabel("app.share")} /></span>}
           </Command.Item>
-          <Command.Item value="checklists templates release onboarding" onSelect={run(() => ui.openChecklists())}>
-            <ListChecks /> Checklists…
+          <Command.Item value="checklists templates release onboarding" onSelect={run(() => does("cmd.checklists"))}>
+            <ListChecks /> Checklists… <Hint id="cmd.checklists" />
           </Command.Item>
           {!lockFirst && lockItem}
           {!commandsFirst && commandsItem}
-          <Command.Item value="new vault entry password login key secret add" onSelect={run(() => { vault.want("new"); ui.navigate("vault"); })}>
-            <KeyRound /> New vault entry
+          <Command.Item value="new vault entry password login key secret add" onSelect={run(() => does("cmd.new-vault-entry"))}>
+            <KeyRound /> New vault entry <Hint id="cmd.new-vault-entry" />
           </Command.Item>
-          <Command.Item value={LOCK_VAULT} onSelect={run(() => void vault.lock().then(() => toast("The vault is locked"), (e: Error) => toast.error(e.message)))}>
-            <Lock /> Lock the vault
+          <Command.Item value={LOCK_VAULT} onSelect={run(() => does("cmd.lock-vault"))}>
+            <Lock /> Lock the vault <Hint id="cmd.lock-vault" />
           </Command.Item>
           <Command.Item value="scratchpad scratch pad notepad drafts commands" onSelect={run(scratchPanel.open)}>
-            <SquarePen /> Scratchpad (open over this page) <span className="cmd-hint"><Keys combo="Alt P" /></span>
+            <SquarePen /> Scratchpad (open over this page) <Hint id="app.scratch" />
           </Command.Item>
           {/* at once, not after a frame: a window opens only straight from the key or the click */}
           <Command.Item value="small window scratchpad on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow({ kind: "scratch" }))}>
-            <PictureInPicture2 /> Scratchpad in a small window
+            <PictureInPicture2 /> Scratchpad in a small window <Hint id="cmd.scratch-small" />
           </Command.Item>
           {targetHere(location.hash).kind === "note" && (
             <Command.Item value="small window this note on top floating mini picture in picture" onSelect={() => (onClose(), openSmallWindow(targetHere(location.hash)))}>
-              <PictureInPicture2 /> This note in a small window <span className="cmd-hint"><Keys combo="Alt Shift W" /></span>
+              <PictureInPicture2 /> This note in a small window <Hint id="app.small" />
             </Command.Item>
           )}
-          <Command.Item value="tidy the inbox weekly notes file sort" onSelect={run(openTidy)}>
-            <Inbox /> Tidy the Inbox
+          <Command.Item value="tidy the inbox weekly notes file sort" onSelect={run(() => does("cmd.tidy"))}>
+            <Inbox /> Tidy the Inbox <Hint id="cmd.tidy" />
           </Command.Item>
-          <Command.Item value="log a call" onSelect={run(() => ui.openLogCall())}>
-            <Phone /> Log a call
+          <Command.Item value="log a call" onSelect={run(() => does("cmd.log-call"))}>
+            <Phone /> Log a call <Hint id="cmd.log-call" />
           </Command.Item>
-          <Command.Item value="new idea inbox" onSelect={run(() => ui.openCapture("idea: "))}>
-            <NotebookPen /> New idea
+          <Command.Item value="new idea inbox" onSelect={run(() => does("cmd.new-idea"))}>
+            <NotebookPen /> New idea <Hint id="cmd.new-idea" />
           </Command.Item>
           {/^#\/notes\/[0-9a-f-]{20,}/i.test(location.hash) && (
-            <Command.Item value="move this note to folder home project area archive library inbox" onSelect={run(askToMoveNote)}>
-              <FolderInput /> Move this note to…
+            <Command.Item value="move this note to folder home project area archive library inbox" onSelect={run(() => does("cmd.move-note"))}>
+              <FolderInput /> Move this note to… <Hint id="cmd.move-note" />
             </Command.Item>
           )}
-          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => (askForCheck(), ui.navigate("settings", "about-update")))}>
-            <RefreshCw /> Check for updates
+          <Command.Item value="check for updates upgrade new version software update" onSelect={run(() => does("cmd.updates"))}>
+            <RefreshCw /> Check for updates <Hint id="cmd.updates" />
           </Command.Item>
           <Command.Item value="keyboard shortcuts help" onSelect={run(ui.openShortcuts)}>
-            <Keyboard /> Keyboard shortcuts <span className="cmd-hint"><Kbd>?</Kbd></span>
+            <Keyboard /> Keyboard shortcuts <Hint id="app.help" />
           </Command.Item>
         </Command.Group>
 
         <Command.Group heading="Go to">
           {ALL_NAV.filter((n) => !named.includes(n)).map(goTo)}
-          <Command.Item value="go to open points" keywords={["checklist", "unticked", "notes"]} onSelect={run(() => ui.navigate("notes", "open-points"))}>
-            <ListTodo /> Open points
+          <Command.Item value="go to open points" keywords={["checklist", "unticked", "notes"]} onSelect={run(() => does("cmd.open-points"))}>
+            <ListTodo /> Open points <Hint id="cmd.open-points" />
           </Command.Item>
-          <Command.Item value="go to marks" keywords={["important", "question", "decision", "follow up", "notes"]} onSelect={run(() => ui.navigate("notes", "marks"))}>
-            <Flag /> Marks
+          <Command.Item value="go to marks" keywords={["important", "question", "decision", "follow up", "notes"]} onSelect={run(() => does("cmd.marks"))}>
+            <Flag /> Marks <Hint id="cmd.marks" />
           </Command.Item>
         </Command.Group>
 
@@ -473,12 +480,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               ["icons", "Sidebar: icons only", "sidebar icons rail narrow collapse"],
             ] as const
           ).map(([mode, label, words]) => (
-            <Command.Item key={mode} value={words} onSelect={run(() => setAppearance({ ...loadAppearance(), sidebar: mode }))}>
-              <PanelLeft /> {label}
+            <Command.Item key={mode} value={words} onSelect={run(() => does(`cmd.sidebar-${mode}`))}>
+              <PanelLeft /> {label} <Hint id={`cmd.sidebar-${mode}`} />
             </Command.Item>
           ))}
           <Command.Item value="sidebar pin unpin toggle open hover" onSelect={run(toggleSidebarPinned)}>
-            <Pin /> Sidebar: pin / unpin (Show on hover) <span className="cmd-hint"><Keys combo="[" /></span>
+            <Pin /> Sidebar: pin / unpin (Show on hover) <Hint id="app.sidebar" />
           </Command.Item>
           {(
             [
@@ -487,12 +494,12 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               ["hidden", "Right dock: hidden", "dock gadgets right panel hide"],
             ] as const
           ).map(([mode, label, words]) => (
-            <Command.Item key={mode} value={words} onSelect={run(() => setAppearance({ ...loadAppearance(), dock: mode }))}>
-              <PanelRight /> {label}
+            <Command.Item key={mode} value={words} onSelect={run(() => does(`cmd.dock-${mode}`))}>
+              <PanelRight /> {label} <Hint id={`cmd.dock-${mode}`} />
             </Command.Item>
           ))}
-          <Command.Item value="edit layout widgets arrange resize move customise customize grid tabs" onSelect={run(beginLayoutEdit)}>
-            <LayoutDashboard /> Edit layout…
+          <Command.Item value="edit layout widgets arrange resize move customise customize grid tabs" onSelect={run(() => does("cmd.edit-layout"))}>
+            <LayoutDashboard /> Edit layout… <Hint id="cmd.edit-layout" />
           </Command.Item>
           {allLayouts(layoutStore.doc).map((l) => (
             <Command.Item key={l.id} value={`layout switch use ${l.name} ${l.id === layoutStore.activeId ? "current active" : ""}`} onSelect={run(() => switchToLayout(l.id))}>
@@ -505,11 +512,11 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               )}
             </Command.Item>
           ))}
-          <Command.Item value="layouts settings manage duplicate rename export import screen size" onSelect={run(() => ui.navigate("settings", "layouts"))}>
-            <LayoutDashboard /> Layouts settings…
+          <Command.Item value="layouts settings manage duplicate rename export import screen size" onSelect={run(() => does("cmd.layouts"))}>
+            <LayoutDashboard /> Layouts settings… <Hint id="cmd.layouts" />
           </Command.Item>
-          <Command.Item value="settings sidebar layout navigation items reorder" onSelect={run(() => ui.navigate("settings", "sidebar"))}>
-            <PanelLeft /> Sidebar settings…
+          <Command.Item value="settings sidebar layout navigation items reorder" onSelect={run(() => does("cmd.sidebar-settings"))}>
+            <PanelLeft /> Sidebar settings… <Hint id="cmd.sidebar-settings" />
           </Command.Item>
         </Command.Group>
 
@@ -521,14 +528,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               ["system", "System theme", Monitor],
             ] as const
           ).map(([mode, label, Icon]) => (
-            <Command.Item key={mode} value={`theme ${label}`} onSelect={run(() => setAppearance({ ...loadAppearance(), theme: mode }))}>
-              <Icon /> {label}
+            <Command.Item key={mode} value={`theme ${label}`} onSelect={run(() => does(`cmd.theme-${mode}`))}>
+              <Icon /> {label} <Hint id={`cmd.theme-${mode}`} />
             </Command.Item>
           ))}
           {(Object.keys(DARK_PALETTES) as DarkPalette[]).map((d) => (
-            <Command.Item key={d} value={`theme dark palette ${DARK_PALETTES[d].label}`} onSelect={run(() => setAppearance({ ...loadAppearance(), theme: "dark", dark: d, season: "off" }))}>
+            <Command.Item key={d} value={`theme dark palette ${DARK_PALETTES[d].label}`} onSelect={run(() => does(`cmd.palette-${d}`))}>
               <Moon /> Dark · {DARK_PALETTES[d].label}
-              <span className="cmd-hint">{DARK_PALETTES[d].hint}</span>
+              <span className="cmd-hint">{DARK_PALETTES[d].hint} {keyLabel(`cmd.palette-${d}`) && <Keys combo={keyLabel(`cmd.palette-${d}`)} />}</span>
             </Command.Item>
           ))}
         </Command.Group>

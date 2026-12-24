@@ -1,5 +1,6 @@
 /** Drawing over a slide while presenting. The strokes stay apart from the board: each slide has its own, and they are
  *  gone at the end of the show unless they are kept. */
+import { pressed } from "../../../lib/keymap";
 import { PenLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -38,9 +39,9 @@ export function SlideInk({ board, slide }: { board: LoadedBoard; slide: number }
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e.target)) return;
-      if (e.key.toLowerCase() === "d" && !e.repeat) setOn((v) => !v);
-      else if (e.key === "Escape" && on) setOn(false); // back to the show, not out of it
+      if (isTypingTarget(e.target)) return;
+      if (pressed(e, "present.draw") && !e.repeat) setOn((v) => !v);
+      else if (e.key === "Escape" && on && !e.ctrlKey && !e.metaKey && !e.altKey) setOn(false); // back to the show, not out of it
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
