@@ -111,6 +111,11 @@ is tried again; if it still fails, the gap is marked and nothing is saved until 
 sound. Escape does not end or discard it. The sound stays in the page's memory until the note is made, and
 is stored only when **Keep the recording with the note** is ticked (as a WAV file with the note, about 2 MB a minute).
 
+## Where a voice note holds back
+
+Begun over a locked note or board, it is locked with it: with the lock closed the sign offers only **Unlock**, and it is
+saved as a locked note afterwards. On the Vault page it pauses. Over a presentation it shows no words.
+
 ## What happens to the sound
 
 It goes from the browser to the app on your computer and to the engine on its standard input. It is not saved and not

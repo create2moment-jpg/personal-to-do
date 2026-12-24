@@ -82,7 +82,7 @@ test("renamed elsewhere, typed in two windows, deleted, unknown: nothing lost wi
 
 test("the lock closes while the page is open: no locked text in the page or the answer", async ({ page }) => {
   const s = uid();
-  const password = "correct horse battery";
+  const password = "office secret 42"; // the same as lock.spec.ts: the specs share one server
   const status = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
   if (!status.configured) await post(page, "/api/lock/setup", { password });
   else await post(page, "/api/lock/unlock", { password });
@@ -255,7 +255,7 @@ test("renamed elsewhere while the page is open: the new name arrives without a r
 });
 
 test("Lock now while the page is open: no text of a locked note in the page, the answers or the browser's storage", async ({ page }) => {
-  const password = "correct horse battery"; // the one the other lock test here sets
+  const password = "office secret 42";
   const status = (await (await page.request.get("/api/lock")).json()) as { configured: boolean };
   await post(page, status.configured ? "/api/lock/unlock" : "/api/lock/setup", { password });
   const s = uid();

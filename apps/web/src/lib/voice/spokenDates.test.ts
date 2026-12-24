@@ -12,7 +12,7 @@ it.each([
   ["Heute die Daten prüfen", "Die Daten prüfen @today"],
   ["Morgen die Daten prüfen", "Die Daten prüfen @tomorrow"],
   ["Übermorgen die Daten prüfen", "Die Daten prüfen @in 2 days"],
-  ["Die Daten heute morgen prüfen", "Die Daten prüfen @today"],
+  ["Die Daten heute morgen prüfen", "Die Daten heute morgen prüfen @today"],
   ["Send the report on Friday", "Send the report @fri"],
   ["Send the report next Monday", "Send the report @next mon"],
   ["Den Bericht am Donnerstag schicken", "Den Bericht schicken @thu"],
@@ -119,3 +119,34 @@ it.each([
   "Wir treffen uns am 5. Stock",
   "I slept twice in 3 days",
 ])("nothing read in: %s", (said) => expect(read(said)).toEqual([]));
+
+// the chips say what is saved
+it.each(["Tomorrow at 3 pm", "Morgen um 15 Uhr.", "on December 15", "Remind me tomorrow", "for 30 minutes"])("nothing to call it, so no chips: %s", (said) => expect(read(said)).toEqual([]));
+
+it.each([
+  ["Call Bob tomorrow in the morning", "Call Bob in the morning @tomorrow"],
+  ["Call Bob in the morning", "Call Bob in the morning"],
+  ["Call Bob tomorrow morning", "Call Bob tomorrow morning @tomorrow"],
+  ["Call Bob at 14:00 in the afternoon", "Call Bob in the afternoon @14:00"],
+  ["Bob morgens anrufen", "Bob morgens anrufen"],
+  ["Call tomorrow morning at 9", "Call @tomorrow @09:00"],
+  ["Call Bob at 9 in the evening", "Call Bob @21:00"],
+])("a half of the day that is not used stays in the title: %s", (said, sent) => expect(line(said)).toBe(sent));
+
+it("the time's chip removed: its half of the day stays too", () => {
+  const readings = read("Call tomorrow morning at 9");
+  const time = readings.find((r) => r.kind === "time")!;
+  expect(compose("Call tomorrow morning at 9", readings.filter((r) => r !== time), new Set(), {})).toBe("Call tomorrow morning at 9 @tomorrow");
+});
+
+it.each([
+  "Workshop from Monday to Tuesday",
+  "Workshop Monday to Friday",
+  "Workshop between Monday and Tuesday",
+  "Workshop von Montag bis Freitag",
+  "Workshop zwischen Montag und Mittwoch",
+  "Workshop from today until Friday",
+  "Workshop from December 15 to December 17",
+  "Workshop vom 15. Januar bis 17. Januar",
+  "Workshop from Monday through next Wednesday",
+])("a span of days is no one date: %s", (said) => expect(read(said)).toEqual([]));

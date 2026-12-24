@@ -5,42 +5,21 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import { useUi } from "../../lib/ui-store";
 import { PENDING, refusal, register, sessions, start, targetAt, type VoiceTarget } from "../../lib/voice/controller";
-import { fieldCaret, insertWords, mayStartHere, mayTakeWords, takesText } from "../../lib/voice/fields";
+import { fieldCaret, focusedNow, insertWords, itemOf, mayStartHere, mayTakeWords, takesText } from "../../lib/voice/fields";
 import { noteRecords } from "../../lib/voice/note";
 import { useSpeechOn } from "../Speak";
-
-/** The last thing that had the focus before a microphone was tabbed to. */
-let lastFocus: Element | null = null;
-if (typeof document !== "undefined")
-  document.addEventListener("focusin", (e) => {
-    if (e.target instanceof Element && !e.target.closest("[data-voice-control]")) lastFocus = e.target;
-  });
 
 /** Plain text fields that were spoken into: each is a place of its own while it is on the page. */
 export const fields = new Map<HTMLElement, { owner: symbol; key: string; forget: () => void }>();
 let count = 0;
-
-/** The note or board a field belongs to. A field outside them (a dialog, menu or toolbar drawn over the page) belongs to
- *  what is open beneath it, a locked one first: better one password too many than words of a locked board in the open. */
-function itemOf(el: Element) {
-  const own = el.closest<HTMLElement>("[data-lock-id]");
-  const open = own ? [own] : [...document.querySelectorAll<HTMLElement>("[data-lock-id]")];
-  const item = open.find((o) => o.matches("[data-secret]")) ?? open[0];
-  const { lockKind, lockId } = item?.dataset ?? {};
-  return {
-    noteId: lockKind === "note" ? lockId : undefined,
-    boardId: lockKind === "board" ? lockId : undefined,
-    others: open.filter((o) => o !== item).map((o) => o.dataset.lockId!),
-    locked: !!el.closest("[data-secret]") || !!item?.matches("[data-secret]"),
-  };
-}
 
 function fieldPlace(el: HTMLElement): [symbol, VoiceTarget] {
   const key = fields.get(el)?.key ?? `field:${++count}`;
   const owner = fields.get(el)?.owner ?? Symbol(key);
   const target: VoiceTarget = {
     get place() {
-      return { key, field: true, ...itemOf(el), gone: () => !el.isConnected, show: () => el.focus() };
+      const { items: _items, ...item } = itemOf(el);
+      return { key, field: true, ...item, gone: () => !el.isConnected, show: () => el.focus() };
     },
     insert: (words) => insertWords(el, words),
     caret: () => fieldCaret(el),
@@ -73,9 +52,7 @@ export function useBegin(): (held: boolean, stillHeld?: () => boolean) => void {
       toast("A recording is running already", { id: "spoken-first" });
       return;
     }
-    let el = document.activeElement;
-    if (el?.closest("[data-voice-control]")) el = lastFocus?.isConnected ? lastFocus : document.body;
-    el ??= document.body;
+    const el = focusedNow();
     const typing = takesText(el);
     if (!mayStartHere(el) || (typing && !mayTakeWords(el))) return refusal(typing ? "Speaking is not offered in this field." : "Speaking is not offered here.");
     const found = targetAt(el, typing) ?? (takesText(el) ? fieldPlace(el) : undefined);

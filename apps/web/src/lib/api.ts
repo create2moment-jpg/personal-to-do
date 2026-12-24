@@ -341,7 +341,7 @@ export const api = {
   /** The note an upload was for, made only after it. */
   claimUpload: (upload: string, noteId: string) => request<void>("POST", "/api/pictures/claim", { upload, owner_id: noteId } satisfies ClaimIn),
   /** A new note from what was said. It only adds, so it is also made after a restore: words are not lost to one. */
-  addSpokenNote: async (data: { title: string; body: string; client_key: string; project_id?: string }) => {
+  addSpokenNote: async (data: { title: string; body: string; client_key: string; locked?: boolean; project_id?: string }) => {
     const res = await apiFetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, kind: "general" } satisfies NoteCreate) }, { addsOnly: true });
     if (!res.ok) throw await apiError(res);
     return (await res.json()) as Note;

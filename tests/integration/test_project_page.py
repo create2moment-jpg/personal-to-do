@@ -250,3 +250,24 @@ def test_side_by_side_answers_for_every_project_in_one_read(
     assert [(t["title"], t["waits_for"]) for t in a["blocked"]] == [("Waits", ["Ask for the data"])]
     assert a["last_activity"] is not None
     assert (q["project"]["id"], q["last_activity"], q["in_progress"]) == (quiet, None, [])
+
+
+def test_a_locked_voice_note_of_a_project_is_filed_there_once(
+    client: TestClient, container: Container
+) -> None:
+    pid = project(client)["id"]
+    assert client.post("/api/lock/setup", json={"password": PASSWORD}).status_code < 300
+    sent = {
+        "title": "Heard",
+        "body": "secret egrets",
+        "locked": True,
+        "project_id": pid,
+        "client_key": "spoken-key-1",
+    }
+    first = made(client, "/api/notes", sent)
+    assert (first["project_id"], first["locked"]) == (pid, True)
+    assert made(client, "/api/notes", sent)["id"] == first["id"]  # an answer that was lost
+    client.post("/api/lock/lock")
+    got = client.get(f"/api/projects/{pid}/page")
+    assert titles(got.json()["notes"]) == ["Heard"] and got.json()["notes_total"] == 1
+    assert "egrets" not in got.text
