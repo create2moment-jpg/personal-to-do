@@ -3,7 +3,8 @@ import { type RefObject, useDeferredValue, useEffect, useMemo, useRef, useState 
 import { replaceRange } from "../../../lib/scratchEdit";
 import { inShareView } from "../../../lib/shareView";
 import { spaced } from "../../../lib/speaking";
-import { useSpeak } from "../../Speak";
+import { useVoiceTarget } from "../../Speak";
+import { fieldCaret } from "../../../lib/voice/fields";
 import { fitBox, union, visibleBox } from "../../../lib/board";
 import { changedDrawing, drawingOf, drawingParts, drawingSource, freePlace, lostByRemoving, newDrawing, type Plan } from "../../../lib/diagramBoard";
 import { arrange } from "../../../lib/diagramLayout";
@@ -71,13 +72,11 @@ function showDraw(boardId: string) {
 /** Speaking into the Draw box (B-141): the words are put there to be corrected; placing stays yours.
  *  Not part of a share view. */
 function DrawSpeak({ boardId, locked, box }: { boardId: string; locked: boolean; box: RefObject<HTMLTextAreaElement> }) {
-  const scope = useRef<HTMLElement | null>(null);
-  useEffect(() => {
-    scope.current = box.current?.closest("aside") ?? null; // the hold keys work anywhere in the panel
-  });
-  const speak = useSpeak({
-    scope,
-    for: { key: `draw:${boardId}`, boardId, locked, show: () => showDraw(boardId) },
+  const speak = useVoiceTarget({
+    scope: () => box.current?.closest("aside") ?? null, // the hold keys work anywhere in the panel
+    owns: (el) => el === box.current,
+    caret: () => (box.current ? fieldCaret(box.current) : null),
+    place: { key: `draw:${boardId}`, boardId, locked, show: () => showDraw(boardId) },
     insert: (heard) => {
       const el = box.current;
       if (!el) return false;
@@ -88,13 +87,7 @@ function DrawSpeak({ boardId, locked, box }: { boardId: string; locked: boolean;
       return true;
     },
   });
-  if (!speak.button && !speak.panel) return null;
-  return (
-    <div className="bd-speak">
-      {speak.button}
-      {speak.panel}
-    </div>
-  );
+  return speak.button ? <div className="bd-speak">{speak.button}</div> : null;
 }
 
 export function DrawPanel({ board }: { board: LoadedBoard }) {

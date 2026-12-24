@@ -3074,12 +3074,24 @@ export interface SpanOut {
   minutes: number;
 }
 
+export interface SpeechInstallOut {
+  state: "idle" | "fetching" | "checking" | "failed";
+  done: number;
+  total: number;
+  why: string;
+}
+
 export interface SpeechStatusOut {
   enabled: boolean;
   available: boolean;
   program: string;
   model: string;
   folder: string;
+  engine: string;
+  engines: string[];
+  can_install: boolean;
+  installed: boolean;
+  install: SpeechInstallOut;
 }
 
 export interface SpeechTestOut {
@@ -3787,6 +3799,7 @@ export interface WorkspaceSettingsOut {
   ask_ai: boolean;
   speaking: boolean;
   speaking_language: string;
+  speaking_engine: string;
   layouts: Record<string, unknown>;
   shortcuts: Record<string, string>;
   layouts_rev: string;
@@ -3808,6 +3821,7 @@ export interface WorkspaceSettingsUpdate {
   ask_ai?: boolean | null;
   speaking?: boolean | null;
   speaking_language?: "auto" | "de" | "en" | null;
+  speaking_engine?: "auto" | "parakeet" | "whisper" | null;
   layouts?: Record<string, unknown> | null;
   shortcuts?: Record<string, string> | null;
   shortcut_changes?: Record<string, string | null> | null;

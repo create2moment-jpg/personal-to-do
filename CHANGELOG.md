@@ -55,6 +55,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 - When the lock is opened in another window or device, waiting text is stored at the first notice of it.
 - **Ctrl+S** and **Lock** on a note that turns out to be locked say "This note is locked: unlock to save".
 
+### Added: one microphone for the whole app (B-178)
+
+- Speak into **any plain text field**, not only notes, the Scratchpad, quick capture and the Draw box. Hold **Ctrl+Shift+Space**
+  (changeable under Settings, Shortcuts) or press the microphone in the gadget dock, on a phone in the bar. With no field
+  focused, quick capture opens with the words in its line; nothing is saved before Enter.
+- The words now **go in at once**, and one Undo takes them back. Settings, Notes, **After speaking** brings back "Show me
+  first". They are shown first anyway when you left the field or moved the cursor while speaking.
+- One recording sign everywhere, with the time, a level bar, Stop and Cancel. Never on password, number or date fields,
+  the Vault page, the unlock box or a share view.
+
 ### Fixed: Enter in “Add a picture” is never dropped
 
 - While the page is covered after "Lock now", nothing locked is read or printed beneath it, shortcuts do nothing, the small and presenter windows are covered too, and the cover goes by itself once the app has locked. Closing "Read it" while the password is checked no longer leaves the lock open.

@@ -17,10 +17,14 @@ export interface MiscPrefs {
   spread: boolean;
   /** The note remembered for the "Open beside" pane of Notes; null = none. */
   beside: string | null;
+  /** Speaking: the words are shown to be checked first, instead of going in at once. */
+  voiceShowFirst: boolean;
+  /** Speaking: the microphone of the whole app (dock, phone bar) is shown. */
+  voiceButton: boolean;
 }
 
-export const MISC_KEYS = { gettingStarted: "ppos.gettingStarted.dismissed", minimap: "ppos-board-minimap", smart: "ppos-board-smart", spread: "ppos.bookSpread", beside: BESIDE_KEY } as const;
-export const DEFAULT_MISC: MiscPrefs = { gettingStarted: true, minimap: true, smart: false, spread: true, beside: null };
+export const MISC_KEYS = { gettingStarted: "ppos.gettingStarted.dismissed", minimap: "ppos-board-minimap", smart: "ppos-board-smart", spread: "ppos.bookSpread", beside: BESIDE_KEY, voiceShowFirst: "ppos.voice.showFirst", voiceButton: "ppos.voice.button" } as const;
+export const DEFAULT_MISC: MiscPrefs = { gettingStarted: true, minimap: true, smart: false, spread: true, beside: null, voiceShowFirst: false, voiceButton: true };
 const EVENT = "ppos-misc-changed";
 
 type Getter = (key: string) => string | null;
@@ -41,6 +45,8 @@ export function parseMisc(get: Getter): MiscPrefs {
     smart: get(MISC_KEYS.smart) === "1",
     spread: get(MISC_KEYS.spread) !== "off",
     beside: beside && /^[\w-]{1,80}$/.test(beside) ? beside : null,
+    voiceShowFirst: get(MISC_KEYS.voiceShowFirst) === "1",
+    voiceButton: get(MISC_KEYS.voiceButton) !== "0",
   };
 }
 
@@ -52,6 +58,8 @@ export function serializeMisc(m: MiscPrefs): Record<keyof typeof MISC_KEYS, stri
     smart: m.smart ? "1" : null,
     spread: m.spread ? null : "off",
     beside: m.beside && /^[\w-]{1,80}$/.test(m.beside) ? m.beside : null,
+    voiceShowFirst: m.voiceShowFirst ? "1" : null,
+    voiceButton: m.voiceButton ? null : "0",
   };
 }
 

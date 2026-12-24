@@ -1,19 +1,22 @@
 /**
- * What is being said, or was said and is not in a text yet (B-141). It belongs to a place (a note, a pad, quick capture,
- * the Draw box of a board), not to the screen that shows it: leaving that place stops the recording and keeps the words
+ * The one controller of speaking for the whole app (B-141, B-178): what is being said, or was said and is not in a text
+ * yet. It belongs to a place (a note, a pad, quick capture, the Draw box of a board, any text field), not to the screen
+ * that shows it: leaving that place stops the recording and keeps the words
  * for it. They are offered there again, a message says so, and the browser asks before the page is closed.
  *
  * In memory only, never in the browser's storage: the words can belong to a locked note. For the same reason the
  * message never shows them.
  */
 import { toast } from "sonner";
-import { api, ApiError } from "./api";
-import { errorText } from "./errors";
-import { ensureUnlocked } from "./lock";
-import { onLockSignal } from "./lockSignal";
-import { wasLockedNote } from "./noteSaver";
-import { HOLD_KEYS, MAX_SECONDS, MIN_SECONDS, toWav } from "./speaking";
-import { askBeforeLosing, registerUnsaved } from "./unsaved";
+import { api, ApiError } from "../api";
+import { errorText } from "../errors";
+import { ensureUnlocked } from "../lock";
+import { onLockSignal } from "../lockSignal";
+import { wasLockedNote } from "../noteSaver";
+import { keyLabel } from "../keymap";
+import { loadMisc } from "../miscPrefs";
+import { MAX_SECONDS, MIN_SECONDS, toWav } from "../speaking";
+import { askBeforeLosing, registerUnsaved } from "../unsaved";
 
 export type Phase = { at: "starting" } | { at: "recording"; seconds: number } | { at: "working" } | { at: "proposal"; text: string } | { at: "failed"; why: string };
 
@@ -28,6 +31,21 @@ export interface Place {
   show?: () => void;
   /** Is it not there any more? (A note or board is asked for by its id.) */
   gone?: () => boolean;
+  /** A text field without a note or board of its own: the words for it are apart once it is gone. */
+  field?: boolean;
+}
+
+/** How a place takes words while it is on screen. */
+export interface VoiceTarget {
+  place: Place;
+  /** Put the words where the cursor is, as typing would. False: it could not, keep them. */
+  insert: (text: string) => boolean;
+  /** Where the cursor is now, to see whether it moved since the recording began. null: the field is not there. */
+  caret?: () => string | null;
+  /** The focused element is this place's own text. */
+  owns?: (el: Element) => boolean;
+  /** The part of the page that belongs to this place: the key and the microphone are for it while the focus is inside. */
+  scope?: () => Element | null;
 }
 
 export interface Spoken {
@@ -49,6 +67,10 @@ export interface Spoken {
   recorder?: MediaRecorder;
   /** Kept until there are words, to try again. */
   sound?: Blob;
+  /** Where the cursor was when the recording began. */
+  caret?: string | null;
+  /** The words did not go in by themselves although asked to: the cursor is elsewhere now. */
+  moved?: boolean;
 }
 
 const all = new Map<string, Spoken>();
@@ -64,6 +86,35 @@ export const onSpoken = (fn: () => void) => {
   return () => void listeners.delete(fn);
 };
 export const spokenFor = (key: string) => all.get(key);
+/** Everything said and not yet put anywhere. */
+export const sessions = () => [...all.values()];
+
+const targets = new Map<symbol, VoiceTarget>();
+export function register(owner: symbol, target: VoiceTarget) {
+  targets.set(owner, target);
+  changed();
+  return () => {
+    targets.delete(owner);
+    changed();
+  };
+}
+export const targetOf = (owner: symbol | null) => (owner ? targets.get(owner) : undefined);
+/** The place for the focused element: the one it is the text of, else the one whose part of the page it is in. */
+export function targetAt(el: Element, typing: boolean): [symbol, VoiceTarget] | undefined {
+  const all = [...targets];
+  return all.find(([, t]) => t.owns?.(el)) ?? (typing ? undefined : all.find(([, t]) => t.scope?.()?.contains(el)));
+}
+
+/** What the live region says: the state, never the words. */
+let announced = "";
+export const announcement = () => announced;
+export function announce(text: string) {
+  announced = text;
+  changed();
+}
+
+/** Recording for a place that is only being opened (quick capture): it is taken over without counting as left. */
+export const PENDING = Symbol("pending");
 
 const here = (s: Spoken) => all.get(s.place.key) === s;
 export const spokenOf = (owner: symbol) => [...all.values()].find((s) => s.owner === owner);
@@ -149,6 +200,7 @@ async function words(s: Spoken, sound: Blob): Promise<string> {
   return (await api.speechText(sound, {}, signal)).text;
 }
 const CLOSED = "the lock was closed.";
+const holdText = () => `Hold ${keyLabel("app.speak") || "the key"} while you speak`;
 
 function set(s: Spoken, phase: Phase) {
   s.phase = phase;
@@ -197,10 +249,25 @@ export async function make(s: Spoken, recorded?: Blob) {
       return;
     }
     s.sound = undefined;
-    set(s, { at: "proposal", text });
+    if (!deliver(s, text)) set(s, { at: "proposal", text });
   } catch (e) {
     if (here(s)) set(s, { at: "failed", why: s.shut ? CLOSED : errorText(e) });
   }
+}
+/** "Insert at once": only where the recording began, on screen, with the cursor where it was. */
+function deliver(s: Spoken, text: string): boolean {
+  if (loadMisc().voiceShowFirst) return false;
+  const t = targetOf(s.owner);
+  if (!t || s.back || s.shut || s.gone || t.place.key !== s.place.key) return false;
+  // no cursor noted at the start: the place was only being opened
+  if (s.caret !== undefined && t.caret && t.caret() !== s.caret) {
+    s.moved = true;
+    return false;
+  }
+  if (!t.insert(text.trim())) return false;
+  drop(s);
+  announce("The words are in. Undo takes them back.");
+  return true;
 }
 export function again(s: Spoken) {
   s.shut = false;
@@ -213,7 +280,7 @@ function finish(s: Spoken, chunks: Blob[]) {
   if ((performance.now() - s.from) / 1000 < MIN_SECONDS) {
     const left = !s.owner;
     drop(s);
-    if (s.held && !left) toast(`Hold ${HOLD_KEYS} while you speak`);
+    if (s.held && !left) toast(holdText());
     else toast("Nothing was recorded", { description: "It was ended at once, before a word could be heard." });
     return;
   }
@@ -233,10 +300,10 @@ export async function start(place: Place, owner: symbol, held: boolean) {
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    toast.error("The browser gives no microphone here", { description: "It does on this computer's own address (127.0.0.1) and over https." });
+    refusal("The browser gives no microphone here. It does on this computer's own address (127.0.0.1) and over https.");
     return;
   }
-  const s: Spoken = { place, owner, held, back: false, abort: new AbortController(), from: 0, phase: { at: "starting" } };
+  const s: Spoken = { place, owner, held, back: false, abort: new AbortController(), from: 0, phase: { at: "starting" }, caret: targetOf(owner)?.caret?.() };
   all.set(place.key, s);
   changed();
   try {
@@ -245,7 +312,7 @@ export async function start(place: Place, owner: symbol, held: boolean) {
     s.stream = stream;
     if (s.releasedEarly) {
       drop(s);
-      toast(`Hold ${HOLD_KEYS} while you speak`);
+      toast(holdText());
       return;
     }
     const chunks: Blob[] = [];
@@ -263,16 +330,29 @@ export async function start(place: Place, owner: symbol, held: boolean) {
   } catch (e) {
     if (!here(s)) return;
     drop(s);
-    toast.error("The microphone could not be used", { description: errorText(e) });
+    const name = e instanceof Error ? e.name : "";
+    refusal(
+      name === "NotAllowedError" || name === "SecurityError"
+        ? "The browser was not allowed to use the microphone: allow it for this page in the address bar."
+        : name === "NotFoundError" || name === "OverconstrainedError"
+          ? "No microphone was found on this computer."
+          : `The microphone could not be used: ${errorText(e)}`,
+    );
   }
+}
+
+/** One plain sentence and the way to Settings. */
+export function refusal(sentence: string) {
+  announce(sentence);
+  toast.error(sentence, { id: "voice-refused", action: { label: "Settings", onClick: () => void (window.location.hash = "#/settings/notes") } });
 }
 
 /** A screen that shows the place takes what waits for it. True: there was something. */
 export function claim(place: Place, owner: symbol): boolean {
   const s = all.get(place.key);
-  if (!s || s.owner) return false;
+  if (!s || (s.owner && s.owner !== PENDING)) return false;
+  if (!s.owner) s.back = true;
   s.owner = owner;
-  s.back = true;
   s.place = place;
   hush(s);
   changed();

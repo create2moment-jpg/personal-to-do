@@ -263,6 +263,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
     unused_look.start(workspace.container.free_space, workspace.maintenance, workspace.auto_backup)
     workspace.container.speech.should_stop = lambda: workspace.maintenance.busy
+    workspace.container.speech.write_later = workspace.maintenance.write_later
     secrets_vault.install(app, settings)  # first, so it runs last: after the guard below
     app.add_middleware(
         CORSMiddleware,

@@ -142,6 +142,8 @@ export function parseSettingsFile(text: string): { ok: true; writes: Record<stri
       smart: m.smart === true,
       spread: m.spread !== false,
       beside: typeof m.beside === "string" ? m.beside : null,
+      voiceShowFirst: m.voiceShowFirst === true,
+      voiceButton: m.voiceButton !== false,
     });
     for (const k of Object.keys(MISC_KEYS) as (keyof typeof MISC_KEYS)[]) writes[MISC_KEYS[k]] = raw[k];
     sections.push("view options");

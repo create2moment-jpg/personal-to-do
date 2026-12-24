@@ -9,7 +9,8 @@ import { errorText } from "../../lib/errors";
 import { makeFrom, type MakeKind, MADE } from "../../lib/makeFrom";
 import { type CleanTool, CLEAN_TOOLS, countText, extendToLines, looksLikeSecret } from "../../lib/scratchClean";
 import { isBig, replaceRange, targetRange } from "../../lib/scratchEdit";
-import { useSpeak } from "../Speak";
+import { useVoiceTarget } from "../Speak";
+import { fieldCaret } from "../../lib/voice/fields";
 import { spaced } from "../../lib/speaking";
 import { getCaret, saveCaret, useScratch } from "../../lib/scratchRuntime";
 import { useBoxFollows } from "../../lib/useBoxFollows";
@@ -94,9 +95,11 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const follow = (el: HTMLTextAreaElement) => setPicked({ pad: el.dataset.pad ?? "", start: el.selectionStart, end: el.selectionEnd });
 
   const boxRef = useRef<HTMLDivElement>(null);
-  const speak = useSpeak({
-    scope: boxRef,
-    for: {
+  const speak = useVoiceTarget({
+    scope: () => boxRef.current,
+    owns: (el) => el === ta.current,
+    caret: () => (ta.current ? fieldCaret(ta.current) : null),
+    place: {
       key: `pad:${slot}`,
       show: () => {
         const pad = store.getSnapshot().pads.find((p) => p.key === slot);
@@ -348,7 +351,6 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
             </div>
           )}
 
-          {speak.panel}
           {pad && (
             <textarea
               key={pad.key}

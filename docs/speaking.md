@@ -55,7 +55,7 @@ Restart the app after changing `.env`.
 
 1. **Settings → Notes → Speaking** names the program and model it found. Press **Try it** (not tried with a real model).
 2. Switch **Speaking instead of typing** on, choose the language.
-3. Open a note, hold `Ctrl+Shift+Space`, say a sentence, let go. Correct what was heard, press **Insert**.
+3. Open a note, hold `Ctrl+Shift+Space`, say a sentence, let go: the words go in, and one Undo takes them back. With **After speaking** set to "Show me first" you correct what was heard and press **Insert**.
 
 The browser asks once for the microphone. It gives one only on `http://127.0.0.1` (or `localhost`) and over https, so not
 from a phone over plain http.

@@ -43,7 +43,7 @@ def tool_env(defaults: Mapping[str, str] | None = None) -> dict[str, str]:
     return {**(defaults or {}), **kept}
 
 
-def _kill(proc: subprocess.Popen[bytes]) -> None:
+def kill(proc: subprocess.Popen[bytes]) -> None:
     """The tool and whatever it started (it has its own process group)."""
     if os.name == "posix":
         with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -51,10 +51,19 @@ def _kill(proc: subprocess.Popen[bytes]) -> None:
     proc.kill()
 
 
+def watch(proc: subprocess.Popen[bytes]) -> None:
+    """A tool that stays running (the speech engine) is also ended with the app."""
+    _live.add(proc)
+
+
+def forget(proc: subprocess.Popen[bytes]) -> None:
+    _live.discard(proc)
+
+
 def stop_all() -> None:
     """End every tool still running (the app is ending)."""
     for proc in list(_live):
-        _kill(proc)
+        kill(proc)
 
 
 def _feed(pipe: IO[bytes], data: bytes) -> None:
@@ -122,7 +131,7 @@ def run_piped(
                 raise TimeoutError
             time.sleep(0.05)
     finally:
-        _kill(proc)  # also what it left behind; nothing to do when all of it has ended
+        kill(proc)  # also what it left behind; nothing to do when all of it has ended
         proc.wait()
         for t in threads:
             t.join(1)

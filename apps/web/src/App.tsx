@@ -10,6 +10,9 @@ import { CommandMenu } from "./components/CommandMenu";
 import { QuickCapture } from "./components/QuickCapture";
 import { ShotHost } from "./components/ShotHost";
 import { SpokenLeft } from "./components/SpokenLeft";
+import { VoiceButton } from "./components/voice/VoiceButton";
+import { VoiceHost } from "./components/voice/VoiceHost";
+import "./styles/speak.css";
 import { RightRail } from "./components/RightRail";
 import { ShortcutsDialog } from "./components/ShortcutsDialog";
 import { ScratchPanel } from "./components/scratch/ScratchPanel";
@@ -447,6 +450,7 @@ export function App() {
           </motion.div>
         </main>
         <RightRail view={view} />
+        <VoiceButton className="voice-fab" />
         <ReminderRunner />
         <TidyInbox />
         <ResumeKept />
@@ -479,6 +483,7 @@ export function App() {
         <button onClick={() => setPaletteOpen(true)} aria-label="Search">
           <Search />
         </button>
+        <VoiceButton className="bar-mic" />
         <button onClick={() => setCapture({ open: true })} aria-label="Capture" style={{ background: "var(--accent)", color: "#fff" }}>
           <Plus />
         </button>
@@ -490,6 +495,7 @@ export function App() {
       <ShotHost view={view} />
       <DrawingOverlay />
       <SpokenLeft />
+      <VoiceHost />
       <CommandMenu open={paletteOpen} onClose={() => setPaletteOpen(false)} />
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       <LogCallDialog open={callDraft !== null} draft={callDraft ?? undefined} onClose={() => setCallDraft(null)} />
