@@ -136,3 +136,34 @@ test("a new project is ongoing unless said otherwise", async ({ page }) => {
   const kind = async () => ((await (await page.request.get("/api/projects")).json()) as { name: string; kind: string }[]).find((x) => x.name === `Stream ${s}`)?.kind;
   await expect.poll(kind).toBe("ongoing");
 });
+
+test("Ctrl+K opens a project by name, and , and . go along the row in a fixed order", async ({ page }) => {
+  const s = uid();
+  await post(page, "/api/projects", { name: `Kestrel ${s}` });
+  await page.goto("/#/today");
+  await page.waitForLoadState("networkidle");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type(`Kestrel ${s}`);
+  await expect(page.getByRole("group", { name: "Projects" }).getByRole("option", { name: new RegExp(`Kestrel ${s}`) })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: `Kestrel ${s}` })).toBeVisible();
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const names = ((await (await page.request.get("/api/projects")).json()) as { name: string }[]).map((p) => p.name);
+  const row = page.getByRole("navigation", { name: "Your projects" });
+  await expect(row.locator(".pp-tab > span:last-child")).toHaveText(names);
+  const at = names.indexOf(`Kestrel ${s}`);
+  const title = page.getByRole("heading", { level: 1 });
+  await page.keyboard.press(".");
+  await expect(title).toHaveText(names[(at + 1) % names.length]!);
+  await expect(row.locator(".pp-tab > span:last-child")).toHaveText(names); // the row does not move
+  await page.keyboard.press(",");
+  await expect(title).toHaveText(`Kestrel ${s}`);
+  // not while something is written, and "[" is still the sidebar's
+  await page.getByLabel("Next step").click();
+  await page.keyboard.type("a. b, c");
+  await expect(page.getByLabel("Next step")).toHaveValue("a. b, c");
+  await expect(title).toHaveText(`Kestrel ${s}`);
+  await page.goto("/#/settings/shortcuts");
+  await expect(page.getByText("Project page: previous project").first()).toBeVisible();
+});

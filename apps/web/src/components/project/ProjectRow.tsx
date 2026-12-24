@@ -1,7 +1,8 @@
 /** The active projects, to go from one to the next; a task dropped on one moves into it. */
 import { useEffect, useRef, useState } from "react";
 import { dropProps } from "../../lib/drop";
-import { projectHref } from "../../lib/projects";
+import { keyHint, pressed, useKeymap } from "../../lib/keymap";
+import { openProject, projectHref } from "../../lib/projects";
 import { useProjects } from "../../lib/queries";
 import { cx } from "../../lib/util";
 
@@ -15,9 +16,24 @@ export function ProjectRow({ current }: { current: string }) {
     const here = tabs?.querySelector<HTMLElement>('[aria-current="page"]');
     if (tabs && here) tabs.scrollLeft = Math.max(0, here.offsetLeft - tabs.offsetLeft - (tabs.clientWidth - here.offsetWidth) / 2);
   }, [current, row.length]);
+  useKeymap();
+  // to the previous and the next one; only here, so only while a project's page is open
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const step = pressed(e, "project.next") ? 1 : pressed(e, "project.previous") ? -1 : 0;
+      if (!step || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      const at = row.findIndex((p) => p.id === current);
+      const to = row[at < 0 ? (step > 0 ? 0 : row.length - 1) : (at + step + row.length) % row.length];
+      if (!to || to.id === current) return;
+      e.preventDefault();
+      openProject(to.id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [row, current]);
   if (row.length < 2 && row[0]?.id === current) return null;
   return (
-    <nav className="pp-switch" aria-label="Your projects">
+    <nav className="pp-switch" aria-label="Your projects" title={`Previous project${keyHint("project.previous")}, next${keyHint("project.next")}`}>
       <a className="pp-all" href="#/projects">
         All projects
       </a>
