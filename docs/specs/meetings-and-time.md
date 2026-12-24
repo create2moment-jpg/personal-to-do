@@ -109,10 +109,10 @@ event_topics       event_id, topic_id
 ## Privacy and security
 
 - Attendee names and emails are **other people's personal data**: stored only in
-  `LOCAL_DATA_DIR`, never sent anywhere, excluded from AI context unless
+  `PPOS_LOCAL_DATA_DIR`, never sent anywhere, excluded from AI context unless
   explicitly enabled, and deletable per person ("forget this person").
 - OAuth refresh tokens / ICS URLs are secrets: stored in the OS keychain where
-  available, otherwise encrypted in `LOCAL_DATA_DIR/config`, never logged,
+  available, otherwise encrypted in `PPOS_LOCAL_DATA_DIR/config`, never logged,
   never exported in JSON exports.
 - Read-only scope only; the tool never writes to Outlook.
 - Demo workspace uses synthetic people and meetings.

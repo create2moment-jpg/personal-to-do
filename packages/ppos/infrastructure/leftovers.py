@@ -18,7 +18,7 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from ppos.infrastructure.db import connect, fold_in_the_log
+from ppos.infrastructure.db import connect, fold_in_the_log, using
 from ppos.infrastructure.old_titles import any_left, forget_all
 
 log = logging.getLogger("ppos.leftovers")
@@ -111,7 +111,9 @@ class LeftoverCleaner:
             return None
         started = False
         try:
-            if self._history_waits() or self._needed():
+            with using(self._db):
+                wanted = self._history_waits() or self._needed()
+            if wanted:
                 thread = threading.Thread(target=self._run, name="ppos-leftovers", daemon=True)
                 thread.start()
                 started = True

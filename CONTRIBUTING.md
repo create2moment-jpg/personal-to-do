@@ -31,7 +31,7 @@ Python is formatted with `ruff format`; web code is not auto-formatted (long lin
   (SQLite, files) and `apps/api` (HTTP). The UI is `apps/web`.
 - Schema changes are numbered, reversible migrations in `migrations/` (`NNNN_name.up.sql`
   and `.down.sql`, contiguous). Never edit an applied migration.
-- Small, logical commits with imperative messages. Never commit anything from `LOCAL_DATA_DIR`;
+- Small, logical commits with imperative messages. Never commit anything from `PPOS_LOCAL_DATA_DIR`;
   the pre-commit hook and CI guard block databases, documents and secrets.
 - No telemetry and no network calls except to a local model server you configure.
 - Releases: bump `__version__` in `packages/ppos/__init__.py` (the single source; also

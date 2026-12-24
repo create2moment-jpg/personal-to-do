@@ -18,17 +18,31 @@ from ppos import __version__
 from ppos.infrastructure import migrations as mig
 from ppos.infrastructure.api_token import load_or_create_token, token_path
 from ppos.infrastructure.backup import (
+    DB_REL,
+    BackupError,
     LostDatabaseError,
     app_is_running,
     create_backup,
     export_json,
     lost_database,
+    plain_archive,
+    process_tag,
     read_manifest,
     recover_at_start,
     restore_backup,
+    set_aside_folders,
+    staging,
+    undo_restore,
 )
 from ppos.infrastructure.backup_crypto import is_encrypted
-from ppos.infrastructure.config import REPO_ROOT, Settings, enforce_data_boundary, ensure_data_dir
+from ppos.infrastructure.config import (
+    REPO_ROOT,
+    Settings,
+    enforce_data_boundary,
+    ensure_data_dir,
+    old_data_dir_name_only,
+)
+from ppos.infrastructure.data_summary import data_summary
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
 from ppos.infrastructure.synced_folders import online_only, risk_lines, synced_risks
@@ -191,7 +205,11 @@ def cmd_serve(args: argparse.Namespace) -> int:
     try:
         info.parent.mkdir(parents=True, exist_ok=True)
         info.write_text(
-            json.dumps({"host": host, "port": port, "pid": os.getpid()}), encoding="utf-8"
+            json.dumps(
+                {"host": host, "port": port, "pid": os.getpid()}
+                | {"process": process_tag(os.getpid())}
+            ),
+            encoding="utf-8",
         )
     except OSError:
         pass
@@ -302,38 +320,140 @@ def cmd_backup(args: argparse.Namespace) -> int:
 
 
 def cmd_restore(args: argparse.Namespace) -> int:
+    if bool(args.archive) == args.undo:
+        print("error: name a backup file, or --undo alone", file=sys.stderr)
+        return 2
     settings = _settings(args)
     enforce_data_boundary(settings)
-    archive = Path(args.archive)
+    if args.undo:
+        return _restore_undo(args, settings)
+    archive = Path(args.archive).resolve()
     if not archive.is_file():
         print(f"error: no such backup file: {archive}", file=sys.stderr)
         return 1
+    _refuse_if_running(settings)
     if online_only(archive.stat()):
         print(f"{archive.name} is only online: it is downloaded first, which can take a while.")
+    notes: list[str] = []
     try:
         passphrase = (
             _passphrase(confirm=False, file=args.passphrase_file) if is_encrypted(archive) else None
         )
-        manifest = read_manifest(archive, passphrase, settings)
-        print(
-            f"restoring backup from {manifest['created_at']} (schema v{manifest['schema_version']})"
-        )
-        running = app_is_running(settings)
-        if running:
+        with plain_archive(archive, passphrase, settings) as plain:  # unpacked once
+            manifest = read_manifest(plain)
             print(
-                "Personal OS is running with this data folder. What is saved in it until the "
-                "restore is done stays in the old data; open pages will ask to be loaded again."
+                f"restoring backup from {manifest['created_at']} "
+                f"(schema v{manifest['schema_version']})"
             )
-        aside = restore_backup(settings, archive, force=args.force, passphrase=passphrase)
+            replacing = settings.db_path.exists()
+            _show("The data in", settings.local_data_dir, data_summary(settings.db_path))
+            with staging(settings, "look") as tmp, tarfile.open(plain, "r:gz") as tar:
+                if DB_REL in manifest["files"] and (member := tar.extractfile(DB_REL)):
+                    with (tmp / "ppos.sqlite3").open("wb") as out:
+                        shutil.copyfileobj(member, out)
+                _show("The backup", archive, data_summary(tmp / "ppos.sqlite3"))
+            if replacing:
+                print("What is there now is set aside, not deleted.")
+                if not args.force and not _confirmed("Type yes to replace it: "):
+                    return 1
+            _refuse_if_running(settings)  # it may have been started while the question waited
+            aside = restore_backup(
+                settings,
+                plain,
+                force=args.force or replacing,
+                before_swap=lambda: _refuse_if_running(settings),
+                notes=notes,
+            )
     except (tarfile.TarError, gzip.BadGzipFile, EOFError, KeyError, ValueError, OSError) as exc:
         print(f"error: {archive} is not a usable Personal OS backup ({exc})", file=sys.stderr)
         return 1
     if aside:
         print(f"previous data moved to {aside}")
     print(f"restored into {settings.local_data_dir}")
-    if running:
-        print("Now stop Personal OS and start it again, so that it forgets the old data.")
+    for note in notes:
+        print(note)
+    if aside:
+        print(f"To undo this restore: {_undo_command(settings)}")
     return 0
+
+
+def _restore_undo(args: argparse.Namespace, settings: Settings) -> int:
+    _refuse_if_running(settings)
+    ours, theirs = set_aside_folders(settings)
+    if ours:
+        folder = ours[0]
+    elif theirs and not args.force:
+        folder = theirs[0]
+    elif theirs:
+        print(
+            "error: the only set-aside folders have names of your own, and --force does not rename "
+            f"those: {', '.join(map(str, theirs))}. Run it without --force and answer yes. "
+            "Nothing was changed.",
+            file=sys.stderr,
+        )
+        return 1
+    else:
+        print(
+            f"error: nothing to undo: there is no set-aside folder of {settings.local_data_dir}. "
+            "Backups are listed in Settings → Backup & Data.",
+            file=sys.stderr,
+        )
+        return 1
+    _show("The data in", settings.local_data_dir, data_summary(settings.db_path))
+    _show("is replaced by the set-aside folder", folder, data_summary(folder / DB_REL))
+    print("Nothing is deleted: what is there now is set aside in its turn.")
+    if not args.force and not _confirmed("Type yes to swap them: "):
+        return 1
+    _refuse_if_running(settings)
+    notes: list[str] = []
+    aside = undo_restore(settings, folder, notes)
+    print(f"{settings.local_data_dir} now holds the data that was in {folder}")
+    if aside:
+        print(f"the data from just before is in {aside}")
+    for note in notes:
+        print(note)
+    print("Older set-aside folders are listed in Settings → Backup & Data.")
+    if aside:
+        print(f"To swap back again: {_undo_command(settings)}")
+    return 0
+
+
+def _show(label: str, path: Path, lines: list[str]) -> None:
+    print(f"{label}:\n  {path}")
+    for line in lines:
+        print(f"    {line}")
+
+
+def _confirmed(question: str) -> bool:
+    if not _interactive():
+        print(
+            "error: there is nobody to ask: run it in a terminal, or add --force. "
+            "Nothing was changed.",
+            file=sys.stderr,
+        )
+        return False
+    try:
+        answer = input(question)
+    except EOFError:
+        answer = ""
+    if answer.strip().lower() != "yes":
+        print("nothing was changed")
+        return False
+    return True
+
+
+def _refuse_if_running(settings: Settings) -> None:
+    if app_is_running(settings):
+        raise BackupError(
+            f"Personal OS is running with {settings.local_data_dir}. Stop it first (Ctrl+C in its "
+            "terminal, or stop its service), then run the command again. Nothing was changed."
+        )
+
+
+def _undo_command(settings: Settings) -> str:
+    path = str(settings.local_data_dir)
+    quoted = f'"{path}"' if os.name == "nt" else shlex.quote(path)
+    return f"{_self_command()} --data-dir {quoted} restore --undo"
 
 
 def cmd_export(args: argparse.Namespace) -> int:
@@ -372,7 +492,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         return 0
     print(f"ppos {__version__}")
     print(f"repository:     {REPO_ROOT}")
-    print(f"LOCAL_DATA_DIR: {settings.local_data_dir}")
+    print(f"PPOS_LOCAL_DATA_DIR: {settings.local_data_dir}")
     announce_data_dir(settings)
     enforce_data_boundary(settings)
     print("data boundary:  OK (data dir is outside the repository)")
@@ -609,7 +729,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("backup", help="write a verified backup archive")
     p.add_argument("--label", default="manual", help="short name added to the archive file name")
-    p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/backups)")
+    p.add_argument("--dest", help="directory (default: PPOS_LOCAL_DATA_DIR/backups)")
     p.add_argument(
         "--encrypt",
         action="store_true",
@@ -622,8 +742,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_backup)
 
     p = sub.add_parser("restore", help="restore a backup archive")
-    p.add_argument("archive", help="the backup file written by `ppos backup`")
-    p.add_argument("--force", action="store_true", help="replace existing data (moved aside)")
+    p.add_argument("archive", nargs="?", help="the backup file written by `ppos backup`")
+    p.add_argument(
+        "--undo",
+        action="store_true",
+        help="swap back to the newest set-aside folder of the last restore (nothing is deleted)",
+    )
+    p.add_argument(
+        "--force", action="store_true", help="replace existing data (moved aside) without asking"
+    )
     p.add_argument(
         "--passphrase-file",
         help="encrypted backup: read the passphrase from this file (no terminal needed)",
@@ -631,7 +758,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_restore)
 
     p = sub.add_parser("export", help="export all data as JSON")
-    p.add_argument("--dest", help="directory (default: LOCAL_DATA_DIR/exports)")
+    p.add_argument("--dest", help="directory (default: PPOS_LOCAL_DATA_DIR/exports)")
     p.set_defaults(func=cmd_export)
 
     p = sub.add_parser("demo", help="create a synthetic showcase workspace (separate data dir)")
@@ -714,6 +841,13 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(errors="replace")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     args = build_parser().parse_args(argv)
+    if where := old_data_dir_name_only():
+        print(
+            f"error: only LOCAL_DATA_DIR is set ({where}), which Personal OS does not read: set "
+            "PPOS_LOCAL_DATA_DIR instead. Nothing was done.",
+            file=sys.stderr,
+        )
+        return 1
     try:
         return int(args.func(args))
     except PposError as exc:

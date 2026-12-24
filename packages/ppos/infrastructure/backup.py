@@ -40,7 +40,13 @@ from ppos.infrastructure.backup_crypto import (
     opens_to,
 )
 from ppos.infrastructure.config import DATA_SUBDIRS, Settings, ensure_data_dir
-from ppos.infrastructure.db import close_connections, connect, out_of_room
+from ppos.infrastructure.db import (
+    DatabaseInUseError,
+    close_connections,
+    connect,
+    out_of_room,
+    swapping,
+)
 from ppos.infrastructure.leftovers import clean, forget_old_titles, needs_cleaning
 from ppos.infrastructure.migrations import current_version
 from ppos.infrastructure.restore_count import (
@@ -51,6 +57,7 @@ from ppos.infrastructure.restore_count import (
 )
 from ppos.infrastructure.unused_record import RECORD as UNUSED_RECORD
 from ppos.infrastructure.vault_store import live_vault_kept
+from ppos.infrastructure.wal import fold_log, keep_damaged_log
 from ppos.shared.errors import PposError
 
 EXCLUDED_TOP_LEVEL = {"backups", "cache", "exports"}
@@ -155,7 +162,7 @@ def swaps_contents(settings: Settings) -> bool:
     return os.path.ismount(root) or not _parent_writable(root.parent)
 
 
-def _process_tag(pid: int) -> str:
+def process_tag(pid: int) -> str:
     """Names one process: its number and when it started, as numbers are used again."""
     started = "0"
     with suppress(OSError, IndexError):  # Linux only; elsewhere the number has to do
@@ -173,7 +180,7 @@ def _in_use(scratch: Path) -> bool:
     if os.name != "posix" or owner is None:
         return False
     pid = int(owner[1])
-    return _alive(pid) and _process_tag(pid) == f"{owner[1]}-{owner[2]}"
+    return _alive(pid) and process_tag(pid) == f"{owner[1]}-{owner[2]}"
 
 
 def explain_os_error(exc: OSError, what: str = "the backup") -> str:
@@ -207,7 +214,7 @@ def stage_dir(settings: Settings, kind: str) -> Path:
     not cleaned after a crash); ``recover_interrupted_restore`` removes what a crash left.
     """
     root = settings.local_data_dir
-    kind_by = f"{kind}-{_process_tag(os.getpid())}-"  # who is at work: see ``_in_use``
+    kind_by = f"{kind}-{process_tag(os.getpid())}-"  # who is at work: see ``_in_use``
     try:
         configured = os.environ.get(STAGING_ENV)
         if configured and kind != "restore-new":
@@ -897,7 +904,7 @@ def _safe_members(tar: tarfile.TarFile) -> list[tarfile.TarInfo]:
 
 
 @contextmanager
-def _plain_archive(
+def plain_archive(
     archive: Path, passphrase: str | None, settings: Settings | None = None
 ) -> Iterator[Path]:
     """The archive itself, or a temporary decrypted copy (0600, in a private folder, deleted)."""
@@ -924,7 +931,7 @@ def _plain_archive(
 def read_manifest(
     archive: Path, passphrase: str | None = None, settings: Settings | None = None
 ) -> dict[str, Any]:
-    with _plain_archive(archive, passphrase, settings) as plain:
+    with plain_archive(archive, passphrase, settings) as plain:
         return _read_manifest(plain)
 
 
@@ -943,16 +950,39 @@ def restore_backup(
     *,
     force: bool = False,
     passphrase: str | None = None,
-    before_swap: Callable[[], None] | None = None,
+    before_swap: Callable[[], str | None] | None = None,
+    notes: list[str] | None = None,
 ) -> Path | None:
-    """``before_swap`` runs once the archive is verified and nothing has changed yet (the
+    """``notes`` receives what the person has to be told.
+
+    ``before_swap`` runs once the archive is verified and nothing has changed yet (the
     in-app restore takes its safety backup there, so a corrupt file costs nothing). Raises the
     restore epoch, so the command line and the app behave alike."""
     was = read_restore_epoch(settings.local_data_dir)  # the swap may take the old file along
-    with _plain_archive(archive, passphrase, settings) as plain:
-        aside = _restore_backup(settings, plain, force=force, before_swap=before_swap)
+    # before anything opens the live database: opening it may empty a damaged log
+    damaged = _keep_log(settings.db_path) if force else None
+    with plain_archive(archive, passphrase, settings) as plain:
+        aside = _restore_backup(settings, plain, force=force, before_swap=before_swap, notes=notes)
     raise_restore_epoch(settings.local_data_dir, was + 1)
+    if damaged and aside is not None and notes is not None:
+        notes.append(_damaged_note("you had until now", aside / "db" / damaged))
     return aside
+
+
+def _keep_log(db: Path) -> str | None:
+    try:
+        return keep_damaged_log(db)
+    except OSError as exc:
+        raise BackupError(
+            f"{explain_os_error(exc, 'a copy of a damaged database log')} Nothing was changed."
+        ) from exc
+
+
+def _damaged_note(which: str, kept: Path) -> str:
+    return (
+        f"The log is damaged in the database {which}: some of its newest changes could not be "
+        f"read and are not in it. A copy of the log is kept at {kept}."
+    )
 
 
 # ---------------------------------------------------------------- crash-safe swap
@@ -1028,18 +1058,63 @@ def _carry_backups(aside: Path, root: Path) -> None:
             item.rename(new / item.name)
 
 
-def _finish_swap(settings: Settings, aside: Path, leftover: Path | None = None) -> None:
+def _finish_swap(
+    settings: Settings, aside: Path, leftover: Path | None = None, *, scratch: bool = True
+) -> None:
+    """``leftover``: the emptied new folder of a contents swap. Unless it is scratch of ours it
+    is removed only when it is really empty."""
     root = settings.local_data_dir
     _carry_backups(aside, root)
     _carry_vault_sync(aside, root)
     if leftover is not None and leftover.exists():  # contents swap: what the new folder still holds
         _carry_backups(leftover, root)
-        shutil.rmtree(leftover, ignore_errors=True)
+        for folder in (leftover / "backups", leftover):
+            with suppress(OSError):
+                folder.rmdir()
+        if scratch:
+            shutil.rmtree(leftover, ignore_errors=True)
     ensure_data_dir(settings)
 
 
+# begins every note about writing that failed once the folders were swapped
+_SWAPPED = "The folders were swapped, but writing failed afterwards"
+
+
+def _finish_after_failure(
+    settings: Settings,
+    jpath: Path,
+    aside: Path,
+    leftover: Path | None,
+    exc: OSError,
+    *,
+    staged: bool,
+    kind: str,
+    notes: list[str] | None,
+) -> None:
+    """The new data is in place, so nothing is undone: finish, and say what is true. When even
+    that cannot be written, the journal stays and the next start finishes."""
+    data = "restored data" if kind == "restore" else "data you brought back"
+    said = f"{_SWAPPED} ({exc.strerror or exc}): the {data} is in place. Free some disk space."
+    try:
+        _finish_swap(settings, aside, leftover, scratch=staged)
+        jpath.with_name(jpath.name + ".tmp").unlink(missing_ok=True)
+        jpath.unlink(missing_ok=True)
+    except OSError:
+        said += " The rest is finished at the next start."
+    logging.getLogger("ppos.backup").warning("%s", said, exc_info=exc)
+    if notes is not None:
+        notes.append(said)
+
+
 def _swap_in(
-    settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str = "restore"
+    settings: Settings,
+    new_dir: Path,
+    aside: Path,
+    *,
+    staged: bool,
+    kind: str = "restore",
+    safety: str | None = None,
+    notes: list[str] | None = None,
 ) -> None:
     """``_swap_folders``, but the vault that is live now stays the current one, and the number of
     restores comes with the new data: a crash right after must not hide that there was one."""
@@ -1047,14 +1122,27 @@ def _swap_in(
     if new_dir.parent != root:  # else in ``_swap_folders``: the number does not move with the items
         raise_restore_epoch(new_dir, read_restore_epoch(root) + 1)
     # before the folder is live: an app that runs beside a command-line restore may use it at once
-    for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
-        (new_dir / "db" / stale).unlink(missing_ok=True)
+    if kind == "restore":  # it came out of an archive, which carries no log of its database
+        for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
+            (new_dir / "db" / stale).unlink(missing_ok=True)
+    else:
+        fold_log(new_dir / DB_REL)
+    fold_log(settings.db_path)  # the data moved aside: whole in its database file, if it can be
     with live_vault_kept(settings.local_data_dir, new_dir):
-        _swap_folders(settings, new_dir, aside, staged=staged, kind=kind)
+        _swap_folders(
+            settings, new_dir, aside, staged=staged, kind=kind, safety=safety, notes=notes
+        )
 
 
 def _swap_folders(
-    settings: Settings, new_dir: Path, aside: Path, *, staged: bool, kind: str
+    settings: Settings,
+    new_dir: Path,
+    aside: Path,
+    *,
+    staged: bool,
+    kind: str,
+    safety: str | None,
+    notes: list[str] | None,
 ) -> None:
     """Make ``new_dir`` the data folder; the current one goes to ``aside``. Crash-safe.
 
@@ -1069,6 +1157,7 @@ def _swap_folders(
         "mode": "contents" if inner else "folder",
         "phase": "staged",
         "kind": kind,
+        "safety": safety,  # the backup made of the data that moves aside, when one was made
         "root": str(root),
         "new": str(new_dir),
         "new_is_staging": staged,
@@ -1091,34 +1180,45 @@ def _swap_folders(
         )
         journal["new_items"] = new_items
         journal["restores"] = read_restore_epoch(root)  # to go back to when this is undone
+    swapped = False  # the new data is in place: from then on nothing is undone
     try:
-        _write_journal(jpath, journal)
-        _checkpoint("staged")
-        close_connections(settings.db_path)  # Windows cannot rename a folder with open files
-        if inner:
-            # first of all, so that whoever opens the new data finds the new number
-            raise_restore_epoch(root, journal["restores"] + 1)
-            aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
-            aside.chmod(0o700)
-            for name in journal["live_items"]:
-                (root / name).rename(aside / name)
-        else:
-            root.rename(aside)
-        _write_journal(jpath, {**journal, "phase": "aside"})
-        _checkpoint("aside")
-        if inner:
-            for name in journal["new_items"]:
-                (new_dir / name).rename(root / name)
-        else:
-            new_dir.rename(root)
-        _sync_dir(root if inner else root.parent)
-        _write_journal(jpath, {**journal, "phase": "live"})
-        _checkpoint("live")
-        _finish_swap(settings, aside, new_dir if inner else None)
-        _checkpoint("finished")
-        jpath.unlink(missing_ok=True)
+        with swapping(settings.db_path):
+            _write_journal(jpath, journal)
+            _checkpoint("staged")
+            close_connections(settings.db_path)  # Windows cannot rename a folder with open files
+            if inner:
+                # first of all, so that whoever opens the new data finds the new number
+                raise_restore_epoch(root, journal["restores"] + 1)
+                aside.mkdir(mode=0o700)  # the replaced data stays private (a umask could widen it)
+                aside.chmod(0o700)
+                for name in journal["live_items"]:
+                    (root / name).rename(aside / name)
+            else:
+                root.rename(aside)
+            _write_journal(jpath, {**journal, "phase": "aside"})
+            _checkpoint("aside")
+            if inner:
+                for name in journal["new_items"]:
+                    (new_dir / name).rename(root / name)
+            else:
+                new_dir.rename(root)
+            swapped = True
+            _sync_dir(root if inner else root.parent)
+            _write_journal(jpath, {**journal, "phase": "live"})
+            _checkpoint("live")
+            _finish_swap(settings, aside, new_dir if inner else None, scratch=staged)
+            _checkpoint("finished")
+            jpath.unlink(missing_ok=True)
     except Exception as exc:
+        if swapped and isinstance(exc, OSError):
+            leftover = new_dir if inner else None
+            _finish_after_failure(
+                settings, jpath, aside, leftover, exc, staged=staged, kind=kind, notes=notes
+            )
+            return
         recover_interrupted_restore(settings, notify=False)  # put things back before reporting
+        if isinstance(exc, DatabaseInUseError):
+            raise BackupError(str(exc)) from exc
         if isinstance(exc, OSError):
             raise BackupError(
                 f"the data folder could not be swapped ({exc}); your data was left as it was"
@@ -1151,6 +1251,9 @@ def app_is_running(settings: Settings) -> bool:
         info = json.loads(path.read_text(encoding="utf-8"))
         host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(info["host"], info["host"])  # noqa: S104
         if not _alive(info["pid"]):
+            return False
+        # after a crash the number can belong to another program: when it started says so
+        if "process" in info and info["process"] != process_tag(int(info["pid"])):
             return False
         with socket.create_connection((host, int(info["port"])), timeout=2):
             return True
@@ -1259,17 +1362,11 @@ def _resolve_pending(settings: Settings) -> dict[str, Any] | None:
 
 
 def _mark_from_journal(settings: Settings, kept: Path | None, j: dict[str, Any]) -> None:
-    """A completed-after-crash restore: its safety backup is the newest one made before it began."""
-    if kept is None:
-        return
-    try:
-        started = datetime.fromisoformat(str(j["started"])).timestamp()
-    except (KeyError, ValueError):
-        return
-    for b in list_backups(settings):  # newest first
-        if b.safety and b.created_at.timestamp() <= started + 1:
-            _mark_previous(kept, b.name)
-            return
+    """A completed-after-crash swap: only the safety backup made for it, which the journal names,
+    holds what moved aside. A command-line swap makes none."""
+    name = j.get("safety")
+    if kept is not None and name and any(b.name == name for b in list_backups(settings)):
+        _mark_previous(kept, str(name))
 
 
 def _recover_folder(
@@ -1310,9 +1407,13 @@ def _recover_contents(
     root = settings.local_data_dir
     moved = [n for n in live_items if os.path.lexists(aside / n)]
     kept: Path | None = None
-    if j.get("phase") == "live":  # every new item is in place: finish the job
+    # every new item is in place (the kill, or a full disk, came before that was written down)
+    all_in = j.get("phase") == "aside" and all(
+        os.path.lexists(root / n) and not os.path.lexists(new / n) for n in new_items
+    )
+    if j.get("phase") == "live" or (all_in and new_items):  # finish the job
         outcome = "completed"
-        _finish_swap(settings, aside, new)
+        _finish_swap(settings, aside, new, scratch=staged)
         kept = aside if aside.exists() else None
         _mark_from_journal(settings, kept, j)
     elif not moved:  # nothing had moved yet: the data is as it was
@@ -1400,7 +1501,8 @@ def _restore_backup(
     archive: Path,
     *,
     force: bool = False,
-    before_swap: Callable[[], None] | None = None,
+    before_swap: Callable[[], str | None] | None = None,
+    notes: list[str] | None = None,
 ) -> Path | None:
     """Restore ``archive`` into LOCAL_DATA_DIR.
 
@@ -1435,8 +1537,7 @@ def _restore_backup(
                 f"{root} already contains a database; re-run with --force to replace it "
                 "(current data will be moved aside, not deleted)"
             )
-        if before_swap is not None:
-            before_swap()
+        safety = before_swap() if before_swap is not None else None
     except Exception:
         shutil.rmtree(stage, ignore_errors=True)
         raise
@@ -1444,6 +1545,11 @@ def _restore_backup(
     if not settings.db_path.exists():  # nothing to lose: fill the (new or empty) folder
         root.mkdir(parents=True, exist_ok=True)
         (root / UNUSED_RECORD).unlink(missing_ok=True)
+        log = root / "db" / "ppos.sqlite3-wal"
+        if log.is_file() and log.stat().st_size:  # left without its database: not ours to remove
+            log.rename(_free_name(log.with_name(f"{log.name}.left-over-{_stamp()}")))
+        for stale in (log, log.with_name("ppos.sqlite3-shm")):
+            stale.unlink(missing_ok=True)
         with live_vault_kept(root, stage):
             pass  # a vault without a database: it stays as well (the copy below brings the same)
         for item in stage.iterdir():
@@ -1456,13 +1562,11 @@ def _restore_backup(
             else:
                 item.rename(dest)
         shutil.rmtree(stage, ignore_errors=True)
-        for stale in ("ppos.sqlite3-wal", "ppos.sqlite3-shm"):
-            (root / "db" / stale).unlink(missing_ok=True)
         ensure_data_dir(settings)
         return None
 
     aside = _free_name(_previous_path(settings, stage.parent == root))
-    _swap_in(settings, stage, aside, staged=True)
+    _swap_in(settings, stage, aside, staged=True, safety=safety, notes=notes)
     return aside
 
 
@@ -1541,8 +1645,9 @@ def restore_into_running_app(
             "that backup was made by a newer version of the app; update the app first"
         )
     safety: list[BackupInfo] = []
+    notes: list[str] = []
 
-    def take_safety_backup() -> None:  # after the archive proved sound, before anything changes
+    def take_safety_backup() -> str:  # after the archive proved sound, before anything changes
         try:
             made = create_backup(settings, label="before-restore", damaged="keep")  # the way back
         except DatabaseNotOpenError as exc:
@@ -1552,10 +1657,16 @@ def restore_into_running_app(
                 f'ppos --data-dir "{settings.local_data_dir}" restore <file> --force'
             ) from exc
         safety.append(made)
+        return made.path.name
 
     try:
         aside = restore_backup(
-            settings, archive, force=True, passphrase=passphrase, before_swap=take_safety_backup
+            settings,
+            archive,
+            force=True,
+            passphrase=passphrase,
+            before_swap=take_safety_backup,
+            notes=notes,
         )
     except OSError as exc:
         if exc.errno in (errno.ENOSPC, errno.EACCES, errno.EPERM, errno.EROFS):
@@ -1563,22 +1674,30 @@ def restore_into_running_app(
         raise BackupError("that file is not a usable Personal OS backup") from exc
     except (tarfile.TarError, EOFError, KeyError, ValueError) as exc:
         raise BackupError("that file is not a usable Personal OS backup") from exc
-    result = _after_swap(settings, manifest.get("created_at"), safety[0], aside)
+    result = _after_swap(settings, manifest.get("created_at"), safety[0], aside, notes)
     left_out = foreign_in_manifest(manifest)
     if left_out:
         shown = ", ".join(left_out[:6]) + (" …" if len(left_out) > 6 else "")
         result["skipped"] = left_out
-        result["note"] = (
+        notes.append(
             f"The backup also held {len(left_out)} item(s) that are not Personal OS data "
             f"({shown}); "
             "they were left out and your own copies of them were not touched."
         )
+    if notes:
+        result["note"] = " ".join(notes)
     return result
 
 
 def _after_swap(
-    settings: Settings, restored_from: Any, made: BackupInfo, aside: Path | None
+    settings: Settings,
+    restored_from: Any,
+    made: BackupInfo,
+    aside: Path | None,
+    notes: list[str],
 ) -> dict[str, Any]:
+    """``notes``: what went wrong on the way. With any, the folder moved aside is kept (it may
+    hold more than the safety backup: a damaged log)."""
     from ppos.infrastructure.migrations import discover, upgrade
 
     safety = made.path
@@ -1590,17 +1709,23 @@ def _after_swap(
             json.dumps({"previous": str(aside) if aside else None, "safety_backup": safety.name}),
             encoding="utf-8",
         )
-    conn = connect(settings.db_path)
     try:
-        upgrade(conn, discover(settings.migrations_dir))
-    finally:
-        conn.close()
+        conn = connect(settings.db_path)
+        try:
+            upgrade(conn, discover(settings.migrations_dir))
+        finally:
+            conn.close()
+    except (sqlite3.Error, OSError):
+        if not any(n.startswith(_SWAPPED) for n in notes):
+            raise
+        notes.append("The data could not be opened yet: restart Personal OS after that.")
     # The moved-aside folder is a full plaintext copy of the old data. Once the safety backup
     # is proven readable it holds the same thing, so the copy goes; if that cannot be shown it
     # is kept and reported (Settings lists it with Put back / Delete, `ppos uninstall` names it).
     kept = aside
     # A database that could not be read is kept too: the bare file lacks its newest changes.
-    if aside is not None and not made.raw_database and _safety_is_good(safety, settings):
+    proven = aside is not None and not (notes or made.raw_database)
+    if aside is not None and proven and _safety_is_good(safety, settings):
         shutil.rmtree(aside, ignore_errors=True)
         kept = aside if aside.exists() else None
     if kept is not None:
@@ -1693,6 +1818,77 @@ def checked_backup_for(settings: Settings, name: str) -> str | None:
     return path.name
 
 
+def _refuse_damaged(db: Path) -> None:
+    try:
+        with closing(sqlite3.connect(db)) as conn:
+            current_version(conn)
+    except sqlite3.OperationalError:
+        pass  # busy, no space: says nothing about the database
+    except sqlite3.DatabaseError as exc:
+        raise BackupError(
+            "The database in that folder is damaged, so it cannot be put back. Your data and the "
+            "folder were left as they were."
+        ) from exc
+
+
+_OWN_STAMP = re.compile(r"(\d{8}T\d{6}Z)(?:-(\d+))?")
+
+
+def set_aside_folders(settings: Settings) -> tuple[list[Path], list[Path]]:
+    """The set-aside folders that hold a database, newest first: those with a name this app gave
+    them, and those the person named (or renamed)."""
+    root = settings.local_data_dir
+    found = list(root.parent.glob(f"{root.name}.pre-restore-*"))
+    found += root.glob(f"{PREVIOUS_PREFIX}*") if root.is_dir() else []
+    ours: list[tuple[tuple[str, int], Path]] = []
+    theirs: list[Path] = []
+    for path in found:
+        if path.is_symlink() or not (path / DB_REL).is_file():
+            continue
+        inside = path.parent == root
+        prefix = PREVIOUS_PREFIX if inside else f"{root.name}.pre-restore-"
+        stamp = _OWN_STAMP.fullmatch(path.name.removeprefix(prefix))
+        if stamp:
+            ours.append(((stamp[1], int(stamp[2] or 0)), path))
+        else:
+            theirs.append(path)
+    theirs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    return [p for _, p in sorted(ours, reverse=True)], theirs
+
+
+def undo_restore(settings: Settings, folder: Path, notes: list[str]) -> Path | None:
+    """Make a set-aside folder the data again, by renames only: nothing is copied or deleted, and
+    what is there now is set aside in its turn (returned). The app must not be running."""
+    root = settings.local_data_dir
+    inner = swaps_contents(settings) or folder.parent == root
+    if inner and folder.parent != root:
+        raise BackupError(
+            f"{folder} cannot be renamed into {root}. Start Personal OS and use Put back in "
+            "Settings. Nothing was changed."
+        )
+    set_log, live_log = _keep_log(folder / DB_REL), _keep_log(settings.db_path)
+    fold_log(folder / DB_REL)
+    _refuse_damaged(folder / DB_REL)
+    (folder / PREVIOUS_MARKER).unlink(missing_ok=True)  # notes of the app about the folder,
+    (folder / UNUSED_RECORD).unlink(missing_ok=True)  # which would be wrong once it is in use
+    aside: Path | None = None
+    if not root.exists():
+        folder.rename(root)
+    else:
+        for rel in LIVE_SECRETS:  # as after a restore: a browser signed out stays signed out
+            live = root / rel
+            if live.is_file() and not live.is_symlink():
+                (folder / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(live, folder / rel)
+        aside = _free_name(_previous_path(settings, inner))
+        _swap_in(settings, folder, aside, staged=False, kind="put_back", notes=notes)
+    if set_log:
+        notes.append(_damaged_note("you brought back", root / "db" / set_log))
+    if live_log and aside is not None:
+        notes.append(_damaged_note("you had until now", aside / "db" / live_log))
+    return aside
+
+
 def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
     """Make a kept previous-data folder the current data again (the current data is backed up).
 
@@ -1704,17 +1900,13 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         raise BackupError("no such previous-data folder")
     if not (match / DB_REL).is_file():
         raise BackupError("that folder holds no Personal OS database")
-    try:
-        with closing(sqlite3.connect(match / DB_REL)) as conn:
-            current_version(conn)
-    except sqlite3.OperationalError:
-        pass  # busy, no space: says nothing about the database
-    except sqlite3.DatabaseError as exc:
-        raise BackupError(
-            "The database in that folder is damaged, so it cannot be put back. Your data and the "
-            "folder were left as they were."
-        ) from exc
+    # both before anything opens these databases: opening may empty a damaged log
+    put_back_log, live_log = _keep_log(match / DB_REL), _keep_log(settings.db_path)
+    fold_log(match / DB_REL)
+    _refuse_damaged(match / DB_REL)
     safety = create_backup(settings, label="before-put-back", damaged="keep")
+    notes: list[str] = []
+    swap: dict[str, Any] = {"kind": "put_back", "safety": safety.path.name, "notes": notes}
     root = settings.local_data_dir
     (match / PREVIOUS_MARKER).unlink(missing_ok=True)  # it is about to become live data
     (match / UNUSED_RECORD).unlink(missing_ok=True)  # as after a restore
@@ -1726,14 +1918,21 @@ def put_back_previous_copy(settings: Settings, name: str) -> dict[str, Any]:
         copy = stage_dir(settings, "put-back")
         try:
             shutil.copytree(match, copy, dirs_exist_ok=True)
-            _swap_in(settings, copy, aside, staged=True, kind="put_back")
+            _swap_in(settings, copy, aside, staged=True, **swap)
         except BaseException:
             shutil.rmtree(copy, ignore_errors=True)
             raise
         shutil.rmtree(match, ignore_errors=True)
     else:
-        _swap_in(settings, match, aside, staged=False, kind="put_back")
-    return _after_swap(settings, None, safety, aside)
+        _swap_in(settings, match, aside, staged=False, **swap)
+    if put_back_log:
+        notes.append(_damaged_note("you put back", root / "db" / put_back_log))
+    if live_log:
+        notes.append(_damaged_note("you had until now", aside / "db" / live_log))
+    result = _after_swap(settings, None, safety, aside, notes)
+    if notes:
+        result["note"] = " ".join(notes)
+    return result
 
 
 # Derived data, rebuilt from the rest: never exported (and binary vectors aren't JSON).
