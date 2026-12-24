@@ -298,9 +298,7 @@ def run_on_note(user_message: str) -> str:
     if "long" in asked:
         return "## Points\n\n" + "\n".join(f"- Point {n} of the long answer" for n in range(1, 41))
     first = lines[0] if lines else ""
-    return (
-        f"## Summary\n\n- **First**: {first}\n- Asked: {asked.splitlines()[0] if asked else ''}"
-    )
+    return f"## Summary\n\n- **First**: {first}\n- Asked: {asked.splitlines()[0] if asked else ''}"
 
 
 class Handler(BaseHTTPRequestHandler):
