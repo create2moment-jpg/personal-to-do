@@ -6,6 +6,22 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: the local model helps to prepare, when you ask (B-180)
+
+Only with a local model set up and switched on. Nothing starts by itself; **Suggest** becomes **Stop** while it works.
+
+- On the preparation sheet: **Questions to ask** and **Easily forgotten** (something open that was not touched for two
+  weeks or more). Each proposal shows the lines it comes from; **+** puts it into your own lines, as text you can change.
+- On a review or development dialogue: for a chosen line **Say it shorter** (shown beside your words; nothing is
+  replaced without **Use**, with Undo) and **What did it change?** (it asks you, it does not answer). **What is missing?**
+  lists the projects, goals and feedback of the period that no chosen line covers.
+- Before anything of a dialogue is sent, you are told what goes to which model, and allow it for that one dialogue.
+  **Take back** ends it. No setting allows it, and ask, the assistant and search by meaning still get no dialogue page.
+- Never given to the model: locked titles or text, set-aside lines, talking points or lines about another person, the
+  person chosen for a dialogue (a name you typed into a line is part of the line). A proposal that names no line, or reads as a judgement about a person, is left out; a
+  number or name that is not in its lines is marked. The word check behind this is no guarantee: read what you use.
+- Nothing proposed is stored. It is gone when you leave the page or the lock closes.
+
 ### Added: prepare for a review or development dialogue (B-180)
 
 - **Reviews → Dialogues**: an occasion with a date, the period it looks back on, and optionally a person and one of your

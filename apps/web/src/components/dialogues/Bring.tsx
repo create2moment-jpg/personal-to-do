@@ -7,8 +7,8 @@ import { closestCenter, DndContext, type DragEndEvent, KeyboardSensor, PointerSe
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useQueryClient } from "@tanstack/react-query";
-import { GripVertical, Lock, Plus, Trash2 } from "lucide-react";
-import { type MutableRefObject, useEffect, useRef, useState } from "react";
+import { GripVertical, Lock, Plus, Sparkles, Trash2 } from "lucide-react";
+import { Fragment, type MutableRefObject, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { DialogueItemOut, DialogueOut } from "../../lib/api.gen";
@@ -18,6 +18,7 @@ import { ensureUnlocked } from "../../lib/lock";
 import { randomId } from "../../lib/noteSaver";
 import { tryUndo } from "../../lib/tryUndo";
 import { useKeptField } from "../../lib/useKeptField";
+import { Allowed, Answering, Asking, type DialogueSuggest, Missing, QuestionsFor, ShorterFor, useDialogueSuggest } from "./Suggestions";
 
 /** Sends what a field holds now; true when the server has it. */
 export type Flushes = MutableRefObject<Set<() => Promise<boolean>>>;
@@ -70,11 +71,13 @@ function Editable({ dialogue, name, item, label, server, flushes, rows, hideLabe
 export function Bring({ dialogue, flushes, refresh }: { dialogue: DialogueOut; flushes: Flushes; refresh: () => Promise<unknown> }) {
   const content = dialogue.content;
   const locked = dialogue.note.state === "locked";
+  const suggest = useDialogueSuggest(dialogue, () => flushAll(flushes), refresh);
   return (
     <section className="card panel dlg-bring" aria-label="What I bring">
       <header className="dlg-card-head">
         <h2>What I bring</h2>
         {content && <span className="faint">{content.items.length || ""}</span>}
+        {suggest.shown && <Asking suggest={suggest} what="missing" />}
       </header>
       {!content ? (
         <div className="dlg-locked">
@@ -99,8 +102,15 @@ export function Bring({ dialogue, flushes, refresh }: { dialogue: DialogueOut; f
               </button>
             </p>
           )}
+          {suggest.shown && (
+            <>
+              <Answering suggest={suggest} what="missing" />
+              <Missing suggest={suggest} />
+              <Allowed suggest={suggest} />
+            </>
+          )}
           <p className="dlg-hint faint">Three to five are easier to remember.</p>
-          <Items dialogue={dialogue} items={content.items} flushes={flushes} refresh={refresh} />
+          <Items dialogue={dialogue} items={content.items} flushes={flushes} refresh={refresh} suggest={suggest} />
           {!locked && <OwnLine dialogue={dialogue} refresh={refresh} />}
           <div className="dlg-wishes">
             <Field dialogue={dialogue} name="ask" label="What I want to ask" server={content.ask} flushes={flushes} rows={2} />
@@ -112,7 +122,7 @@ export function Bring({ dialogue, flushes, refresh }: { dialogue: DialogueOut; f
   );
 }
 
-function Items({ dialogue, items, flushes, refresh }: { dialogue: DialogueOut; items: DialogueItemOut[]; flushes: Flushes; refresh: () => Promise<unknown> }) {
+function Items({ dialogue, items, flushes, refresh, suggest }: { dialogue: DialogueOut; items: DialogueItemOut[]; flushes: Flushes; refresh: () => Promise<unknown>; suggest: DialogueSuggest }) {
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   // the order as it was just dropped, until the server's arrives
   const [dropped, setDropped] = useState<string[] | null>(null);
@@ -150,7 +160,7 @@ function Items({ dialogue, items, flushes, refresh }: { dialogue: DialogueOut; i
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
         <ol className="dlg-items">
           {shown.map((item, at) => (
-            <Row key={item.id} dialogue={dialogue} item={item} flushes={flushes} onRemove={() => void remove(item, at)} />
+            <Row key={item.id} dialogue={dialogue} item={item} flushes={flushes} suggest={suggest} onRemove={() => void remove(item, at)} />
           ))}
         </ol>
       </SortableContext>
@@ -158,8 +168,10 @@ function Items({ dialogue, items, flushes, refresh }: { dialogue: DialogueOut; i
   );
 }
 
-function Row({ dialogue, item, flushes, onRemove }: { dialogue: DialogueOut; item: DialogueItemOut; flushes: Flushes; onRemove: () => void }) {
+function Row({ dialogue, item, flushes, onRemove, suggest }: { dialogue: DialogueOut; item: DialogueItemOut; flushes: Flushes; onRemove: () => void; suggest: DialogueSuggest }) {
   const locked = dialogue.note.state === "locked";
+  const [helping, setHelping] = useState(false);
+  const typed = !!(item.kind === "own" ? item.text : `${item.changed}${item.learned}${item.next}`).trim();
   const s = useSortable({ id: item.id, disabled: locked });
   return (
     <li ref={s.setNodeRef} className="dlg-item" style={{ transform: CSS.Translate.toString(s.transform), transition: s.transition, zIndex: s.isDragging ? 5 : undefined }}>
@@ -176,6 +188,11 @@ function Row({ dialogue, item, flushes, onRemove }: { dialogue: DialogueOut; ite
             {dialogue.gone.some((g) => g.head && g.item === item.id) && <span className="chip">was in the note</span>}
           </span>
         </div>
+        {suggest.shown && (
+          <button type="button" className="btn icon sm ghost" aria-expanded={helping} aria-label={`Suggest for: ${item.text}`} title="Suggest for this line" onClick={() => setHelping(!helping)}>
+            <Sparkles />
+          </button>
+        )}
         {!locked && (
           <button type="button" className="btn icon sm ghost" aria-label={`Remove: ${item.text}`} title="Remove from What I bring" onClick={onRemove}>
             <Trash2 />
@@ -183,8 +200,21 @@ function Row({ dialogue, item, flushes, onRemove }: { dialogue: DialogueOut; ite
         )}
       </div>
       <div className="dlg-fields">
+        {suggest.shown && helping && (
+          <div className="sug-bar">
+            <Asking suggest={suggest} what="shorter" item={item.id} label="Say it shorter" disabled={!typed} />
+            <Asking suggest={suggest} what="changed" item={item.id} label="What did it change?" />
+            <Answering suggest={suggest} what="shorter" item={item.id} />
+            <Answering suggest={suggest} what="changed" item={item.id} />
+          </div>
+        )}
+        {suggest.shown && item.kind === "own" && <ShorterFor suggest={suggest} item={item} field="text" />}
+        {suggest.shown && helping && <QuestionsFor suggest={suggest} item={item.id} />}
         {ITEM_FIELDS.map(([name, label]) => (
-          <Field key={name} dialogue={dialogue} name={name} item={item.id} label={label} server={item[name]} flushes={flushes} />
+          <Fragment key={name}>
+            <Field dialogue={dialogue} name={name} item={item.id} label={label} server={item[name]} flushes={flushes} />
+            {suggest.shown && <ShorterFor suggest={suggest} item={item} field={name} />}
+          </Fragment>
         ))}
       </div>
     </li>

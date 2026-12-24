@@ -1,0 +1,38 @@
+/* Proposals of the local model before a conversation (B-180) */
+.sug-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; }
+.sug-ask svg { width: 1rem; height: 1rem; }
+.sug-what { font-size: 0.8571rem; color: var(--text-3); }
+.sug-working { display: inline-flex; align-items: center; gap: 0.4286rem; min-width: 0; font-size: 0.8571rem; overflow-wrap: anywhere; }
+.sug-working svg { flex: none; width: 1rem; height: 1rem; }
+.sug-told { margin: 0.3571rem 0 0; font-size: 0.8929rem; }
+.sug-failed { margin: 0.4286rem 0 0; color: var(--danger); font-size: 0.8929rem; overflow-wrap: anywhere; }
+.sug-result { margin-top: 0.5714rem; padding: 0.5714rem 0.7143rem 0.7143rem; border: 1px dashed var(--border-strong, var(--border)); border-radius: var(--radius); background: var(--surface-2); }
+.sug-result h4 { margin: 0.5714rem 0 0.1429rem; font-size: 0.8571rem; font-weight: 650; color: var(--text-2); }
+.sug-from, .sug-note { margin: 0; font-size: 0.8214rem; }
+.sug-note { margin-top: 0.4286rem; }
+.sug-list { list-style: none; margin: 0; padding: 0; }
+.sug-item { padding: 0.1429rem 0; }
+.sug-row { display: flex; align-items: flex-start; gap: 0.1429rem; }
+.sug-text { display: flex; flex-direction: column; flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; border: 0; border-radius: var(--radius); background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.sug-text:hover { background: var(--surface-hover); }
+.sug-of { font-size: 0.8214rem; }
+.sug-flag { margin-left: 0.4286rem; white-space: normal; height: auto; }
+.sug-sources { margin: 0.1429rem 0 0.4286rem; padding: 0 0 0 1.4286rem; font-size: 0.8929rem; color: var(--text-2); overflow-wrap: anywhere; }
+/* on a dialogue */
+.sug-bar .sug-consent, .sug-bar .sug-failed, .sug-bar .sug-note { width: 100%; }
+.sug-consent { margin: 0.4286rem 0; padding: 0.5714rem 0.7143rem; border: 1px solid var(--border-strong, var(--border)); border-radius: var(--radius); background: var(--surface-2); font-size: 0.9286rem; overflow-wrap: anywhere; }
+.sug-consent p { margin: 0 0 0.4286rem; }
+.sug-consent div { display: flex; flex-wrap: wrap; gap: 0.4286rem; }
+.sug-shorter { margin-top: 0; }
+.sug-new { margin: 0; color: var(--text); font-size: 1rem; line-height: 1.4; overflow-wrap: anywhere; }
+.sug-shorter .sug-flag { margin: 0.2857rem 0 0; display: inline-block; }
+.sug-actions { display: flex; align-items: center; gap: 0.2857rem; margin-top: 0.4286rem; }
+.sug-question { display: flex; flex-direction: column; align-items: flex-start; flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; font-size: 0.9286rem; color: var(--text); overflow-wrap: anywhere; }
+.sug-question .sug-flag { margin: 0.1429rem 0 0; }
+.sug-allowed { margin: 0 0 0.5714rem; font-size: 0.8214rem; }
+.sug-allowed svg { width: 0.8571rem; height: 0.8571rem; vertical-align: -1px; }
+.dlg-bring .sug-result { margin-bottom: 0.5714rem; }
+.sug-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5714rem; }
+.sug-head h4 { margin: 0; }
+.sug-parts { max-height: 17rem; overflow-y: auto; }
+.sug-part { flex: 1; min-width: 0; padding: 0.3571rem 0.4286rem; font-size: 0.9286rem; color: var(--text); overflow-wrap: anywhere; }

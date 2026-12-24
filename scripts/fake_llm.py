@@ -301,6 +301,41 @@ def run_on_note(user_message: str) -> str:
     return f"## Summary\n\n- **First**: {first}\n- Asked: {asked.splitlines()[0] if asked else ''}"
 
 
+def _numbered(user_message: str, head: str) -> list[tuple[int, str]]:
+    block = re.search(rf"^{head}:\n<<<\n(.*?)\n>>>", user_message, re.DOTALL | re.MULTILINE)
+    text = block[1] if block else ""
+    return [(int(n), line) for n, line in re.findall(r"^\[(\d+)\] (.*)$", text, re.MULTILINE)]
+
+
+def prepare_sheet(user_message: str) -> str:
+    """Questions about the first lines, one of them with a figure that is not there; the lines
+    marked untouched are "forgotten"."""
+    lines = _numbered(user_message, "Lines")
+    words = [(n, line.split(") ", 1)[-1]) for n, line in lines]
+    asked = [{"text": f"How far is “{w}”?", "from": [n]} for n, w in words[:3]]
+    if words:
+        asked.append({"text": f"Is “{words[0][1]}” due in 40 days?", "from": [words[0][0]]})
+    old = [n for n, line in lines if "untouched since" in line]
+    forgotten = [{"text": f"Still open: {dict(words)[n]}", "from": [n]} for n in old[:2]]
+    return json.dumps({"questions": asked, "forgotten": forgotten})
+
+
+def prepare_shorter(user_message: str) -> str:
+    out = []
+    for n, line in _numbered(user_message, "Texts"):
+        out.append({"text": " ".join(line.split()[:4]), "from": [n]})
+    return json.dumps({"shorter": out})
+
+
+def prepare_changed(user_message: str) -> str:
+    asked = ["Who noticed it first?", "What can be done now that could not before?"]
+    return json.dumps({"questions": [{"text": t} for t in asked]})
+
+
+def prepare_missing(user_message: str) -> str:
+    return json.dumps({"covered": []})
+
+
 class Handler(BaseHTTPRequestHandler):
     def _embeddings(self, payload: dict[str, object]) -> None:
         inputs = payload.get("input") or []
@@ -367,12 +402,23 @@ class Handler(BaseHTTPRequestHandler):
             answer = draw(user)
         elif user.startswith("Suggest up to three better versions"):
             answer = draw_suggest(user)
+        elif user.startswith("Help me get ready for a conversation"):
+            answer = prepare_sheet(user)
+        elif user.startswith("Say each of these texts"):
+            answer = prepare_shorter(user)
+        elif user.startswith("I want to say what the following line"):
+            answer = prepare_changed(user)
+        elif user.startswith("Below are the lines I will bring"):
+            answer = prepare_missing(user)
         elif user.startswith("Plan my day"):
             answer = plan_answer(user)
         elif 'Allowed "kind" values' in user:
             answer = extract_facts(user)
         else:
             answer = improve(user)
+        prepare = user.startswith(("Help me get ready", "Say each of these", "I want to say what"))
+        if prepare and "take your time" in user:
+            time.sleep(4)
         model = payload.get("model") or "fake-llm"
         message = {"role": "assistant", "content": answer}
         if payload.get("stream") and self.path.rstrip("/").endswith("/chat/completions"):

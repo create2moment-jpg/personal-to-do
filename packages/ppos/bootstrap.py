@@ -64,6 +64,7 @@ from ppos.application.settings import SettingsService
 from ppos.application.skills import SkillService
 from ppos.application.snippets import SnippetService
 from ppos.application.speech import SpeechService
+from ppos.application.suggest import SuggestService
 from ppos.application.task_links import TaskLinkService
 from ppos.application.tasks import ProjectService, TaskService
 from ppos.application.timebox import TimelineService
@@ -159,6 +160,7 @@ class Container:
     note_marks: NoteMarksService
     people: PeopleService
     preparation: PreparationService
+    suggest: SuggestService
     dialogues: DialogueService
     periods: PeriodService
     checklists: ChecklistService
@@ -331,12 +333,12 @@ def build_container(
         )
         return chunks, ai.detect_model() or ai.model, template.ref
 
-    def local_model_missing() -> str:
+    def local_model_missing(what: str = "Prompts only run") -> str:
         if ai.name == "none":
             return "Local AI is off. Set it up in Settings → Local AI."
         if not is_local(ai.config.base_url):
             return (
-                "Prompts only run on a model on this computer, so that your notes stay here. "
+                f"{what} on a model on this computer, so that your notes stay here. "
                 "Point Settings → Local AI at one."
             )
         return ""
@@ -449,6 +451,8 @@ def build_container(
         lambda: settings.ocr_enabled and shutil.which("tesseract") is not None,
         clock,
     )
+    preparation = PreparationService(uow, clock, workspace.tz, notes, meeting_notes)
+    dialogue_service = DialogueService(uow, clock, workspace.tz, notes, locks, periods.words)
     return Container(
         settings=settings,
         clock=clock,
@@ -539,9 +543,22 @@ def build_container(
         note_marks=note_marks,
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, workspace.tz),
-        dialogues=DialogueService(uow, clock, workspace.tz, notes, locks, periods.words),
+        dialogues=dialogue_service,
         periods=periods,
-        preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
+        preparation=preparation,
+        suggest=SuggestService(
+            uow,
+            clock,
+            workspace.tz,
+            run_template,
+            lambda: local_model_missing("Proposals are only asked for"),
+            lambda: ai.detect_model() or ai.model,
+            locks.is_unlocked,
+            preparation,
+            lambda: f"{ai.config.base_url} {ai.config.model}",
+            dialogue_service,
+            periods,
+        ),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         workflows=WorkflowService(

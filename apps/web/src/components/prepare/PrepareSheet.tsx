@@ -25,6 +25,7 @@ import { cx, friendlyDate, isoDay, relativeDay } from "../../lib/util";
 import { fieldCaret, insertWords } from "../../lib/voice/fields";
 import { EditMeetingDialog } from "../MeetingDialogs";
 import { Sheet } from "../primitives";
+import { SheetSuggest } from "../suggest/SheetSuggest";
 import { useVoiceTarget } from "../Speak";
 import "../../styles/prepare.css";
 
@@ -250,6 +251,22 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
   return (
     <>
       <div className="sheet-body prep-body">
+        <SheetSuggest
+          of={"meetingId" in of ? { meeting_id: of.meetingId } : { person_id: of.personId }}
+          box={sheet.draft_key}
+          keys={chosen.filter((l) => l.tag !== "locked").map((l) => l.key)}
+          count={chosen.filter((l) => l.tag !== "locked").length + (noBox ? 0 : lines.length)}
+          onSheet={new Set(sheet.sections.flatMap((x) => x.lines.map((l) => l.key)))}
+          flush={own.flush}
+          add={
+            noBox
+              ? null
+              : (text) => {
+                  change((now) => withBack(now, [text]));
+                  toast("Added to your own lines");
+                }
+          }
+        />
         {sheet.sections.map((s) => {
           if (!s.lines.length && s.key === "say") return null; // the box below is "To say"
           return (

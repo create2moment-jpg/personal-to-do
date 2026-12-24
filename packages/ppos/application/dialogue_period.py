@@ -152,7 +152,7 @@ class PeriodService:
         )
 
     @staticmethod
-    def _project_goals(uow: UnitOfWork) -> dict[str, list[str]]:
+    def project_goals(uow: UnitOfWork) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
         for goal, project in uow.goals.links("goal_projects"):
             out.setdefault(project, []).append(goal)
@@ -167,7 +167,7 @@ class PeriodService:
             while mondays[-1] + timedelta(days=7) <= d.period_to:
                 mondays.append(mondays[-1] + timedelta(days=7))
             edges = [a, *(self._moment(m).isoformat() for m in mondays[1:]), b]
-            linked = self._project_goals(uow)
+            linked = self.project_goals(uow)
 
             names = {p.id: p for p in uow.projects.find(include_archived=True)}
             parts: dict[str, ProjectPart] = {}
@@ -304,7 +304,7 @@ class PeriodService:
         """ "Show all": the tasks of one project ("" : of none), goal or person."""
         with self._uow.read() as uow:
             args = self._args(self._dialogue(uow, ident))
-            linked = self._project_goals(uow)
+            linked = self.project_goals(uow)
             if person is not None:
                 rows = uow.dialogues.handed(args["a"], args["b"], ALL, person)
                 lines = [self._handed(r, linked) for r in rows]
