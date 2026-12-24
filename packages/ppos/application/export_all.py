@@ -92,7 +92,6 @@ NOT_IN: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("workflow schedules and runs", ("workflow_schedules", "workflow_runs")),
     ("saved note views", ("note_views",)),
-    ("lines still waiting on a preparation sheet", ("prepare_drafts",)),
     ("words read from pictures", ("picture_text",)),
     ("what was taken out of documents", ("document_chunks", "fact_runs", "facts")),
     ("settings and the setup of the lock", ("workspace_settings", "ai_settings", "lock_keys")),

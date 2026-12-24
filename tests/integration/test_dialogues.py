@@ -170,6 +170,8 @@ def test_typed_text_goes_under_the_lock_with_the_note(
     item = bring(c, ident, "Zqx line", changed="Zqx changed")
     c.dialogues.keep_field(ident, "ask", "Zqx question")
     note = c.dialogues.make_page(ident).note
+    words = str(c.export_all._rows.read(timezone.utc, include_locked=True).tables)
+    assert all(x in words for x in ("Zqx line", "Zqx changed", "Zqx question"))
     c.locks.setup(PASSWORD)
     c.notes.lock(note.id)
     assert "Zqx" not in stored(settings)

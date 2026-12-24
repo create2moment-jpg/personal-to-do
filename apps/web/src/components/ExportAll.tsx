@@ -25,7 +25,6 @@ const NOT_IN = [
   "the templates and offers of meeting series and the calendar files imported",
   "workflow schedules and runs",
   "saved note views",
-  "lines still waiting on a preparation sheet",
   "words read from pictures",
   "what was taken out of documents",
   "settings and the setup of the lock",
