@@ -172,6 +172,32 @@ def test_a_board_keeps_a_record_of_its_changes(
         conn.execute("UPDATE recorded_since SET at = ?", (clock.now().isoformat(),))
     conn.close()
     assert rows == (1,)  # not one for every save
+
+    def recorded() -> int:
+        """Rows since the last look; then forgotten, so that the next change is recorded."""
+        conn = sqlite3.connect(settings.db_path)
+        with conn:
+            n = conn.execute(
+                "SELECT count(*) FROM audit_log WHERE entity_type = 'board' AND action = 'edit'"
+            ).fetchone()[0]
+            conn.execute("DROP TRIGGER IF EXISTS audit_log_no_delete")
+            conn.execute("DELETE FROM audit_log WHERE action = 'edit'")
+        conn.close()
+        return n
+
+    recorded()
+    assert client.post(f"/api/boards/{board['id']}/items/{'a' * 32}/to-task").status_code == 200
+    assert recorded() == 1
+    r = client.post(
+        f"/api/boards/{board['id']}/outcomes/tasks",
+        json={"key": "k" * 32, "items": [{"id": "b" * 32}]},
+    )
+    assert r.status_code == 200, r.text
+    assert recorded() == 1
+    assert client.delete(f"/api/boards/{board['id']}").status_code < 300
+    recorded()
+    assert client.post(f"/api/boards/trash/{board['id']}/restore").status_code == 200
+    assert recorded() == 1
     found = activity(client, pid)
     assert found["boards_from"] == clock.now().date().isoformat()
     assert [f["title"] for f in found["weeks"][-1]["files"]] == ["Sketch"]
