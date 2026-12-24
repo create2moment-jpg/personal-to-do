@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound, Loader2, Lock, LockOpen, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -23,10 +23,8 @@ export function UnlockDialog() {
   const [recovery, setRecovery] = useState<string | null>(null);
   const encryptedBefore = useRef(0);
 
-  useLocksElsewhere(); // this dialog is always there
-  // what is still to say about a marked-up picture: at the start, and each time the lock opens, here or elsewhere
-  const openNow = useQuery({ queryKey: ["locked-notes"], queryFn: api.lockStatus }).data?.unlocked;
-  useEffect(() => void tellMarked(), [openNow]);
+  // this dialog is always there; a marked-up picture not yet said is said at the start and when the lock opens, here or elsewhere
+  useLocksElsewhere(() => void tellMarked());
   useEffect(
     () =>
       onUnlockAsked((why) => {
