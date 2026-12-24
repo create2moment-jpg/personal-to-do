@@ -262,8 +262,7 @@ class PreparationService:
         return None
 
     def _last_lines(self, uow: UnitOfWork, last: Meeting) -> tuple[list[Line], str | None]:
-        day = self._day(last.start_at).isoformat()
-        out = [_line("last", "meeting", last.id, f"{last.title}, {day}", tag="meeting")]
+        out = [_line("last", "meeting", last.id, last.title, tag="meeting")]  # its day heads them
         found = uow.meetings.note_of(last.id)
         note = uow.notes.get(found[0]) if found and found[1] == "live" else None
         if note and note.locked:

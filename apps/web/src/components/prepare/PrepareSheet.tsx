@@ -164,7 +164,7 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
               ) : (
                 <ul>
                   {s.lines.map((l) => (
-                    <SheetLine key={l.key} line={l} team={sheet.kind === "team"} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
+                    <SheetLine key={l.key} line={l} named={s.key.startsWith("project:")} out={out.has(l.key)} onOpen={() => void open(l)} onLeave={() => leave(l.key)} />
                   ))}
                 </ul>
               )}
@@ -229,20 +229,21 @@ function Content({ sheet, of }: { sheet: SheetOut; of: PrepareOf }) {
 const TAG: Record<string, string> = { naming: "names them", point: "open point", agreed: "agreed", box: "meeting notes", locked: "locked", next: "next step", talking: "talking point", changed: "changed" };
 
 /** What is known about a line, in words. A late date is said, not coloured. */
-function about(l: Line, team: boolean): string {
+/** `named`: in a project's part, where the line says whose it is. */
+function about(l: Line, named: boolean): string {
   const today = isoDay();
   const said: string[] = [];
   if (l.tag === "handed") said.push(`with ${l.who}${l.since ? ` since ${friendlyDate(isoDay(new Date(l.since)))}` : ""}`);
   else if (l.tag === "done") said.push(`done ${l.done_at ? friendlyDate(isoDay(new Date(l.done_at))) : ""}`.trim());
   else if (TAG[l.tag]) said.push(TAG[l.tag]!);
   if (l.due && !l.done_at) said.push(l.due < today ? `late, due ${relativeDay(l.due, today)}` : `due ${relativeDay(l.due, today)}`);
-  if (team && l.who && l.tag !== "handed") said.push(l.who);
+  if (named && l.who && l.tag !== "handed") said.push(l.who);
   return said.join(" · ");
 }
 
-function SheetLine({ line, team, out, onOpen, onLeave }: { line: Line; team: boolean; out: boolean; onOpen: () => void; onLeave: () => void }) {
+function SheetLine({ line, named, out, onOpen, onLeave }: { line: Line; named: boolean; out: boolean; onOpen: () => void; onLeave: () => void }) {
   const Icon = line.tag === "locked" ? Lock : ICON[line.kind];
-  const sub = about(line, team);
+  const sub = about(line, named);
   return (
     <li className={cx("prep-line", out && "out")}>
       <button type="button" className="prep-open" onClick={onOpen} title={`Open the ${OPENS[line.kind]}`}>

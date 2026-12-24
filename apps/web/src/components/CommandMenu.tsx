@@ -127,7 +127,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const preparing = /^prep/i.test(q.trim());
   const { data: everyone = [] } = useQuery({ queryKey: ["people"], queryFn: api.people, enabled: preparing });
   const { data: week = [] } = useQuery({ queryKey: ["meetings", "prepare"], queryFn: () => api.meetings(isoDay(), isoDay(new Date(Date.now() + 7 * 86400_000))), enabled: preparing, staleTime: 15_000 });
-  const coming = preparing ? week.filter((m) => !m.source_cancelled && new Date(m.end_at) > new Date()).slice(0, 8) : [];
+  const coming = preparing ? week.filter((m) => !m.source_cancelled && new Date(m.end_at) > new Date()).slice(0, 60) : [];
   const qc = useQueryClient();
   const does = (id: string) => runCommand(id, { ui, qc });
   useKeymap();

@@ -3,7 +3,7 @@ and the chosen lines written into the note without a line lost or doubled."""
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 import pytest
@@ -76,7 +76,7 @@ def test_a_one_to_one_has_its_parts_and_every_line_opens_its_source(container: C
     sheet = c.preparation.sheet(person_id=ana)
     assert (sheet.kind, sheet.meeting and sheet.meeting.id) == ("one", coming)
     assert [s.key for s in sheet.sections] == ["last", "open", "since", "say"]
-    assert lines(sheet, "last")[0].startswith("1:1, 2026-11-17")
+    assert lines(sheet, "last")[0] == "1:1" and sheet.last_day == date(2026, 11, 17)
     assert {"box words", "ship on Friday", "budget"} <= set(lines(sheet, "last"))
     assert lines(sheet, "open") == [
         "Draft the plan",
@@ -185,12 +185,16 @@ def test_only_the_chosen_lines_are_written_and_only_new_ones_the_second_time(
 
 
 def test_a_choice_of_lines_never_writes_an_untouched_note_again(container: Container) -> None:
+    """A 1:1 with no meeting to come has a note of its own, all of it the app's: a second choice
+    of lines adds to it, where "Prepare 1:1" would have written it again as a whole."""
     c = container
-    _, coming, _ana = all_of_it(c)
-    sheet = c.preparation.sheet(meeting_id=coming)
-    one, two = [x.key for x in sheet.sections[1].lines][:2]
-    first = c.preparation.put(coming, None, [one], [])
-    second = c.preparation.put(coming, None, [two], [])
+    c.people.add("Ana Lee")
+    ana = pid(c)
+    c.tasks.create("Draft the plan", with_person_id=ana)
+    c.tasks.create("Send Ana Lee the slides")
+    one, two = [x.key for x in c.preparation.sheet(person_id=ana).sections[1].lines]
+    first = c.preparation.put(None, ana, [one], [])
+    second = c.preparation.put(None, ana, [two], [])
     assert first.note.id == second.note.id
     assert "Draft the plan" in second.note.body and "Send Ana Lee the slides" in second.note.body
 
@@ -226,7 +230,10 @@ def test_nothing_of_a_locked_item_is_on_the_sheet_or_in_the_note(container: Cont
         said = repr(sheet.sections)
         for hidden in ("SECRET", "budget", "ship on Friday", "box words"):
             assert hidden not in said, hidden
-        assert any(x.tag == "locked" and x.text.startswith("1:1") for x in sheet.sections[0].lines)
+        assert any(
+            x.tag == "locked" and x.text.startswith("1:1, 2026-11-17")
+            for x in sheet.sections[0].lines
+        )
     body = c.preparation.put(coming, None, keys(sheet), []).note.body
     assert "SECRET" not in body and "budget" not in body
 
