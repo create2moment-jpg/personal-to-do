@@ -317,3 +317,106 @@ test("B-131 note changed elsewhere: it says the note is not saved, and the new p
   await expect.poll(body).not.toContain(name);
   expect(await body()).toMatch(/!\[shot\]\(\/api\/notes\/files\/[0-9a-f]{64}\.png\)[\s\S]*from another window/);
 });
+
+/** A note with the given body around one picture, a mark-up of which could not be saved: the other window was first. */
+async function markedElsewhere(page: Page, request: APIRequestContext, mark: number, opts: { locked?: boolean; body: (url: string) => string; nth?: number }) {
+  await lockOpen(request);
+  const png = await shot(page, mark);
+  const made = (await (await request.post("/api/notes", { data: { title: `Elsewhere ${mark} ${Date.now()}`, body: "x", locked: !!opts.locked } })).json()) as { id: string; rev: number };
+  const { url, name } = (await (await request.post(`/api/notes/attachments?note_id=${made.id}`, { data: png })).json()) as { url: string; name: string };
+  expect((await request.patch(`/api/notes/${made.id}`, { data: { body: opts.body(url), base_rev: made.rev } })).ok()).toBe(true);
+  const body = async () => ((await (await request.get(`/api/notes/${made.id}`)).json()) as { body: string }).body;
+  await page.goto(`/#/notes/${made.id}`);
+  await markPicture(page, opts.nth ?? 0, async () => {
+    expect((await request.patch(`/api/notes/${made.id}`, { data: { body: `${opts.body(url)}\n\nFrom another window` } })).ok()).toBe(true);
+  });
+  return { id: made.id, url, name, body };
+}
+/** Black out in the note's picture and try to save it, which the note cannot just now. */
+async function markPicture(page: Page, nth: number, meanwhile?: () => Promise<void>) {
+  await page.locator(".ProseMirror img[alt=shot]").nth(nth).click();
+  await page.getByRole("button", { name: "Mark up" }).click();
+  await meanwhile?.();
+  await blackOut(page);
+  await dialogOf(page).getByRole("button", { name: "Save marked-up picture" }).click();
+  await expect(dialogOf(page).getByRole("heading", { name: "Not saved yet" })).toBeVisible();
+  await dialogOf(page).getByRole("button", { name: "Close" }).click();
+}
+/** The lock closes as the note is next read: before the page has heard of it. */
+async function closesAtNextRead(page: Page, request: APIRequestContext, id: string) {
+  let closed = false;
+  let asked = 0; // the unlock dialog asks once; the page's own looks after that are held back, so no lock screen comes
+  await page.route(`**/api/lock`, (route) => (route.request().method() === "GET" && closed && asked++ ? route.abort() : route.continue()));
+  await page.route(/\/api\/notes\/[^/]+$/, async (route) => {
+    if (route.request().method() === "GET") {
+      if (closed) return route.abort(); // nor another look at the note, which would bring the lock screen
+      closed = true;
+      expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    }
+    await route.continue();
+  });
+}
+async function unlockInDialog(page: Page) {
+  const ask = page.getByRole("dialog", { name: "Unlock" });
+  await ask.getByLabel("Password").fill(PASSWORD);
+  await ask.getByRole("button", { name: "Unlock", exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await page.unroute("**/api/lock"); // only now: a look in between would say "closed" and bring the lock screen
+  await page.unroute(/\/api\/notes\/[^/]+$/);
+}
+const pictures = (text: string) => [...text.matchAll(/!\[shot\]\(([^)\s]+)/g)].map((m) => m[1]!);
+
+test("B-131: the lock closes under the conflict banner; loading loads nothing sealed and no word is lost", async ({ page, request }) => {
+  const n = await markedElsewhere(page, request, 41, { locked: true, body: (url) => `Before\n\n![shot](${url})\n\nAfter` });
+  await closesAtNextRead(page, request, n.id);
+  await page.getByRole("button", { name: /Load the new version/ }).click();
+  await expect(page.getByRole("dialog", { name: "Unlock" })).toBeVisible();
+  // the owner's text and the choice are still there
+  await expect(page.locator(".ProseMirror")).toContainText("Before");
+  await expect(page.locator(".ProseMirror")).toContainText("After");
+  await expect(page.getByText("This note changed somewhere else")).toBeVisible();
+  await unlockInDialog(page);
+  await page.waitForTimeout(2000); // a save that had been waiting for the lock would be through
+  expect(await n.body()).toContain("From another window");
+  expect(await n.body()).toContain("Before");
+  await page.getByRole("button", { name: /Load the new version/ }).click();
+  await expect(page.getByText("The marked-up picture was kept")).toBeVisible();
+  await expect.poll(n.body).not.toContain(n.name);
+  expect(await n.body()).toMatch(/Before[\s\S]*!\[shot\][\s\S]*After[\s\S]*From another window/);
+});
+
+test("B-131: the lock closes as a copy is being kept; neither the note nor the copy loses a word", async ({ page, request }) => {
+  const n = await markedElsewhere(page, request, 42, { locked: true, body: (url) => `Before\n\n![shot](${url})\n\nAfter` });
+  const before = await n.body();
+  // closed right after the copy is made: the note is then read sealed, to be shown in place of the text here
+  await page.route("**/api/notes", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    expect((await request.post("/api/lock/lock")).ok()).toBe(true);
+    await route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: /Keep mine as a copy/ }).click();
+  await expect(page.getByRole("region", { name: "Locked note" })).toBeVisible({ timeout: 20_000 });
+  await lockOpen(request);
+  await page.waitForTimeout(2000);
+  expect(await n.body()).toBe(before);
+});
+
+test("B-131: marked up twice before loading, the original is in no place any more", async ({ page, request }) => {
+  const n = await markedElsewhere(page, request, 43, { body: (url) => `Before\n\n![shot](${url})\n\nAfter` });
+  await markPicture(page, 0);
+  await page.getByRole("button", { name: /Load the new version/ }).click();
+  await expect(page.getByText("The marked-up picture was kept")).toBeVisible();
+  await expect.poll(n.body).not.toContain(n.name);
+  expect(pictures(await n.body())).toHaveLength(1);
+  expect(await n.body()).toMatch(/Before[\s\S]*!\[shot\][\s\S]*After[\s\S]*From another window/);
+});
+
+test("B-131: the same picture twice: the marked one is replaced, not the first", async ({ page, request }) => {
+  const n = await markedElsewhere(page, request, 44, { body: (url) => `![shot](${url})\n\nMiddle\n\n![shot](${url})\n\nAfter`, nth: 1 });
+  await page.getByRole("button", { name: /Load the new version/ }).click();
+  await expect(page.getByText("The marked-up picture was kept")).toBeVisible();
+  await expect.poll(async () => pictures(await n.body())[1]).not.toBe(n.url);
+  expect(pictures(await n.body())).toHaveLength(2);
+  expect(pictures(await n.body())[0]).toBe(n.url);
+});

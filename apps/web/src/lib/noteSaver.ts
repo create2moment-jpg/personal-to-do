@@ -41,7 +41,7 @@ export interface SaverDeps<N extends { rev: number }> {
   /** A save went through: put the stored note into the cache. */
   onSaved: (note: N) => void;
   /** What the server holds now, asked after a refused save. */
-  stored?: () => Promise<{ rev: number; body: string }>;
+  stored?: () => Promise<{ rev: number; body: string; sealed?: boolean }>;
   debounceMs?: number;
   /** Delays between automatic retries (the last one repeats). */
   backoffMs?: number[];
@@ -137,8 +137,12 @@ export class NoteSaver<N extends { rev: number }> {
   get revision() {
     return this.rev;
   }
-  /** The stored revision as loaded (or reloaded): saves are based on it. ``body`` is the text stored at that revision. */
-  setRev(rev: number, body?: string) {
+  /**
+   * The stored note as loaded (or reloaded): saves are based on its revision, ``body`` being the text stored at it.
+   * A sealed note (locked, and the lock closed) came without its text, so nothing is ever based on it.
+   */
+  setRev({ rev, body, sealed }: { rev: number; body?: string; sealed?: boolean }) {
+    if (sealed) return;
     this.rev = rev;
     if (body !== undefined) this.known = body;
   }
@@ -279,7 +283,7 @@ export class NoteSaver<N extends { rev: number }> {
     if (!this.deps.stored || body === undefined || Object.keys(rest).length) return false;
     try {
       const now = await this.deps.stored();
-      if (this.pending.body !== body || now.body !== body) return false;
+      if (now.sealed || this.pending.body !== body || now.body !== body) return false;
       this.pending = {};
       this.rev = now.rev;
       this.known = body;
@@ -300,7 +304,7 @@ export class NoteSaver<N extends { rev: number }> {
     if (!this.deps.stored || this.known === undefined || this.rev === null || !only()) return false;
     try {
       const now = await this.deps.stored();
-      const renames = now.rev > this.rev && only() ? linkRename(this.known, now.body) : null;
+      const renames = !now.sealed && now.rev > this.rev && only() ? linkRename(this.known, now.body) : null;
       if (!renames) return false;
       const body = this.follower ? this.follower(renames) : applyRenames(this.pending.body!, renames);
       if (body === null) return false;

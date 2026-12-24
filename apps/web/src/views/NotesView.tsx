@@ -364,7 +364,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         // a locked note gets no new browser copy, so the old one is only removed once the text is saved
         if (!note.locked) settled();
         else saver.whenSaved(settled); // however many tries it takes
-        saver.setRev(note.rev, note.body);
+        saver.setRev(note);
         saver.queue(plan.changes);
         writeOutbox(noteId, saver.outboxEntry()); // in this tab's own entry right away, in case this tab is killed too
         if (note.locked) void saver.flush();
@@ -575,8 +575,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
 
   /** Put the stored note into the editor (it changed elsewhere, or a version was restored). */
   const loadInto = useCallback(
-    (n: Pick<Note, "title" | "body">) => {
-      if (!editor) return;
+    (n: Pick<Note, "title" | "body"> & { sealed?: boolean }) => {
+      if (!editor || n.sealed) return; // a sealed note came without its text: never put into the editor
       layoutRef.current = detectLayout(n.body);
       const sp = splitFrontMatter(editorText(n.body));
       frontRef.current = sp.front;
@@ -625,7 +625,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   // The note changed on the server (another tab or pane, a link rename): follow it when there is nothing unsaved here.
   useEffect(() => {
     if (!note || !editor || note.sealed) return;
-    if (saver.revision === null) return void saver.setRev(note.rev, note.body);
+    if (saver.revision === null) return void saver.setRev(note);
     // only a NEWER revision is news: a slow refetch that answers after our own save carries the older text
     if (followServer(note.rev, saver, titleDraft.current !== null)) {
       // a letter is being composed: look again once it is in (then the usual conflict banner tells of the other change)
@@ -640,7 +640,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       // only links renamed: the same change, in place
       const renames = saver.knownBody === undefined || !editor ? null : linkRename(saver.knownBody, note.body);
       const titleSame = (note.title === "Untitled" ? "" : note.title) === (titleInput.current?.value ?? "");
-      saver.setRev(note.rev, note.body);
+      saver.setRev(note);
       if (!renames || !titleSame || followLinks(editor, renames, () => bodyOf(editor)) === null) loadInto(note);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -835,8 +835,8 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const showStored = (n: Note) => {
     saver.discard();
     titleDraft.current = null;
-    saver.setRev(n.rev, n.body);
-    qc.setQueryData(keys.note(noteId), n);
+    saver.setRev(n);
+    qc.setQueryData(keys.note(noteId), n); // sealed by now: the lock screen takes over
     loadInto(n);
   };
   const failure = (e: unknown) => toast.error(describeSaveError(e).message);
@@ -846,6 +846,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
       try {
         const asked = mineNow();
         const n = await api.note(noteId);
+        if (n.sealed) {
+          // the lock closed: there is nothing to load, so the text here and the choice stay
+          await requestUnlock("Unlock, then choose “Load the new version” again.");
+          return;
+        }
         if (!sameMine(asked, mineNow())) {
           // typed since the click: that text is not "my old edits" to drop, so nothing is dropped
           toast.warning("You kept typing, so nothing was dropped", { description: "Your text is still here. Choose again when you are done." });
@@ -890,8 +895,11 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   /** "Restore": the note comes back from the trash under the same id; what was typed is saved on top of it. */
   const restoreDeleted = async () => {
     try {
+      // what was typed is saved on top of the note that comes back: it has to be readable for that
+      if (note?.locked && !(await ensureUnlocked("Unlock to restore the note with what you typed."))) return;
       const back = await api.restoreDeletedNote(noteId);
-      saver.setRev(back.rev, back.body);
+      if (back.sealed) return void qc.setQueryData(keys.note(noteId), back); // closed just now: the text is kept as a note of its own
+      saver.setRev(back);
       qc.setQueryData(keys.note(noteId), back);
       for (const k of ["notes", "note-titles", "note-graph", "note-connections"]) void qc.invalidateQueries({ queryKey: [k] });
       await saver.resume(back.rev);
@@ -904,7 +912,10 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
   const [theirs, setTheirs] = useState<string | null>(null);
   const compare = async () => {
     try {
-      setTheirs(theirs === null ? (await api.note(noteId)).body : null);
+      if (theirs !== null) return setTheirs(null);
+      const n = await api.note(noteId);
+      if (n.sealed) return void (await requestUnlock("Unlock to compare."));
+      setTheirs(n.body);
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -1062,7 +1073,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
                 const n = note.locked ? await api.removeNoteLock(noteId) : await api.lockNote(noteId);
                 setSecretNote(noteId, !!n.locked);
                 qc.setQueryData(keys.note(noteId), n);
-                saver.setRev(n.rev, n.body);
+                saver.setRev(n);
                 for (const k of ["notes", "note-connections", "note-graph"]) void qc.invalidateQueries({ queryKey: [k] });
                 toast.success(n.locked ? "Note locked" : "Lock removed", { description: n.locked ? ["Encrypted. It opens with your password, and locks again when idle.", copies?.length ? "A line typed for it was kept as a locked copy." : "", also, lockedPicturesNote(n.pictures_open)].filter(Boolean).join(" ") : undefined, ...(n.locked && copies?.length ? { action: openNoteAction(copies.at(-1)!), duration: 15_000 } : {}) });
               } catch (e) {
@@ -1285,7 +1296,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
         onRestored={(n) => {
           // the server is the truth now: drop anything still pending and show what was stored
           saver.discard();
-          saver.setRev(n.rev, n.body);
+          saver.setRev(n);
           titleDraft.current = null;
           setTitle(n.title === "Untitled" ? "" : n.title);
           loadInto(n);

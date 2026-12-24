@@ -17,7 +17,7 @@ afterEach(() => {
 
 function make(id: string, send: (c: Changes, o: SendOptions) => Promise<{ rev: number }>) {
   const saver = saverFor(id, () => new NoteSaver<{ rev: number }>(id, { send, onSaved: () => undefined }));
-  saver.setRev(1, "stored text");
+  saver.setRev({ rev: 1, body: "stored text" });
   return saver;
 }
 

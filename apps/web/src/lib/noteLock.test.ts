@@ -16,7 +16,7 @@ describe("a refused save", () => {
       stored: () => Promise.resolve({ rev: 5, body: "mine" }),
       onSaved: () => undefined,
     });
-    saver.setRev(1, "old");
+    saver.setRev({ rev: 1, body: "old" });
     saver.queue({ body: "mine" });
     expect(await saver.flush()).toBe(true);
     expect(saver.state).toBe("saved");
@@ -30,7 +30,7 @@ describe("a refused save", () => {
       stored: () => Promise.resolve({ rev: 5, body: "theirs" }),
       onSaved: () => undefined,
     });
-    saver.setRev(1, "old");
+    saver.setRev({ rev: 1, body: "old" });
     saver.queue({ body: "mine" });
     expect(await saver.flush()).toBe(false);
     expect(saver.state).toBe("conflict");
@@ -43,7 +43,7 @@ describe("a restored entry", () => {
     let fail = true;
     const saver = new NoteSaver<{ rev: number }>("w1", { send: () => (fail ? Promise.reject(new Error("down")) : Promise.resolve({ rev: 2 })), onSaved: () => undefined });
     const done = vi.fn();
-    saver.setRev(1, "old");
+    saver.setRev({ rev: 1, body: "old" });
     saver.queue({ body: "typed" });
     saver.whenSaved(done);
     await saver.flush();

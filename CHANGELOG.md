@@ -8,6 +8,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ### Fixed
 
+- A locked note whose lock closed while “This note changed somewhere else” was showing: “Load the new
+  version” no longer empties the note (a marked-up picture could then be saved as its whole text). Your
+  text and the choice stay, and it asks you to unlock. “Compare” asks too.
+- A picture marked up more than once before loading the other text: the original no longer stays in
+  sight. With the same picture twice in a note, the one you marked is replaced, not the first.
 - “Lock now” in one window takes a locked note that is open in another window off the screen at once.
   It could stay readable there for up to 15 seconds.
 - Vault, sync with Git: a passphrase changed at the very moment a sync was running made the app ask for

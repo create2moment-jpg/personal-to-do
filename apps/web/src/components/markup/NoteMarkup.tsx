@@ -2,7 +2,7 @@
 import type { Editor } from "@tiptap/core";
 import { api } from "../../lib/api";
 import { allSavers } from "../../lib/noteSaver";
-import { forgetMarked, holdMarked } from "./marked";
+import { forgetMarked, holdMarked, noteMarked } from "./marked";
 import { setPicture } from "../editor/pictureView";
 import { MarkupDialog } from "./MarkupDialog";
 
@@ -22,11 +22,12 @@ export function NoteMarkup({ editor, noteId, src, pos, onClose }: { editor: Edit
           editor.state.doc.descendants((n, p) => void (at < 0 && n.type.name === "image" && n.attrs.src === src && (at = p)));
           if (at < 0) throw new Error("The picture is no longer in the note.");
           const width = editor.state.doc.nodeAt(at)!.attrs.width as number | null;
+          noteMarked(editor, noteId, url, src, at);
           setPicture(editor, at, { src: url, ...(width && { width: Math.max(40, Math.round((width * size.w) / size.was.w)) }) });
           // "Saved" only once the note holds it
           const saver = allSavers().find((s) => s.noteId === noteId);
           if (!saver || (await saver.flush())) return;
-          holdMarked(noteId, url, src);
+          holdMarked(noteId, url);
           saver.whenSaved(() => forgetMarked(noteId, url));
           return saver.state === "conflict"
             ? "The note changed somewhere else, so it is not saved. The new picture is in your text here: close this and choose in the note which text to keep."

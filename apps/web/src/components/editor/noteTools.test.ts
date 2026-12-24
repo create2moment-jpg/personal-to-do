@@ -155,7 +155,7 @@ describe("saving", () => {
       },
       onSaved: () => undefined,
     });
-    saver.setRev(1);
+    saver.setRev({ rev: 1 });
     const e = open(text, (ed) => saver.queue({ body: md(ed) }));
     return { e, saver, sent };
   };

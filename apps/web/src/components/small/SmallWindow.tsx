@@ -426,12 +426,12 @@ function NoteText({ small, note, saver, state, message, onBack }: { small: Small
   const soon = useSoon(small.win, () => void saver.flush());
 
   useEffect(() => {
-    if (saver.revision === null) return void saver.setRev(note.rev, note.body);
+    if (saver.revision === null) return void saver.setRev(note);
     const el = ta.current;
     if (!el || !followServer(note.rev, saver, false)) return;
     // a letter is being composed: look again once it is in (then the usual message tells of the other change)
     if (afterComposition(() => setComposed((n) => n + 1))) return;
-    saver.setRev(note.rev, note.body);
+    saver.setRev(note);
     layout.current = detectLayout(note.body);
     const text = editorText(note.body);
     setFiles(filesIn(text));
