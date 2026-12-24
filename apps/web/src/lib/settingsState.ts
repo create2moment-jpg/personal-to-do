@@ -185,6 +185,7 @@ export const ROW_STATE: Record<string, RowState> = {
   "tasks-estimate-step": server("estimate_step_minutes", (v) => `${v} min`),
   speaking: server("speaking", onOff),
   "speaking-language": server("speaking_language", (v) => (v === "de" ? "German" : v === "en" ? "English" : "Recognise it")),
+  "speaking-engine": server("speaking_engine", (v) => (v === "parakeet" ? "Built-in" : v === "whisper" ? "whisper.cpp" : "Automatic")),
   "picture-text": server("picture_text", (v) => (v ? "On" : "Off")),
   "ask-ai": server("ask_ai", (v) => (v ? "On" : "Off")),
   "work-default-task": server("default_task_minutes", (v) => `${v} min`),
