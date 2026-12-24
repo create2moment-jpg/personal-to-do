@@ -12,6 +12,10 @@ migrations (`ppos migrate up`); a backup is taken first.
   comment whose items are gone now come on stickies. This browser's copy goes only when everything has arrived; if not, that is said.
 - "All boards" on that screen keeps this browser's copy. Only the new "Discard my changes" removes it, after asking once.
 - A copy left by a tab that was closed is offered there too.
+- Text typed before a board was locked no longer lands on an ordinary new board: if the deleted board was locked, the new one is
+  locked too, after your password. When the app cannot know that (deleted for good), it says so and offers the locked board first.
+- "Restore this board" on a locked board with the lock closed goes on to the password instead of still saying "deleted".
+- The new board gets the name of the deleted one.
 
 ### Fixed: "(locked)" could end up in your own text
 

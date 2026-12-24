@@ -12,7 +12,7 @@ import type { Board } from "./types";
 
 /** The board was deleted, here or elsewhere: bring it back, or save what is on screen as a new board. */
 export function DeletedBoardScreen({ board }: { board: Board }) {
-  const { ui, qc, meta, flushDraftsRef, itemsRef, goneForGood, pendingBox, lockedRef, goneCopy, sync, leaveToBoards, forgetUnsaved, bringBack } = board;
+  const { ui, qc, meta, flushDraftsRef, itemsRef, goneForGood, pendingBox, lockedRef, goneCopy, sync, leaveToBoards, forgetUnsaved, lockUnknown, copyInBrowser, bringBack } = board;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   if (inShareView)
@@ -26,16 +26,18 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
   const whole = itemsRef.current.length ? itemsRef.current : goneCopy.current;
   const unsaved = () => [...(pendingBox.current?.up ?? []), ...(pendingBox.current?.del ?? []), ...sync.up, ...sync.del].length > 0;
   const onlyEdited = !whole.length && !!pendingBox.current?.up.length;
-  const saveAsNew = async () => {
+  /** `locked`: chosen, when it is not known what the deleted board was. */
+  const saveAsNew = async (locked = false) => {
     setBusy(true);
     let made = "";
     try {
       flushDraftsRef.current(); // a text box that was open when the board went
-      if (lockedRef.current && !(await ensureUnlocked())) return;
+      const seal = lockedRef.current || locked;
+      if (seal && !(await ensureUnlocked("The new board is locked too. Enter your password to put your changes on it."))) return;
       const items = itemsRef.current.length ? itemsRef.current : goneCopy.current.length ? goneCopy.current : (pendingBox.current?.up ?? []).map((u) => u.item);
       const edited = new Set([...sync.up, ...(pendingBox.current?.up ?? []).map((u) => u.item.id)]);
       const nb = await api.createBoard({ title: `${meta?.title ?? "Board"} (restored)` });
-      if (lockedRef.current) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
+      if (seal) await api.lockBoard(nb.id); // the copy of a locked board is locked before any text goes in
       made = nb.title;
       const { onStickies, lost } = await fillNewBoard(items, (upserts) => api.boardChanges(nb.id, upserts, []));
       const missing = lost.filter((i) => edited.has(i.id)).length;
@@ -44,7 +46,7 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
         toast(onStickies.length === 1 ? "One text is on a sticky" : `${onStickies.length} texts are on stickies`, { description: "They were on an arrow, a comment or another item that could not be put on the new board as it was.", duration: 20_000 });
       if (missing)
         toast.warning(missing === 1 ? "One change is not on the new board" : `${missing} changes are not on the new board`, {
-          description: `The item could not be put there, for example an arrow between items that are gone. Your changes are still kept in this ${lockedRef.current ? "page" : "browser"}: go back to the deleted board to see them.`,
+          description: `The item could not be put there, for example an arrow between items that are gone. Your changes are still kept in this ${lockedRef.current && !copyInBrowser.current ? "page" : "browser"}: go back to the deleted board to see them.`,
           duration: Infinity,
         });
       void qc.invalidateQueries({ queryKey: ["boards"] });
@@ -60,12 +62,15 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
       <Trash2 size={28} />
       <h2>This board was deleted</h2>
       <p className="faint">
-        {goneForGood
-          ? "It was deleted for good in another tab or on another device. Your changes here are kept; “Restore as a new board” saves them in a new board."
-          : meta?.locked
-            ? "It was deleted in another tab or on another device. Your changes here are kept in this page only, not in the browser, because the board is locked. Bring the board back to save them."
-            : "It was deleted in another tab or on another device. Your changes here are kept; bring the board back to save them."}
+        It was deleted {goneForGood ? "for good " : ""}in another tab or on another device.{" "}
+        {!meta?.locked
+          ? "Your changes here are kept."
+          : copyInBrowser.current
+            ? "The board is locked, but your changes were kept in this browser before that and can still be read there. They go from it when they are on a board or discarded."
+            : "Your changes here are kept in this page only, not in the browser, because the board is locked."}{" "}
+        {goneForGood ? "“Restore as a new board” saves them in a new board." : "Bring the board back to save them."}
       </p>
+      {lockUnknown && !meta && onlyEdited && <p className="faint">This page can’t tell whether the board was locked. If it was, or if you are not sure, choose the locked new board; it asks for your password.</p>}
       {onlyEdited && <p className="faint">A new board gets only what you changed since the last save, not the whole board: the rest is not in this browser.</p>}
       <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
         <button className="btn ghost" onClick={leaveToBoards}>
@@ -76,11 +81,21 @@ export function DeletedBoardScreen({ board }: { board: Board }) {
             <RotateCcw /> Restore this board
           </button>
         )}
-        {(whole.length > 0 || onlyEdited) && (
-          <button className="btn" disabled={busy} onClick={() => void saveAsNew()}>
-            Restore as a new board
-          </button>
-        )}
+        {(whole.length > 0 || onlyEdited) &&
+          (lockUnknown && !meta ? (
+            <>
+              <button className="btn primary" disabled={busy} onClick={() => void saveAsNew(true)}>
+                <Lock /> Restore as a new locked board
+              </button>
+              <button className="btn" disabled={busy} onClick={() => void saveAsNew()}>
+                Restore as a new board without a lock
+              </button>
+            </>
+          ) : (
+            <button className="btn" disabled={busy} onClick={() => void saveAsNew()}>
+              Restore as a new board
+            </button>
+          ))}
         {unsaved() && (
           <button className="btn ghost" disabled={busy} onClick={() => setAsking(true)}>
             Discard my changes
