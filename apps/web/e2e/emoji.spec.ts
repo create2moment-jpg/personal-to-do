@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { today as dayNow } from "./weeks";
 
 test("projects and weekly objectives take an optional emoji", async ({ page, request }) => {
   await page.goto("/#/projects");
@@ -25,7 +26,7 @@ test("projects and weekly objectives take an optional emoji", async ({ page, req
   await expect(page.getByRole("button", { name: "Objective 3 emoji: 🦄 — change" })).toBeVisible();
   await expect
     .poll(async () => {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = dayNow();
       const w = await (await request.get(`/api/weeks/${today}`)).json();
       return w.plan.objectives.find((o: { text: string }) => o.text === "Ship the unicorn")?.emoji;
     })

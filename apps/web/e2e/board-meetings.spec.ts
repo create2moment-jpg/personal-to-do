@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { today } from "./weeks";
 
 async function open(page: Page, route: string) {
   await page.goto(`/#/${route}`);
@@ -156,7 +157,7 @@ test("quick capture adds one-time and recurring meetings with a live preview", a
 });
 
 test("repeating task: set a repeat in the task panel; completing it creates the next one", async ({ page, request }) => {
-  const created = await (await request.post("/api/tasks", { data: { title: "E2E repeating report", scheduled_date: new Date().toISOString().slice(0, 10) } })).json();
+  const created = await (await request.post("/api/tasks", { data: { title: "E2E repeating report", scheduled_date: today() } })).json();
   await open(page, "today");
   await page.locator(".task-card", { hasText: "E2E repeating report" }).first().click();
   const sheet = page.getByRole("dialog", { name: "Task details" });

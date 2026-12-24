@@ -4,6 +4,7 @@ import { type CSSProperties, type ReactNode, type RefObject, useEffect, useRef, 
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { useLockStatus } from "../lib/lock";
+import { stillCounts } from "../lib/lockOrder";
 import { endsHold, HOLD_KEYS, isHoldKey, MAX_SECONDS, onEscape } from "../lib/speaking";
 import { again, change, claim, drop, leave, onSpoken, type Place, spokenChanges, spokenFor, start, stop } from "../lib/spoken";
 import "../styles/speak.css";
@@ -82,7 +83,7 @@ export function useSpeak({ scope, insert, for: target, place }: SpeakAsk): { but
     }
   }, [key, me, version]);
   // nothing of a locked note is readable while its lock is closed; it is there again after
-  const shut = !!target.locked && lock?.unlocked === false;
+  const shut = !!target.locked && !!lock && !(lock.unlocked && stillCounts(lock));
   const phase = shut ? undefined : mine?.phase;
 
   // a recording started with the button goes on when you look elsewhere: the tab says so

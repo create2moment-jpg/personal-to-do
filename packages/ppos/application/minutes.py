@@ -11,8 +11,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.notes import NoteService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.meetings import Meeting
 from ppos.domain.minutes import (
     Line,
@@ -51,6 +53,7 @@ class Summary:
     lines: list[SummaryLine]
     left_out: int  # sentences that said something not in their lines
     whole: bool  # the model got the whole note
+    locked: int = 0  # sentences left out: they name something locked
 
 
 class MinutesService:
@@ -132,13 +135,17 @@ class MinutesService:
             if found is None:
                 raise NotFoundError("meeting of the note", note_id)
             note, meeting, people = found
-        head = {"title": meeting.title, "people": ", ".join(people) or "(none)"}
+        veil = veil_now(self._uow)  # locked names do not go along
+        head = {
+            "title": veil.scrub(meeting.title),
+            "people": veil.scrub(", ".join(people) or "(none)"),
+        }
         lines: list[Line] = []
         rows: list[str] = []
         size = sum(len(x) for x in head.values())  # the limit counts all that is sent
         every = read_lines(note.body)
         for line in every:
-            row = f"[{len(rows) + 1}] {_said(line)}"
+            row = f"[{len(rows) + 1}] {veil.scrub(_said(line))}"
             size += len(row) + 1
             if size > READ:
                 break
@@ -147,11 +154,14 @@ class MinutesService:
         if not lines:
             raise ValidationError("the note has no text to sum up")
         answer = self._ask(head | {"lines": "\n".join(rows)})
-        kept, left = read_summary(answer, lines)
+        rows = veil.read(answer).splitlines()
+        open_rows = [r for r in rows if not hidden.holds(r)]
+        kept, left = read_summary("\n".join(open_rows), lines)
         return Summary(
             [SummaryLine(p.text, [lines[n - 1].text for n in p.based_on]) for p in kept],
             left,
             len(lines) == len(every),
+            len(rows) - len(open_rows),
         )
 
     def _read(self, uow: UnitOfWork, note_id: str) -> tuple[Note, Meeting, list[str]] | None:

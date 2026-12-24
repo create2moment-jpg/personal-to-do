@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
@@ -175,9 +176,14 @@ class Task:
         return max(self.estimate_minutes - self.actual_minutes, 0)
 
 
+def blank_title(title: str) -> bool:
+    """Nothing to read: only spaces and signs that are not seen (zero width and the like)."""
+    return all(unicodedata.category(c)[0] in "ZC" for c in title)
+
+
 def normalize_title(title: str) -> str:
     cleaned = " ".join(title.split())
-    if not cleaned:
+    if blank_title(cleaned):
         raise ValidationError("title must not be empty")
     if len(cleaned) > MAX_TITLE_LEN:
         raise ValidationError(f"title must be at most {MAX_TITLE_LEN} characters")

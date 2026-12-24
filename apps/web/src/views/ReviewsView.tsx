@@ -16,6 +16,7 @@ import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
 import "../styles/work-growth.css";
+import { leftOutLocked } from "../lib/leftOut";
 
 const KIND_LABEL: Record<ReviewKind, string> = { month: "Monthly", bimonth: "Bi-monthly", quarter: "Quarterly", year: "Annual" };
 const SECTIONS: { key: ReviewSection; label: string; placeholder: string }[] = [
@@ -332,6 +333,7 @@ function ReviewDoc({ id }: { id: string }) {
         </details>
       )}
 
+      {!!draft?.locked && <p className="faint">{leftOutLocked(draft.locked).trim()}</p>}
       {draft && draft.dropped.length > 0 && (
         <details className="dropped-box">
           <summary>

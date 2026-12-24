@@ -302,6 +302,7 @@ for (const locked of [false, true])
     await page.keyboard.press("Escape"); // no choice made: still kept
     await expect(box).toHaveCount(0);
     await keptWords(page).getByRole("button", { name: "Show" }).click();
+    await expect(words).toHaveValue("Zqgull at dawn");
     if (locked) {
       await request.post("/api/lock/lock");
       await expect(box).toHaveCount(0, { timeout: 20_000 });
@@ -357,4 +358,25 @@ test("the Draw box closed, or its board left, while it records: the words wait t
   await expect(keptWords(page)).toHaveCount(0);
   await panel(page).getByRole("button", { name: "Insert" }).click();
   await expect(page.getByLabel("What to draw", { exact: true })).toHaveValue(HEARD);
+});
+
+test("Lock now in another window takes the words off this one at once", async ({ page, context, request }) => {
+  await lockOpen(request);
+  const { id } = (await (await request.post("/api/notes", { data: { title: "Two windows", body: "Behind the lock.", locked: true } })).json()) as { id: string };
+  const other = await context.newPage();
+  await other.goto("/#/today");
+  await expect(other.locator("main h1").first()).toBeVisible();
+  await page.goto(`/#/notes/${id}`);
+  await page.locator(".ProseMirror").getByText("Behind the lock.").click();
+  await record(page);
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+  const words = page.getByRole("textbox", { name: /What was heard/ });
+  await words.fill("Zqtern at noon");
+  await page.route("**/api/lock", () => undefined); // this window gets no answer about the lock: only the signal can tell it
+  await other.keyboard.press("Control+k");
+  await other.getByPlaceholder(/^Search, or do/).fill("lock now");
+  await other.getByRole("option", { name: "Lock now" }).click();
+  await expect(words).toHaveCount(0, { timeout: 2000 });
+  await page.unroute("**/api/lock");
+  await request.post("/api/lock/lock");
 });

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { useLockStatus } from "../lib/lock";
+import { stillCounts } from "../lib/lockOrder";
 import { randomId } from "../lib/noteSaver";
 import { again, APART, change, drop, leave, onSpoken, spokenChanges, spokenOf } from "../lib/spoken";
 import { useUi } from "../lib/ui-store";
@@ -16,7 +17,7 @@ function useLeft() {
   useSyncExternalStore(onSpoken, spokenChanges);
   const lock = useLockStatus().data;
   const s = spokenOf(APART);
-  return s && !(s.place.locked && lock?.unlocked === false) ? s : undefined;
+  return s && !(s.place.locked && lock && !(lock.unlocked && stillCounts(lock))) ? s : undefined;
 }
 
 export function SpokenLeft() {

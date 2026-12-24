@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { expect, type Page, test } from "@playwright/test";
+import { today } from "./weeks";
 
 // Export everything as one zip, and printing a week, a review and a note (B-138).
 test.use({ serviceWorkers: "block" });
@@ -127,8 +128,7 @@ test("a note, a week and a review print as pages of their own", async ({ page, r
   await page.getByRole("button", { name: "Print", exact: true }).click();
   await expect.poll(printed).toContain("Week ");
   // other tests share this week: leave its review empty, as it was found
-  const now = new Date();
-  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const day = today();
   await expect.poll(async () => (await (await request.get(`/api/weeks/${day}`)).json()).plan.review_wins).toContain("Printed a");
   expect((await request.patch(`/api/weeks/${day}`, { data: { review_wins: "" } })).ok()).toBeTruthy();
 

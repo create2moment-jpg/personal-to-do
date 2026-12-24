@@ -1,5 +1,8 @@
 import type { Page } from "@playwright/test";
 
+/** Today as the demo workspace has it: late in the evening its date is ahead of UTC, which is what the tests run in. */
+export const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Berlin" }).format(new Date());
+
 /**
  * Go `weeks` ahead on the Week page, to a week no other test uses. The button is pressed inside the page, one press after
  * the other has been drawn; the last one is a real click, so a button that cannot be used still fails the test.

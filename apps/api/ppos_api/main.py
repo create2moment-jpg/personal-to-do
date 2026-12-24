@@ -45,6 +45,7 @@ from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import RESTORING_MESSAGE
 from ppos_api.routes import (
     ai,
+    ask,
     assistant,
     backup,
     board_outcomes,
@@ -367,6 +368,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(tasks.router)
     app.include_router(timebox.router)
     app.include_router(workflows.router)
+    app.include_router(ask.router)
     app.include_router(board_outcomes.router)
     app.include_router(board_pptx.router)
     app.include_router(brainstorm.router)

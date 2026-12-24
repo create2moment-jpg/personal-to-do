@@ -9,8 +9,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.note_homes import _names
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.note_homes import AreaTree, NoteHome, Placement
 from ppos.domain.note_tidy import Place, Suggestion, Tidier, TidyNote, read_answer
 from ppos.domain.notes import Note
@@ -83,18 +85,30 @@ class NoteTidyService:
         if note.locked:
             raise ValidationError("a locked note is not given to the model")
         places = sorted(tidier.places.values(), key=lambda p: p.label)[:80]
+        veil = veil_now(self._uow)  # locked names do not go along
+        listed = "\n".join(f"{i}. {veil.scrub(p.label)}" for i, p in enumerate(places, 1))
+        in_use = ", ".join(t for t, _ in tidier.tags.most_common(60))
         answer = self._ask(
             {
-                "places": "\n".join(f"{i}. {p.label}" for i, p in enumerate(places, 1)) or "(none)",
-                "tags": ", ".join(t for t, _ in tidier.tags.most_common(60)) or "(none)",
-                "note": f"{note.title}\n\n{words_only(note.body)[:3000]}",
+                "places": listed or "(none)",
+                "tags": veil.scrub(in_use) or "(none)",
+                "note": veil.scrub(f"{note.title}\n\n{words_only(note.body)}")[:3000],
             }
         )
+        answer = veil.read(answer)
         place, tags = read_answer(answer, places)
+        # a tag with a stand-in in it is no tag (the reader drops it): say that one was
+        gone = sum(
+            hidden.holds(part)
+            for line in answer.splitlines()
+            if line.strip().lower().startswith("tags")
+            for part in line.split(",")
+        )
+        why = ("your local model’s guess",) if place else ()
         return Suggestion(
             place.where if place else None,
             place.label if place else "",
-            ("your local model’s guess",) if place else (),
+            why + ((hidden.left_out(gone, "tag"),) if gone else ()),
             tuple(t for t in tags if t not in note.tags),
         )
 

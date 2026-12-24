@@ -1,8 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
+import { today } from "./weeks";
 
 /** The meeting page (B-119): a meeting's one note, and what earlier meetings left open. */
 
-const today = () => new Date().toISOString().slice(0, 10);
 const paper = (page: Page) => page.locator(".note-body .ProseMirror");
 
 async function meeting(page: Page, title: string, start: string, people: string[], note = "") {

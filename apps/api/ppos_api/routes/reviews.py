@@ -69,6 +69,7 @@ class DraftOut(BaseModel):
     sources: dict[str, str] = {}
     flags: dict[str, str] = {}
     derived: dict[str, str] = {}  # bullet -> the arithmetic behind a derived number
+    locked: int = 0  # suggestions left out: they name something locked
 
 
 def _out(r: Any) -> ReviewOut:
@@ -123,6 +124,7 @@ def draft(review_id: str, c: ContainerDep) -> DraftOut:
         sources=d.sources,
         flags=d.flags,
         derived=d.derived,
+        locked=d.locked,
     )
 
 
@@ -149,6 +151,7 @@ def draft_week(monday: date, c: ContainerDep) -> DraftOut:
         sources=d.sources,
         flags=d.flags,
         derived=d.derived,
+        locked=d.locked,
     )
 
 
@@ -164,4 +167,5 @@ def draft_sprint(sprint_id: str, c: ContainerDep) -> DraftOut:
         sources=d.sources,
         flags=d.flags,
         derived=d.derived,
+        locked=d.locked,
     )

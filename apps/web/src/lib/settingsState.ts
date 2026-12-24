@@ -61,7 +61,7 @@ export function defaultsSnapshot(current: Snapshot): Snapshot {
   };
 }
 
-export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30, default_estimate_minutes: 30, estimate_step_minutes: 15, picture_text: false, speaking: false, speaking_language: "auto" };
+export const SERVER_DEFAULTS = { work_start: "08:00", work_end: "17:00", workdays: [0, 1, 2, 3, 4] as number[], buffer_percent: 10, sprint_length_days: 14, default_task_minutes: 30, default_estimate_minutes: 30, estimate_step_minutes: 15, picture_text: false, speaking: false, speaking_language: "auto", ask_ai: true };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -186,6 +186,7 @@ export const ROW_STATE: Record<string, RowState> = {
   speaking: server("speaking", onOff),
   "speaking-language": server("speaking_language", (v) => (v === "de" ? "German" : v === "en" ? "English" : "Recognise it")),
   "picture-text": server("picture_text", (v) => (v ? "On" : "Off")),
+  "ask-ai": server("ask_ai", (v) => (v ? "On" : "Off")),
   "work-default-task": server("default_task_minutes", (v) => `${v} min`),
   "work-sprint": server("sprint_length_days", (v) => `${(v as number) / 7} weeks`),
 };

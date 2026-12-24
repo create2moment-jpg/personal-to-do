@@ -302,4 +302,5 @@ onLockSignal((signal) => {
       if (s.owner === APART) leave(s.place.key, APART);
     }
   }
+  if (signal.type === "lock-closed") changed(); // what is on screen goes now, not when the lock is read again
 });

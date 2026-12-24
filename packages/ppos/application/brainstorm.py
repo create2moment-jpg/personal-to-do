@@ -10,9 +10,11 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
+from ppos.application.ask_veil import veil_now
 from ppos.application.board_outcomes import MOVABLE, card_words, select_items
 from ppos.application.boards import BoardService
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
+from ppos.domain import hidden
 from ppos.domain.board_outcomes import comment_targets
 from ppos.domain.boards import BoardItem, reading_order
 from ppos.domain.brainstorm import parse_ideas, parse_summary, parse_themes
@@ -46,6 +48,7 @@ class Proposal:
     read: int  # how many items the model was shown
     not_read: int  # too many or too long to show, or their text is locked
     shortened: int  # shown without their end
+    locked: int = field(default=0, kw_only=True)  # proposals left out: they name something locked
 
 
 @dataclass
@@ -119,11 +122,14 @@ class BrainstormService:
         got = parse_themes(text, set(shown.texts))
         if got is None or not got.themes:
             raise _unusable()
-        themes = [(t.name, shown.ids(t.numbers)) for t in got.themes]
+        themes = [(t.name, shown.ids(t.numbers)) for t in got.themes if not hidden.holds(t.name)]
+        gone = len(got.themes) - len(themes)
+        if not themes:
+            raise _nothing_left(gone, "theme")
         placed = {i for _, ids in themes for i in ids}
         return ThemeProposal(
             board_id, model, shown.sources, len(shown.sources), shown.not_read, shown.shortened,
-            themes, [s.item_id for s in shown.sources if s.item_id not in placed],
+            themes, [s.item_id for s in shown.sources if s.item_id not in placed], locked=gone,
         )  # fmt: skip
 
     def ideas(
@@ -138,11 +144,15 @@ class BrainstormService:
         got = parse_ideas(text, shown.texts, count)
         if not got:
             raise _unusable()
+        kept = [idea for idea in got if not hidden.holds(idea.text)]
+        gone, got = len(got) - len(kept), kept
+        if not got:
+            raise _nothing_left(gone, "idea")
         used = {n for idea in got for n in idea.numbers}
         return IdeaProposal(
             board_id, model, [s for s in shown.sources if s.number in used],
             len(shown.sources), shown.not_read, shown.shortened,
-            [(idea.text, shown.ids(idea.numbers)) for idea in got],
+            [(idea.text, shown.ids(idea.numbers)) for idea in got], locked=gone,
         )  # fmt: skip
 
     def summary(
@@ -153,13 +163,21 @@ class BrainstormService:
         got = parse_summary(text, shown.texts, shown.topic, self._clock.today())
         if got is None or not (got.points or got.dropped):
             raise _unusable()
+        # a point, kept or already dropped, is not passed on while it holds a placeholder
+        points = [p for p in got.points if not hidden.holds(p.text)]
+        dropped = [(t, why) for t, why in got.dropped if not hidden.holds(t)]
+        gone = len(got.points) + len(got.dropped) - len(points) - len(dropped)
+        got.points, got.dropped = points, dropped
+        if gone and not (points or dropped):
+            raise _nothing_left(gone, "point")
         used = {n for p in got.points for n in p.numbers}
         return SummaryProposal(
             board_id, model, [s for s in shown.sources if s.number in used],
             len(shown.sources), shown.not_read, shown.shortened,
             _title(f"Summary: {shown.topic}"),
-            [Point(p.text, shown.ids(p.numbers), p.flag) for p in got.points],
-            got.dropped,
+            [Point(p.text, shown.ids(p.numbers), hidden.shown(p.flag) if p.flag else None)
+             for p in got.points],
+            got.dropped, locked=gone,
         )  # fmt: skip
 
     # -- what the model gets to see -----------------------------------------------------
@@ -222,9 +240,12 @@ class BrainstormService:
     def _ask(
         self, board_id: str, template: str, shown: _Shown, extra: dict[str, str]
     ) -> tuple[str, str]:
+        veil = veil_now(self._uow)  # locked names do not go along
+        lines = "\n".join(f"[{s.number}] {veil.scrub(s.text)}" for s in shown.sources)
         text, model, ref, _ = self._run(
-            template, {"topic": shown.topic, "items": shown.lines, **extra}
+            template, {"topic": veil.scrub(shown.topic), "items": lines, **extra}
         )
+        text = veil.read(text)
         with self._uow() as uow:
             # the model may have worked for minutes: what was locked or deleted meanwhile must not
             # come back in its words
@@ -274,6 +295,12 @@ def _hidden_cards(uow: UnitOfWork, items: Sequence[BoardItem]) -> set[str]:
             if note is None or note.locked:
                 out.add(i.id)
     return out
+
+
+def _nothing_left(n: int, what: str) -> Exception:
+    from ppos.ai.provider import AIOutputError
+
+    return AIOutputError(f"{hidden.left_out(n, what)} Nothing else was proposed.")
 
 
 def _unusable() -> Exception:

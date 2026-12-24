@@ -257,6 +257,31 @@ def review_draft(user_message: str) -> str:
     )
 
 
+def agent(user_message: str) -> str:
+    """Ask and prepare: one lookup (open tasks, else a search), then an answer from its first line.
+    "slowly" answers late."""
+    question = re.search(r"^Question: (.*)$", user_message, re.MULTILINE)
+    found = user_message.split("Found so far.", 1)[1]
+    if question and "slowly" in question[1]:
+        time.sleep(3)
+    if "nothing yet" in found:
+        asked = question[1] if question else "open"
+        return "LOOK tasks open" if "open" in asked else f"LOOK search {asked}"
+    first = re.search(r"^\[1\] \w+: (.+)$", found, re.MULTILINE)
+    return f"ANSWER\n{first[1]} [1]" if first else "ANSWER\nNothing."
+
+
+def agent_week(user_message: str) -> str:
+    day = re.search(r"^\w{3} (\d{4}-\d\d-\d\d): ", user_message, re.MULTILINE)
+    refs = re.findall(r"^(T\d+) ", user_message, re.MULTILINE)
+    return "\n".join(f"DAY {r} {day[1]} | due soon" for r in refs[:3]) if day else ""
+
+
+def agent_notes(user_message: str) -> str:
+    refs = re.findall(r"^(P\d+) ", user_message, re.MULTILINE)
+    return "\n".join([*(f"TASK {r}" for r in refs), "TASK Send the minutes | tomorrow | P2"])
+
+
 class Handler(BaseHTTPRequestHandler):
     def _embeddings(self, payload: dict[str, object]) -> None:
         inputs = payload.get("input") or []
@@ -297,6 +322,14 @@ class Handler(BaseHTTPRequestHandler):
             answer = review_draft(user)
         elif user.startswith("Today is ") and "Sources:" in user:
             answer = ask_answer(user)
+        elif "You can look things up" in user:
+            answer = agent(user)
+        elif user.startswith("Plan my week."):
+            answer = agent_week(user)
+        elif user.startswith("Make tasks from these notes."):
+            answer = agent_notes(user)
+        elif user.startswith("Prepare my meeting."):
+            answer = "NOTE Preparation\n- what is open\nTASK Collect the numbers | -"
         elif user.startswith("Convert my note into ONE capture line"):
             answer = capture_line(user)
         elif user.startswith("Explain the changes between"):

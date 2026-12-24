@@ -9,7 +9,7 @@ from enum import Enum
 
 from ppos.domain.md_links import WIKI, unwrap
 from ppos.domain.md_links import Link as MdLink
-from ppos.domain.tasks import normalize_tags
+from ppos.domain.tasks import blank_title, normalize_tags
 from ppos.domain.text_format import words_of_start
 from ppos.shared.errors import ValidationError
 
@@ -163,7 +163,9 @@ class Note:
     )  # #tags found in the text (not stored by the editor)
 
     def __post_init__(self) -> None:
-        self.title = " ".join(self.title.split()) or "Untitled"
+        self.title = " ".join(self.title.split())
+        if blank_title(self.title):
+            self.title = "Untitled"
         self.tags = normalize_tags(self.tags)
         if len(self.body.encode()) > MAX_NOTE_BYTES:
             raise ValidationError("note body is too large")

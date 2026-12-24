@@ -11,6 +11,7 @@ import { useUi } from "../../lib/ui-store";
 import { askBeforeLosing, registerUnsaved } from "../../lib/unsaved";
 import { Dialog } from "../primitives";
 import "../../styles/minutes.css";
+import { leftOutLocked } from "../../lib/leftOut";
 
 const markdownOf = (e: Editor) => (e.storage as unknown as { markdown: { getMarkdown: () => string } }).markdown.getMarkdown();
 
@@ -179,6 +180,7 @@ function Body({ noteId, note, minutes, asked, close, onChanged }: { noteId: stri
                 Not shown: {summary.left_out} {summary.left_out === 1 ? "line that said" : "lines that said"} something the note does not.
               </p>
             )}
+            {!!summary.locked && <p className="faint">{leftOutLocked(summary.locked).trim()}</p>}
             {!summary.whole && <p className="faint">The note is long: only its first part was read.</p>}
           </section>
         )}
