@@ -82,3 +82,13 @@
 .bd-speak .speak-panel {
   align-self: stretch;
 }
+/* words whose note was deleted */
+.speak-left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.speak-left p {
+  margin: 0;
+}

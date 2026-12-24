@@ -102,6 +102,7 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
         if (pad) store.select(pad.id);
         ui.navigate("scratch");
       },
+      gone: () => !store.getSnapshot().pads.some((p) => p.key === slot),
     },
     insert: (heard) => {
       const el = ta.current;

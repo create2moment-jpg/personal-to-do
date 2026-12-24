@@ -7,9 +7,11 @@
  * message never shows them.
  */
 import { toast } from "sonner";
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { errorText } from "./errors";
+import { ensureUnlocked } from "./lock";
 import { onLockSignal } from "./lockSignal";
+import { wasLockedNote } from "./noteSaver";
 import { HOLD_KEYS, MAX_SECONDS, MIN_SECONDS, toWav } from "./speaking";
 import { askBeforeLosing, registerUnsaved } from "./unsaved";
 
@@ -24,6 +26,8 @@ export interface Place {
   locked?: boolean;
   /** Go there again. */
   show?: () => void;
+  /** Is it not there any more? (A note or board is asked for by its id.) */
+  gone?: () => boolean;
 }
 
 export interface Spoken {
@@ -37,6 +41,8 @@ export interface Spoken {
   abort: AbortController;
   releasedEarly?: boolean;
   shut?: boolean;
+  /** The note, board or pad was deleted: the words are read in a box of their own (components/SpokenLeft.tsx). */
+  gone?: boolean;
   from: number;
   timer?: ReturnType<typeof setInterval>;
   stream?: MediaStream;
@@ -60,30 +66,89 @@ export const onSpoken = (fn: () => void) => {
 export const spokenFor = (key: string) => all.get(key);
 
 const here = (s: Spoken) => all.get(s.place.key) === s;
+export const spokenOf = (owner: symbol) => [...all.values()].find((s) => s.owner === owner);
 const anything = () => [...all.values()].some((s) => s.phase.at !== "starting");
 askBeforeLosing(anything);
 registerUnsaved(anything);
 
 const LATER = 3000;
-const toastId = (s: Spoken) => `spoken-${s.place.key}`;
+/** A new message each time: one with the id of a message that is just going away would go with it. */
+const messages = new WeakMap<Spoken, string>();
+let said = 0;
+const hush = (s: Spoken) => {
+  const id = messages.get(s);
+  if (id) toast.dismiss(id);
+  messages.delete(s);
+};
 /** The place was left: say that the words are kept, and where. */
 function say(s: Spoken) {
   if (s.owner || !here(s) || s.phase.at === "starting") return;
-  const { show } = s.place;
+  const id = messages.get(s) ?? `spoken-${++said}`;
+  messages.set(s, id);
   toast.info("What you said is not in the text yet", {
-    id: toastId(s),
+    id,
     duration: Infinity,
-    description: `${s.phase.at === "failed" ? `It was not turned into words: ${s.phase.why}` : s.phase.at === "proposal" ? "" : "It is being turned into words."} It is kept until this page is closed.`.trim(),
-    action: show && {
-      label: "Show",
-      onClick: () => {
-        show();
-        setTimeout(() => say(s), LATER); // the place may be gone: then it is not forgotten either
-      },
-    },
+    description: `${s.gone ? "What it was for was deleted. " : ""}${s.phase.at === "failed" ? `It was not turned into words: ${s.phase.why}` : s.phase.at === "proposal" ? "" : "It is being turned into words."} It is kept until this page is closed.`.trim(),
+    action: { label: "Show", onClick: () => void show(s) },
     cancel: { label: "Discard", onClick: () => drop(s) },
   });
 }
+
+/** Who has the words while they are read apart from their place. */
+export const APART = Symbol("apart");
+async function show(s: Spoken) {
+  try {
+    if (await isGone(s)) {
+      if (s.place.locked && !(await ensureUnlocked())) return say(s);
+      if (s.owner || !here(s)) return;
+      const other = spokenOf(APART);
+      if (other) leave(other.place.key, APART);
+      s.owner = APART;
+      s.shut = false;
+      hush(s);
+      return changed();
+    }
+  } catch {
+    /* the server does not answer: the place says so */
+  }
+  s.place.show?.();
+  setTimeout(() => say(s), LATER); // not shown there after all: then it is not forgotten either
+}
+
+/** Was the note, board or pad deleted? Then also: was it locked? */
+async function isGone(s: Spoken): Promise<boolean> {
+  const { noteId, boardId, gone } = s.place;
+  if (gone) return gone();
+  if (!noteId && !boardId) return false;
+  try {
+    await (noteId ? api.note(noteId) : api.boardRevision(boardId!));
+    s.gone = false;
+    return false;
+  } catch (e) {
+    if (!(e instanceof ApiError && e.status === 404)) throw e;
+  }
+  const trash = noteId ? (await api.deletedNotes({ ids: [noteId] })).items : (await api.deletedBoards()).filter((b) => b.id === boardId);
+  if (trash.some((t) => t.locked) || (noteId && wasLockedNote(noteId))) s.place = { ...s.place, locked: true };
+  s.gone = true;
+  return true;
+}
+
+/** The words, and where they are for. A deleted note or board cannot say whether its lock is closed: that is asked here. */
+async function words(s: Spoken, sound: Blob): Promise<string> {
+  s.abort = new AbortController();
+  const { signal } = s.abort;
+  if (!s.gone) {
+    try {
+      return (await api.speechText(sound, { noteId: s.place.noteId, boardId: s.place.boardId }, signal)).text;
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404 && (await isGone(s)))) throw e;
+    }
+  }
+  if (s.place.locked && !(await api.lockStatus()).unlocked) throw new Error(CLOSED);
+  if (s.shut) throw new Error(CLOSED);
+  return (await api.speechText(sound, {}, signal)).text;
+}
+const CLOSED = "the lock was closed.";
 
 function set(s: Spoken, phase: Phase) {
   s.phase = phase;
@@ -103,7 +168,7 @@ export function drop(s: Spoken) {
   s.abort.abort();
   if (s.recorder?.state === "recording") s.recorder.stop();
   quiet(s);
-  toast.dismiss(toastId(s));
+  hush(s);
   changed();
 }
 
@@ -123,8 +188,8 @@ export async function make(s: Spoken, recorded?: Blob) {
     if (!s.sound) throw new Error("there is no recording");
     if (s.sound.type !== "audio/wav") s.sound = await toWav(s.sound);
     if (!here(s)) return;
-    if (s.shut) return set(s, { at: "failed", why: "the lock was closed." });
-    const { text } = await api.speechText(s.sound, { noteId: s.place.noteId, boardId: s.place.boardId }, s.abort.signal);
+    if (s.shut) return set(s, { at: "failed", why: CLOSED });
+    const text = await words(s, s.sound);
     if (!here(s)) return;
     if (!text) {
       drop(s);
@@ -134,7 +199,7 @@ export async function make(s: Spoken, recorded?: Blob) {
     s.sound = undefined;
     set(s, { at: "proposal", text });
   } catch (e) {
-    if (here(s)) set(s, { at: "failed", why: errorText(e) });
+    if (here(s)) set(s, { at: "failed", why: s.shut ? CLOSED : errorText(e) });
   }
 }
 export function again(s: Spoken) {
@@ -146,8 +211,10 @@ function finish(s: Spoken, chunks: Blob[]) {
   quiet(s);
   if (!here(s)) return; // dropped
   if ((performance.now() - s.from) / 1000 < MIN_SECONDS) {
+    const left = !s.owner;
     drop(s);
-    toast(`Hold ${HOLD_KEYS} while you speak`);
+    if (s.held && !left) toast(`Hold ${HOLD_KEYS} while you speak`);
+    else toast("Nothing was recorded", { description: "It was ended at once, before a word could be heard." });
     return;
   }
   void make(s, new Blob(chunks, { type: s.recorder!.mimeType }));
@@ -155,7 +222,16 @@ function finish(s: Spoken, chunks: Blob[]) {
 
 export async function start(place: Place, owner: symbol, held: boolean) {
   // one recording at a time, wherever it was asked for; and one text for a place
-  if (all.has(place.key) || [...all.values()].some((s) => s.phase.at === "starting" || s.phase.at === "recording")) return;
+  const waiting = all.get(place.key);
+  if (waiting && waiting.owner !== owner && waiting.phase.at !== "starting" && waiting.phase.at !== "recording") {
+    toast("What you said before is not in the text yet", { id: "spoken-first", description: "It is open in the other pane. Insert or discard it there first." });
+    return;
+  }
+  if (waiting?.owner === owner) return; // it is on screen right here
+  if ([...all.values()].some((s) => s.phase.at === "starting" || s.phase.at === "recording")) {
+    toast("A recording is running already", { id: "spoken-first" });
+    return;
+  }
   if (!navigator.mediaDevices?.getUserMedia) {
     toast.error("The browser gives no microphone here", { description: "It does on this computer's own address (127.0.0.1) and over https." });
     return;
@@ -198,7 +274,7 @@ export function claim(place: Place, owner: symbol): boolean {
   s.owner = owner;
   s.back = true;
   s.place = place;
-  toast.dismiss(toastId(s));
+  hush(s);
   changed();
   return true;
 }
@@ -222,6 +298,8 @@ onLockSignal((signal) => {
       s.shut = true; // the server would refuse the sound now; it waits for the lock
       if (s.phase.at === "starting") drop(s);
       else stop(s);
+      if (s.gone && s.phase.at === "working") s.abort.abort(); // the server does not know that these words are locked
+      if (s.owner === APART) leave(s.place.key, APART);
     }
   }
 });

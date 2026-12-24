@@ -5,9 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const said = vi.hoisted(() => ({ info: vi.fn(), error: vi.fn(), dismiss: vi.fn(), plain: vi.fn() }));
 vi.mock("sonner", () => ({ toast: Object.assign(said.plain, said) }));
 vi.mock("./speaking", async (real) => ({ ...(await real<object>()), toWav: async () => new Blob(["wav"], { type: "audio/wav" }) }));
-import { api } from "./api";
+import { api, ApiError } from "./api";
 import { sendLockSignal } from "./lockSignal";
-import { again, change, claim, drop, leave, type Place, spokenFor, start } from "./spoken";
+import { again, APART, change, claim, drop, leave, type Place, spokenFor, start } from "./spoken";
 
 class Recorder {
   state = "inactive";
@@ -70,7 +70,7 @@ it("leaving while it records stops the microphone and keeps the words for that p
   expect(claim(note("b"), me)).toBe(false);
   expect(claim(a, me)).toBe(true);
   expect(spokenFor(a.key)).toMatchObject({ back: true, phase: { text: "pelicans at noon" } });
-  expect(said.dismiss).toHaveBeenCalledWith("spoken-note:a");
+  expect(said.dismiss).toHaveBeenCalledWith((message()[1] as unknown as { id: string }).id);
 });
 
 it("corrected words are kept as corrected; Show that leads nowhere says it again; Discard ends it", async () => {
@@ -84,6 +84,7 @@ it("corrected words are kept as corrected; Show that leads nowhere says it again
   expect(spokenFor(a.key)!.phase).toEqual({ at: "proposal", text: "Pelicans at one" });
   const before = said.info.mock.calls.length;
   message()[1].action.onClick();
+  await settle();
   expect(a.show).toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(5000);
   expect(said.info.mock.calls.length).toBe(before + 1);
@@ -135,4 +136,69 @@ it("a note without a lock is not touched by it, one locked meanwhile is", async 
   sendLockSignal({ type: "lock-closed" });
   await settle();
   expect(spokenFor("note:a")!.phase.at).toBe("failed");
+});
+
+it("the note was deleted while it was recorded: the words are made all the same, and Show opens them apart", async () => {
+  const a = note("a");
+  vi.spyOn(api, "note").mockRejectedValue(new ApiError(404, "no such note"));
+  vi.spyOn(api, "deletedNotes").mockResolvedValue({ items: [] } as never);
+  speech.mockRejectedValueOnce(new ApiError(404, "no such note"));
+  await record(a);
+  leave(a.key, me);
+  await settle();
+  expect(speech).toHaveBeenLastCalledWith(expect.anything(), {}, expect.anything());
+  expect(message()[1].description).toContain("deleted");
+  message()[1].action.onClick();
+  await settle();
+  expect(a.show).not.toHaveBeenCalled();
+  expect(spokenFor(a.key)).toMatchObject({ owner: APART, phase: { text: "pelicans at noon" } });
+  // closed without a choice: still kept, and said again
+  const before = said.info.mock.calls.length;
+  leave(a.key, APART);
+  await settle();
+  expect(said.info.mock.calls.length).toBe(before + 1);
+});
+
+it("a deleted note that was locked: nothing is turned into words, and nothing is shown, while the lock is closed", async () => {
+  const a = note("a");
+  let unlocked = false;
+  vi.spyOn(api, "note").mockRejectedValue(new ApiError(404, "no such note"));
+  vi.spyOn(api, "deletedNotes").mockResolvedValue({ items: [{ id: "a", locked: true }] } as never);
+  vi.spyOn(api, "lockStatus").mockImplementation(async () => ({ unlocked }) as never);
+  speech.mockRejectedValueOnce(new ApiError(404, "no such note"));
+  await record(a);
+  leave(a.key, me);
+  await settle();
+  expect(speech).toHaveBeenCalledTimes(1);
+  expect(spokenFor(a.key)!).toMatchObject({ place: { locked: true }, phase: { at: "failed" } });
+  unlocked = true;
+  // the lock closes while the program works: this page gives the request up
+  speech.mockImplementationOnce((_s, _i, signal) => new Promise((_r, no) => signal.addEventListener("abort", () => no(new Error("given up")))));
+  void again(spokenFor(a.key)!);
+  await settle();
+  sendLockSignal({ type: "lock-closed" });
+  await settle();
+  expect(spokenFor(a.key)!.phase).toEqual({ at: "failed", why: "the lock was closed." });
+  await again(spokenFor(a.key)!);
+  message()[1].action.onClick();
+  await settle();
+  expect(spokenFor(a.key)!.owner).toBe(APART);
+  sendLockSignal({ type: "lock-closed" });
+  expect(spokenFor(a.key)!.owner).toBeNull();
+});
+
+it("ended at once, or started twice, it says what is true", async () => {
+  const a = note("a");
+  await start(a, me, false);
+  leave(a.key, me);
+  await settle();
+  expect(said.plain).toHaveBeenLastCalledWith("Nothing was recorded", expect.anything());
+  await record(a);
+  await start(note("b"), me, false);
+  expect(said.plain).toHaveBeenLastCalledWith("A recording is running already", expect.anything());
+  spokenFor(a.key)!.recorder!.stop();
+  await settle();
+  await start(a, Symbol("other pane"), false);
+  expect(said.plain).toHaveBeenLastCalledWith(expect.stringContaining("not in the text yet"), expect.anything());
+  expect(spokenFor(a.key)!.phase.at).toBe("proposal");
 });
