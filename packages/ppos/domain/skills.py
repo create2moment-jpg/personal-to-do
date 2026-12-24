@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -52,3 +53,18 @@ class Rating:
 
     def __post_init__(self) -> None:
         check_level(self.level)
+
+
+def rated_between(
+    ratings: Iterable[Rating], start: datetime, end: datetime
+) -> dict[str, tuple[Rating | None, list[Rating]]]:
+    """The skills rated from ``start`` to before ``end``: for each, the rating it had before (none
+    when it was not rated then) and the ratings inside. ``ratings`` oldest first."""
+    before: dict[str, Rating] = {}
+    inside: dict[str, list[Rating]] = {}
+    for r in ratings:
+        if r.rated_at < start:
+            before[r.skill_id] = r
+        elif r.rated_at < end:
+            inside.setdefault(r.skill_id, []).append(r)
+    return {k: (before.get(k), v) for k, v in inside.items()}

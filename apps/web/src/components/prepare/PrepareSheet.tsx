@@ -7,6 +7,8 @@ import { Calendar, Copy, FileText, LayoutDashboard, ListTodo, Lock, NotebookPen,
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../../lib/api";
+import { dialogueArg, openNewDialogue } from "../../lib/dialogues";
+import { randomId } from "../../lib/noteSaver";
 import type { SheetOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
 import { errorStatus } from "../../lib/fieldSaver";
@@ -58,6 +60,7 @@ function Body({ of }: { of: PrepareOf }) {
           <span className="faint">{data?.kind === "team" ? "Prepare the team meeting" : "Prepare"}</span>
           <h2>{data?.title ?? " "}</h2>
           {data && <span className="faint">{[data.people.map((p) => p.name).join(", "), data.day && friendlyDate(data.day)].filter(Boolean).join(" · ")}</span>}
+          {data && <AsDialogue sheet={data} />}
         </div>
         <button className="btn icon ghost" aria-label="Close" onClick={closePrepare}>
           <X />
@@ -65,6 +68,38 @@ function Body({ of }: { of: PrepareOf }) {
       </div>
       {error ? <div className="sheet-body faint">{errorText(error)}</div> : !data ? <div className="sheet-body faint">Loading…</div> : <Content sheet={data} of={of} />}
     </>
+  );
+}
+
+/** This meeting is a review or a development dialogue (B-180): it gets an occasion of its own, once. */
+function AsDialogue({ sheet }: { sheet: SheetOut }) {
+  const ui = useUi();
+  const qc = useQueryClient();
+  const making = useRef(false);
+  const make = async () => {
+    if (making.current) return;
+    const person = sheet.kind === "one" ? (sheet.people[0]?.id ?? null) : null;
+    if (!sheet.meeting_id) {
+      closePrepare();
+      openNewDialogue({ person_id: person });
+      return;
+    }
+    making.current = true;
+    try {
+      const made = await api.createDialogue({ id: randomId(), title: sheet.title, day: sheet.day ?? isoDay(), person_id: person, meeting_id: sheet.meeting_id });
+      void qc.invalidateQueries({ queryKey: ["dialogues"] });
+      closePrepare();
+      ui.navigate("reviews", dialogueArg(made.id));
+    } catch (e) {
+      toast.error(errorText(e));
+    } finally {
+      making.current = false;
+    }
+  };
+  return (
+    <button type="button" className="link-btn prep-dialogue" onClick={() => void make()}>
+      This is a review or dialogue
+    </button>
   );
 }
 

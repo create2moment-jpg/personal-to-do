@@ -32,7 +32,7 @@ from ppos.domain.reviews import (
     previous_period,
     review_bounds,
 )
-from ppos.domain.skills import LEVELS
+from ppos.domain.skills import LEVELS, rated_between
 from ppos.domain.tasks import TaskStatus
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
@@ -469,15 +469,8 @@ class ReviewService:
 
         # skills: change of rating inside the period
         skill_rows = []
-        by_skill: dict[str, list[Any]] = defaultdict(list)
-        for rt in ratings:
-            by_skill[rt.skill_id].append(rt)
-        for sid, rs in by_skill.items():
-            before = [x for x in rs if x.rated_at < frm]
-            inside = [x for x in rs if frm <= x.rated_at < to]
-            if not inside:
-                continue
-            old = before[-1].level if before else None
+        for sid, (earlier, inside) in rated_between(ratings, frm, to).items():
+            old = earlier.level if earlier else None
             new = inside[-1].level
             skill_rows.append({"name": skills.get(sid, "?"), "from": old, "to": new})
             if old != new:

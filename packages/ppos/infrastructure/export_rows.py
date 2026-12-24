@@ -106,6 +106,25 @@ _TABLES: list[tuple[str, str, str]] = [
         " finalized_at FROM reviews ORDER BY period, kind",
     ),
     (
+        "dialogues",
+        "Title,Kind,Date,From,To,With,What I want to ask,What I want to agree on",
+        # typed for an occasion whose note is locked: stored encrypted, left out
+        "SELECT d.title, d.kind, d.day, d.period_from, d.period_to, p.name,"
+        " CASE WHEN d.sealed THEN 'left out: locked' ELSE json_extract(d.content, '$.ask') END,"
+        " CASE WHEN d.sealed THEN 'left out: locked' ELSE json_extract(d.content, '$.agree') END"
+        " FROM dialogues d LEFT JOIN people p ON p.id = d.person_id ORDER BY d.day",
+    ),
+    (
+        "dialogue lines",
+        "Dialogue,Date,Line,What it changed,What I learned,What I want next",
+        "SELECT d.title, d.day, coalesce(n.title, json_extract(i.value, '$.text')),"
+        " json_extract(i.value, '$.changed'), json_extract(i.value, '$.learned'),"
+        " json_extract(i.value, '$.next') FROM dialogues d,"
+        " json_each(CASE WHEN d.sealed THEN '{}' ELSE d.content END, '$.items') i"
+        " LEFT JOIN notes n ON json_extract(i.value, '$.kind') = 'note'"
+        " AND n.id = json_extract(i.value, '$.ref') ORDER BY d.day, d.id, i.key",
+    ),
+    (
         "habits",
         "Name,How often,Days ticked",
         "SELECT h.name, h.cadence, (SELECT group_concat(day, ' ') FROM habit_checks c"

@@ -1,6 +1,6 @@
 import { tryUndo } from "../lib/tryUndo";
 import { Command, defaultFilter } from "cmdk";
-import { BookOpenText, CalendarPlus, ClipboardList, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag, Mic, FolderKanban } from "lucide-react";
+import { BookOpenText, CalendarPlus, CalendarRange, ClipboardList, ClipboardPaste, ImageIcon, ImagePlus, FileText, Filter, FolderInput, Inbox, KeyRound, Keyboard, LayoutDashboard, Library, ListChecks, ListTodo, Lock, Monitor, Moon, NotebookPen, PanelLeft, PanelRight, Phone, Pin, Plus, Repeat, ScreenShare, Search, Sparkles, SquareCheck, SquarePen, Sun, Terminal, Workflow, Zap, RefreshCw, Table as TableIcon, PictureInPicture2, Flag, Mic, FolderKanban } from "lucide-react";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -8,6 +8,7 @@ import { type Action, commandHint, commandPhrases, parseCommand } from "../lib/c
 import { invalidateTasks, useProjects } from "../lib/queries";
 import { openProject } from "../lib/projects";
 import { ask, askStore } from "../lib/ask";
+import { dialogueArg, openNewDialogue } from "../lib/dialogues";
 import { api, WROTE_EVENT } from "../lib/api";
 import { loadMisc } from "../lib/miscPrefs";
 import { boardCommands } from "../lib/boardCommands";
@@ -125,6 +126,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   const { data: projects = [] } = useProjects();
   // "prepare …": the meetings of the coming week and the people
   const preparing = /^prep/i.test(q.trim());
+  const { data: dialogues = [] } = useQuery({ queryKey: ["dialogues"], queryFn: api.dialogues, enabled: q.trim().length > 2, staleTime: 15_000 });
   const { data: everyone = [] } = useQuery({ queryKey: ["people"], queryFn: api.people, enabled: preparing });
   const { data: week = [] } = useQuery({ queryKey: ["meetings", "prepare"], queryFn: () => api.meetings(isoDay(), isoDay(new Date(Date.now() + 7 * 86400_000))), enabled: preparing, staleTime: 15_000 });
   const coming = preparing ? week.filter((m) => !m.source_cancelled && new Date(m.end_at) > new Date()).slice(0, 60) : [];
@@ -333,6 +335,17 @@ function MenuBody({ onClose }: { onClose: () => void }) {
           </Command.Group>
         )}
 
+        {q.trim().length > 2 && dialogues.length > 0 && (
+          <Command.Group heading="Dialogues">
+            {dialogues.map((d) => (
+              <Command.Item key={d.id} value={`${d.title} review dialogue ${d.person} ${d.id}`} onSelect={run(() => ui.navigate("reviews", dialogueArg(d.id)))}>
+                <CalendarRange /> {d.title}
+                <span className="cmd-hint">{friendlyDate(d.day)}</span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+
         {preparing && (
           <Command.Group heading="Prepare">
             {coming.map((m) => (
@@ -423,6 +436,9 @@ function MenuBody({ onClose }: { onClose: () => void }) {
         <Command.Group heading="Actions">
           <Command.Item value="prepare for a meeting or one-to-one 1:1" onSelect={() => setQ("prepare ")}>
             <ClipboardList /> Prepare for a meeting…
+          </Command.Item>
+          <Command.Item value="new review or dialogue development performance conversation" onSelect={run(() => (ui.navigate("reviews", "dialogues"), openNewDialogue()))}>
+            <CalendarRange /> New review or dialogue
           </Command.Item>
           <Command.Item value="new task capture" onSelect={run(() => ui.openCapture())}>
             <Plus /> New task or capture <Hint id="app.capture" />

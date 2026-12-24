@@ -5,6 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { RankBars } from "../components/charts";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DialogueDoc } from "../components/dialogues/DialogueDoc";
+import { DialogueList } from "../components/dialogues/DialogueList";
+import "../styles/dialogues.css";
 import { EmptyState } from "../components/primitives";
 import { api } from "../lib/api";
 import { draftReadyToast } from "../lib/draftToast";
@@ -31,7 +34,10 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
   const qc = useQueryClient();
   const { data: due = [] } = useQuery({ queryKey: ["reviews", "due"], queryFn: api.dueReviews });
   const { data: all = [] } = useQuery({ queryKey: ["reviews", "all"], queryFn: api.reviews });
-  const selected = reviewId ?? all[0]?.id;
+  // "Dialogues" is the second tab: `dialogues`, or one of them as `d-<id>`
+  const dialogues = reviewId === "dialogues" || !!reviewId?.startsWith("d-");
+  const dialogue = dialogues && reviewId!.startsWith("d-") ? reviewId!.slice(2) : undefined;
+  const selected = dialogues ? undefined : (reviewId ?? all[0]?.id);
 
   const open = async (d: DueReview) => {
     if (d.review_id) return ui.navigate("reviews", d.review_id);
@@ -47,8 +53,19 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
           <h1 className="page-title" style={{ fontSize: "1.43rem" }}>
             Reviews
           </h1>
+          <div className="segmented dlg-tabs" role="group" aria-label="Show">
+            <button type="button" aria-pressed={!dialogues} onClick={() => ui.navigate("reviews")}>
+              Reviews
+            </button>
+            <button type="button" aria-pressed={dialogues} onClick={() => ui.navigate("reviews", "dialogues")}>
+              Dialogues
+            </button>
+          </div>
         </div>
         <div className="notes-items">
+          {dialogues && <DialogueList selected={dialogue} />}
+          {!dialogues && (
+            <>
           <div className="section-label review-group">Due & in progress</div>
           {due.map((d) => (
             <button key={`${d.kind}-${d.period}`} className={cx("note-item", d.review_id === selected && "active")} onClick={() => void open(d)}>
@@ -72,10 +89,20 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
                 </span>
               </button>
             ))}
+            </>
+          )}
         </div>
       </aside>
       <div className="editor-wrap">
-        {selected ? (
+        {dialogue ? (
+          <DialogueDoc key={dialogue} id={dialogue} />
+        ) : dialogues ? (
+          <div className="page" style={{ maxWidth: "52rem" }}>
+            <EmptyState icon={CalendarRange} title="Prepare a review or development dialogue">
+              Give it a date and the time it looks back on. What is recorded from those days is listed for you, you choose the few things to bring, and the result is one ordinary note.
+            </EmptyState>
+          </div>
+        ) : selected ? (
           <ReviewDoc key={selected} id={selected} />
         ) : (
           <div className="page" style={{ maxWidth: "52rem" }}>

@@ -65,6 +65,7 @@ from ppos_api.routes import (
     career,
     checklists,
     diagram,
+    dialogues,
     documents,
     drawings,
     export_all,
@@ -494,6 +495,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(export_all.router)
     app.include_router(people.router)
     app.include_router(prepare.router)
+    app.include_router(dialogues.router)
     app.include_router(picture_text.router)
     app.include_router(speech.router)
     app.include_router(checklists.router)

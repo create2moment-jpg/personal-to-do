@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: prepare for a review or development dialogue (B-180)
+
+- **Reviews → Dialogues**: an occasion with a date, the period it looks back on, and optionally a person and one of your
+  reviews. Also from the preparation sheet of a meeting and from `Ctrl/⌘+K`; Today shows it two weeks ahead.
+- **What the period holds**, by project or by goal, each line with its source: goals, finished work (counted per project,
+  the starred and largest ones first, "Show all"), the weeks as small bars, skills then and now, feedback notes, evidence,
+  what you handed over. It says what it cannot know.
+- **What I bring**: you choose the lines, order them, and write what each changed, what you learned and what you want
+  next; below, what to ask and what to agree on. Nothing is chosen for you. What you type is kept until you delete it.
+- **Make the page**: one ordinary note, added to and never written over, with Undo, Copy as text and Print. A line you
+  removed from the page is not written again unless you tick it. The next dialogue of the same kind with the same person
+  starts with what was agreed and what became of it.
+- Locking the page encrypts everything typed for that dialogue with it.
+- Database migration 0055 (`ppos migrate up`).
+
 ### Added: prepare for a one-to-one or a team meeting; tasks that are with somebody (B-180)
 
 - A task can be **with somebody** (a person of the People page). It stays your task in every list and count. Set it in the

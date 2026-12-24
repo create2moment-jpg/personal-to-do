@@ -1,4 +1,5 @@
 /* Prepare me (B-180): "with somebody", and the preparation sheet */
+.prep-dialogue { align-self: flex-start; font-size: 0.8571rem; }
 .t-with { min-width: 0; max-width: 100%; }
 .task-card .t-meta .t-with-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14rem; }
 .task-card:has(.plan-for) .t-actions { right: 5.2rem; }

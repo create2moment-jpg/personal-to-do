@@ -25,6 +25,8 @@ from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
 from ppos.application.diagram_assist import DiagramAssistService
+from ppos.application.dialogue_period import PeriodService
+from ppos.application.dialogues import DialogueService
 from ppos.application.documents import DocumentService, Extractor, JobRunner
 from ppos.application.drawings import DrawingService
 from ppos.application.export_all import ExportAllService
@@ -157,6 +159,8 @@ class Container:
     note_marks: NoteMarksService
     people: PeopleService
     preparation: PreparationService
+    dialogues: DialogueService
+    periods: PeriodService
     checklists: ChecklistService
     habits: HabitService
     locks: LockService
@@ -197,7 +201,7 @@ class Container:
 
     def data_replaced(self) -> None:
         """A restore swapped the data folder: forget what was kept in memory about the old data."""
-        for service in (self.goals, self.career, self.meetings, self.skills):
+        for service in (self.goals, self.career, self.meetings, self.skills, self.dialogues):
             service.undo_bin.forget()  # an Undo from before would write old rows into the new data
         self.board_outcomes.data_replaced()
         self.ask_steps.forget()
@@ -403,6 +407,7 @@ def build_container(
     boards.on_change = assistant.board_changed
     weeks = WeekService(uow, clock, workspace, meetings, sprints)
     career = CareerService(uow, clock, tasks, meaning)
+    periods = PeriodService(uow, clock, workspace.tz)
     reviews = ReviewService(
         uow, clock, meetings, goals, run_template, enabled=lambda: ai.name != "none"
     )
@@ -534,6 +539,8 @@ def build_container(
         note_marks=note_marks,
         meeting_notes=meeting_notes,
         people=PeopleService(uow, clock, workspace.tz),
+        dialogues=DialogueService(uow, clock, workspace.tz, notes, locks, periods.words),
+        periods=periods,
         preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),

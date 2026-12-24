@@ -1,4 +1,5 @@
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
@@ -13,11 +14,12 @@ import {
   CircleCheckBig,
   Gauge,
   Inbox,
-  MoonStar } from "lucide-react";
+  MoonStar, CalendarRange } from "lucide-react";
 import { toast } from "sonner";
 import { DayTimeline } from "../../components/DayTimeline";
 import {  ProgressRing, StatusDot } from "../../components/primitives";
 import { api } from "../../lib/api";
+import { comingSoon, dialogueArg } from "../../lib/dialogues";
 import {  bulkMove } from "../../lib/bulk";
 import { plural, undoRollOver } from "../../lib/rollover";
 import { invalidateTasks } from "../../lib/queries";
@@ -32,6 +34,23 @@ import { beginLayoutEdit } from "../../lib/layoutEdit";
 import { COLUMNS, COLUMN_EMPTY, COLUMN_LABEL, useTodayCtx } from "./ctx";
 
 /** The Today page's widgets. Each is one component; the registry (components/widgetRegistry.tsx) lists them for the layout grid. */
+
+/** A review or dialogue within two weeks: its title and day, nothing of what is in it. */
+function DialoguesSoon() {
+  const ui = useUi();
+  const { data: all = [] } = useQuery({ queryKey: ["dialogues"], queryFn: api.dialogues, staleTime: 30_000 });
+  const soon = comingSoon(all);
+  if (!soon.length) return null;
+  return (
+    <div className="hero-dialogues">
+      {soon.map((d) => (
+        <button key={d.id} type="button" className="chip" onClick={() => ui.navigate("reviews", dialogueArg(d.id))}>
+          <CalendarRange aria-hidden /> {d.title} · {friendlyDate(d.day)} · prepare
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function HeroWidget() {
   const { day, setDay, isToday, clockDay, data, settings, doneCount, topLevel, progress, dayOff, loadPct, emptyWorkspace } = useTodayCtx();
@@ -63,6 +82,7 @@ export function HeroWidget() {
           </div>
           <h1 className="hero-title">{prettyDay(day)}</h1>
           <ObjectiveInput key={day} day={day} value={plan.objective} />
+          {isToday && <DialoguesSoon />}
         </div>
         <div className="hero-stats">
           <ProgressRing value={progress} label={`${doneCount} of ${topLevel.length} tasks done`} />
