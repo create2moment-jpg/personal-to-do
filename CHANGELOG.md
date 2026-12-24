@@ -6,6 +6,21 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Added: a page for each project (B-179)
+
+- A click on a project opens **its own page**: the line **Next step** in your own words, **Where I left off** (the last five
+  tasks, notes and boards touched), **Now** (in progress, blocked with what it waits for, next; "Done" behind one line),
+  and its notes and boards with "New note" and "New board". Tasks change status and are planned for a day right there.
+- A project is **Ongoing** (its activity is shown, no percent) or **Has an end** (done of total). Projects you have
+  already are "Has an end"; a new one is "Ongoing" unless you say otherwise.
+- **Switching**: Ctrl+K finds a project by name; the row of projects at the top of a page, in a fixed order; `,` and `.`
+  go to the previous and the next one (changeable under Settings, Shortcuts).
+- **Side by side** on the Projects page: one column a project with next step, in progress, blocked and last activity.
+- Name, emoji, colour, area, kind, archive and delete are in the page's **⋯** menu; the side panel of the list is gone.
+- A voice note started on a project's page is filed in that project.
+- Looking around a board no longer counts as a change of it.
+- **Database**: migration 0051 (`ppos migrate up`; a backup is taken first). Export and import carry the two new fields.
+
 ### Added: dates said aloud in quick capture (B-178)
 
 - Say "tomorrow at three thirty for 30 minutes" or "morgen um halb vier" and quick capture shows what it read as chips,
