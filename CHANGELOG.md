@@ -14,6 +14,8 @@ encrypted, after a backup. Until then it stays readable, and older backups and t
 
 ### Fixed: a row of stars in a note could stop the app
 
+- "Lock now" works in a page that was open before a restore. It hides what is readable at once and says when the app could not be locked.
+- The new board made from held changes after a restore keeps pen strokes, pictures and speaker notes, names what it could not keep, and a cut connection no longer leaves empty unlocked boards.
 - A divider of about 40 or more stars or underscores in one line (as in a pasted log) kept the app busy for minutes or longer when
   the notes list, a save or the open points read it. Such a line is now read at once.
 

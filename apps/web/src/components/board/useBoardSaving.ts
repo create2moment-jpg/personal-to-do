@@ -9,7 +9,7 @@ import { holds, mendArrow } from "../../lib/boardArrows";
 import { describeSaveError } from "../../lib/noteSaver";
 import { isRestored, RESTORED_MESSAGE } from "../../lib/restoreGuard";
 import { leftBehind, readableGone, showBoard } from "../../lib/boardReadable";
-import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits, watchBoard } from "../../lib/boardHeld";
+import { checkHeldEdits, heldText, holdEdits, isHeld, onHeldReleased, setUndoable, takeHeldEdits, watchBoard, without } from "../../lib/boardHeld";
 import { diffStep } from "../../lib/boardHistory";
 import { BoardSync, claimOutboxes, claimTabId, listOutboxes, type Outbox, releaseOutboxes, replayAll, saveOutbox, type SendError, tabId, takeLease } from "../../lib/boardSync";
 import type { Keep } from "../../lib/boardVersions";
@@ -179,13 +179,14 @@ export function useBoardSaving(board: WithView) {
     () =>
       watchBoard(boardId, () => {
         const box = lockedRef.current ? (pendingBox.current ?? (unsavedHere() ? syncRef.current.outbox(itemsRef.current) : null)) : null;
-        if (!box?.up.length) return null;
-        const drop = () => {
-          pendingBox.current = null;
+        if (!box || !(box.up.length + box.del.length)) return null;
+        const drop = (taken: Set<string>) => {
+          const rest = without(box, taken);
+          pendingBox.current = rest.up.length + rest.del.length ? rest : null;
           syncRef.current.up = new Set();
           syncRef.current.del = new Set();
         };
-        return { title: metaRef.current?.title ?? "Locked board", items: box.up.map((u) => u.item as BoardItem), drop };
+        return { title: metaRef.current?.title ?? "Locked board", items: box.up.map((u) => u.item), removed: box.del.length, drop };
       }),
     [boardId], // eslint-disable-line react-hooks/exhaustive-deps
   );

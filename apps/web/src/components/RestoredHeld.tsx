@@ -1,13 +1,17 @@
 /** After a restore: unsaved text of locked notes and boards, held by this page. Shown only after the password of the data as it is now was checked. */
-import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { errorText } from "../lib/errors";
 import { onLockSignal } from "../lib/lockSignal";
 import { type Held, heldAfterRestore } from "../lib/restoreHeld";
+import { lockNow } from "./Lock";
 import { Dialog } from "./primitives";
 
 export function RestoredHeld() {
+  const qc = useQueryClient();
+  const opened = useRef(false); // this dialog opened the lock: closing it closes the lock again
   const [held, setHeld] = useState<Held[]>(heldAfterRestore);
   const [open, setOpen] = useState(false);
   const [configured, setConfigured] = useState<boolean | null>(null);
@@ -15,7 +19,7 @@ export function RestoredHeld() {
   const [secret, setSecret] = useState("");
   const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState("");
-  const [kept, setKept] = useState<string[]>([]);
+  const [kept, setKept] = useState<{ title: string; notKept: string }[]>([]);
   useEffect(() => {
     const look = () => {
       const now = heldAfterRestore();
@@ -36,7 +40,14 @@ export function RestoredHeld() {
     return () => window.clearInterval(t);
   }, [checked]);
   if (!held.length && !kept.length) return null;
-  const close = () => (setOpen(false), hide(), setSecret(""), setError(""));
+  const close = () => {
+    setOpen(false);
+    hide();
+    setSecret("");
+    setError("");
+    if (opened.current) void lockNow(qc);
+    opened.current = false;
+  };
   const show = () => {
     setOpen(true);
     setConfigured(null);
@@ -45,7 +56,9 @@ export function RestoredHeld() {
   const check = async () => {
     setError("");
     try {
+      const before = await api.lockStatus().catch(() => null);
       await api.unlock(recovery ? { recovery_key: secret } : { password: secret });
+      if (!before?.unlocked) opened.current = true;
       setSecret("");
       setChecked(true);
     } catch (e) {
@@ -55,8 +68,8 @@ export function RestoredHeld() {
   const keep = async (h: Held) => {
     setError("");
     try {
-      const title = await h.keep();
-      setKept((k) => [...k, title]);
+      const done = await h.keep();
+      setKept((k) => [...k, done]);
       setHeld(heldAfterRestore());
     } catch (e) {
       setError(errorText(e));
@@ -66,15 +79,15 @@ export function RestoredHeld() {
     <>
       {held.length > 0 && (
         <p>
-          <strong>This page still holds text you typed into a locked note or board that was not saved.</strong> Reloading loses it.{" "}
+          <strong>This page still holds unsaved changes to a locked note or board.</strong> Reloading loses them.{" "}
           <button className="btn sm" onClick={show}>
             Read it
           </button>
         </p>
       )}
-      <Dialog open={open} onClose={close} label="Unsaved locked text" width={560}>
+      <Dialog open={open} onClose={close} label="Unsaved locked changes" width={560}>
         <div className="lock-dialog restored-held">
-          <h3>Unsaved locked text</h3>
+          <h3>Unsaved locked changes</h3>
           {configured === false ? (
             <p>The restored data has no lock password, so the text cannot be shown safely. It is still held here: keep this page open, put back the data from before in another window (Settings → Backup & Data), then read it here.</p>
           ) : !checked ? (
@@ -100,20 +113,23 @@ export function RestoredHeld() {
               {held.map((h) => (
                 <section key={h.key} aria-label={h.title}>
                   <h4>{h.title}</h4>
-                  <textarea className="input" readOnly rows={6} aria-label={`Unsaved text of ${h.title}`} value={h.text} />
+                  {h.text && <textarea className="input" readOnly rows={6} aria-label={`Unsaved text of ${h.title}`} value={h.text} />}
+                  {h.also && <p className="faint">{h.also}</p>}
                   <div className="restored-actions">
-                    <button className="btn ghost" onClick={() => void navigator.clipboard.writeText(h.text).then(() => toast.success("Copied"), () => setError("Select the text and copy it."))}>
-                      Copy
-                    </button>
+                    {h.text && (
+                      <button className="btn ghost" onClick={() => void navigator.clipboard.writeText(h.text).then(() => toast.success("Copied"), () => setError("Select the text and copy it."))}>
+                        Copy
+                      </button>
+                    )}
                     <button className="btn" onClick={() => void keep(h)}>
                       Save as a new locked {h.kind}
                     </button>
                   </div>
                 </section>
               ))}
-              {kept.map((title) => (
-                <p key={title} role="status">
-                  Saved as “{title}”, locked. Reload to see it.
+              {kept.map((k, n) => (
+                <p key={n} role="status">
+                  Saved as “{k.title}”, locked. Reload to see it. {k.notKept}
                 </p>
               ))}
             </>

@@ -246,7 +246,7 @@ function MenuBody({ onClose }: { onClose: () => void }) {
   // the command typed exactly comes first too, also above search results
   const lockFirst = typedName.length >= 3 && ("lock".startsWith(typedName) || typedName === "lock now");
   const lockItem = (
-    <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc).catch((e: Error) => toast.error(e.message)))}>
+    <Command.Item value={LOCK_WORDS} onSelect={run(() => void lockNow(qc))}>
       <Lock /> Lock now
     </Command.Item>
   );

@@ -4,7 +4,7 @@ import { mendArrow } from "./boardArrows";
 import { CHUNK, type ChangesResult, kindRank, patchOf } from "./boardSync";
 
 /** The words a person typed on an item; speaker notes of a frame are typed words too. */
-const typed = (i: BoardItem) => [i.kind === "drawing" || i.kind === "image" || i.kind === "card" ? "" : i.text, String(i.style?.notes ?? "")].filter((t) => t.trim()).join("\n\n");
+export const typedWords = (i: BoardItem) => [i.kind === "drawing" || i.kind === "image" || i.kind === "card" ? "" : i.text, String(i.style?.notes ?? "")].filter((t) => t.trim()).join("\n\n");
 
 /**
  * Put these items on a new board. After a reload only the edited ones are known, so an arrow or comment may hang on an item
@@ -27,7 +27,7 @@ export async function fillNewBoard(items: BoardItem[], send: (upserts: Record<st
   const of = new Map<string, BoardItem>(); // a sticky's id → the item whose words it has
   const stickies: BoardItem[] = [];
   for (const i of left) {
-    const text = typed(i);
+    const text = typedWords(i);
     for (let at = 0; at < text.length; at += MAX_TEXT) {
       const n = stickies.length;
       const s: BoardItem = clampPlace({ id: newId(), kind: "sticky", x: (box ? box.x + box.w + 40 : 0) + (n % 4) * (w + 20), y: (box?.y ?? 0) + Math.floor(n / 4) * (h + 20), w, h, z: top + n, text: text.slice(at, at + MAX_TEXT), color: "yellow", style: {}, ref_type: null, ref_id: null, from_id: null, to_id: null });

@@ -1,8 +1,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Copy, KeyRound, Loader2, Lock, LockOpen, ShieldAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { api } from "../lib/api";
+import { errorText } from "../lib/errors";
+import { getCover, setCover, subscribeCover } from "../lib/lockCover";
+import { lockWasClosed } from "../lib/lockOrder";
 import { announceUnlocked, finishUnlock, forgetLockedContent, onUnlockAsked, picturesEncrypted, requestUnlock, useLockStatus, useLocksElsewhere } from "../lib/lock";
 import { recoverLockedEntries } from "../lib/lockedCopy";
 import { tellMarked } from "../lib/markedAway";
@@ -178,12 +182,51 @@ export function UnlockDialog() {
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 
-export async function lockNow(qc: ReturnType<typeof useQueryClient>) {
-  await api.lockNow();
+/** Hides what is readable at once, whatever becomes of the request; says when the app could not be locked. */
+export async function lockNow(qc: ReturnType<typeof useQueryClient>): Promise<void> {
+  setCover({ failed: null });
+  lockWasClosed();
   forgetLockedContent(qc);
+  try {
+    await api.lockNow();
+  } catch (e) {
+    setCover({ failed: errorText(e) });
+    return;
+  }
+  forgetLockedContent(qc); // what was read again while the lock was still open
+  setCover(null);
   toast("Locked", {
     description: "Locked notes and boards need the password again.",
   });
+}
+
+/** Lies over the page while locking, and stays when it did not work. */
+export function LockCover() {
+  const qc = useQueryClient();
+  const cover = useSyncExternalStore(subscribeCover, getCover);
+  if (!cover) return null;
+  return createPortal(
+    <div className="lock-cover" role="alertdialog" aria-modal="true" aria-label="Lock">
+      {cover.failed === null ? (
+        <p>Locking…</p>
+      ) : (
+        <div>
+          <h2>Could not lock</h2>
+          <p>{cover.failed}</p>
+          <p>The page is hidden, but the app may still be unlocked, here and in other windows. It locks by itself after some minutes without use.</p>
+          <div className="restored-actions">
+            <button className="btn ghost" onClick={() => setCover(null)}>
+              Show the page
+            </button>
+            <button className="btn primary" autoFocus onClick={() => void lockNow(qc)}>
+              Try again
+            </button>
+          </div>
+        </div>
+      )}
+    </div>,
+    document.body,
+  );
 }
 
 /** Shown while unlocked: time until it locks again, and "Lock now". */
