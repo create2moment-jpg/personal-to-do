@@ -62,18 +62,22 @@ export function EditDrawingButton({ board }: { board: LoadedBoard }) {
   );
 }
 
+/** The board again, with its Draw box: the words said for it wait there. */
+function showDraw(boardId: string) {
+  location.hash = `#/boards/${boardId}`;
+  setTimeout(() => window.dispatchEvent(new Event("ppos:draw")), 1200); // the board is read first
+}
+
 /** Speaking into the Draw box (B-141): the words are put there to be corrected; placing stays yours.
  *  Not part of a share view. */
-function DrawSpeak({ boardId, of, locked, box }: { boardId: string; of: string; locked: boolean; box: RefObject<HTMLTextAreaElement> }) {
+function DrawSpeak({ boardId, locked, box }: { boardId: string; locked: boolean; box: RefObject<HTMLTextAreaElement> }) {
   const scope = useRef<HTMLElement | null>(null);
   useEffect(() => {
     scope.current = box.current?.closest("aside") ?? null; // the hold keys work anywhere in the panel
   });
   const speak = useSpeak({
     scope,
-    boardId,
-    of,
-    locked,
+    for: { key: `draw:${boardId}`, boardId, locked, show: () => showDraw(boardId) },
     insert: (heard) => {
       const el = box.current;
       if (!el) return false;
@@ -84,7 +88,7 @@ function DrawSpeak({ boardId, of, locked, box }: { boardId: string; of: string; 
       return true;
     },
   });
-  if (!speak.button) return null;
+  if (!speak.button && !speak.panel) return null;
   return (
     <div className="bd-speak">
       {speak.button}
@@ -290,7 +294,7 @@ function Panel({ board }: { board: LoadedBoard }) {
           setText={setText}
         />
       )}
-      {!inShareView && <DrawSpeak boardId={boardId} of={edit?.ref.id ?? "new"} locked={!!meta?.locked} box={area} />}
+      {!inShareView && <DrawSpeak boardId={boardId} locked={!!meta?.locked} box={area} />}
       <div className="bd-write">
         <div className="bd-marks" aria-hidden>
           {[...bad].map((line) => (

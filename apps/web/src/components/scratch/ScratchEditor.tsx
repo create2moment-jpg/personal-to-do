@@ -95,7 +95,14 @@ export function ScratchEditor({ mode, onClose }: { mode: "panel" | "page"; onClo
   const boxRef = useRef<HTMLDivElement>(null);
   const speak = useSpeak({
     scope: boxRef,
-    of: slot,
+    for: {
+      key: `pad:${slot}`,
+      show: () => {
+        const pad = store.getSnapshot().pads.find((p) => p.key === slot);
+        if (pad) store.select(pad.id);
+        ui.navigate("scratch");
+      },
+    },
     insert: (heard) => {
       const el = ta.current;
       if (!el) return false;

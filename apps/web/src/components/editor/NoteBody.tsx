@@ -23,6 +23,7 @@ import { useTaskTies } from "./useTaskTies";
 import { PictureBar } from "./PictureBar";
 import { useSpeak } from "../Speak";
 import { spaced } from "../../lib/speaking";
+import { useUi } from "../../lib/ui-store";
 import { SelectionBar } from "./SelectionBar";
 import { TableTools } from "./TableTools";
 
@@ -321,6 +322,7 @@ function BlockHandle({ editor, wrap, quiet, onToNote }: { editor: Editor; wrap: 
 
 /** Speaking into a note: the words go in at the cursor as one edit, which one Undo takes back. */
 function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: string; locked: boolean; wrap: React.RefObject<HTMLDivElement> }) {
+  const ui = useUi();
   const insert = (heard: string) => {
     if (editor.isDestroyed || !editor.isEditable) return false;
     const { state, view } = editor;
@@ -342,8 +344,8 @@ function NoteSpeak({ editor, noteId, locked, wrap }: { editor: Editor; noteId: s
     if (!box) return undefined;
     return { top: editor.view.coordsAtPos(editor.state.selection.to).bottom - box.top };
   };
-  const speak = useSpeak({ scope: wrap, insert, of: noteId, noteId, locked, place });
-  if (!speak.button) return null;
+  const speak = useSpeak({ scope: wrap, insert, for: { key: `note:${noteId}`, noteId, locked, show: () => ui.navigate("notes", noteId) }, place });
+  if (!speak.button && !speak.panel) return null;
   return (
     <>
       <div className="speak-at">{speak.panel}</div>
