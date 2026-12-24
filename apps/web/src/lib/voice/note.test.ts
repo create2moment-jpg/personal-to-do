@@ -57,7 +57,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(api, "speechStatus").mockResolvedValue({ enabled: true, available: true } as never);
   words.mockImplementation(async (_w, _s, onPart) => (onPart("pelicans land", false), onPart("at noon", false), { text: "pelicans land at noon", missed: false }));
-  create.mockResolvedValue({ id: "n1" } as never);
+  create.mockImplementation(async (sent) => ({ id: "n1", rev: 1, body: sent.body }) as never);
+  vi.spyOn(api, "updateNote").mockResolvedValue({ id: "n1" } as never);
   upload.mockResolvedValue({ name: "a.wav", url: `/api/notes/files/${"a".repeat(64)}.wav` } as never);
   vi.stubGlobal("MediaRecorder", Recorder);
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [track] }) } });
@@ -98,7 +99,7 @@ it("ticked: the recording is kept with the note", async () => {
   stopNote();
   await settle();
   expect(upload).toHaveBeenCalledOnce();
-  expect(create.mock.calls[0]![0].body).toContain(".wav");
+  expect(vi.mocked(api.updateNote).mock.calls[0]![1].body).toContain(".wav");
 });
 
 it("ten minutes is the end of it, and the words come", async () => {
@@ -197,6 +198,43 @@ it("a cut that cannot be done: a gap, the whole sound stays, Try again sends it 
   await settle();
   expect(create.mock.calls[0]![0].body).toContain("all of it");
   heard.on = false;
+});
+
+it.each([false, true])("the answer to the save is lost and Keep is changed (ticked first: %s): one note, the recording added to it", async (first) => {
+  const update = vi.spyOn(api, "updateNote").mockResolvedValue({ id: "n1" } as never);
+  create.mockReset();
+  create.mockRejectedValueOnce(new Error("the answer was lost"));
+  create.mockImplementation(async (sent) => ({ id: "n1", rev: 1, body: sent.body }) as never);
+  await record();
+  setKeep(first);
+  stopNote();
+  await settle();
+  setKeep(!first);
+  retryNote();
+  await settle();
+  expect(create).toHaveBeenCalledTimes(2);
+  expect(create.mock.calls[1]![0]).toEqual(create.mock.calls[0]![0]); // the same key and the same text
+  expect(update).toHaveBeenCalledTimes(first ? 0 : 1);
+  if (!first) expect(update.mock.calls[0]![1].body).toContain(".wav");
+  expect(voiceNote()).toBeUndefined();
+});
+
+it("the recording cannot be added: the note is not made again", async () => {
+  const update = vi.spyOn(api, "updateNote").mockResolvedValue({ id: "n1" } as never);
+  vi.spyOn(api, "note").mockResolvedValue({ id: "n1", rev: 2, body: "as it is now" } as never);
+  create.mockResolvedValue({ id: "n1", rev: 1, body: "Voice note" } as never);
+  upload.mockRejectedValueOnce(new Error("disk full"));
+  await record();
+  setKeep(true);
+  stopNote();
+  await settle();
+  expect(voiceNote()).toMatchObject({ at: "failed", id: "n1" });
+  expect(voiceNote()!.why).toContain("The note is saved");
+  retryNote();
+  await settle();
+  expect(create).toHaveBeenCalledOnce();
+  expect(update.mock.calls[0]![1]).toMatchObject({ base_rev: 2 });
+  expect(update.mock.calls[0]![1].body).toMatch(/^as it is now[\s\S]*\.wav/);
 });
 
 // a voice note begun over a locked note or board is as locked as it

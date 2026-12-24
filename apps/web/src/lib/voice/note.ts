@@ -7,6 +7,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, ApiError } from "../api";
 import type { LockStatus } from "../lock";
+import type { Note } from "../types";
 import { lockWasClosed, stillCounts } from "../lockOrder";
 import { errorText } from "../errors";
 import { onLockSignal } from "../lockSignal";
@@ -49,9 +50,11 @@ export interface VoiceNote {
   marked?: boolean;
   abort: AbortController;
   qc: QueryClient;
-  /** The recording once it is kept with the files, and the key of the note last sent. */
+  /** The recording once it is kept with the files. */
   url?: string;
-  sent?: { body: string; key: string };
+  /** One key for the whole life of the voice note, and whether a note was asked for with it. */
+  key: string;
+  sent?: boolean;
   timer?: ReturnType<typeof setInterval>;
   /** Recorded milliseconds before the last start or resume, and when that was. */
   before: number;
@@ -121,9 +124,9 @@ export function titleOf(words: string): string {
 const dayOf = (d: Date) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 const timeOf = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
-export function bodyOf(made: Date, words: string, file?: string): string {
+export function bodyOf(made: Date, words: string): string {
   // what was said is text, not a heading or a list
-  return [`Voice note, ${dayOf(made)}, ${timeOf(made)}`, words.replace(/^([#>*+-])/, "\\$1"), file].filter(Boolean).join("\n\n");
+  return [`Voice note, ${dayOf(made)}, ${timeOf(made)}`, words.replace(/^([#>*+-])/, "\\$1")].filter(Boolean).join("\n\n");
 }
 
 const elapsed = (n: VoiceNote) => n.before + (n.at === "recording" ? performance.now() - n.since : 0);
@@ -191,7 +194,7 @@ export async function startVoiceNote(qc: QueryClient) {
   if (!mayStartHere(null)) return refusal("Speaking is not offered here.");
   if (!navigator.mediaDevices?.getUserMedia) return refusal("The browser gives no microphone here. It does on this computer's own address (127.0.0.1) and over https.");
   const open = itemOf(focusedNow());
-  const n: VoiceNote = { over: open.items, locked: open.locked, at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0 };
+  const n: VoiceNote = { key: randomId(), over: open.items, locked: open.locked, at: "starting", seconds: 0, parts: [], keep: false, why: "", heard: false, made: new Date(), abort: new AbortController(), qc, before: 0, since: 0 };
   note = n;
   changed();
   const unwatch = qc.getQueryCache().subscribe(() => {
@@ -335,20 +338,21 @@ async function save(n: VoiceNote) {
       const d = n.made;
       sound = { name: `Voice note ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")} ${timeOf(d).replace(":", "")}.wav`, blob: n.sound };
     }
-    const upload = async (noteId?: string) => {
-      n.url ??= (await api.uploadNoteFile(new File([sound!.blob], sound!.name, { type: "audio/wav" }), noteId, true)).url;
-      return fileMarkdown(sound!.name, n.url, sound!.blob.size);
-    };
-    // a recording kept with a locked note is stored for that note, so the note comes first
-    const file = sound && !n.locked ? await upload() : "";
-    if (!live(n)) return;
-    const body = bodyOf(n.made, words, file);
-    if (n.sent?.body !== body) n.sent = { body, key: randomId() }; // the same key when an answer was lost: no second note
-    let made = n.id ? await api.note(n.id) : await api.addSpokenNote({ title: titleOf(words), body, client_key: n.sent.key, ...(n.locked ? { locked: true } : {}) });
-    n.id = made.id;
-    if (sound && n.locked) {
-      const link = await upload(made.id);
-      if (!made.body.includes(n.url!)) made = await api.updateNote(made.id, { body: `${made.body}\n\n${link}`, base_rev: made.rev });
+    // one key and one text for every try, so that an answer that was lost makes no second note; the recording is
+    // added to the note once it is there (and for a locked one it is stored for that note)
+    const body = bodyOf(n.made, words);
+    let made: Note;
+    if (n.id) made = await api.note(n.id);
+    else {
+      n.sent = true;
+      made = await api.addSpokenNote({ title: titleOf(words), body, client_key: n.key, ...(n.locked ? { locked: true } : {}) });
+      n.id = made.id;
+    }
+    // it had arrived open before it was locked
+    if (n.locked && made.locked === false) made = await api.lockNote(made.id);
+    if (sound && !(n.url && made.body.includes(n.url))) {
+      n.url ??= (await api.uploadNoteFile(new File([sound.blob], sound.name, { type: "audio/wav" }), n.locked ? made.id : undefined, true)).url;
+      made = await api.updateNote(made.id, { body: `${made.body}\n\n${fileMarkdown(sound.name, n.url, sound.blob.size)}`, base_rev: made.rev });
     }
     if (!live(n)) return;
     note = undefined;
@@ -368,7 +372,7 @@ async function save(n: VoiceNote) {
       wait(n);
       return void n.qc.invalidateQueries({ queryKey: ["lock"] });
     }
-    fail(n, `No note was made: ${errorText(e)}`);
+    fail(n, n.id ? `The note is saved; the recording is not with it yet: ${errorText(e)}` : `No note was made: ${errorText(e)}`);
   }
 }
 
