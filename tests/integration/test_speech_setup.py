@@ -111,7 +111,11 @@ class Site:
             )
 
         return fetch.Installer(
-            source("model.tar.bz2", "a"), source(parakeet.VAD_FILE, "v"), TOP, 100_000
+            source("model.tar.bz2", "a"),
+            source(parakeet.VAD_FILE, "v"),
+            TOP,
+            100_000,
+            engine=lambda *_: None,  # no pip in these tests
         )
 
 

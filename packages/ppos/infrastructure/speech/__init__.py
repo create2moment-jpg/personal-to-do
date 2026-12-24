@@ -18,7 +18,9 @@ from ppos.infrastructure.speech.common import (
     threads,
     too_long,
 )
-from ppos.infrastructure.speech.parakeet import ParakeetEngine, engine_present, installed
+from ppos.infrastructure.speech.engine_package import can_install
+from ppos.infrastructure.speech.engine_package import present as engine_present
+from ppos.infrastructure.speech.parakeet import ParakeetEngine, installed
 from ppos.infrastructure.speech.whisper_cli import WhisperEngine
 
 __all__ = [
@@ -28,6 +30,7 @@ __all__ = [
     "RATE",
     "ParakeetEngine",
     "WhisperEngine",
+    "can_install",
     "check_wav",
     "clean",
     "engine_present",

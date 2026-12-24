@@ -60,16 +60,28 @@ also carry compiled libraries under their own terms, listed in the notices: in `
 under the FreeType Licence), and in `lxml` `iconv` (LGPL 2.1), which the notices of lxml name for its binary wheels.
 The wheels are installed unmodified from PyPI, so what is said about the LGPL above applies to it too.
 
-## Speaking instead of typing (B-141): not bundled
+## Speaking instead of typing (B-141, B-178): added only on request
 
-The app runs a program and a model that the user puts on the computer; it ships, installs and downloads neither.
+Nothing of it ships with the app. **Set up voice** (or `ppos voice install`) adds the engine from PyPI
+(`requirements-voice.lock`, hashes pinned) and fetches the model from one fixed address, checked against a fixed
+SHA-256. The attribution is in `THIRD-PARTY-NOTICES.md`.
 
 | What | Licence | Size | Note |
 |---|---|---|---|
-| whisper.cpp (`whisper-cli`) | MIT | builds to a few MB | chosen: one program, sound on standard input, no new dependency |
+| sherpa-onnx, sherpa-onnx-core 2.0.4 | Apache-2.0 | about 17 MB to fetch | no numpy needed; no dependency of the app, so no install or update can fail on it |
+| ONNX Runtime (inside sherpa-onnx-core) | MIT | in the above | |
+| Silero VAD (`silero_vad.onnx`) | MIT | 0.6 MB | finds the pauses |
+| NVIDIA Parakeet TDT 0.6b v3, int8 ONNX by the sherpa-onnx project | CC-BY-4.0 | 488 MB to fetch, 672 MB unpacked | attribution required: kept in the notices |
+
+The other way, with programs the user puts there himself:
+
+| What | Licence | Size | Note |
+|---|---|---|---|
+| whisper.cpp (`whisper-cli`) | MIT | builds to a few MB | one program, sound on standard input |
 | OpenAI Whisper models in ggml form (`ggml-tiny` / `base` / `small` / `medium`) | MIT | 75 MB / 142 MB / 466 MB / 1.5 GB | German and English; `small` is the suggestion |
-| faster-whisper (not used) | MIT (CTranslate2 MIT) | about 200 MB of Python packages, models 145–484 MB | would be a new Python dependency |
-| Vosk (not used) | Apache-2.0 | about 30 MB, small models 40–45 MB each language | quicker and smaller, clearly more mistakes, no punctuation |
+
+Looked at and not used: faster-whisper (MIT; heavier packages), Vosk (Apache-2.0; clearly more mistakes, no
+punctuation).
 
 ## How to refresh this list
 

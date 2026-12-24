@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from ppos.infrastructure import speech
-from ppos.infrastructure.speech import parakeet
+from ppos.infrastructure.speech import engine_package, parakeet, worker
 
 # the home of whoever runs the tests, read before any test changes it
 _MODEL = Path(os.environ.get("PPOS_TEST_SPEECH_MODEL") or parakeet.model_dir())
@@ -21,7 +21,7 @@ _SOUNDS = Path(__file__).resolve().parents[1] / "fixtures" / "speech"
 _MISSING = [n for n in (*parakeet.MODEL_FILES, parakeet.VAD_FILE) if not (_MODEL / n).is_file()]
 
 pytestmark = [
-    pytest.mark.skipif(not parakeet.engine_present(), reason="sherpa-onnx is not installed here"),
+    pytest.mark.skipif(not engine_package.present(), reason="sherpa-onnx is not installed here"),
     pytest.mark.skipif(bool(_MISSING), reason=f"the speech model is not in {_MODEL}"),
 ]
 
@@ -44,7 +44,7 @@ def engine(tmp_path_factory: pytest.TempPathFactory) -> Iterator[speech.Parakeet
 def heard(engine: speech.ParakeetEngine, wav: bytes) -> tuple[str, list[str], float]:
     parts: list[str] = []
     begun = time.monotonic()
-    words = engine.transcribe(wav, "auto", lambda: False, parts.append)
+    words = engine.transcribe(wav, "auto", lambda: False, lambda part, _: parts.append(part))
     took = time.monotonic() - begun
     print(f"{speech.check_wav(wav, speech.NOTE_SECONDS):5.1f} s in {took:5.2f} s: {words}")
     return words, parts, took
@@ -77,3 +77,22 @@ def test_two_languages_in_one_long_recording_come_in_pieces(engine: speech.Parak
     said, parts, _ = heard(engine, out.getvalue())
     assert len(parts) == 8 and said.lower().count("friday") == 4, said
     assert said.lower().count("anna") == 4, said
+
+
+def test_words_a_long_piece_loses_are_heard_again() -> None:
+    """Without the cut at pauses, a piece with two languages gives only one of them."""
+    recogniser = worker.Recogniser(_MODEL, speech.threads())
+    recogniser.least = worker.PIECE
+    frames = b""
+    for name in ("radar-en", "radar-de"):
+        with wave.open(str(_SOUNDS / f"{name}.wav")) as w:
+            frames += w.readframes(w.getnframes()) + bytes(2 * speech.RATE)
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(speech.RATE)
+        w.writeframes(frames)
+    ((text, missed),) = recogniser.pieces(out.getvalue())
+    print(text)
+    assert "friday" in text.lower() and "anna" in text.lower() and not missed, text

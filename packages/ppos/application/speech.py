@@ -32,7 +32,8 @@ class SpeechStatus:
     folder: str  # where a model file is looked for
     engine: str  # the one that would be used, empty when none is ready
     engines: tuple[str, ...]  # those that are ready
-    can_install: bool  # sherpa-onnx has a package for this computer
+    can_install: bool  # the engine is there or can be added with pip
+    engine_installed: bool  # sherpa-onnx
     installed: bool  # the Parakeet model is there
     install: Progress
 
@@ -73,19 +74,17 @@ class SpeechService:
             folder=str(speech.MODEL_FOLDER),
             engine=engine,
             engines=tuple(e.name for e in engines if e.ready()),
-            can_install=speech.engine_present(),
+            can_install=speech.can_install(),
+            engine_installed=speech.engine_present(),
             installed=speech.installed(),
             install=self.installer.status(),
         )
 
     def install(self) -> None:
-        """Fetch the Parakeet model; when it is there, speaking is switched on."""
-        if not speech.engine_present():
-            raise ValidationError(
-                "the speech engine has no package for this computer; whisper.cpp works "
-                "(docs/speaking.md)"
-            )
-        if not speech.installed():
+        """Install the engine's package and fetch the model; then speaking is switched on."""
+        if not speech.can_install():
+            raise ValidationError("this installation cannot add the engine (docs/speaking.md)")
+        if not (speech.installed() and speech.engine_present()):
             self.installer.start(lambda: self.write_later(self._switch_on))
 
     def cancel_install(self) -> None:
@@ -113,11 +112,11 @@ class SpeechService:
         given_up: Callable[[], bool] = lambda: False,
         board_id: str | None = None,
         voice_note: bool = False,
-        on_part: Callable[[str], None] | None = None,
+        on_part: Callable[[str, bool], None] | None = None,
     ) -> str:
         """The words of a recording. For a locked note or board only while the lock is open; the
         lock closing while it works stops the engine and drops everything. ``on_part`` is told
-        the words of each finished piece."""
+        the words of each finished piece, and whether something said was not understood."""
         if not self._settings.get().speaking:
             raise ValidationError("speaking is switched off (Settings → Notes)")
         speech.check_wav(wav, speech.NOTE_SECONDS if voice_note else speech.MAX_SECONDS)
@@ -129,11 +128,11 @@ class SpeechService:
         def stop() -> bool:
             return given_up() or closed() or self.should_stop()
 
-        def heard(part: str) -> None:
+        def heard(part: str, missed: bool) -> None:
             nonlocal locked
             locked = self._is_locked(note_id, board_id)
             if on_part and not stop():
-                on_part(part)
+                on_part(part, missed)
 
         if closed():
             raise LockedError("locked — enter your password to open it")
@@ -152,15 +151,20 @@ class SpeechService:
     def test(self, given_up: Callable[[], bool] = lambda: False) -> float:
         """Run the engine once on a second of silence; how long it took."""
         begun = time.monotonic()
-        self._run(speech.silence(), lambda: given_up() or self.should_stop(), lambda _: None)
+        self._run(
+            speech.silence(), lambda: given_up() or self.should_stop(), lambda _words, _missed: None
+        )
         return time.monotonic() - begun
 
-    def _run(self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str], None]) -> str:
+    def _run(
+        self, wav: bytes, stop: Callable[[], bool], on_part: Callable[[str, bool], None]
+    ) -> str:
         name = self._pick()
         if not name:
             raise ValidationError("the speech program or its model is not there (Settings → Notes)")
         engine: SpeechEngine = self.parakeet if name == self.parakeet.name else self.whisper
-        language = self._settings.get().speaking_language
+        kept = self._settings.get()
+        language, words = kept.speaking_language, kept.spoken_words()
         if not self._one.acquire(blocking=False):  # refused, never queued
             raise BusyError(BUSY)
         try:
@@ -168,6 +172,6 @@ class SpeechService:
                 raise ReadingStoppedError("stopped: nothing was kept")
             if engine is self.whisper:
                 self.parakeet.close()  # not both in memory
-            return engine.transcribe(wav, language, stop, on_part)
+            return engine.transcribe(wav, language, stop, on_part, words)
         finally:
             self._one.release()

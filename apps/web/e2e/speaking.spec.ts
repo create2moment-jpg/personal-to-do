@@ -36,6 +36,43 @@ test("off at first; switched on in Settings after trying the program", async ({ 
   await expect(page.getByRole("switch", { name: "Speaking instead of typing" })).toBeChecked();
 });
 
+test("set-up, engine, language and My words in Settings", async ({ page, request }) => {
+  const real = (await (await request.get("/api/speech")).json()) as Record<string, unknown>;
+  let now = { ...real, engine: "", installed: false, can_install: true, install: { state: "idle", done: 0, total: 489_000_000, why: "" } };
+  await page.route("**/api/speech", (route) => route.fulfill({ json: now }));
+  await page.route("**/api/speech/install", (route) => {
+    const cancel = route.request().method() === "DELETE";
+    now = { ...now, install: cancel ? { ...now.install, state: "idle", done: 0 } : { ...now.install, state: "fetching", done: 120_000_000 } };
+    return route.fulfill({ json: now });
+  });
+  await page.goto("/#/settings/notes");
+  const row = page.locator('[data-row-id="speaking-setup"]');
+  await expect(row).toContainText("fetches about 489 MB once from GitHub, runs only on this computer");
+  await expect(page.getByRole("combobox", { name: "Spoken language" })).toHaveCount(0); // the built-in engine hears it by itself
+  await row.getByRole("button", { name: "Set up voice" }).click();
+  await expect(row).toContainText("Fetching the model: 120 of 489 MB");
+  await expect(row.getByRole("progressbar")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("fetching.png") });
+  await row.getByRole("button", { name: "Cancel" }).click();
+  await expect(row.getByRole("button", { name: "Set up voice" })).toBeVisible();
+  now = { ...now, install: { ...now.install, state: "failed", why: "the disk is full" } };
+  await page.reload();
+  await expect(row).toContainText("Not set up: the disk is full.");
+  await expect(row.getByRole("button", { name: "Try again" })).toBeVisible();
+
+  await page.unroute("**/api/speech");
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Spoken language" })).toBeVisible(); // whisper.cpp, the stand-in
+  const words = page.getByRole("textbox", { name: "My words" });
+  await words.fill("Lidar\nPunktwolke");
+  await words.blur();
+  await expect.poll(async () => ((await (await request.get("/api/settings")).json()) as { speaking_words: string }).speaking_words).toBe("Lidar\nPunktwolke");
+  await page.reload();
+  await expect(words).toHaveValue("Lidar\nPunktwolke");
+  await page.screenshot({ path: test.info().outputPath("settings.png"), fullPage: true });
+  await request.patch("/api/settings", { data: { speaking_words: "" } });
+});
+
 test("a note: held keys record, the words are proposed, corrected, accepted and undone at once", async ({ page, request }) => {
   const note = (await (await request.post("/api/notes", { data: { title: "Harbour", body: "First line." } })).json()) as { id: string };
   await page.goto(`/#/notes/${note.id}`);
