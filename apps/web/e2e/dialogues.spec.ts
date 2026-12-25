@@ -282,7 +282,8 @@ test("locked or deleted on another device: the start of the app removes what the
   const locked = await withPage(page, `Elsewhere ${stamp}`);
   const deleted = await occasion(page, `Gone ${stamp}`);
   const board = (await (await page.request.post("/api/boards", { data: { title: `Plans ${stamp}` } })).json()) as { id: string };
-  await page.goto("/#/today");
+  // not a page of the app: one that is still starting would look at these itself, and its message would go with the reload
+  await page.goto("/healthz");
   await page.evaluate(
     ([a, b, c, n]) => {
       const copy = (value: string) => JSON.stringify({ value, base: "", at: new Date().toISOString(), sent: [], keys: [] });
@@ -299,7 +300,7 @@ test("locked or deleted on another device: the start of the app removes what the
   await page.request.delete(`/api/dialogues/${deleted}`);
   await page.request.post("/api/lock/lock");
   await page.route("**/api/boards/*", (r) => (r.request().method() === "PATCH" ? r.abort() : r.continue()));
-  await page.reload();
+  await page.goto("/#/today");
   for (const gone of ["line of the locked", "field of the locked", "line of the deleted", "title of the board"]) await expect.poll(() => stored(page), { timeout: 20_000 }).not.toContain(`${gone} ${stamp}`);
   // never sent, and said so
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Not saved: this dialogue is deleted" })).toContainText(`line of the deleted ${stamp}`);
