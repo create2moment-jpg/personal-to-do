@@ -344,9 +344,14 @@ function SmallNote({ noteId, small }: { noteId: string; small: SmallState }) {
   const locked = !!note?.locked;
   const lock = useQuery({ queryKey: ["lock"], queryFn: api.lockStatus, enabled: locked, refetchOnMount: "always" });
   const closed = !!note && (heldBack || !!note.sealed || (locked && lock.isFetchedAfterMount && lock.data?.unlocked === false));
+  // Once for each answer about the lock. Forgetting asks about the lock again; a note that arrives before that answer
+  // (the lock was opened elsewhere) must not forget again: that would cancel the question every time, without end.
+  const forgotFor = useRef(0);
   useEffect(() => {
-    if (locked && !note?.sealed && lock.isFetchedAfterMount && lock.data?.unlocked === false) forgetLockedContent(qc);
-  }, [locked, note?.sealed, lock.isFetchedAfterMount, lock.data?.unlocked, qc]);
+    if (!locked || note?.sealed || !lock.isFetchedAfterMount || lock.data?.unlocked !== false || forgotFor.current === lock.dataUpdatedAt) return;
+    forgotFor.current = lock.dataUpdatedAt;
+    forgetLockedContent(qc);
+  }, [locked, note?.sealed, lock.isFetchedAfterMount, lock.data?.unlocked, lock.dataUpdatedAt, qc]);
   useEffect(
     () =>
       onLockSignal((s) => {
