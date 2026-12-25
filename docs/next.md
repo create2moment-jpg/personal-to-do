@@ -10,17 +10,21 @@ Work on one item at a time. Test only what an item touches; one full run before 
 - In every script and test server set `HOME` and `PPOS_LOCAL_DATA_DIR` to a scratch folder, and `PYTHONPATH` to this
   checkout's `packages` and `apps/api`.
 
-## To fix
+## Fixed, not released: needs an independent look
 
-1. **Message missing.** `apps/web/e2e/dialogues.spec.ts:279`, fails about 2 of 20 at line 305: text typed for a dialogue that was
-   deleted on another device is removed from the browser, but "Not saved: this dialogue is deleted" is not always shown.
-   Cause not found yet.
-2. **Small window.** `apps/web/e2e/small-window.spec.ts:296`, fails about 8 of 20 at line 322, also on main: after unlocking
-   elsewhere the small window does not show the locked note again. The text is stored (line 321 passed every time).
-   Cause not found yet.
+Branch point `6230af26`, two commits; main is unchanged. To release: review the second, then follow "Release" with those
+two commits only (the parked suggestions of the local model stay off main).
 
-For each: find the cause, fix it, repeat that test 40 times (`--repeat-each=40`, `--trace off`). Do not loosen the test to
-get it green. A fix that changes how text is saved, locked or deleted needs an independent look before the release.
+1. **Message missing.** Cause: in the test, the page still open during the setup could finish its own start-up check
+   while the reload ran; it took the line and showed the message on the page that then went. Test only: the setup now
+   happens with no page of the app open. 40 of 40 passed.
+2. **Small window.** Commit `ae4d010`, `SmallWindow.tsx`. Cause: with an old "locked" answer, each arriving unlocked
+   note was forgotten, which cancelled the running question about the lock: an endless loop. Now it forgets once per
+   answer. This changes when locked text is dropped from memory, so it waits for the look. 40 of 40 passed;
+   `small-window.spec.ts` and the lock specs (115) and `vitest` (2136) passed. Not run: `scripts/run_tests.py`, the
+   other browser tests. No CHANGELOG entry yet.
+
+Small and left as it is: a page reloaded in the very moment it finds a dialogue deleted can lose that message.
 
 ## Release
 
