@@ -6,7 +6,6 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
-<<<<<<< HEAD
 ### Added: the local model helps to prepare, when you ask (B-180)
 
 Only with a local model set up and switched on. Nothing starts by itself; **Suggest** becomes **Stop** while it works.
@@ -22,12 +21,11 @@ Only with a local model set up and switched on. Nothing starts by itself; **Sugg
   person chosen for a dialogue (a name you typed into a line is part of the line). A proposal that names no line, or reads as a judgement about a person, is left out; a
   number or name that is not in its lines is marked. The word check behind this is no guarantee: read what you use.
 - Nothing proposed is stored. It is gone when you leave the page or the lock closes.
-=======
+
 ### Fixed: the small window after unlocking elsewhere
 
 - A locked note open in the small window shows again after the lock is opened in another tab or in the app. It could stay
   covered; what had been typed was saved.
->>>>>>> fixes
 
 ### Added: prepare for a review or development dialogue (B-180)
 

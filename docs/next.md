@@ -10,21 +10,21 @@ Work on one item at a time. Test only what an item touches; one full run before 
 - In every script and test server set `HOME` and `PPOS_LOCAL_DATA_DIR` to a scratch folder, and `PYTHONPATH` to this
   checkout's `packages` and `apps/api`.
 
-## Fixed, not released: needs an independent look
+## Tested, waiting for the push to main
 
-Branch point `6230af26`, two commits; main is unchanged. To release: review the second, then follow "Release" with those
-two commits only (the parked suggestions of the local model stay off main).
+Local release branch: `6230af26` + `13f1eb4b`, `ae4d010e` (reviewed, no findings) + the CHANGELOG commit `e3827d9` (all
+merged here too). The push of that branch to main was not permitted in the session; it needs the owner's go-ahead.
+The parked suggestions of the local model stay off main.
 
-1. **Message missing.** Cause: in the test, the page still open during the setup could finish its own start-up check
-   while the reload ran; it took the line and showed the message on the page that then went. Test only: the setup now
-   happens with no page of the app open. 40 of 40 passed.
-2. **Small window.** Commit `ae4d010`, `SmallWindow.tsx`. Cause: with an old "locked" answer, each arriving unlocked
-   note was forgotten, which cancelled the running question about the lock: an endless loop. Now it forgets once per
-   answer. This changes when locked text is dropped from memory, so it waits for the look. 40 of 40 passed;
-   `small-window.spec.ts` and the lock specs (115) and `vitest` (2136) passed. Not run: `scripts/run_tests.py`, the
-   other browser tests. No CHANGELOG entry yet.
+Run on 27 Dec (a Sunday): `vitest` 2136 passed; Python 4086, one speed limit missed under load, passed 3 of 3 alone;
+browser tests passed except the four below, which fail the same way on main `a85d361`.
 
-Small and left as it is: a page reloaded in the very moment it finds a dialogue deleted can lose that message.
+## Test faults found on the way (not app faults seen; fix next)
+
+- `vault-recovery.spec.ts:53`: without `PPOS_E2E_PORT` its server takes port 8799, which the main test server has.
+  With `PPOS_E2E_PORT=8799` set: 3 passed.
+- `layouts.spec.ts:403` and `:849`, `project-pages.spec.ts:372`: fail on a Sunday (no weekday meeting today; "in three
+  days" is next week). With server and browser moved to Monday: 6 of 6 passed.
 
 ## Release
 
