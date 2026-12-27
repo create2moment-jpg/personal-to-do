@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Fixed: the small window after unlocking elsewhere
+
+- A locked note open in the small window shows again after the lock is opened in another tab or in the app. It could stay
+  covered; what had been typed was saved.
+
 ### Added: prepare for a review or development dialogue (B-180)
 
 - **Reviews → Dialogues**: an occasion with a date, the period it looks back on, and optionally a person and one of your
