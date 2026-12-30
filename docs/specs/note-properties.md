@@ -31,7 +31,8 @@ Asked for by the owner on 2026-12-30: for example every note of GT › V5 releas
    writes a plain value for a locked note (the database refuses it).
    A choice that a person made, renamed or recoloured is shared vocabulary and stays. A choice that was only made from
    a text goes out of its property at the next lock when no open, untrashed note has it; its name and colour are kept
-   encrypted with the locked note (and with a note in the trash), shown for that note, and put back with it.
+   encrypted with the locked note (and with a note in the trash), shown for that note, and put back with it. Undo of a
+   value sends the choice's name and colour, so that it is made again if a lock has taken it out meanwhile.
 6. The trash carries the values with the note. A property removed meanwhile is made again only if a value needs it.
    The note always comes back; a value of a property this database does not know (after a downgrade) is left out.
 7. Not given to the local model, the assistant or the search in this version. A page of a review or dialogue follows the
@@ -39,9 +40,11 @@ Asked for by the owner on 2026-12-30: for example every note of GT › V5 releas
 8. **Obsidian export:** values as front matter under the property's name, with the right YAML type. The note's own front
    matter wins: a key that is there already is not written twice. **Import:** a key whose name and value fit a property that
    exists becomes its value; every other key stays in the text as before, as do comment lines under a key that became a
-   value, and everything from a quoted or bracketed value that is not closed on its own lines. When the file's text is
-   taken because it is newer, its values are taken too, and the report names those that replaced one. A value that is
-   not taken is named in the report. Values do not make a note another note: importing the same vault again makes no
+   value, and everything from a quoted or bracketed value that is not closed on its own lines. An empty value is filled from a
+   file that is taken; a value the note has is replaced only when "overwrite" was chosen, however new the file is. The
+   preview and the result of the import have a line for every value that differs: the note, the property, the value kept
+   and the one in the file, or with "overwrite" the old and the new one. Nothing is said of a locked note's values.
+   Values do not make a note another note: importing the same vault again makes no
    second copy. Export then import into the same data changes nothing.
    Backup, restore, *Export everything* (a column per property) and the copy between computers carry it all.
 9. Merging, moving or deleting folders never touches values. A folder's table settings go when the folder goes, and come back with Undo.

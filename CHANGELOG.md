@@ -18,6 +18,8 @@ migrations (`ppos migrate up`); a backup is taken first.
   A choice that was only made from a text, and that no open note has, is encrypted with the locked note too.
 - Values are front matter in the Obsidian export and are read back on import; Export everything has a table of
   them. They are not given to search, the assistant or the model.
+- Importing a vault never replaces a value a note has unless you choose "overwrite"; the preview and the result
+  show each value that differs.
 - Database change (migration 0056), applied at the next start after a backup.
 
 ### Changed: folders for notes are easy to find (B-186)
