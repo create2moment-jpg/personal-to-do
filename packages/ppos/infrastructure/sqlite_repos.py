@@ -63,6 +63,7 @@ from ppos.infrastructure.sqlite_facts import SqliteFactRepository
 from ppos.infrastructure.sqlite_goals import SqliteGoalRepository
 from ppos.infrastructure.sqlite_habits import SqliteHabitRepository
 from ppos.infrastructure.sqlite_locks import SqliteLockKeyRepository
+from ppos.infrastructure.sqlite_note_properties import SqliteNotePropertyRepository
 from ppos.infrastructure.sqlite_note_homes import (
     SqliteNoteHomeRepository,
     note_order,
@@ -1001,7 +1002,21 @@ class SqliteNoteRepository:
         versions = self._c.execute(
             "SELECT * FROM note_versions WHERE note_id = ?", (note_id,)
         ).fetchall()
-        payload = json.dumps({"note": dict(row), "versions": [dict(v) for v in versions]})
+        # its property values go along: the delete below takes their rows with it
+        values = self._c.execute(
+            "SELECT * FROM note_property_values WHERE note_id = ?", (note_id,)
+        ).fetchall()
+        seal = self._c.execute(
+            "SELECT sealed FROM note_property_seals WHERE note_id = ?", (note_id,)
+        ).fetchone()
+        payload = json.dumps(
+            {
+                "note": dict(row),
+                "versions": [dict(v) for v in versions],
+                "values": [dict(v) for v in values],
+                "sealed": seal[0] if seal else None,
+            }
+        )
         self._c.execute(
             "INSERT OR REPLACE INTO note_trash (id, title, deleted_at, payload) VALUES (?,?,?,?)",
             (note_id, row["title"], _ts(at), payload),
@@ -1039,6 +1054,12 @@ class SqliteNoteRepository:
         for table, rec in [
             ("notes", data["note"]),
             *[("note_versions", v) for v in data["versions"]],
+            *[("note_property_values", v) for v in data.get("values", [])],
+            *(
+                [("note_property_seals", {"note_id": note_id, "sealed": data["sealed"]})]
+                if data.get("sealed")
+                else []
+            ),
         ]:
             cols = list(rec)
             self._c.execute(
@@ -1512,6 +1533,7 @@ class SqliteUnitOfWork:
         self.project_activity = SqliteProjectActivity(conn)
         self.notes = SqliteNoteRepository(conn, self.pictures.opened)
         self.note_homes = SqliteNoteHomeRepository(conn)
+        self.note_properties = SqliteNotePropertyRepository(conn)
         self.days = SqliteDailyPlanRepository(conn)
         self.links = SqliteLinkRepository(conn)
         self.search = SqliteSearchIndex(conn, title_words)
