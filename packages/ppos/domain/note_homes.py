@@ -1,8 +1,8 @@
 """Where a note lives (its home) and the saved views over notes.
 
-Every note has exactly one home: the Inbox, a project, an area (a small folder tree, shown as "Folders"), the Library
-or the Archive. Links and tags connect it to everything else. A saved view is a named filter: a
-question asked again each time, never a copy of the notes.
+Every note has exactly one home: the Inbox, a project, an area (a small folder tree, shown as
+"Folders"), the Library or the Archive. Links and tags connect it to everything else. A saved view
+is a named filter: a question asked again each time, never a copy of the notes.
 """
 
 from __future__ import annotations
@@ -140,9 +140,7 @@ class AreaTree:
                 raise ValidationError("a folder cannot be moved into itself")
             height = max(len(self.path(a)) for a in below) - len(self.path(moving)) + 1
         if len(self.path(parent_id)) + height > MAX_AREA_DEPTH:
-            raise ValidationError(
-                f"folders can be {MAX_AREA_DEPTH} levels deep"
-            )
+            raise ValidationError(f"folders can be {MAX_AREA_DEPTH} levels deep")
         for a in self.by_id.values():
             if a.id != moving and a.parent_id == parent_id and a.name.casefold() == name.casefold():
                 raise ValidationError(f"“{a.name}” already exists here")
