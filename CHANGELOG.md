@@ -15,6 +15,7 @@ migrations (`ppos migrate up`); a backup is taken first.
   `PPOS_NO_AUTO_MIGRATE=1` refuses instead.
 - `ppos migrate up` and `down` are refused while the app runs. One lock per data folder keeps a second server out.
 - `ppos demo` fills the demo folder even when `PPOS_LOCAL_DATA_DIR` names your own data.
+- `ppos update` in a terminal does nothing while the app runs, and says how to stop it (`ppos refresh` stops it itself).
 - `-h` and `--help` only show help, for every command; unknown options are refused. `ppos -V` works.
 - The installer says when `ppos` in your terminal is something else than this copy.
 
