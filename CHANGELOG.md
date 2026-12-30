@@ -15,6 +15,7 @@ migrations (`ppos migrate up`); a backup is taken first.
 - A value is saved on its own, never with the text. If it was changed in another window, nothing is written over it.
   Changes can be undone from their message.
 - A locked note's values are encrypted with it. While the lock is shut the table shows only "Locked".
+  A choice that was only made from a text, and that no open note has, is encrypted with the locked note too.
 - Values are front matter in the Obsidian export and are read back on import; Export everything has a table of
   them. They are not given to search, the assistant or the model.
 - Database change (migration 0056), applied at the next start after a backup.
