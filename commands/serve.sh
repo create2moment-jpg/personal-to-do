@@ -9,6 +9,7 @@
 # Set PPOS_NO_AUTO_MIGRATE=1 to stop instead of upgrading the database.
 source "$(dirname "$0")/_lib.sh"
 parse_data_dir "$@"
+only_options "--open --no-open" "--port --host" "" ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 
 # the program knows whether it runs, and on which port

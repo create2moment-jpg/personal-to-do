@@ -4,6 +4,7 @@
 #   commands/stop.sh --port N            the one listening on port N (needs lsof)
 source "$(dirname "$0")/_lib.sh"
 parse_data_dir "$@"
+only_options "" "--port" "" ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 port=""
 case "${1:-}" in

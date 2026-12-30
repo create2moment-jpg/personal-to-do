@@ -3,5 +3,6 @@
 #   commands/voice.sh install [--from FILE] | status | remove
 source "$(dirname "$0")/_lib.sh"
 parse_data_dir "$@"
+only_options "" "--from" words ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 ensure_python
 exec "$PPOS_BIN" voice ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}

@@ -1028,7 +1028,7 @@ def cmd_voice(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="ppos", description=__doc__)
-    parser.add_argument("--version", action="version", version=f"ppos {__version__}")
+    parser.add_argument("-V", "--version", action="version", version=f"ppos {__version__}")
     parser.add_argument("--data-dir", help="override PPOS_LOCAL_DATA_DIR")
     sub = parser.add_subparsers(dest="command", required=True)
 

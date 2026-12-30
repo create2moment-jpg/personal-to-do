@@ -14,13 +14,13 @@ main() {
   local port="" rc="" shell=1
   parse_data_dir "$@"
   set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
+  only_options "--no-shell --open --no-open" "--port --rc --host" "" "$@"
   while [ $# -gt 0 ]; do
     case "$1" in
       --port) port="${2:?--port needs a number}"; shift 2 ;;
       --port=*) port="${1#--port=}"; shift ;;
       --rc) rc="${2:?--rc needs a file}"; shift 2 ;;
       --no-shell) shell=0; shift ;;
-      -h|--help) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
       *) break ;; # the rest goes to serve (--no-open, --host …)
     esac
   done

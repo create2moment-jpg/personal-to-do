@@ -17,6 +17,34 @@ ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
+# The comment at the top of the script that runs.
+usage() { sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; }
+
+# Before a script does anything: "-h"/"--help" shows its usage, and what it does not know stops it
+# with exit 2. $1: options without a value, $2: options with one, $3: "words" when it takes
+# arguments besides them, else "". The script's arguments follow.
+only_options() {
+  local flags=" $1 " valued=" $2 " words="$3" a
+  shift 3
+  for a in "$@"; do case "$a" in -h|--help) usage; exit 0 ;; esac; done
+  while [ $# -gt 0 ]; do
+    a="$1"; shift
+    case "$a" in
+      --*=*) case "$valued" in *" ${a%%=*} "*) continue ;; esac ;;
+      -*)
+        case "$flags" in *" $a "*) continue ;; esac
+        case "$valued" in
+          *" $a "*)
+            [ $# -gt 0 ] || { printf '%s needs a value\n' "$a" >&2; exit 2; }
+            shift; continue ;;
+        esac ;;
+      *) [ -z "$words" ] || continue ;;
+    esac
+    printf 'unknown option: %s (see --help)\n' "$a" >&2
+    exit 2
+  done
+}
+
 # Pull "--data-dir DIR" / "--data-dir=DIR" out of the arguments into PPOS_LOCAL_DATA_DIR.
 # The remaining arguments are left in PPOS_ARGS.
 parse_data_dir() {

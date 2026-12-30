@@ -12,6 +12,7 @@ main() {
   local step=all
   parse_data_dir "$@"
   set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
+  only_options "" "--step" "" "$@"
   if [ "${1:-}" = "--step" ]; then step="${2:?--step needs a name}"; fi
   cd "$PPOS_ROOT"
   case "$step" in

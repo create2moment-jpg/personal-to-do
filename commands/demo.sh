@@ -5,6 +5,7 @@
 source "$(dirname "$0")/_lib.sh"
 export PPOS_PORT=8766
 parse_data_dir "$@"
+only_options "--open --no-open" "--port --host" "" ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 export PPOS_LOCAL_DATA_DIR="${PPOS_GIVEN_DIR:-$HOME/PersonalProductivityDemo}"
 # while the demo runs, nothing is built or seeded

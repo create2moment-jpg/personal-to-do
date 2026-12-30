@@ -35,10 +35,19 @@ case "$cmd" in
   demo)          exec "$here/demo.sh" ${PPOS_GIVEN_DIR:+--data-dir "$PPOS_GIVEN_DIR"} "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//' # the whole comment above
-    echo; echo "Program commands (ppos <command> --help for details):"
-    exec "$PPOS_BIN" --help ;;
+    usage
+    if [ -x "$PPOS_BIN" ]; then
+      echo; echo "Program commands (ppos <command> --help for details):"
+      exec "$PPOS_BIN" --help
+    fi
+    exit 0 ;;
 esac
 # everything else goes to the program itself (the data folder travels in PPOS_LOCAL_DATA_DIR)
+for a in "$@"; do # asking for help never installs anything
+  case "$a" in -h|--help)
+    if [ -x "$PPOS_BIN" ]; then exec "$PPOS_BIN" "$cmd" "$@"; fi
+    usage; exit 0 ;;
+  esac
+done
 ensure_python
 exec "$PPOS_BIN" "$cmd" "$@"
