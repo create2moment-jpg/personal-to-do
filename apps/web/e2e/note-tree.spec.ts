@@ -47,7 +47,7 @@ test("from no folders to a note in GT › V5 release › Data quality check", as
 
   // the trail goes up; the folders inside are rows that open
   await trail(page).getByRole("button", { name: "GT" }).click();
-  await expect(page.getByRole("heading", { name: "GT" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "GT", exact: true })).toBeVisible();
   await expect(column(page).locator(".note-item", { hasText: "Null checks" })).toContainText("Data quality check");
   await column(page).getByRole("list", { name: "Folders in here" }).getByRole("button", { name: /^V5 release/ }).click();
   await expect(page.getByRole("heading", { name: "V5 release" })).toBeVisible();
@@ -98,7 +98,7 @@ test("the + on a folder row, the deepest level, and Undo of a new folder", async
   await expect(page.getByRole("heading", { name: "Beta" })).toBeVisible();
   await toast(page, "Created “Alpha › Beta”").getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => names(request)).toEqual(["Data quality check", "Deepest", "GT", "V5 release"]);
-  await expect(page.getByRole("heading", { name: "GT" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "GT", exact: true })).toBeVisible();
 
   // with a note in it, the folder is not empty: it stays
   await column(page).getByRole("button", { name: "New folder", exact: true }).click();
@@ -106,9 +106,10 @@ test("the + on a folder row, the deepest level, and Undo of a new folder", async
   await dialog(page).getByRole("checkbox", { name: "Start a note in it" }).check();
   await dialog(page).getByRole("button", { name: "Create" }).click();
   await expect(page.locator(".doc-title")).toBeFocused();
-  await page.keyboard.type("Something");
+  const title = `Something ${Date.now()}`; // two notes cannot have one name
+  await page.keyboard.type(title);
   await page.keyboard.press("Enter");
-  await expect(column(page).locator(".note-item", { hasText: "Something" })).toBeVisible();
+  await expect(column(page).locator(".note-item", { hasText: title })).toBeVisible();
   await toast(page, "Created “Kept”").getByRole("button", { name: "Undo", exact: true }).click();
   await expect(toast(page, "“Kept” stays, because it is in use now")).toBeVisible();
   expect(await names(request)).toContain("Kept");
