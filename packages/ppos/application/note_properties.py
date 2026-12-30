@@ -483,8 +483,7 @@ class NotePropertyService:
             if old != current:
                 raise ValueConflictError(CHANGED, current)
             if new is not None:
-                sealed = made.get(prop.id, {}) if note.locked else None
-                self._accept(uow, prop, new, undo, sealed)
+                self._accept(uow, prop, new, undo, note.locked)
             if note.locked:
                 values, made = self._read(uow, note)
                 values.pop(prop.id, None)
@@ -502,9 +501,8 @@ class NotePropertyService:
         prop: Property,
         value: Value,
         undo: bool,
-        sealed: Mapping[str, object] | None,
+        locked: bool,
     ) -> None:
-        """``sealed``: of a locked note, the made choices its seal keeps."""
         if prop.type == PropertyType.CHOICE:
             option = prop.option(value)
             if option and option.gone and undo:
@@ -512,9 +510,8 @@ class NotePropertyService:
                 uow.note_properties.save(prop)
             elif option and not option.gone:
                 return
-            # Undo may name a choice the definition has no more only if the seal knows it, or
-            # it is the text a value was before the property became a choice
-            elif not (undo and sealed is not None):
+            # Undo on a locked note may name what its seal keeps and the definition does not
+            elif not (undo and locked):
                 raise ValidationError("that choice does not exist any more")
         elif prop.type == PropertyType.PERSON and not undo and uow.people.get(str(value)) is None:
             raise NotFoundError("person", str(value))
