@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from collections.abc import Iterator
@@ -38,9 +39,41 @@ def _bindable(port: int) -> bool:
     return True
 
 
+# Each test process has a block of ports to itself, so that runs side by side never meet
+BLOCKS = (9980, 9985, 9990, 9995)
+BLOCK = 5
+# not the temp folder of TMPDIR: runs that do not share it must still see each other
+LOCKS = Path("/tmp" if os.name == "posix" else tempfile.gettempdir())
+_mine: list[tuple[int, int]] = []  # (first port, the open lock file): held until the process ends
+
+
+def _reserve() -> int:
+    """The first port of this process's block; waits while every block is taken."""
+    if _mine:
+        return _mine[0][0]
+    if os.name != "posix":
+        return BLOCKS[0]
+    import fcntl
+
+    end = time.monotonic() + 600
+    while time.monotonic() < end:
+        for first in BLOCKS:
+            fd = os.open(LOCKS / f"ppos-test-ports-{first}.lock", os.O_RDWR | os.O_CREAT, 0o666)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                os.close(fd)
+                continue
+            _mine.append((first, fd))
+            return first
+        time.sleep(1)
+    raise AssertionError("every block of test ports stayed taken")
+
+
 def free_ports(count: int = 1) -> int:
-    """The first of ``count`` free ports in a row."""
-    for first in range(9980, 10000 - count):
+    """The first of ``count`` free ports in a row, in the block this process holds."""
+    block = _reserve()
+    for first in range(block, block + BLOCK - count + 1):
         if all(_bindable(p) for p in range(first, first + count)):
             return first
     raise AssertionError("no free ports for the test")
