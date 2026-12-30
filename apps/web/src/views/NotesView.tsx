@@ -127,7 +127,7 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
 
   const creating = useRef(false);
   const create = async (start: Partial<Note> = {}) => {
-    if (creating.current) return;
+    if (creating.current) return false;
     creating.current = true;
     try {
       const n = await api.createNote({ title: "", kind: "general", ...start });
@@ -135,8 +135,10 @@ export function NotesView({ noteId: routeId }: { noteId?: string }) {
       focusTitleFor = n.id; // the title field takes focus, so typing goes into the note (not onto the button)
       void qc.invalidateQueries({ queryKey: ["notes"] });
       ui.navigate("notes", n.id);
+      return true;
     } catch (e) {
       toast.error((e as Error).message);
+      return false;
     } finally {
       creating.current = false;
     }

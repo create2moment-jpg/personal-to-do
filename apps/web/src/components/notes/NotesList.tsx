@@ -40,6 +40,8 @@ export interface NotesListProps {
   homes: Homes | undefined;
   /** The home the list is about: rows do not repeat it. */
   showHome: boolean;
+  /** The folder the list is about: notes from its sub-folders say where they are. */
+  folder?: string;
   activeId?: string;
   selected: ReadonlySet<string>;
   selecting: boolean;
@@ -56,7 +58,7 @@ export interface NotesListProps {
  * The list of notes. Rows have one height, so only the ones on screen are drawn and only their pages are loaded
  * (100 rows each, without the notes' texts): 5,000 notes scroll like 50.
  */
-export function NotesList({ filter, sort, homes, showHome, activeId, selected, selecting, onSelect, onOpen, onMove, onTotal, empty, after }: NotesListProps) {
+export function NotesList({ filter, sort, homes, showHome, folder, activeId, selected, selecting, onSelect, onOpen, onMove, onTotal, empty, after }: NotesListProps) {
   const box = useRef<HTMLDivElement>(null);
   const sizer = useRef<HTMLDivElement>(null);
   const [row, setRow] = useState(92);
@@ -223,7 +225,7 @@ export function NotesList({ filter, sort, homes, showHome, activeId, selected, s
                 <span className="n-meta">
                   <M.icon aria-label={M.label} />
                   <time dateTime={date}>{date ? relativeTime(date) : ""}</time>
-                  {showHome && <span className="n-home">{describeHome(n, homes).short}</span>}
+                  {(showHome || (folder && n.area_id !== folder)) && <span className="n-home">{describeHome(n, homes).short}</span>}
                   {n.tags.slice(0, 3).map((t) => (
                     <span key={t} className="n-tag">
                       #{t}

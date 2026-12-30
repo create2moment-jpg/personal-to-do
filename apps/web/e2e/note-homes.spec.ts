@@ -12,11 +12,11 @@ const places = (page: Page) => page.getByRole("navigation", { name: "Places for 
 const row = (page: Page, title: string) => page.locator(".notes-items .note-item", { hasText: title });
 const toast = (page: Page, text: string) => page.locator("[data-sonner-toast]", { hasText: text });
 
-test("make an area, move notes there by search, drag and keyboard, and undo each", async ({ page, request }) => {
+test("make a folder, move notes there by search, drag and keyboard, and undo each", async ({ page, request }) => {
   const s = uid();
   const [a, b] = [await note(request, `Alpha ${s}`, { body: "First line of alpha" }), await note(request, `Bravo ${s}`)];
   await page.goto("/#/notes");
-  await places(page).getByRole("button", { name: "New area", exact: true }).click();
+  await places(page).getByRole("button", { name: "New folder", exact: true }).click();
   await page.getByRole("dialog").getByRole("textbox").fill(`Career ${s}`);
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: `Career ${s}` })).toBeVisible();
@@ -27,8 +27,8 @@ test("make an area, move notes there by search, drag and keyboard, and undo each
   await page.getByRole("button", { name: /^Move to… \(now in Inbox\)/ }).click();
   await page.keyboard.type(`career ${s}`);
   await page.keyboard.press("Enter");
-  await expect(toast(page, `“Alpha ${s}” moved to Areas › Career ${s}`)).toBeVisible();
-  await expect(page.getByRole("button", { name: `Move to… (now in Areas › Career ${s})` })).toBeVisible();
+  await expect(toast(page, `“Alpha ${s}” moved to Folders › Career ${s}`)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Move to… (now in Folders › Career ${s})` })).toBeVisible();
   expect(await homeOf(request, a.id)).toEqual(["area", area.id]);
   await toast(page, `“Alpha ${s}” moved`).getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(() => homeOf(request, a.id)).toEqual(["inbox", null]);

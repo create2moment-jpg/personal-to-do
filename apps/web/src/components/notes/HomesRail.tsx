@@ -1,7 +1,7 @@
 import { keyLabel, pressed } from "../../lib/keymap";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { tryUndo } from "../../lib/tryUndo";
-import { CalendarDays, ChevronRight, Clock, Files, Filter, Folder, FolderKanban, Hash, type LucideIcon, MoreHorizontal, Plus, Users } from "lucide-react";
+import { CalendarDays, ChevronRight, Clock, Files, Filter, Folder, FolderKanban, FolderOpen, FolderPlus, Hash, type LucideIcon, MoreHorizontal, Plus, Users } from "lucide-react";
 import { type CSSProperties, type DragEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
@@ -9,7 +9,7 @@ import { api } from "../../lib/api";
 import { droppedNotes, FOLDER_MIME, NOTES_MIME } from "../../lib/drop";
 import { errorText } from "../../lib/errors";
 import { type AreaRow, areaRows, homeName, type HomeId, type Homes, homesApi, type Restructured, type SameName, type NoteView, type Placement, type PlaceId } from "../../lib/noteHomes";
-import { countFolders, countNotes, type Drop, dropAt, inside, isThere, nudge, sameNameIn, type Spot, whyNotInto, type Zone, zoneAt } from "../../lib/noteTree";
+import { countFolders, countNotes, DEEPEST, type Drop, dropAt, inside, isThere, MAX_DEPTH, nudge, sameNameIn, type Spot, whyNotInto, type Zone, zoneAt } from "../../lib/noteTree";
 import { usePeople } from "../../lib/queries";
 import { cx } from "../../lib/util";
 import { TextPromptDialog } from "../ConfirmDialog";
@@ -49,10 +49,12 @@ interface MenuItem {
   run: () => void;
   danger?: boolean;
   disabled?: boolean;
+  /** Said under the label, for example why it can't be chosen. */
+  why?: string;
 }
 
 /** A small menu beside a row; outside the scrolling column, so it is never cut off. */
-function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
+function RowMenu({ label, items, icon: Icon = MoreHorizontal }: { label: string; items: MenuItem[]; icon?: LucideIcon }) {
   const [at, setAt] = useState<{ left: number; top: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -78,7 +80,7 @@ function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
   return (
     <>
       <button ref={button} className="rail-more" aria-label={label} aria-haspopup="menu" aria-expanded={!!at} onClick={() => (at ? setAt(null) : open())}>
-        <MoreHorizontal />
+        <Icon />
       </button>
       {at &&
         createPortal(
@@ -113,6 +115,7 @@ function RowMenu({ label, items }: { label: string; items: MenuItem[] }) {
                 }}
               >
                 {m.label}
+                {m.why && <small>{m.why}</small>}
               </button>
             ))}
           </div>,
@@ -244,11 +247,14 @@ export interface HomesRailProps {
   onTag: (tag: string | undefined) => void;
   onNewView: () => void;
   onEditView: (v: NoteView) => void;
+  /** Ask for a new folder inside this one (null: at the top). */
+  onNewFolder: (parent: string | null) => void;
+  onNewNote: (areaId: string) => void;
   footer: ReactNode;
 }
 
 /** The left part of Notes: the homes (every note is in exactly one), saved views, and tags. */
-export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEditView, footer }: HomesRailProps) {
+export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEditView, onNewFolder, onNewNote, footer }: HomesRailProps) {
   const qc = useQueryClient();
   const folds = useFolds();
   const { data: people = [] } = usePeople();
@@ -269,6 +275,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
 
   // ---------------------------------------------------------------- reshaping the folders
   const all = homes?.areas ?? [];
+  const rail = useRef<HTMLElement>(null);
   const placeNow = useRef(place);
   placeNow.current = place;
   const view = (to?: (r: Restructured) => PlaceId) => ({ place: () => placeNow.current, show: onPlace, to });
@@ -317,8 +324,18 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
   const toFolder = (p: { id: string; name: string }) =>
     void reshape(() => homesApi.projectToArea(p.id), (r) => ({ title: `${countNotes(r.moved)} of “${p.name}” moved to the new folder “${r.name}”`, description: "The project stays, with its tasks." }), view()).then((r) => r && reveal(r.new_areas[0]!, null));
 
+  // the folder that is open is always visible in the tree, wherever it was opened from
+  const openId = place.startsWith("area:") ? place.slice(5) : null;
+  const openKnown = !!openId && all.some((a) => a.id === openId);
+  useEffect(() => {
+    if (!openKnown) return;
+    folds.toggle("areas", false);
+    for (let p = all.find((a) => a.id === openId)?.parent_id; p; p = all.find((a) => a.id === p)?.parent_id) folds.toggle(p, false);
+    const t = window.setTimeout(() => rail.current?.querySelector(`[data-area="${openId}"]`)?.scrollIntoView?.({ block: "nearest" }), 60);
+    return () => window.clearTimeout(t);
+  }, [openId, openKnown]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // dragging a folder: what is dragged, and what dropping it on the row under the pointer would do
-  const rail = useRef<HTMLElement>(null);
   const [dragged, setDragged] = useState<string | null>(null);
   const [aim, setAim] = useState<{ row: string; drop: Drop; under: boolean; tip: string; at: { left: number; top: number } } | null>(null);
   const endDrag = () => {
@@ -337,7 +354,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
     if (drop.zone === "inside" || drop.parent_id !== a.parent_id) return drop.parent_id ? `Into “${nameOf(drop.parent_id)}”` : `To the top of ${nameOf(null)}`;
     return drop.before ? `Above “${nameOf(drop.before)}”` : "To the end";
   };
-  /** `over`: the folder of the row, or null for the row "Areas". */
+  /** `over`: the folder of the row, or null for the row "Folders". */
   const folderRow = (over: AreaRow | null): FolderRow => {
     const row = over?.id ?? "top";
     const open = !!over?.hasChildren && !folds.folded(over.id);
@@ -375,19 +392,6 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
     };
   };
 
-  const addArea = (parent: AreaRow | null) =>
-    setNaming({
-      title: parent ? `New folder in “${parent.name}”` : "New area",
-      label: parent ? "Name" : "An ongoing topic, for example Career, Team or Health",
-      submit: "Create",
-      save: async (v) => {
-        const a = await homesApi.addArea(v, parent?.id ?? null);
-        folds.toggle("areas", false);
-        if (parent) folds.toggle(parent.id, false);
-        await qc.refetchQueries({ queryKey: ["notes", "homes"] }); // known before it is shown
-        onPlace(`area:${a.id}`);
-      },
-    });
   const homeMenu = (h: HomeId) => (
     <RowMenu
       label={`More for ${homeName(homes, h)}`}
@@ -417,7 +421,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
       <RowMenu
         label={`More for ${a.name}`}
         items={[
-          { label: "New folder inside…", run: () => addArea(a), disabled: a.depth >= 3 },
+          { label: "New folder inside…", run: () => onNewFolder(a.id), disabled: a.depth >= MAX_DEPTH - 1 },
           { label: "Rename…", run: () => setNaming({ title: `Rename “${a.name}”`, label: "Name", initial: a.name, submit: "Rename", save: (v) => homesApi.updateArea(a.id, { name: v }) }) },
           { label: "Move to…", run: () => setJob({ kind: "move", area: a }) },
           step("Move up", -1),
@@ -430,6 +434,16 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
       />
     );
   };
+  const addMenu = (a: AreaRow) => (
+    <RowMenu
+      label={`New in ${a.name}`}
+      icon={Plus}
+      items={[
+        { label: "New note here", run: () => onNewNote(a.id) },
+        { label: "New folder inside…", run: () => onNewFolder(a.id), disabled: a.depth >= MAX_DEPTH - 1, why: a.depth >= MAX_DEPTH - 1 ? DEEPEST : undefined },
+      ]}
+    />
+  );
   const projectMenu = (p: Homes["projects"][number]) => (
     <RowMenu
       label={`More for ${p.name}`}
@@ -451,7 +465,7 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
     <Row {...common} id={`home:${h}`} icon={HOME_ICON[h]} label={homeName(homes, h)} count={h === "archive" ? undefined : count(h)} drop={{ to: { home: h }, where: homeName(homes, h) }} menu={homeMenu(h)} />
   );
   const foldOf = (id: string) => ({ closed: folds.folded(id), toggle: () => folds.toggle(id) });
-  // an area is shown when every folder above it is open
+  // a folder is shown when every folder above it is open
   const openAreas: AreaRow[] = [];
   let closedAt: number | null = null;
   for (const a of areas) {
@@ -477,23 +491,33 @@ export function HomesRail({ homes, place, onPlace, tag, onTag, onNewView, onEdit
           <Row
             {...common}
             id="home:area"
-            icon={Folder}
+            icon={areas.length && !folds.folded("areas") ? FolderOpen : Folder}
             label={homeName(homes, "area")}
             count={folds.folded("areas") ? count("area") : undefined}
             fold={areas.length ? foldOf("areas") : undefined}
             folder={folderRow(null)}
             menu={
               <>
-                <button className="rail-more" aria-label="New area" title="New area" onClick={() => addArea(null)}>
-                  <Plus />
-                </button>
                 {homeMenu("area")}
+                {areas.length > 0 && (
+                  <button className="rail-more" aria-label="New folder" title="New folder" onClick={() => onNewFolder(null)}>
+                    <Plus />
+                  </button>
+                )}
               </>
             }
           />
+          {homes && !areas.length && (
+            <li className="rail-empty">
+              <span className="faint">Folders keep notes in levels, for example Work › Release › Checks.</span>
+              <button className="btn sm" onClick={() => onNewFolder(null)}>
+                <FolderPlus /> New folder
+              </button>
+            </li>
+          )}
           {!folds.folded("areas") &&
             openAreas.map((a) => (
-              <Row key={a.id} {...common} id={`area:${a.id}`} icon={Folder} label={a.name} count={a.hasChildren && folds.folded(a.id) ? a.total : a.count} depth={a.depth + 1} fold={a.hasChildren ? foldOf(a.id) : undefined} drop={{ to: { home: "area", area_id: a.id }, where: a.path.join(" › ") }} menu={areaMenu(a)} folder={folderRow(a)} dim={dragged === a.id} hint={`${a.path.join(" › ")}\nDrag it to another place, or press ${keyLabel("list.move")} to move it`} />
+              <Row key={a.id} {...common} id={`area:${a.id}`} icon={(a.hasChildren && !folds.folded(a.id)) || place === `area:${a.id}` ? FolderOpen : Folder} label={a.name} count={a.hasChildren && folds.folded(a.id) ? a.total : a.count} depth={a.depth + 1} fold={a.hasChildren ? foldOf(a.id) : undefined} drop={{ to: { home: "area", area_id: a.id }, where: a.path.join(" › ") }} menu={<>{areaMenu(a)}{addMenu(a)}</>} folder={folderRow(a)} dim={dragged === a.id} hint={`${a.path.join(" › ")}\nDrag it to another place, or press ${keyLabel("list.move")} to move it`} />
             ))}
           {simple("library")}
           {simple("archive")}

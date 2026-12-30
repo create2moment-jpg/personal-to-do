@@ -1,9 +1,10 @@
 import { openTidy } from "../../lib/noteTidy";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, CheckSquare, ChevronLeft, FolderInput, PanelLeft, Plus, Search, Star, X, Inbox } from "lucide-react";
+import { Archive, CheckSquare, ChevronLeft, FolderInput, FolderPlus, PanelLeft, Plus, Search, Star, X, Inbox } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
+import { DEEPEST, levelsLeft } from "../../lib/noteTree";
 import { filterParams, goneFrom, homeName, homesApi, newNotePlace, type NoteFilter, type NoteSort, type NoteView, placeFilter, type PlaceId, placeTitle, SORTS, withQuick } from "../../lib/noteHomes";
 import { useSettled } from "../../lib/noteList";
 import { keys, usePeople } from "../../lib/queries";
@@ -12,6 +13,8 @@ import { useUi } from "../../lib/ui-store";
 import { cx } from "../../lib/util";
 import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP } from "../../lib/searchSyntax";
 import { onShowTag } from "../NoteTags";
+import { FolderList, FolderTrail } from "./FolderView";
+import { NewFolderDialog } from "./NewFolderDialog";
 import { FilterSimilar, FilterSuggestions } from "./FilterHelp";
 import { HomesRail } from "./HomesRail";
 import { KIND_META } from "./kinds";
@@ -71,7 +74,7 @@ export interface NotesBrowserProps {
   /** Two notes are open side by side: the left column makes room earlier. */
   split: boolean;
   onOpen: (n: NoteSummary, e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) => void;
-  onCreate: (start: Partial<Note>) => Promise<void>;
+  onCreate: (start: Partial<Note>) => Promise<boolean>;
   /** Buttons at the foot of the left column (graph, templates, trash, import and export). */
   tools: ReactNode;
   children: ReactNode;
@@ -117,6 +120,8 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
     if (narrow) closeDrawer();
     if (activeId && window.matchMedia?.("(max-width: 860px)").matches) ui.navigate("notes"); // a phone shows the list
   };
+  const placeNow = useRef(place);
+  placeNow.current = place;
   const base = placeFilter(place, homes, people);
   useEffect(() => {
     if (base !== null) return;
@@ -168,6 +173,14 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   };
 
   const [viewDialog, setViewDialog] = useState<null | { view?: NoteView }>(null);
+  const openFolder = place.startsWith("area:") ? homes?.areas.find((a) => `area:${a.id}` === place) : undefined;
+  const [newFolder, setNewFolder] = useState<{ parent: string | null } | null>(null);
+  const noRoom = !!openFolder && levelsLeft(homes?.areas ?? [], openFolder.id) <= 0;
+  const askFolder = () => setNewFolder({ parent: openFolder?.id ?? null });
+  const newNoteIn = (areaId: string) => {
+    setPlace(`area:${areaId}`);
+    return onCreate({ home: "area", area_id: areaId, kind: "general" });
+  };
   const create = () => onCreate({ ...newNotePlace(filter), kind: filter.kind ?? "general", tags: filter.tags ?? [] });
   const title = placeTitle(place, homes, people);
   const project = place.startsWith("project:") ? homes?.projects.find((p) => `project:${p.id}` === place) : undefined;
@@ -176,6 +189,18 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   const quick = !!kind || starred || !!tag || !!text;
   const busyFilter = [settled.trim() && `with “${settled.trim()}”`, tag && `tagged #${tag}`, starred && "with a star", kind && `of the kind ${KIND_META[kind].label}`].filter(Boolean).join(", ");
 
+  const newButtons = (main: boolean) => (
+    <div className="notes-new">
+      <button className={cx("btn sm", main && "primary")} onClick={() => void create()}>
+        <Plus /> New note
+      </button>
+      <button className="btn sm" disabled={noRoom} title={noRoom ? DEEPEST : openFolder ? `New folder in “${openFolder.name}”` : "New folder"} onClick={askFolder}>
+        <FolderPlus /> New folder
+      </button>
+    </div>
+  );
+  // the folders inside what is open: the top ones for "Folders" itself
+  const subFolders = place === "home:area" || openFolder ? (homes?.areas ?? []).filter((a) => a.parent_id === (openFolder?.id ?? null)) : [];
   const empty = gone ? (
     `This view shows a ${gone} that is gone. Nothing was deleted with the view: choose another place for it, or remove it.`
   ) : busyFilter ? (
@@ -201,8 +226,20 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
     "Nothing is archived. Archived notes stay readable and can be searched; they are only out of the way."
   ) : place === "view:unopened" ? (
     "Every note was opened or changed in the last 6 months."
-  ) : place.startsWith("area:") || place.startsWith("project:") || place === "home:library" ? (
-    "No notes here yet. Drag notes onto this place, or press New."
+  ) : openFolder ? (
+    <>
+      {subFolders.length ? "No notes here yet." : "This folder is empty."} Write a note here, make a folder inside, or drag notes onto it.
+      {newButtons(false)}
+    </>
+  ) : place === "home:area" && !homes?.areas.length ? (
+    <>
+      No folders yet. Folders keep notes in levels, for example Work › Release › Checks.
+      <button className="btn sm" onClick={askFolder}>
+        <FolderPlus /> New folder
+      </button>
+    </>
+  ) : place.startsWith("project:") || place === "home:library" ? (
+    "No notes here yet. Drag notes onto this place, or press New note."
   ) : (
     "No notes here yet."
   );
@@ -220,10 +257,11 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
           if (e.key === "Escape" && narrow && !e.defaultPrevented) (e.stopPropagation(), closeDrawer());
         }}
       >
-        <HomesRail homes={homes} place={place} onPlace={setPlace} tag={tag} onTag={setTag} onNewView={() => setViewDialog({})} onEditView={(view) => setViewDialog({ view })} footer={tools} />
+        <HomesRail homes={homes} place={place} onPlace={setPlace} tag={tag} onTag={setTag} onNewView={() => setViewDialog({})} onEditView={(view) => setViewDialog({ view })} onNewFolder={(parent) => setNewFolder({ parent })} onNewNote={(id) => void newNoteIn(id)} footer={tools} />
       </div>
       <aside className="notes-sidebar" aria-label="List of notes">
         <div className="notes-sidebar-head">
+          {openFolder && <FolderTrail homes={homes} folder={openFolder.id} onPlace={setPlace} />}
           <div className="notes-head-row">
             <button ref={railButton} className="btn icon sm ghost" aria-label={shown ? "Hide places" : "Show places"} title={shown ? "Hide places" : "Show places: homes, views and tags"} aria-expanded={shown} onClick={() => (narrow ? setDrawer(!drawer) : setRail(shown ? "closed" : "open"))}>
               <PanelLeft />
@@ -238,10 +276,8 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             <button className="btn icon sm ghost" aria-label={selecting || selected.size ? "Stop selecting" : "Select several notes"} title={selecting || selected.size ? "Stop selecting (Esc)" : "Select several notes (or press X on a note)"} aria-pressed={selecting || selected.size > 0} onClick={() => (selecting || selected.size ? clear() : setSelecting(true))}>
               <CheckSquare />
             </button>
-            <button className="btn sm primary" onClick={() => void create()}>
-              <Plus /> New
-            </button>
           </div>
+          {newButtons(true)}
           {place === "home:inbox" && (
             <button className="btn sm tidy-open" onClick={openTidy}>
               <Inbox /> Tidy the Inbox
@@ -321,9 +357,17 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             </button>
           </div>
         )}
-        <NotesList filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} after={<FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />} />
+        {!quick && subFolders.length > 0 && <FolderList homes={homes} folders={subFolders} onPlace={setPlace} />}
+        <NotesList folder={openFolder?.id} filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} after={<FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />} />
       </aside>
       {children}
+      <NewFolderDialog
+        ask={newFolder}
+        homes={homes}
+        onClose={() => setNewFolder(null)}
+        onOpen={(id, startNote) => (startNote ? newNoteIn(id) : (setPlace(`area:${id}`), Promise.resolve(true)))}
+        onRemoved={(ids, parent) => ids.some((id) => placeNow.current === `area:${id}`) && setPlace(parent ? `area:${parent}` : "all")}
+      />
       <MoveDialog open={!!moving} title={moving && moving.ids.length > 1 ? `Move ${moving.ids.length} notes to` : "Move to"} onClose={() => setMoving(null)} onPick={(d) => moving && void move(moving.ids, d.to, d.path, moving.title)} />
       {viewDialog && (
         <ViewDialog

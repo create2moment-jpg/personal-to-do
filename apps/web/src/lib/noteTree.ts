@@ -3,13 +3,45 @@ import { areaRows, type Destination, homeName, type Homes, type NoteArea } from 
 /** The rules for reshaping the folder tree of the notes (no React here). The server checks the same rules; these say it
  * while a folder is being dragged, before anything is dropped. */
 
-/** An area and three levels of sub-folders, as on the server. */
+/** A folder and three levels of sub-folders, as on the server. */
 export const MAX_DEPTH = 4;
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const countNotes = (n: number) => plural(n, "note");
 export const countFolders = (n: number) => plural(n, "sub-folder");
+
+/** A name as the server keeps it: one spelling, no outer or double spaces. */
+export const cleanName = (name: string): string => name.normalize("NFC").trim().replace(/\s+/g, " ");
+
+/** "GT / V5 release / Data quality check" is three levels. Only a slash with a space beside it splits, so "A/B tests" is one name. */
+export const splitLevels = (text: string): string[] => text.split(/\s+\/\s*|\s*\/\s+/);
+
+/** How many levels of folders still fit under `parent` (null: the top). */
+export const levelsLeft = (areas: NoteArea[], parent: string | null): number => MAX_DEPTH - depthOf(areas, parent);
+
+export const DEEPEST = `Folders can be ${MAX_DEPTH} levels deep`;
+
+export interface Level {
+  name: string;
+  /** The folder that is at this level already: it is used, not made again. */
+  there: NoteArea | null;
+}
+
+/** What "New folder" would do with these names, one inside the other, under `parent`. Empty names are left out. */
+export function planFolders(areas: NoteArea[], parent: string | null, names: string[]): Level[] {
+  let at: string | null = parent;
+  let known = true;
+  return names
+    .map(cleanName)
+    .filter(Boolean)
+    .map((name) => {
+      const there = (known && areas.find((a) => a.parent_id === at && same(cleanName(a.name), name))) || null;
+      if (there) at = there.id;
+      else known = false;
+      return { name: there?.name ?? name, there };
+    });
+}
 
 /** A folder and everything under it. */
 export function inside(areas: NoteArea[], id: string): Set<string> {
@@ -32,13 +64,13 @@ export function whyNotInto(areas: NoteArea[], id: string, parent: string | null)
   if (parent && inside(areas, id).has(parent)) return "A folder can’t go into one of its own sub-folders";
   const height = heightOf(areas, id);
   if (depthOf(areas, parent) + height <= MAX_DEPTH) return null;
-  return height > 1 ? `Too deep: it brings ${plural(height - 1, "level")} of sub-folders, and an area can have ${MAX_DEPTH - 1}` : `Too deep: an area can have ${MAX_DEPTH - 1} levels of sub-folders`;
+  return height > 1 ? `Too deep: it brings ${plural(height - 1, "level")} of sub-folders, and folders can be ${MAX_DEPTH} deep` : `Too deep: ${DEEPEST.toLowerCase()}`;
 }
 
 /** Why this folder can't be merged into `target`: its sub-folders would go one level under it. */
 export function whyNotMerge(areas: NoteArea[], id: string, target: string): string | null {
   if (inside(areas, id).has(target)) return "A folder can’t be merged into itself";
-  return depthOf(areas, target) + heightOf(areas, id) - 1 <= MAX_DEPTH ? null : `Too deep: an area can have ${MAX_DEPTH - 1} levels of sub-folders`;
+  return depthOf(areas, target) + heightOf(areas, id) - 1 <= MAX_DEPTH ? null : `Too deep: ${DEEPEST.toLowerCase()}`;
 }
 
 /** The folder that already has this name in `parent`. */
@@ -93,7 +125,7 @@ export function isThere(areas: NoteArea[], id: string, spot: Spot, over?: string
   return (row[row.indexOf(me) + 1]?.id ?? null) === spot.before;
 }
 
-/** The folders another folder can go into, "Areas" (the top) first; for the search in "Move to…". */
+/** The folders another folder can go into, "Folders" (the top) first; for the search in "Move to…". */
 export function folderPlaces(homes: Homes, id: string, top: boolean): Destination[] {
   const own = inside(homes.areas, id);
   const root = homeName(homes, "area");

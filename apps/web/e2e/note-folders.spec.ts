@@ -41,6 +41,7 @@ const hold = async (page: Page, a: Area, over: Area, part = 0.5) => {
   const to = (await folder(page, over).boundingBox())!;
   await page.mouse.move(to.x + 60, to.y + to.height * part, { steps: 4 });
   await page.mouse.move(to.x + 62, to.y + to.height * part);
+  await page.mouse.move(to.x + 62, to.y + to.height * part); // again, as a still pointer does: a move onto a new element sends "dragenter" only, no "dragover"
 };
 const parentOf = async (request: APIRequestContext, a: Area) => (await areasOf(request)).find((x) => x.id === a.id)?.parent_id;
 
@@ -78,7 +79,7 @@ test("drag a folder into another one, between two, and not where it does not fit
 
   // too deep: said before the drop, and dropping does nothing
   await hold(page, a, { ...deep });
-  await expect(page.locator(".rail-drop-tip")).toHaveText("Too deep: it brings 1 level of sub-folders, and an area can have 3");
+  await expect(page.locator(".rail-drop-tip")).toHaveText("Too deep: it brings 1 level of sub-folders, and folders can be 4 deep");
   await expect(folder(page, deep)).toHaveAttribute("data-drop", "refused");
   await page.mouse.up();
   await expect(page.locator(".rail-drop-tip")).toHaveCount(0);
@@ -132,9 +133,9 @@ test("the keyboard does the same: M with search, and the focus stays on the fold
   await expect(folder(page, a).locator(".rail-place")).toBeFocused();
   expect(await parentOf(request, a)).toBe(b.id);
   await page.keyboard.press("m");
-  await page.keyboard.type("areas");
+  await page.keyboard.type("folders");
   await page.keyboard.press("Enter");
-  await expect(toast(page, `“Alpha ${s}” moved to the top of Areas`)).toBeVisible();
+  await expect(toast(page, `“Alpha ${s}” moved to the top of Folders`)).toBeVisible();
   expect(await parentOf(request, a)).toBeNull();
 });
 
@@ -199,12 +200,12 @@ test("typing in an open note goes on while its folder is merged and brought back
   await more(page, `From ${s}`, "Merge into…");
   await page.keyboard.type(`into ${s}`);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("button", { name: `Move to… (now in Areas › Into ${s})` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Move to… (now in Folders › Into ${s})` })).toBeVisible();
   await page.locator(".tiptap").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" two");
   await undo(page, "merged into");
-  await expect(page.getByRole("button", { name: `Move to… (now in Areas › From ${s})` })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Move to… (now in Folders › From ${s})` })).toBeVisible();
   await page.locator(".tiptap").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.type(" three");

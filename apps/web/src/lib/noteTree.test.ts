@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Homes, NoteArea } from "./noteHomes";
-import { dropAt, folderPlaces, inside, isThere, nudge, sameNameIn, whyNotInto, whyNotMerge, zoneAt } from "./noteTree";
+import { dropAt, folderPlaces, inside, isThere, levelsLeft, nudge, planFolders, sameNameIn, splitLevels, whyNotInto, whyNotMerge, zoneAt } from "./noteTree";
 
 const area = (id: string, parent_id: string | null, position: number, name = id): NoteArea => ({ id, name, parent_id, position, created_at: "", updated_at: "", count: 0 });
 // a > a1 > a2 ; b ; c > c1 > c2 > c3
@@ -13,8 +13,8 @@ describe("reshaping the folders", () => {
     expect(whyNotInto(areas, "a", "a")).toContain("itself");
     expect(whyNotInto(areas, "a", "a2")).toContain("own sub-folders");
     expect(whyNotInto(areas, "a", "b")).toBeNull(); // 1 + 3 levels
-    expect(whyNotInto(areas, "a", "b1")).toBe("Too deep: it brings 2 levels of sub-folders, and an area can have 3");
-    expect(whyNotInto(areas, "b1", "c3")).toBe("Too deep: an area can have 3 levels of sub-folders");
+    expect(whyNotInto(areas, "a", "b1")).toBe("Too deep: it brings 2 levels of sub-folders, and folders can be 4 deep");
+    expect(whyNotInto(areas, "b1", "c3")).toBe("Too deep: folders can be 4 levels deep");
     expect(whyNotInto(areas, "c", null)).toBeNull();
   });
   it("a merge needs one level less, because the folder itself goes", () => {
@@ -56,5 +56,28 @@ describe("reshaping the folders", () => {
     const homes = { homes: [], projects: [], views: [], areas } as unknown as Homes;
     expect(folderPlaces(homes, "c", true).map((d) => d.id)).toEqual(["home:area", "area:a", "area:a1", "area:a2", "area:b", "area:b1"]);
     expect(folderPlaces(homes, "c", false)[0]!.id).toBe("area:a");
+  });
+});
+
+describe("several new folders at once", () => {
+  it("splits at a slash with a space beside it, and leaves a slash inside a name alone", () => {
+    expect(splitLevels("GT / V5 release / Data quality check")).toEqual(["GT", "V5 release", "Data quality check"]);
+    expect(splitLevels("GT /")).toEqual(["GT", ""]);
+    expect(splitLevels("GT/ V5")).toEqual(["GT", "V5"]);
+    expect(splitLevels("A/B tests / Results")).toEqual(["A/B tests", "Results"]);
+    expect(splitLevels("A/B tests")).toEqual(["A/B tests"]);
+  });
+  it("counts how many levels still fit", () => {
+    expect([levelsLeft(areas, null), levelsLeft(areas, "a"), levelsLeft(areas, "c3")]).toEqual([4, 3, 0]);
+  });
+  const summary = (parent: string | null, names: string[]) => planFolders(areas, parent, names).map((l) => [l.name, l.there?.id ?? null]);
+  it("uses a level that is there already, whatever the case and the spaces", () => {
+    expect(summary(null, ["  A ", "a1", "new one"])).toEqual([["a", "a"], ["a1", "a1"], ["new one", null]]);
+    expect(summary("b", ["a1"])).toEqual([["A1", "b1"]]);
+  });
+  it("finds nothing below a new level, and leaves empty names out", () => {
+    expect(summary(null, ["x", "a", ""])).toEqual([["x", null], ["a", null]]);
+    expect(summary("a", ["b"])).toEqual([["b", null]]);
+    expect(summary(null, ["", "  Two   words "])).toEqual([["Two words", null]]);
   });
 });

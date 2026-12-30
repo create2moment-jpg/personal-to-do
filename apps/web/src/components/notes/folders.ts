@@ -1,4 +1,5 @@
 import { toast } from "sonner";
+import { api } from "../../lib/api";
 import { errorText } from "../../lib/errors";
 import { HOMES_KEY, type Homes, homesApi, type PlaceId, type Restructured } from "../../lib/noteHomes";
 import { countNotes } from "../../lib/noteTree";
@@ -55,4 +56,25 @@ export async function reshape(run: () => Promise<Restructured>, say: (r: Restruc
     },
   });
   return r;
+}
+
+/** The Undo of "New folder": only the folders it made, and each only while nothing is in it. Returns the ids removed. */
+export async function removeNewFolders(made: { id: string; name: string }[]): Promise<string[]> {
+  const gone: string[] = [];
+  const kept: string[] = [];
+  for (const { id, name } of [...made].reverse()) {
+    // asked again for each: another tab may have put something into it
+    const [homes, boards] = await Promise.all([homesApi.homes(), api.boards()]);
+    const a = homes.areas.find((x) => x.id === id);
+    if (!a) continue;
+    const used = a.count > 0 || homes.areas.some((x) => x.parent_id === id) || boards.some((b) => b.area_id === id);
+    if (used) kept.unshift(name);
+    else {
+      await homesApi.deleteArea(id, null); // the server refuses when a note arrived just now
+      gone.push(id);
+    }
+  }
+  await refresh();
+  toast(kept.length ? `“${kept.join("”, “")}” ${kept.length === 1 ? "stays, because it is" : "stay, because they are"} in use now` : "Undone: the new folders are gone", { duration: 6000 });
+  return gone;
 }
