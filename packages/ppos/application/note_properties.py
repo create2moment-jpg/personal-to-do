@@ -459,11 +459,18 @@ class NotePropertyService:
             return NoteValues(note.locked, False, *_resolved(props, *self._read(uow, note)))
 
     def set(
-        self, note_id: str, property_id: str, value: object, was: object, undo: bool = False
+        self,
+        note_id: str,
+        property_id: str,
+        value: object,
+        was: object,
+        undo: bool = False,
+        choice: tuple[str, str] | None = None,
     ) -> Value:
         """Put ``value`` in place of ``was``. When the note has something else by now nothing is
         written (``ValueConflictError`` with what it has). ``undo``: the value was there before,
-        so a choice or person that is gone meanwhile is accepted."""
+        so a choice or person that is gone meanwhile is accepted. ``choice``: its name and colour,
+        to make it again when a lock has taken it out of the definition."""
         with self._uow() as uow:
             note = uow.notes.get(note_id)
             if note is None:
@@ -482,18 +489,40 @@ class NotePropertyService:
                 return current
             if old != current:
                 raise ValueConflictError(CHANGED, current)
+            back = None  # a choice made again for this Undo
             if new is not None:
-                self._accept(uow, prop, new, undo, note.locked)
+                known = made.get(prop.id, {}) if note.locked else {}
+                if undo and choice and new not in known and not prop.option(new):
+                    new, back = self._remade(uow, prop, str(new), *choice)
+                self._accept(uow, prop, new, undo, known)
             if note.locked:
                 values, made = self._read(uow, note)
                 values.pop(prop.id, None)
                 if new is not None:
                     values[prop.id] = new
                 _sealed(uow, self._locks, note.id, values, made)
+                if back and _prune(uow, prop, back):  # no open note has it: the seal keeps it
+                    uow.wipe()
             else:
                 uow.note_properties.put(note.id, prop.id, new)
             uow.commit()
             return new
+
+    def _remade(
+        self, uow: UnitOfWork, prop: Property, ident: str, name: str, color: str
+    ) -> tuple[str, str | None]:
+        """(the choice to store, the one made for it if any)."""
+        if prop.type != PropertyType.CHOICE:
+            return ident, None
+        name = option_name(name, [])
+        same = next((o for o in prop.options if o.name == name), None)
+        if same:
+            return same.id, None
+        if ident == name:  # a text from before the property became a choice: not an id
+            ident = new_id()
+        prop.options.append(Option(ident, name, option_color(color), made=True))
+        uow.note_properties.save(prop)
+        return ident, ident
 
     def _accept(
         self,
@@ -501,8 +530,9 @@ class NotePropertyService:
         prop: Property,
         value: Value,
         undo: bool,
-        locked: bool,
+        known: Mapping[str, object],
     ) -> None:
+        """``known``: of a locked note, the made choices its own seal keeps."""
         if prop.type == PropertyType.CHOICE:
             option = prop.option(value)
             if option and option.gone and undo:
@@ -510,8 +540,8 @@ class NotePropertyService:
                 uow.note_properties.save(prop)
             elif option and not option.gone:
                 return
-            # Undo on a locked note may name what its seal keeps and the definition does not
-            elif not (undo and locked):
+            # never an id that neither the definition nor the seal can name
+            elif not (undo and value in known):
                 raise ValidationError("that choice does not exist any more")
         elif prop.type == PropertyType.PERSON and not undo and uow.people.get(str(value)) is None:
             raise NotFoundError("person", str(value))

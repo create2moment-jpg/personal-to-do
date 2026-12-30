@@ -140,6 +140,7 @@ async def import_vault(
         "updated": r.updated,
         "skipped": r.skipped,
         "renamed": r.renamed,
+        "values": r.values,
         "kept_local": r.kept_local,
         "conflicts": r.conflicts,
         "errors": r.errors,

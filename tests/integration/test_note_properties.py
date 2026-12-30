@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from contextlib import closing
+from contextlib import closing, suppress
 from typing import Any
 
 import pytest
@@ -66,7 +66,11 @@ def _open(c: TestClient) -> None:
 def _raw(settings: Settings) -> bytes:
     """The database file and its write-ahead log, as they lie on the disk."""
     files = [settings.db_path, settings.db_path.with_name(settings.db_path.name + "-wal")]
-    return b"".join(f.read_bytes() for f in files if f.exists())
+    out = b""
+    for f in files:
+        with suppress(FileNotFoundError):  # the log can be folded in and gone at any moment
+            out += f.read_bytes()
+    return out
 
 
 def _marked(c: TestClient) -> tuple[str, list[dict[str, Any]]]:
@@ -473,3 +477,42 @@ def test_a_note_comes_out_of_the_trash_after_a_downgrade_and_upgrade(
     assert _values(client, note) == {}
     if locked:
         client.delete(f"/api/notes/{note}/lock").raise_for_status()
+
+
+def _undo(c: TestClient, note: str, prop: str, value: Any, was: Any, choice: Any = None) -> Any:
+    body = {"value": value, "was": was, "undo": True, "choice": choice}
+    return c.put(f"/api/notes/{note}/properties/{prop}", json=body)
+
+
+def test_undo_never_stores_a_choice_nobody_can_name(client: TestClient) -> None:
+    _lock_on(client)
+    status = _prop(client, "Status", "choice", "Open")["id"]
+    note = _note(client)
+    _post(client, f"/api/notes/{note}/lock")
+    assert _undo(client, note, status, "no-such-choice", None).status_code == 422
+    assert _values(client, note) == {}
+
+
+@pytest.mark.parametrize("locked", [False, True])
+@pytest.mark.parametrize("to", [None, "other"])
+def test_undo_makes_a_made_choice_again_after_a_lock_took_it(
+    client: TestClient, settings: Settings, to: str | None, locked: bool
+) -> None:
+    _lock_on(client)
+    prop, (a, _b) = _from_text(client, MARKERS[0], "other")
+    word, other = (o["id"] for o in _options(client, prop))
+    colour = _options(client, prop)[0]["color"]
+    new = other if to else None
+    assert _set(client, a, prop, new, word).status_code == 200
+    if locked:  # locked only now: its seal never held the word
+        _post(client, f"/api/notes/{a}/lock")
+    third = _note(client, "third")
+    _post(client, f"/api/notes/{third}/lock")  # any lock takes out what no open note has
+    assert [o["id"] for o in _options(client, prop)] == [other]
+    assert _undo(client, a, prop, word, new).status_code == 422  # without its name: no
+    again = {"name": MARKERS[0], "color": colour}
+    assert _undo(client, a, prop, word, new, again).status_code == 200
+    assert _named(client, a, prop) == (MARKERS[0], colour)
+    if locked:
+        assert [o["id"] for o in _options(client, prop)] == [other]
+        assert MARKERS[0].encode() not in _raw(settings)

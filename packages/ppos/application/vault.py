@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from ppos.application.note_properties import NotePropertyService
+from ppos.application.note_properties import NotePropertyService, shown_as_text
 from ppos.application.notes import NoteService
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.task_links import boxes_as_tasks, refs_in
@@ -36,7 +36,14 @@ from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
-from ppos.domain.note_properties import Property, Value, shown, value_from_yaml, yaml_key
+from ppos.domain.note_properties import (
+    Property,
+    PropertyType,
+    Value,
+    shown,
+    value_from_yaml,
+    yaml_key,
+)
 from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.pictures import MAX_FILE_BYTES, note_file_at, shown_name
 from ppos.domain.task_links import task_ids, without_box_letters
@@ -303,6 +310,7 @@ class ImportResult:
     )  # existing notes (same ppos_id) brought up to date
     skipped: list[str] = field(default_factory=list)  # identical note already here
     renamed: list[str] = field(default_factory=list)  # "A -> A (2)": the title was already taken
+    values: list[str] = field(default_factory=list)  # a value kept or replaced, in words
     kept_local: list[str] = field(
         default_factory=list
     )  # edited here after the file was exported: left as it is
@@ -378,6 +386,19 @@ def _new_values(e: _Entry, have: dict[str, Value], props: dict[str, Property]) -
     return [i for i, v in e.values.items() if i not in have or shown(props[i], have[i]) != v]
 
 
+def _words(prop: Property, value: Value, people: dict[str, str]) -> str:
+    if prop.type == PropertyType.YESNO:
+        return "yes" if value else "no"
+    if prop.type == PropertyType.PERSON:
+        return people.get(str(value), "a person who is gone")
+    return shown_as_text(prop, value)
+
+
+def _kept(title: str, name: str, here: str | None, there: str) -> str:
+    mine = "nothing here" if here is None else f"kept “{here}”"
+    return f"{title} · {name}: {mine}, the file has “{there}”"
+
+
 def _runs_on(lines: list[str]) -> bool:
     """A key's quoted or bracketed value that its own lines do not close: where the next keys
     begin is then not clear."""
@@ -426,29 +447,41 @@ class _Same:
         self.before.setdefault(key, []).append((values, lines))
 
     def missing(self, have: list[tuple[dict[str, Value], dict[str, str]]], e: _Entry) -> list[str]:
-        """The names of the values of the file that none of these notes has, in the fewest."""
+        """The values of the file that none of these notes has, against the nearest of them."""
         _bare, lines = _without_props(e.body, set(self.names))
+        people = self.fitter.people_by_id
         found: list[list[str]] = []
         for values, own in have:
             blocks: list[tuple[str | None, list[str]]] = [
                 (k, block.split("\n")) for k, block in own.items()
             ]
             said = self.fitter.take(blocks, set())[0]
-            out = [
-                self.props[i].name
-                for i, value in e.values.items()
-                if said.get(i) != value
-                and (i not in values or shown(self.props[i], values[i]) != value)
-            ]
-            out += [
-                self.props[self.names[k]].name for k, line in lines.items() if own.get(k) != line
-            ]
+            out = []
+
+            here = {self.names[k]: _after_key(block) for k, block in own.items()}
+            here |= {
+                i: _words(self.props[i], v, people) for i, v in values.items() if i in self.props
+            }
+
+            for i, value in e.values.items():
+                prop = self.props[i]
+                if said.get(i) == value or (i in values and shown(prop, values[i]) == value):
+                    continue
+                there = _words(prop, value, people)
+                out.append(_kept(e.title, prop.name, here.get(i), there))
+            for key, line in lines.items():
+                if own.get(key) != line:
+                    ident = self.names[key]
+                    name = self.props[ident].name
+                    out.append(_kept(e.title, name, here.get(ident), _after_key(line)))
             found.append(out)
         return min(found, key=len)
 
 
-def _named(title: str, names: list[str]) -> str:
-    return f"{title} ({', '.join(names)})" if names else title
+def _after_key(block: str) -> str:
+    """What a property's front-matter lines say, without the key."""
+    m = _KEY_LINE.match(block)
+    return " ".join(block[m.end() if m else 0 :].split())
 
 
 class _Fitter:
@@ -458,7 +491,9 @@ class _Fitter:
         self.props = {p.id: p for p in uow.note_properties.properties()}
         self._by_name = {p.name.casefold(): p for p in self.props.values()}
         names: dict[str, list[str]] = {}
-        for person in uow.people.find():
+        people = uow.people.find()
+        self.people_by_id = {p.id: p.name for p in people}
+        for person in people:
             names.setdefault(person.name.casefold(), []).append(person.id)
         # two people of one name: the line stays in the text
         self._people = {name: ids[0] for name, ids in names.items() if len(ids) == 1}
@@ -947,45 +982,53 @@ class VaultService:
                 result.errors.append(f"{e.path}: the note is locked, not updated")
                 e.action = "skip-error"
                 return
+            mine = have.get(current.id, {})
+            differ = _new_values(e, mine, props)
+            over = newer == "overwrite"
+            people = same.fitter.people_by_id
+
+            def say(taken_text: bool) -> None:
+                """What becomes of each value that differs; an empty one is filled silently."""
+                for i in differ:
+                    name, there = props[i].name, _words(props[i], e.values[i], people)
+                    here = _words(props[i], mine[i], people) if i in mine else None
+                    if here is None and taken_text:
+                        continue
+                    if over:
+                        result.values.append(
+                            f"{e.title} · {name}: was “{here}”, now “{there}” from the file"
+                        )
+                    else:
+                        result.values.append(_kept(e.title, name, here, there))
+
             if _same_note(current, e, self._living(current.body, e.body)):
-                mine = have.get(current.id, {})
-                differ = _new_values(e, mine, props)
+                say(True)
                 # an empty one is filled; one that has something else only when asked to
-                others = [props[i].name for i in differ if i in mine]
-                if differ and (newer == "overwrite" or len(others) < len(differ)):
+                if differ and (over or any(i not in mine for i in differ)):
                     e.action = "values"
                     result.updated.append(e.title)
                 else:
                     e.action = "keep" if differ else "skip"
                     if not differ:
                         result.skipped.append(e.title)
-                if others and newer != "overwrite":
-                    result.kept_local.append(f"{e.title} ({', '.join(others)})")
                 return
             if e.file_updated is None:
                 local_newer = None  # the file cannot say when it was exported
             else:
                 local_newer = current.updated_at > e.file_updated + NEWER_GRACE
-            mine = have.get(current.id, {})
-            differ = _new_values(e, mine, props)
-            unread = _named(e.title, [props[i].name for i in differ])
-            if local_newer is not False:  # edited here since the export (or cannot tell)
-                if newer == "overwrite":
-                    e.action = "update"
-                elif newer == "copy":
+            if local_newer is not False and not over:  # edited here since (or cannot tell)
+                if newer == "copy":
                     e.action, e.note_id = "create", None
                     e.title = f"{e.title} (from vault)"
                     self._plan_create(e, result, taken, same, force=True)
                     return
-                else:
-                    (result.conflicts if local_newer is None else result.kept_local).append(unread)
-                    e.action = "keep"
-                    return
-            else:
-                e.action = "update"
-            # the file's text is taken, so its values are too; what they replace is named
-            replaced = [props[i].name for i in differ if i in mine]
-            result.updated.append(_named(e.title, replaced))
+                say(False)
+                (result.conflicts if local_newer is None else result.kept_local).append(e.title)
+                e.action = "keep"
+                return
+            say(True)
+            e.action = "update"
+            result.updated.append(e.title)
             return
         self._plan_create(e, result, taken, same)
 
@@ -1005,8 +1048,8 @@ class VaultService:
         values = json.dumps([e.values, lines], sort_keys=True)
         if not force and (key in same.before or (*key, values) in same.run):
             result.skipped.append(e.title)
-            if key in same.before and (missing := same.missing(same.before[key], e)):
-                result.kept_local.append(_named(e.title, missing))
+            if key in same.before:
+                result.values += same.missing(same.before[key], e)
             e.action = "skip"
             return
         title, n = e.title, 2
@@ -1213,7 +1256,7 @@ class VaultService:
                 current.id,
                 changes,
                 force_snapshot=True,
-                also=lambda uow: self._put_values(uow, current.id, e, True),
+                also=lambda uow: self._put_values(uow, current.id, e, overwrite),
             )
             by_id[current.id] = self._notes.get(current.id)
             return

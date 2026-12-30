@@ -124,7 +124,9 @@ def test_import_fills_what_is_empty_and_replaces_only_when_asked(client: TestCli
     assert _values(client, note)[made["Due"]] == "2027-03-01"
     assert made["Effort"] not in _values(client, note)
     report = _import(client, files)
-    assert report["kept_local"] == ["Data quality check (Due)"]
+    assert report["kept_local"] == [] and report["values"] == [
+        "Data quality check · Due: kept “2027-03-01”, the file has “2027-01-08”"
+    ]
     assert report["updated"] == ["Data quality check"]
     assert _values(client, note)[made["Due"]] == "2027-03-01"
     assert _values(client, note)[made["Effort"]] == 2.5
@@ -184,14 +186,40 @@ def _ids(c: TestClient, q: str) -> list[str]:
     return [n["id"] for n in c.get("/api/notes", params={"q": q}).json()]
 
 
-def test_a_newer_file_that_is_taken_brings_its_values(client: TestClient, clock: Any) -> None:
+def _edit(text: str) -> str:
+    return text.replace("Due: 2027-01-08", "Due: 2027-05-05").replace("Checks\n", "Checked\n")
+
+
+def test_a_value_changed_here_is_not_replaced_by_a_stale_file(client: TestClient) -> None:
     made, note = _setup(client)
     name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
-    edited = text.replace("Due: 2027-01-08", "Due: 2027-05-05").replace("Checks\n", "Checked\n")
-    report = _import(client, {name: edited})
-    assert report["updated"] == ["Data quality check (Due)"] and report["kept_local"] == []
-    assert _values(client, note)[made["Due"]] == "2027-05-05"
+    _set(client, note, made["Due"], "2027-03-03", "2027-01-08")
+    stale = text.replace("Checks\n", "Checked\n")  # only the text was edited in the file
+    line = "Data quality check · Due: kept “2027-03-03”, the file has “2027-01-08”"
+    assert _import(client, {name: stale}, dry_run=True)["values"] == [line]
+    report = _import(client, {name: stale})
+    assert report["values"] == [line] and report["updated"] == ["Data quality check"]
+    assert _values(client, note)[made["Due"]] == "2027-03-03"
     assert "Checked" in _body(client, note) and "Due" not in _body(client, note)
+
+
+def test_overwrite_takes_the_file_s_values_and_says_what_was_there(client: TestClient) -> None:
+    made, note = _setup(client)
+    name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
+    report = _import(client, {name: _edit(text)}, newer="overwrite")
+    assert report["values"] == [
+        "Data quality check · Due: was “2027-01-08”, now “2027-05-05” from the file"
+    ]
+    assert _values(client, note)[made["Due"]] == "2027-05-05"
+
+
+def test_an_empty_value_is_still_filled_from_a_taken_file(client: TestClient) -> None:
+    made, note = _setup(client)
+    name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
+    _set(client, note, made["Due"], None, "2027-01-08")
+    report = _import(client, {name: _edit(text)})
+    assert report["values"] == []
+    assert _values(client, note)[made["Due"]] == "2027-05-05"
 
 
 def test_a_file_that_is_not_taken_has_its_values_named(client: TestClient, clock: Any) -> None:
@@ -201,10 +229,23 @@ def test_a_file_that_is_not_taken_has_its_values_named(client: TestClient, clock
     client.patch(
         f"/api/notes/{note}", json={"body": "Changed here", "base_rev": 0}
     ).raise_for_status()
-    edited = text.replace("Due: 2027-01-08", "Due: 2027-05-05").replace("Checks\n", "Checked\n")
-    report = _import(client, {name: edited})
-    assert report["kept_local"] == ["Data quality check (Due)"]
+    report = _import(client, {name: _edit(text)})
+    assert report["kept_local"] == ["Data quality check"]
+    assert report["values"] == [
+        "Data quality check · Due: kept “2027-01-08”, the file has “2027-05-05”"
+    ]
     assert _values(client, note)[made["Due"]] == "2027-01-08"
+
+
+def test_the_report_says_nothing_of_a_locked_note_s_values(client: TestClient) -> None:
+    _made, note = _setup(client)
+    name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
+    _post(client, "/api/lock/setup", {"password": "office secret 42"})
+    _post(client, f"/api/notes/{note}/lock")
+    for how in ("keep", "overwrite"):
+        report = _import(client, {name: _edit(text)}, dry_run=True, newer=how)
+        assert report["values"] == [] and "2027-01-08" not in str(report)
+        assert any("locked" in e for e in report["errors"])
 
 
 @pytest.mark.parametrize("between", ["a property is made", "a value is changed"])
@@ -223,10 +264,15 @@ def test_the_same_vault_twice_makes_no_second_note(client: TestClient, between: 
     assert report["created"] == [] and report["skipped"] == ["Plan"]
     assert len(_ids(client, "Plan")) == 1
     # the file's other value is said; a line still in the note's text is not lost
-    assert report["kept_local"] == (["Plan (Due)"] if prop else [])
+    assert report["kept_local"] == [] and report["values"] == (
+        ["Plan · Due: kept “2027-02-02”, the file has “2027-01-08”"] if prop else []
+    )
     unfit = {"Plan.md": "---\nDue: some day\n---\n\nThe plan"}
     report = _import(client, unfit)
-    assert report["created"] == [] and report["kept_local"] == ["Plan (Due)"]
+    kept = "2027-02-02" if prop else "2027-01-08"
+    assert report["created"] == [] and report["values"] == [
+        f"Plan · Due: kept “{kept}”, the file has “some day”"
+    ]
 
 
 def test_comments_under_a_key_that_becomes_a_value_stay(client: TestClient) -> None:

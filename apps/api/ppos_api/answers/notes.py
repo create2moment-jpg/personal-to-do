@@ -90,6 +90,7 @@ class NotesImportedOut(Answer):
     updated: list[str]
     skipped: list[str]
     renamed: list[str]
+    values: list[str]
     kept_local: list[str]
     conflicts: list[str]
     errors: list[str]

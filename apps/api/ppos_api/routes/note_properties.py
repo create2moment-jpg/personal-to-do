@@ -93,6 +93,7 @@ class ValuePut(BaseModel):
     value: ValueIn
     was: ValueIn  # what this replaces: nothing is written when that is no longer so
     undo: bool = False
+    choice: OptionIn | None = None  # with undo: the choice's name and colour, should it be gone
 
 
 class ValueOut(Out):
@@ -266,7 +267,8 @@ def set_value(note_id: str, property_id: str, body: ValuePut, c: ContainerDep) -
     """One value, by its own request: the note's text, version and date stay as they are. 409 with
     the value that is there when it is not ``was``."""
     try:
-        value = c.note_properties.set(note_id, property_id, body.value, body.was, body.undo)
+        choice = (body.choice.name, body.choice.color) if body.choice else None
+        value = c.note_properties.set(note_id, property_id, body.value, body.was, body.undo, choice)
     except ValueConflictError as exc:
         return JSONResponse(
             {"detail": str(exc), "error": "ConflictError", "value": exc.value}, status_code=409
