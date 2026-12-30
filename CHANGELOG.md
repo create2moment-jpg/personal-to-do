@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### New: properties of notes and tables of notes (B-068)
+
+- A property is a name and a type: choice (with colours), person, date, text, number or yes/no. Values are shown
+  under a note's title. Nothing is made unasked; first use offers Status, Owner and Due in one press.
+- "List | Table" above the notes. A folder (with its sub-folders), project or view as a table: columns, order,
+  widths, sorting, grouping, filters and a "New note" row, remembered per place. Works with the keyboard.
+- A value is saved on its own, never with the text. If it was changed in another window, nothing is written over it.
+  Changes can be undone from their message.
+- A locked note's values are encrypted with it. While the lock is shut the table shows only "Locked".
+- Values are front matter in the Obsidian export and are read back on import; Export everything has a table of
+  them. They are not given to search, the assistant or the model.
+- Database change (migration 0056), applied at the next start after a backup.
+
 ### Changed: folders for notes are easy to find (B-186)
 
 - The place called "Areas" is now called "Folders". A name of your own stays. Vault export and import use the

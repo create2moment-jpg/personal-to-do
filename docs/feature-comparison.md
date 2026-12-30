@@ -71,7 +71,7 @@ text snippets, private data that stays here. 5 = used daily or prevents loss, 1 
 | Templates, daily note | 4 | yes | Templates that ask questions: B-134 |
 | Saved layouts (workspaces) | 4 | yes | With an editor and a key for each |
 | Canvas | 5 | yes | Boards |
-| Properties and tables of notes (Bases) | 3 | no | B-068; a saved view inside a note first: B-133 |
+| Properties and tables of notes (Bases) | 3 | partly | Properties and tables (B-068); no board by status, table inside a note (B-133), formulas or relations |
 | Own keyboard shortcuts | 3 | no | B-159; layouts have them |
 | Link to one paragraph | 3 | partly | Headings yes, paragraphs: B-137 |
 | Related notes by meaning | 3 | no | B-132 |

@@ -146,6 +146,11 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   its folders and its notes. Drag notes, select several, or use *Move to…*; drag, merge and convert whole folders to
   reshape them over time, with Undo; saved views show a week, a person, or notes
   not opened for 6 months.
+  **Properties and tables:** give notes a status, an owner, a date or other
+  values of your own, shown under the title. Show a folder, project or view as a
+  table: choose columns, sort, group, filter, change values in place and add a
+  note in a group. Every change can be undone. A locked note's values are
+  encrypted with it.
   **Markdown vault:** export every note as an Obsidian-compatible zip (a folder
   per home, one `.md` per note, front matter, `[[links]]` intact), or import a vault / `.md`
   files — identical notes are skipped. **Boards in notes:** `[[board:Name]]`
