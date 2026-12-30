@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: folders for notes are easy to find (B-186)
+
+- The place called "Areas" is now called "Folders". A name of your own stays. Vault export and import use the
+  same folder names as before.
+- "New folder" stands beside "New note". The dialog makes several levels at once: type `Work / Release / Checks`.
+  Levels that exist are used, not made twice. Undo removes the new folders while they are still empty.
+- The list of places shows a tree with guide lines and open and closed folders. Each folder has a "+" for a
+  new note or a folder inside it.
+- An open folder shows its path on top and its folders before its notes. An empty folder says so.
+- "New" in Notes is now "New note".
+
 ### Changed: starting, stopping and the port
 
 - The port is now a preference. When another program holds it, the app runs on the next free one, says so and

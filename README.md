@@ -139,9 +139,11 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   undoable versions). **Graph** shows all notes and links. **Templates**: set a
   note's kind to Template and use `{{date}}`, `{{weekday}}`, `{{title}}`; blanks
   of your own such as `{{who}}` are asked for before the note is made.
-  **Organised notes:** every note has one home (Inbox, a project, an area with
-  sub-folders, Library, Archive; the names are yours to change). Drag notes,
-  select several, or use *Move to…*; drag, merge and convert whole folders to
+  **Organised notes:** every note has one home (Inbox, a project, a folder,
+  Library, Archive; the names are yours to change). Folders nest four levels
+  deep: **New folder** takes `Work / Release / Checks` in one go, the **+** on a
+  folder adds a note or a folder inside it, and an open folder shows its path,
+  its folders and its notes. Drag notes, select several, or use *Move to…*; drag, merge and convert whole folders to
   reshape them over time, with Undo; saved views show a week, a person, or notes
   not opened for 6 months.
   **Markdown vault:** export every note as an Obsidian-compatible zip (a folder
