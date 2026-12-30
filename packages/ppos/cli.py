@@ -759,22 +759,42 @@ def cmd_export(args: argparse.Namespace) -> int:
 
 
 def cmd_demo(args: argparse.Namespace) -> int:
+    """Made-up data into the demo folder. PPOS_LOCAL_DATA_DIR names your own data and does not
+    count: only --data-dir does, and then only for a folder that is empty or already a demo."""
     from ppos.bootstrap import build_container
-    from ppos.demo import seed_demo
+    from ppos.demo import DEMO_MARKER, seed_demo
 
+    if not args.data_dir:
+        args = argparse.Namespace(**vars(args))
+        args.data_dir = str(Path.home() / "PersonalProductivityDemo")
+        explicit = False
+    else:
+        explicit = True
+    settings = _plain_settings(args)
+    root = settings.local_data_dir
+    run_it = f"run it with: ppos --data-dir {_quoted(root)} serve"
+    if (root / DEMO_MARKER).is_file():
+        print(f"demo workspace is ready already in {root}\n{run_it}")
+        return 0
+    if explicit and lost_database(settings):  # say what is wrong with it, not that it is full
+        raise LostDatabaseError(lost_database(settings) or "")
+    if explicit and root.exists() and any(root.iterdir()):
+        print(
+            f"error: {root} is not empty and not a demo, so no demo data was put in it. Nothing "
+            "was changed. Name an empty folder, or leave --data-dir out.",
+            file=sys.stderr,
+        )
+        return 1
     settings = _settings(args)
-    if not getattr(args, "data_dir", None) and "PPOS_LOCAL_DATA_DIR" not in os.environ:
-        settings = Settings(local_data_dir=Path.home() / "PersonalProductivityDemo")
     enforce_data_boundary(settings)
     try:
-        with holding(settings.local_data_dir, "demo"):
+        with holding(root, "demo"):
             _refuse_if_running(settings)
             counts = seed_demo(build_container(settings))
     except DataBusyError:
         _refuse_if_running(settings)
         raise
-    print(f"demo workspace ready in {settings.local_data_dir}: {counts}")
-    print(f"run it with: ppos --data-dir {settings.local_data_dir} serve")
+    print(f"demo workspace ready in {root}: {counts}\n{run_it}")
     return 0
 
 

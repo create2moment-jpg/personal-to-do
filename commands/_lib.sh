@@ -21,10 +21,11 @@ die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 # The remaining arguments are left in PPOS_ARGS.
 parse_data_dir() {
   PPOS_ARGS=()
+  PPOS_GIVEN_DIR="" # the folder, when --data-dir named it (not the environment)
   while [ $# -gt 0 ]; do
     case "$1" in
-      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a folder"; export PPOS_LOCAL_DATA_DIR="$2"; shift 2 ;;
-      --data-dir=*) export PPOS_LOCAL_DATA_DIR="${1#--data-dir=}"; shift ;;
+      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a folder"; PPOS_GIVEN_DIR="$2"; export PPOS_LOCAL_DATA_DIR="$2"; shift 2 ;;
+      --data-dir=*) PPOS_GIVEN_DIR="${1#--data-dir=}"; export PPOS_LOCAL_DATA_DIR="$PPOS_GIVEN_DIR"; shift ;;
       *) PPOS_ARGS+=("$1"); shift ;;
     esac
   done

@@ -102,3 +102,17 @@ def test_demo_has_its_own_port_and_does_not_open_the_real_app(checkout: Path) ->
     text = (checkout / "commands/demo.sh").read_text()
     assert "PPOS_PORT=8766" in text and "${PPOS_PORT:-8766}" not in text
     assert "status" in text  # nothing is built or seeded while the demo runs
+
+
+@pytest.mark.parametrize("name", ["ppos.sh", "demo.sh"])
+def test_the_demo_script_keeps_to_an_explicit_folder(checkout: Path, name: str) -> None:
+    home = checkout.parent
+    (home / "bin" / "npm").write_text("#!/usr/bin/env bash\nexit 0\n")
+    mine = home / "mine"
+    mine.mkdir()
+    (mine / "letter.txt").write_text("mine")
+    first = ["demo"] if name == "ppos.sh" else []
+    done = script(checkout, name, *first, "--data-dir", str(mine), "--no-open")
+    assert done.returncode != 0 and "Nothing was changed" in done.stderr, done.stderr
+    assert sorted(p.name for p in mine.iterdir()) == ["letter.txt"]
+    assert not (home / "data").exists() and not (home / "PersonalProductivityDemo").exists()

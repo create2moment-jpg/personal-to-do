@@ -32,7 +32,7 @@ case "$cmd" in
   build)         exec "$here/build.sh" "$@" ;;
   setup)         exec "$here/setup.sh" "$@" ;;
   stop)          exec "$here/stop.sh" "$@" ;;
-  demo)          exec "$here/demo.sh" "$@" ;;
+  demo)          exec "$here/demo.sh" ${PPOS_GIVEN_DIR:+--data-dir "$PPOS_GIVEN_DIR"} "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
     sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//' # the whole comment above
