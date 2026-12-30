@@ -10,7 +10,7 @@ import threading
 import weakref
 from collections import Counter
 from collections.abc import Iterable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from ppos.shared.errors import PposError
@@ -160,9 +160,16 @@ def close_connections(db_path: Path | str) -> int:
     A data folder cannot be renamed or deleted on Windows while SQLite has its file open, so
     the restore calls this once nothing else is running. Connections to another workspace's
     database are left alone. Returns how many were closed; a final checkpoint also folds the
-    write-ahead log into the main file.
+    write-ahead log into the main file. It waits for work that says ``using``, also where the
+    caller does not swap the folder itself.
     """
     file = _same_file(db_path)
+    ours = _swaps.get(file) == threading.get_ident()
+    with nullcontext() if ours else swapping(db_path):
+        return _close_all(file, db_path)
+
+
+def _close_all(file: Path, db_path: Path | str) -> int:
     with _open_lock:
         conns = [c for c in _open if c.file == file]
         _open.difference_update(conns)
