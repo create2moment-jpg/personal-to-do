@@ -21,6 +21,7 @@ import { KIND_META } from "./kinds";
 import { MoveDialog, useHomes } from "./MoveDialog";
 import { archiveProjectNotes, moveNotes, onAskToMoveNote } from "./moves";
 import { allIds, NotesList } from "./NotesList";
+import { NoteTable, useTableSettings } from "./NoteTable";
 import { ViewDialog } from "./ViewDialog";
 
 /** A choice remembered in this browser only (which place, sorting, the left column). */
@@ -118,7 +119,8 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
     setTag(undefined);
     setText("");
     if (narrow) closeDrawer();
-    if (activeId && window.matchMedia?.("(max-width: 860px)").matches) ui.navigate("notes"); // a phone shows the list
+    // a phone shows the list; so does a table, which an open note covers
+    if (activeId && (asTable || window.matchMedia?.("(max-width: 860px)").matches)) ui.navigate("notes");
   };
   const placeNow = useRef(place);
   placeNow.current = place;
@@ -144,6 +146,8 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   const filter = useMemo<NoteFilter>(() => withQuick(base ?? {}, { kind, tag, starred, text: settled }), [JSON.stringify(base), kind, tag, starred, settled]); // eslint-disable-line react-hooks/exhaustive-deps
   const listKey = filterParams(filter);
   const [total, setTotal] = useState<number | null>(null);
+  const [table, changeTable] = useTableSettings(place);
+  const asTable = table.mode === "table";
 
   // ---------------------------------------------------------------- choosing several
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -245,9 +249,9 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   );
 
   return (
-    <div className={cx("notes-layout notes-three", split && "is-split")} data-pane={activeId ? "detail" : "list"} data-rail={shown ? (narrow ? "over" : "open") : "closed"}>
-      <button className="notes-back btn sm ghost" aria-label="Back to the notes list" onClick={() => ui.navigate("notes")}>
-        <ChevronLeft /> Notes
+    <div className={cx("notes-layout notes-three", split && "is-split", asTable && "as-table")} data-pane={activeId ? "detail" : "list"} data-rail={shown ? (narrow ? "over" : "open") : "closed"}>
+      <button className="notes-back btn sm ghost" aria-label={asTable ? "Back to the table" : "Back to the notes list"} onClick={() => ui.navigate("notes")}>
+        <ChevronLeft /> {asTable ? "Back to the table" : "Notes"}
       </button>
       {narrow && drawer && <div className="notes-rail-shade" aria-hidden onClick={closeDrawer} />}
       <div
@@ -273,9 +277,23 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
               {total ?? ""}
               <span className="sr-only"> notes</span>
             </span>
+            {!asTable && (
             <button className="btn icon sm ghost" aria-label={selecting || selected.size ? "Stop selecting" : "Select several notes"} title={selecting || selected.size ? "Stop selecting (Esc)" : "Select several notes (or press X on a note)"} aria-pressed={selecting || selected.size > 0} onClick={() => (selecting || selected.size ? clear() : setSelecting(true))}>
               <CheckSquare />
             </button>
+            )}
+          </div>
+          <div className="notes-view-switch" role="group" aria-label="Show as">
+            {(["list", "table"] as const).map((mode) => (
+              <button key={mode} type="button" aria-pressed={table.mode === mode} onClick={() => {
+                  if (mode === table.mode) return;
+                  changeTable({ mode });
+                  if (mode === "table" && activeId) ui.navigate("notes"); // the table, not the note that was open
+                }}
+              >
+                {mode === "list" ? "List" : "Table"}
+              </button>
+            ))}
           </div>
           {newButtons(true)}
           {place === "home:inbox" && (
@@ -331,13 +349,15 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
                   #{tag} <X />
                 </button>
               )}
-              <select className="notes-sort" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
-                {SORTS.map(([id, label]) => (
-                  <option key={id} value={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+              {!asTable && (
+                <select className="notes-sort" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+                  {SORTS.map(([id, label]) => (
+                    <option key={id} value={id}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           )}
         </div>
@@ -358,7 +378,11 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
           </div>
         )}
         {!quick && subFolders.length > 0 && <FolderList homes={homes} folders={subFolders} onPlace={setPlace} />}
+        {asTable ? (
+          <NoteTable key={place} place={place} filter={filter} activeId={activeId} onOpen={(id) => ui.navigate("notes", id)} onTotal={setTotal} />
+        ) : (
         <NotesList folder={openFolder?.id} filter={filter} sort={sort} homes={homes} showHome={!place.startsWith("home:inbox") && !place.startsWith("project:") && !place.startsWith("area:") && place !== "home:library"} activeId={activeId} selected={selected} selecting={selecting} onSelect={onSelect} onOpen={onOpen} onMove={askMove} onTotal={setTotal} empty={empty} after={<FilterSimilar text={settled} total={total} onOpen={(noteId) => ui.navigate("notes", noteId)} />} />
+        )}
       </aside>
       {children}
       <NewFolderDialog
