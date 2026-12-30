@@ -98,6 +98,8 @@ _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "s
 _KEY_LINE = re.compile(
     r"""^([A-Za-z_][\w-]*)\s*:|^("(?:\\.|[^"\\])*"|'[^']*'|[^\s#\-"'\[{][^:]*?)\s*:(?=\s|$)"""
 )
+_QUOTED = re.compile(r"""^(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')""")
+_QUOTED_ANY = re.compile(r""""(?:\\.|[^"\\])*"|'(?:''|[^'])*'""")
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
 
 
@@ -376,8 +378,77 @@ def _new_values(e: _Entry, have: dict[str, Value], props: dict[str, Property]) -
     return [i for i, v in e.values.items() if i not in have or shown(props[i], have[i]) != v]
 
 
-def _key_of(values: dict[str, Value]) -> str:
-    return json.dumps(values, sort_keys=True)
+def _runs_on(lines: list[str]) -> bool:
+    """A key's quoted or bracketed value that its own lines do not close: where the next keys
+    begin is then not clear."""
+    m = _KEY_LINE.match(lines[0])
+    if m is None:
+        return False
+    text = "\n".join([lines[0][m.end() :].strip(), *lines[1:]])
+    if text[:1] in ('"', "'"):
+        return not _QUOTED.match(text)
+    if text[:1] in ("[", "{"):
+        bare = _QUOTED_ANY.sub("", text)
+        return bare.count("[") > bare.count("]") or bare.count("{") > bare.count("}")
+    return False
+
+
+def _without_props(body: str, names: set[str]) -> tuple[str, dict[str, str]]:
+    """A body without the front-matter lines that name a property, and those lines: a value,
+    read or not, does not make a note another note."""
+    body = obsidian_body(body).strip()
+    front, rest = split_front(body)
+    own: list[str] = []
+    lines: dict[str, str] = {}
+    for key, block in _front_blocks(front):
+        kept = [x.rstrip() for x in block if x.strip() and not x.lstrip().startswith("#")]
+        if key in names:
+            lines[key] = "\n".join(kept)
+        else:
+            own += kept
+    return "\n".join(own) + "\n" + rest.strip(), lines
+
+
+@dataclass
+class _Same:
+    """What a file that would make a new note is compared with."""
+
+    names: dict[str, str]  # property name, casefolded -> id
+    props: dict[str, Property]
+    fitter: _Fitter
+    # (title, body) -> the values and the property lines of each note that was here
+    before: dict[tuple[str, str], list[tuple[dict[str, Value], dict[str, str]]]]
+    run: set[tuple[str, str, str]] = field(default_factory=set)  # made by this import
+
+    def add(self, title: str, body: str, values: dict[str, Value]) -> None:
+        bare, lines = _without_props(body, set(self.names))
+        key = (_DUP_SUFFIX.sub("", title_key(title)), bare)
+        self.before.setdefault(key, []).append((values, lines))
+
+    def missing(self, have: list[tuple[dict[str, Value], dict[str, str]]], e: _Entry) -> list[str]:
+        """The names of the values of the file that none of these notes has, in the fewest."""
+        _bare, lines = _without_props(e.body, set(self.names))
+        found: list[list[str]] = []
+        for values, own in have:
+            blocks: list[tuple[str | None, list[str]]] = [
+                (k, block.split("\n")) for k, block in own.items()
+            ]
+            said = self.fitter.take(blocks, set())[0]
+            out = [
+                self.props[i].name
+                for i, value in e.values.items()
+                if said.get(i) != value
+                and (i not in values or shown(self.props[i], values[i]) != value)
+            ]
+            out += [
+                self.props[self.names[k]].name for k, line in lines.items() if own.get(k) != line
+            ]
+            found.append(out)
+        return min(found, key=len)
+
+
+def _named(title: str, names: list[str]) -> str:
+    return f"{title} ({', '.join(names)})" if names else title
 
 
 class _Fitter:
@@ -682,14 +753,10 @@ class VaultService:
         entries = self._parse_entries(files, result, by_id, fitter)
         self._resolve_aliases(entries)
         taken = {title_key(n.title) for n in existing}
-        same = {
-            (
-                _DUP_SUFFIX.sub("", title_key(n.title)),
-                obsidian_body(n.body).strip(),
-                _key_of(have.get(n.id, {})),
-            )
-            for n in existing
-        }
+        names = {p.name.casefold(): p.id for p in fitter.props.values()}
+        same = _Same(names, fitter.props, fitter, {})
+        for n in existing:
+            same.add(n.title, n.body, have.get(n.id, {}))
         finder = HomeFinder(self._uow, self._clock)
         for e in entries:
             try:
@@ -793,14 +860,20 @@ class VaultService:
             current = by_id.get(str(meta.get("ppos_id") or ""))
             # a key the note here has in its own front matter is the person's text, not a value
             keep = {k for k, _ in _front_blocks(obsidian_body(current.body))} if current else set()
-            values, used = fitter.take(blocks, keep | consumed | {k for k, _ in blocks if not k})
+            # from a value that is not closed on, every line stays as written
+            unclear = next((i for i, b in enumerate(blocks) if _runs_on(b[1])), len(blocks))
+            values, used = fitter.take(
+                blocks[:unclear], keep | consumed | {k for k, _ in blocks if not k}
+            )
             # front matter we do not model (aliases, cssclasses, own created:…) stays, verbatim
-            extra = [
-                b
-                for at, b in enumerate(blocks)
-                if b[0] and b[0] not in consumed and not b[0].startswith("ppos_") and at not in used
-            ]
-            for key in ("aliases", "alias"):  # our own export lists the real title there: not extra
+            extra: list[tuple[str | None, list[str]]] = []
+            for at, (key, lines) in enumerate(blocks):
+                if at in used:  # the line is the value now; comments under it stay
+                    if notes := [x for x in lines[1:] if x.strip()]:
+                        extra.append(("#", notes))
+                elif key and not key.startswith("ppos_") and (at >= unclear or key not in consumed):
+                    extra.append((key, lines))
+            for key in ("aliases", "alias"):  # our export lists the real title there: not extra
                 names = [a for a in _as_list(meta.get(key)) if title_key(a) != title_key(title)]
                 extra = [b for b in extra if b[0] != key]
                 if names:
@@ -861,7 +934,7 @@ class VaultService:
         result: ImportResult,
         by_id: dict[str, Note],
         taken: set[str],
-        same: set[tuple[str, str, str]],
+        same: _Same,
         newer: str,
         have: dict[str, dict[str, Value]],
         props: dict[str, Property],
@@ -893,21 +966,26 @@ class VaultService:
                 local_newer = None  # the file cannot say when it was exported
             else:
                 local_newer = current.updated_at > e.file_updated + NEWER_GRACE
+            mine = have.get(current.id, {})
+            differ = _new_values(e, mine, props)
+            unread = _named(e.title, [props[i].name for i in differ])
             if local_newer is not False:  # edited here since the export (or cannot tell)
                 if newer == "overwrite":
                     e.action = "update"
-                    result.updated.append(e.title)
-                    return
-                if newer == "copy":
+                elif newer == "copy":
                     e.action, e.note_id = "create", None
                     e.title = f"{e.title} (from vault)"
                     self._plan_create(e, result, taken, same, force=True)
                     return
-                (result.conflicts if local_newer is None else result.kept_local).append(e.title)
-                e.action = "keep"
-                return
-            e.action = "update"
-            result.updated.append(e.title)
+                else:
+                    (result.conflicts if local_newer is None else result.kept_local).append(unread)
+                    e.action = "keep"
+                    return
+            else:
+                e.action = "update"
+            # the file's text is taken, so its values are too; what they replace is named
+            replaced = [props[i].name for i in differ if i in mine]
+            result.updated.append(_named(e.title, replaced))
             return
         self._plan_create(e, result, taken, same)
 
@@ -916,13 +994,19 @@ class VaultService:
         e: _Entry,
         result: ImportResult,
         taken: set[str],
-        same: set[tuple[str, str, str]],
+        same: _Same,
         force: bool = False,
     ) -> None:
         e.body_key = obsidian_body(e.body).strip()
-        values = _key_of(e.values)
-        if not force and (_DUP_SUFFIX.sub("", title_key(e.title)), e.body_key, values) in same:
+        bare, lines = _without_props(e.body, set(same.names))
+        key = (_DUP_SUFFIX.sub("", title_key(e.title)), bare)
+        # two files of one import that differ in a value are two notes; a note that was here
+        # already is the same whatever its values are by now
+        values = json.dumps([e.values, lines], sort_keys=True)
+        if not force and (key in same.before or (*key, values) in same.run):
             result.skipped.append(e.title)
+            if key in same.before and (missing := same.missing(same.before[key], e)):
+                result.kept_local.append(_named(e.title, missing))
             e.action = "skip"
             return
         title, n = e.title, 2
@@ -931,7 +1015,7 @@ class VaultService:
         e.final_title = title
         e.action = "create"
         taken.add(title_key(title))
-        same.add((_DUP_SUFFIX.sub("", title_key(title)), e.body_key, values))
+        same.run.add((_DUP_SUFFIX.sub("", title_key(title)), bare, values))
         result.created.append(title)
         if title != e.title:
             result.renamed.append(f"{e.title} → {title}")
@@ -1129,7 +1213,7 @@ class VaultService:
                 current.id,
                 changes,
                 force_snapshot=True,
-                also=lambda uow: self._put_values(uow, current.id, e, overwrite),
+                also=lambda uow: self._put_values(uow, current.id, e, True),
             )
             by_id[current.id] = self._notes.get(current.id)
             return

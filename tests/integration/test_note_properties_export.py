@@ -6,6 +6,7 @@ import io
 import zipfile
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 PW = "correct horse"
@@ -173,3 +174,82 @@ def test_export_everything_has_a_column_per_property(client: TestClient) -> None
     table = next(t for n, t in files.items() if "note prop" in n.lower() and n.endswith(".csv"))
     assert '"Note","Status","Owner","Due","Ticket number","Effort","Signed off"' in table
     assert '"Data quality check","Done: yes","Asha Rao","2027-01-08","007","2.5","no"' in table
+
+
+def _body(c: TestClient, note: str) -> str:
+    return str(c.get(f"/api/notes/{note}").json()["body"])
+
+
+def _ids(c: TestClient, q: str) -> list[str]:
+    return [n["id"] for n in c.get("/api/notes", params={"q": q}).json()]
+
+
+def test_a_newer_file_that_is_taken_brings_its_values(client: TestClient, clock: Any) -> None:
+    made, note = _setup(client)
+    name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
+    edited = text.replace("Due: 2027-01-08", "Due: 2027-05-05").replace("Checks\n", "Checked\n")
+    report = _import(client, {name: edited})
+    assert report["updated"] == ["Data quality check (Due)"] and report["kept_local"] == []
+    assert _values(client, note)[made["Due"]] == "2027-05-05"
+    assert "Checked" in _body(client, note) and "Due" not in _body(client, note)
+
+
+def test_a_file_that_is_not_taken_has_its_values_named(client: TestClient, clock: Any) -> None:
+    made, note = _setup(client)
+    name, text = next((n, t) for n, t in _export(client).items() if "Checks" in t)
+    clock.advance(days=1)
+    client.patch(
+        f"/api/notes/{note}", json={"body": "Changed here", "base_rev": 0}
+    ).raise_for_status()
+    edited = text.replace("Due: 2027-01-08", "Due: 2027-05-05").replace("Checks\n", "Checked\n")
+    report = _import(client, {name: edited})
+    assert report["kept_local"] == ["Data quality check (Due)"]
+    assert _values(client, note)[made["Due"]] == "2027-01-08"
+
+
+@pytest.mark.parametrize("between", ["a property is made", "a value is changed"])
+def test_the_same_vault_twice_makes_no_second_note(client: TestClient, between: str) -> None:
+    files = {"Plan.md": "---\nDue: 2027-01-08\n---\n\nThe plan"}
+    prop = None
+    if between == "a value is changed":
+        prop = _post(client, "/api/notes/properties", {"name": "Due", "type": "date"})["id"]
+    assert _import(client, files)["created"] == ["Plan"]
+    note = _ids(client, "Plan")[0]
+    if prop:
+        _set(client, note, prop, "2027-02-02", "2027-01-08")
+    else:
+        _post(client, "/api/notes/properties", {"name": "Due", "type": "date"})
+    report = _import(client, files)
+    assert report["created"] == [] and report["skipped"] == ["Plan"]
+    assert len(_ids(client, "Plan")) == 1
+    # the file's other value is said; a line still in the note's text is not lost
+    assert report["kept_local"] == (["Plan (Due)"] if prop else [])
+    unfit = {"Plan.md": "---\nDue: some day\n---\n\nThe plan"}
+    report = _import(client, unfit)
+    assert report["created"] == [] and report["kept_local"] == ["Plan (Due)"]
+
+
+def test_comments_under_a_key_that_becomes_a_value_stay(client: TestClient) -> None:
+    prop = _post(client, "/api/notes/properties", {"name": "Due", "type": "date"})["id"]
+    _import(client, {"Plan.md": "---\nDue: 2027-01-08\n# moved twice\n---\n\nThe plan"})
+    note = _ids(client, "Plan")[0]
+    assert _values(client, note) == {prop: "2027-01-08"}
+    assert "# moved twice" in _body(client, note) and "Due:" not in _body(client, note)
+
+
+@pytest.mark.parametrize(
+    "front",
+    [
+        'title: "first line\nDue: 2027-01-08"',
+        "Remark: 'first line\nDue: 2027-01-08'",
+        "list: [a,\nDue: 2027-01-08]",
+    ],
+)
+def test_a_value_that_goes_on_at_column_one_stays_as_written(
+    client: TestClient, front: str
+) -> None:
+    _post(client, "/api/notes/properties", {"name": "Due", "type": "date"})
+    _import(client, {"Odd.md": f"---\n{front}\n---\n\nText"})
+    note = client.get("/api/notes").json()[0]["id"]
+    assert _values(client, note) == {}
+    assert "Due: 2027-01-08" in _body(client, note)
