@@ -21,6 +21,13 @@ main() {
     build) build_web_next ;;
     migrate) migrate_if_needed ;;
     all)
+      # before anything changes: a new build would replace the one being served, and the database
+      # cannot be upgraded under a running app
+      if [ -x "$PPOS_BIN" ] && "$PPOS_BIN" status >/dev/null 2>&1; then
+        local folder=""
+        [ -z "${PPOS_LOCAL_DATA_DIR:-}" ] || folder=" --data-dir $(printf '%q' "$PPOS_LOCAL_DATA_DIR")"
+        die "Personal OS is running, so nothing was changed. Stop it first: ${PPOS_COMMAND:-$PPOS_ROOT/commands/ppos.sh}$folder stop"
+      fi
       get_latest || die "not updated"
       ensure_python
       build_web

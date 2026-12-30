@@ -33,6 +33,7 @@ the same computer, `origin` readable without typing a password, and 500 MB free 
 
 `ppos update` and `ppos refresh` take new versions the same way: only `origin`'s `main` (on another branch they say so and
 change nothing), hooks off, and they stop, naming the file, rather than write over one of yours.
+`ppos update` does nothing while the app runs with your data folder: stop it first, or use `ppos refresh`.
 
 Every script shows what it takes with `-h` or `--help`, and does nothing else then. An option it does not know
 stops it (exit code 2) before anything happens.

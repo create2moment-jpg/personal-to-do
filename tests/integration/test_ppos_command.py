@@ -116,3 +116,19 @@ def test_the_demo_script_keeps_to_an_explicit_folder(checkout: Path, name: str) 
     assert done.returncode != 0 and "Nothing was changed" in done.stderr, done.stderr
     assert sorted(p.name for p in mine.iterdir()) == ["letter.txt"]
     assert not (home / "data").exists() and not (home / "PersonalProductivityDemo").exists()
+
+
+@pytest.mark.parametrize(("name", "words"), [("update.sh", []), ("ppos.sh", ["update"])])
+def test_update_while_the_app_runs_changes_nothing(
+    checkout: Path, app: App, name: str, words: list[str]
+) -> None:
+    git = checkout.parent / "bin" / "git"
+    git.write_text(f'#!/usr/bin/env bash\ntouch "{checkout.parent}/GIT_CALLED"\nexit 1\n')
+    git.chmod(0o755)
+    app.start()
+    done = script(checkout, name, *words)
+    assert done.returncode == 1, done.stderr
+    assert "Personal OS is running" in done.stderr and "nothing was changed" in done.stderr
+    assert "stop" in done.stderr
+    assert not (checkout.parent / "GIT_CALLED").exists()
+    assert not (checkout.parent / "BUILT").exists()
