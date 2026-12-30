@@ -1,6 +1,6 @@
 """Where a note lives (its home) and the saved views over notes.
 
-Every note has exactly one home: the Inbox, a project, an area (a small folder tree), the Library
+Every note has exactly one home: the Inbox, a project, an area (a small folder tree, shown as "Folders"), the Library
 or the Archive. Links and tags connect it to everything else. A saved view is a named filter: a
 question asked again each time, never a copy of the notes.
 """
@@ -33,7 +33,7 @@ class NoteHome(str, Enum):
 HOME_NAMES = {
     NoteHome.INBOX: "Inbox",
     NoteHome.PROJECT: "Projects",
-    NoteHome.AREA: "Areas",
+    NoteHome.AREA: "Folders",
     NoteHome.LIBRARY: "Library",
     NoteHome.ARCHIVE: "Archive",
 }
@@ -74,7 +74,7 @@ class Placement:
         if self.home == NoteHome.PROJECT and not self.project_id:
             raise ValidationError("which project should the note go to?")
         if self.home == NoteHome.AREA and not self.area_id:
-            raise ValidationError("which area should the note go to?")
+            raise ValidationError("which folder should the note go to?")
         # the Archive remembers where a note came from; every other home has only its own id
         if self.home not in (NoteHome.PROJECT, NoteHome.ARCHIVE):
             object.__setattr__(self, "project_id", None)
@@ -132,16 +132,16 @@ class AreaTree:
     def check_place(self, name: str, parent_id: str | None, moving: str | None = None) -> None:
         """Refuse a cycle, a tree that is too deep, or two folders of one name side by side."""
         if parent_id is not None and parent_id not in self.by_id:
-            raise ValidationError("that area does not exist any more")
+            raise ValidationError("that folder does not exist any more")
         height = 1
         if moving is not None:
             below = self.subtree(moving)
             if parent_id in below:
-                raise ValidationError("an area cannot be moved into itself")
+                raise ValidationError("a folder cannot be moved into itself")
             height = max(len(self.path(a)) for a in below) - len(self.path(moving)) + 1
         if len(self.path(parent_id)) + height > MAX_AREA_DEPTH:
             raise ValidationError(
-                f"areas can have up to {MAX_AREA_DEPTH - 1} levels of sub-folders"
+                f"folders can be {MAX_AREA_DEPTH} levels deep"
             )
         for a in self.by_id.values():
             if a.id != moving and a.parent_id == parent_id and a.name.casefold() == name.casefold():

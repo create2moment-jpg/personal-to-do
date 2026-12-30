@@ -30,7 +30,7 @@ interface MoveDialogProps {
   onClose: () => void;
 }
 
-/** "Move to…": every home in one searchable list. Type a new name to make an area on the way. */
+/** "Move to…": every home in one searchable list. Type a new name to make a folder on the way. */
 export function MoveDialog({ open, title, currentId, places = destinations, refuse, extra, canCreate = true, onPick, onClose }: MoveDialogProps) {
   return (
     <Dialog open={open} onClose={onClose} label={title} width={520}>
@@ -100,7 +100,7 @@ function MoveBody({ title, currentId, places = destinations, refuse, extra, canC
           <Command.Group heading="New">
             <Command.Item value="new" onSelect={() => void create()}>
               <FolderPlus />
-              <span>New area “{name}”</span>
+              <span>New folder “{name}”</span>
             </Command.Item>
           </Command.Group>
         )}

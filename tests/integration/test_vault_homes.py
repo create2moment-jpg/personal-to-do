@@ -69,8 +69,8 @@ def test_round_trip_into_another_workspace(container: Container, other: Containe
     data = container.vault.export_zip()
     preview = other.vault.import_files("v.zip", data, dry_run=True)
     assert sorted(preview.places) == [
-        "Areas › Career, 2027: next",
-        "Areas › Career, 2027: next › Feedback",
+        "Folders › Career, 2027: next",
+        "Folders › Career, 2027: next › Feedback",
         "Projects › Launch / Beta",
     ]
     assert _where(other) == {} and other.note_homes.overview().areas == []  # only a preview
@@ -78,7 +78,7 @@ def test_round_trip_into_another_workspace(container: Container, other: Containe
     assert done.errors == [] and sorted(done.places) == sorted(preview.places)
     assert _where(other) == {
         "In": "Inbox",
-        "Deep": "Areas › Career, 2027: next › Feedback",  # the exact names, not the folder's
+        "Deep": "Folders › Career, 2027: next › Feedback",  # the exact names, not the folder's
         "Plan": "Projects › Launch / Beta",
         "Ref": "Library",
         "Done": "Archive",
@@ -126,7 +126,7 @@ def test_a_file_put_into_another_folder_goes_there(container: Container, other: 
         "My vault/Archive/Done.md": z.read("Archive/Done.md").decode(),
     }
     other.vault.import_files("v.zip", _zip(moved))
-    assert _where(other) == {"Deep": "Areas › Health", "Ref": "Inbox", "Done": "Archive"}
+    assert _where(other) == {"Deep": "Folders › Health", "Ref": "Inbox", "Done": "Archive"}
 
 
 def test_a_vault_made_elsewhere(container: Container) -> None:
@@ -145,8 +145,8 @@ def test_a_vault_made_elsewhere(container: Container) -> None:
     assert _where(container) == {
         "Plan": "Projects › Kitchen",
         "Loose": "Inbox",
-        "Log": "Areas › Health › Sleep",
-        "Deep": "Areas › A › B › C › D",  # four levels are the limit
+        "Log": "Folders › Health › Sleep",
+        "Deep": "Folders › A › B › C › D",  # four levels are the limit
         "Paper": "Library",
         "Old": "Archive",
         "Soup": "Inbox",

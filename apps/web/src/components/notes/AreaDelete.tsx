@@ -8,7 +8,7 @@ import { ConfirmDialog } from "../ConfirmDialog";
 import { refreshHomes, sayInbox } from "./moves";
 import { tryUndo } from "../../lib/tryUndo";
 
-/** Delete an area: its notes always go somewhere, and the owner says where. Undo brings back folders and notes. */
+/** Delete a folder: its notes always go somewhere, and the owner says where. Undo brings back folders and notes. */
 export function AreaDelete({ area, homes, onClose, onDeleted }: { area: AreaRow; homes: Homes | undefined; onClose: () => void; onDeleted: () => void }) {
   const qc = useQueryClient();
   const rows = areaRows(homes?.areas ?? []);

@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api } from "../../lib/api";
 import type { BoardMeta, SketchItem } from "../../lib/board";
 import { errorText } from "../../lib/errors";
-import { destinations, HOMES_KEY, homesApi } from "../../lib/noteHomes";
+import { destinations, HOMES_KEY, homesApi, homeName } from "../../lib/noteHomes";
 import { useUi } from "../../lib/ui-store";
 import { useFirstThen } from "../../lib/useFirstThen";
 import { cx, relativeTime } from "../../lib/util";
@@ -238,7 +238,7 @@ export function BoardList() {
           <option value="starred">Starred</option>
           <option value="none">Not in a folder</option>
           {(["project", "area"] as const).map((group) => (
-            <optgroup key={group} label={group === "project" ? "Projects" : "Areas"}>
+            <optgroup key={group} label={group === "project" ? "Projects" : homeName(homes, "area")}>
               {places
                 .filter((d) => d.group === group)
                 .map((d) => (
@@ -308,7 +308,7 @@ export function BoardList() {
               {d.group === "project" ? d.path : d.label}
             </button>
           ))}
-          {places.length === 0 && <p className="muted">Folders are the projects and areas your notes use. Make one there first.</p>}
+          {places.length === 0 && <p className="muted">Boards are filed under the projects and folders your notes use. Make one there first.</p>}
         </div>
       </Dialog>
     </div>

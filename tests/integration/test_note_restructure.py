@@ -78,7 +78,7 @@ def test_a_folder_moves_with_everything_in_it(container: Container) -> None:
     before, texts = _shape(c), _texts(c)
     done = c.note_restructure.move_area(feedback, team)
     assert _tree(c) == {"Career": 0, "Team": 0, "Team/Feedback": 0, "Team/Feedback/2026": 1}
-    assert c.note_homes.labels([n]) == {n: "Areas › Team › Feedback › 2026"}
+    assert c.note_homes.labels([n]) == {n: "Folders › Team › Feedback › 2026"}
     c.note_restructure.undo(done)
     assert _shape(c) == before and _texts(c) == texts
 
@@ -326,7 +326,7 @@ def test_a_folder_that_comes_back_beside_its_name_gets_a_number(container: Conta
     c.note_homes.add_area("plan", top)
     r.undo(done)
     assert _tree(c) == {"Top": 0, "Top/plan": 0, "Top/Plan 2": 1, "Other": 0}
-    assert c.note_homes.labels([n]) == {n: "Areas › Top › Plan 2"}
+    assert c.note_homes.labels([n]) == {n: "Folders › Top › Plan 2"}
     gone, moved = c.note_homes.delete_area(_area(c, "Other"), None)
     _area(c, "Other")
     r.undo(Restructured(areas=gone, before=moved.before))  # Undo of deleting a folder

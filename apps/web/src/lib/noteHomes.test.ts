@@ -5,7 +5,7 @@ const area = (id: string, name: string, parent_id: string | null = null, positio
 const homes: Homes = {
   homes: [
     { home: "inbox", name: "Inbox", standard_name: "Inbox", count: 3 },
-    { home: "area", name: "Life topics", standard_name: "Areas", count: 3 },
+    { home: "area", name: "Life topics", standard_name: "Folders", count: 3 },
   ],
   projects: [
     { id: "p1", name: "Website", status: "active", count: 2, description: "", area: null, color: null, emoji: null, kind: "outcome", next_step: "", created_at: "", updated_at: "" },
@@ -73,11 +73,11 @@ describe("Move to…", () => {
   });
   it("finds a place only by words that are really in it, the best fit first", () => {
     expect(placeScore("Deep Learning Reading Group", "Projects › Deep Learning Reading Group", "fee")).toBe(0);
-    expect(placeScore("Feedback", "Areas › Career › Feedback", "fee")).toBeGreaterThan(placeScore("Coffee", "Areas › Coffee", "fee"));
-    expect(placeScore("Feedback", "Areas › Career › Feedback", "career feed")).toBeGreaterThan(0);
+    expect(placeScore("Feedback", "Folders › Career › Feedback", "fee")).toBeGreaterThan(placeScore("Coffee", "Folders › Coffee", "fee"));
+    expect(placeScore("Feedback", "Folders › Career › Feedback", "career feed")).toBeGreaterThan(0);
     expect(rankPlaces(destinations(homes), "e").map((d) => d.label).slice(0, 2)).toEqual(["Archive", "Website"]);
     expect(rankPlaces(destinations(homes), "career").map((d) => d.label)).toEqual(["Career", "Feedback"]);
-    expect(placeScore("Entwürfe", "Areas › Entwürfe", "entwurfe")).toBe(1);
+    expect(placeScore("Entwürfe", "Folders › Entwürfe", "entwurfe")).toBe(1);
   });
   it("a note's home in words", () => {
     expect(describeHome({ home: "area", area_id: "c" }, homes).path).toBe("Life topics › Career › Feedback");

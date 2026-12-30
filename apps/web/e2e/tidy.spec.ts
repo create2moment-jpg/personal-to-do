@@ -22,7 +22,7 @@ test("tidy the Inbox from the command menu: move with Enter, archive with A, und
   await page.locator("[cmdk-input]").fill("tidy the inbox");
   await page.keyboard.press("Enter");
   const sheet = page.getByRole("dialog", { name: "Tidy the Inbox" });
-  await expect(sheet.getByText(`Areas › Zebra ${id}`, { exact: false })).toBeVisible();
+  await expect(sheet.getByText(`Folders › Zebra ${id}`, { exact: false })).toBeVisible();
   await expect(sheet.getByRole("button", { name: /^Move/ })).toBeFocused();
   // a save that fails leaves the keyboard where it was
   await page.route("**/api/notes/move", (r) => r.fulfill({ status: 500, body: "{}" }), { times: 1 });

@@ -74,7 +74,7 @@ class NoteHomeService:
             )
 
     def labels(self, note_ids: list[str]) -> dict[str, str]:
-        """Each note's home in words ("Areas › Career › Feedback"), for search results."""
+        """Each note's home in words ("Folders › Career › Feedback"), for search results."""
         if not note_ids:
             return {}
         with self._uow.read() as uow:
@@ -226,7 +226,7 @@ class NoteHomeService:
                 raise ValidationError(f"{len(living)} notes live here: say where they should go")
             if to is not None:
                 if to.area_id in gone:
-                    raise ValidationError("choose a place outside the area you are deleting")
+                    raise ValidationError("choose a place outside the folder you are deleting")
                 require_place(uow, to)
                 for note_id in living:
                     uow.note_homes.place(note_id, to)

@@ -171,7 +171,7 @@ class SearchHit:
     title: str
     snippet: str
     score: float
-    home: str | None = None  # where a note lives, in words ("Areas › Career")
+    home: str | None = None  # where a note lives, in words ("Folders › Career")
 
 
 @dataclass

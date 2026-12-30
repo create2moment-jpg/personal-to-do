@@ -627,7 +627,7 @@ class VaultService:
             try:
                 self._plan(e, result, by_id, taken, same, newer)
                 if e.action == "create":  # a note that is already here stays where its owner has it
-                    want = wanted_home(e.path.split("/")[:-1], e.meta, finder.names)
+                    want = wanted_home(e.path.split("/")[:-1], e.meta, finder.vault_names)
                     e.home = finder.find(want, dry_run=dry_run)
             except Exception as exc:  # one bad file must not stop the import
                 result.errors.append(f"{e.path}: {exc}")

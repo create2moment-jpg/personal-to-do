@@ -66,11 +66,23 @@ class HomeFolder:
     front: list[str]  # front-matter lines
 
 
+# the folder a vault has for the note folders, whatever the app calls that place now
+_VAULT_AREAS = "Areas"
+
+
+def _vault_names(uow: UnitOfWork) -> dict[NoteHome, str]:
+    """The homes as folders of a vault: the owner's own names, else the names vaults always had."""
+    names = dict(Describer(uow).names)
+    if NoteHome.AREA.value not in uow.note_homes.names():
+        names[NoteHome.AREA] = _VAULT_AREAS
+    return names
+
+
 class HomeFolders:
     """Export: each note's folder and what its front matter says about its home."""
 
     def __init__(self, uow: UnitOfWork, safe: Callable[[str], str]) -> None:
-        self._describe = Describer(uow)
+        self._names = _vault_names(uow)
         self._tree = AreaTree(uow.note_homes.areas())
         self._projects = {p.id: p for p in uow.projects.find(include_archived=True)}
         self._safe = safe
@@ -79,7 +91,7 @@ class HomeFolders:
 
     def of(self, note: Note) -> HomeFolder:
         home = NoteHome(note.home)
-        root = self._folder("", home.value, self._describe.names[home])
+        root = self._folder("", home.value, self._names[home])
         folder = root
         path, place_id = self._path(note)
         if home == NoteHome.PROJECT and place_id:
@@ -167,6 +179,7 @@ class HomeFinder:
         self.made: list[str] = []
         with uow_factory.read() as uow:
             self.names = Describer(uow).names
+            self.vault_names = _vault_names(uow)
             self._projects = uow.projects.find(include_archived=True)
             self._areas = uow.note_homes.areas()
 

@@ -76,7 +76,7 @@ class NoteRestructureService:
             if parent_id is not None:
                 step.area(parent_id)
             if parent_id in step.tree().subtree(area_id):
-                raise ValidationError("an area cannot be moved into itself")
+                raise ValidationError("a folder cannot be moved into itself")
             twin = step.twin(area.name, parent_id, {area_id})
             if twin is not None and same_name == "merge":
                 step.merge(area_id, twin.id)
@@ -100,7 +100,7 @@ class NoteRestructureService:
             step.area(area_id)
             step.out.name = step.area(into).name
             if into in step.tree().subtree(area_id):
-                raise ValidationError("an area cannot be merged into itself")
+                raise ValidationError("a folder cannot be merged into itself")
             step.merge(area_id, into)
             return step.finish("note_area", area_id, "merge")
 
@@ -117,7 +117,7 @@ class NoteRestructureService:
             if source.area_id and sub_folders:
                 ids = step.tree().subtree(source.area_id)
                 if to.area_id in ids:
-                    raise ValidationError("an area cannot be moved into itself")
+                    raise ValidationError("a folder cannot be moved into itself")
                 if to.area_id:
                     step.stays = source.area_id
                     step.pour(source.area_id, to.area_id)

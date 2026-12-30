@@ -684,7 +684,7 @@ class BoardService:
                 b.project_id = changes.get("project_id") or None
                 b.area_id = changes.get("area_id") or None
                 if b.project_id and b.area_id:
-                    raise ValidationError("a board is filed under a project or an area, not both")
+                    raise ValidationError("a board is filed under a project or a folder, not both")
                 if b.project_id and uow.projects.get(b.project_id) is None:
                     raise NotFoundError("project", b.project_id)
                 if b.area_id and all(a.id != b.area_id for a in uow.note_homes.areas()):

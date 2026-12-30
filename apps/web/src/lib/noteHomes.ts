@@ -180,7 +180,7 @@ export function goneFrom(f: NoteFilter, homes: Homes | undefined): "folder" | "p
   return null;
 }
 
-export const homeName = (homes: Homes | undefined, home: HomeId): string => homes?.homes.find((h) => h.home === home)?.name ?? { inbox: "Inbox", project: "Projects", area: "Areas", library: "Library", archive: "Archive" }[home];
+export const homeName = (homes: Homes | undefined, home: HomeId): string => homes?.homes.find((h) => h.home === home)?.name ?? { inbox: "Inbox", project: "Projects", area: "Folders", library: "Library", archive: "Archive" }[home];
 
 export function placeTitle(place: PlaceId, homes: Homes | undefined, people: { id: string; name: string }[] = []): string {
   const id = rest(place);
@@ -188,7 +188,7 @@ export function placeTitle(place: PlaceId, homes: Homes | undefined, people: { i
   if (place.startsWith("view:")) return BUILT_IN_VIEWS.find((v) => v.id === place)?.name ?? "Notes";
   if (place.startsWith("person:")) return people.find((p) => p.id === id)?.name ?? "Person";
   if (place.startsWith("project:")) return homes?.projects.find((p) => p.id === id)?.name ?? "Project";
-  if (place.startsWith("area:")) return homes?.areas.find((a) => a.id === id)?.name ?? "Area";
+  if (place.startsWith("area:")) return homes?.areas.find((a) => a.id === id)?.name ?? "Folder";
   if (place.startsWith("own:")) return homes?.views.find((v) => v.id === id)?.name ?? "View";
   return "All notes";
 }
@@ -244,7 +244,7 @@ export interface Destination {
   /** Unique, and the same text a place on the left has. */
   id: PlaceId;
   label: string;
-  /** Where it is ("Areas › Career"), for telling equal names apart and for the search. */
+  /** Where it is ("Folders › Career"), for telling equal names apart and for the search. */
   path: string;
   group: "home" | "project" | "area";
   to: Placement;

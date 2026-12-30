@@ -236,7 +236,7 @@ def test_area_rules(container: Container) -> None:
         h.update_area(career.id, {"parent_id": other.id})  # its sub-folders would be too deep
     h.update_area(level.id, {"parent_id": other.id, "name": "Moved"})
     n = container.notes.create("x", home=NoteHome.AREA, area_id=level.id)
-    assert h.labels([n.id]) == {n.id: "Areas › Team › Moved"}
+    assert h.labels([n.id]) == {n.id: "Folders › Team › Moved"}
     with pytest.raises(NotFoundError):
         h.update_area("nope", {"name": "x"})
 
@@ -340,7 +340,7 @@ def test_homes_can_be_renamed_and_search_says_where_a_note_is(client: TestClient
     assert hit["home"] == "Life topics › Career"
     assert client.put("/api/notes/homes/inbox/name", json={"name": "library"}).status_code == 422
     r = client.put("/api/notes/homes/area/name", json={"name": ""})
-    assert {h["home"]: h["name"] for h in r.json()["homes"]}["area"] == "Areas"
+    assert {h["home"]: h["name"] for h in r.json()["homes"]}["area"] == "Folders"
     task = client.post("/api/tasks", json={"title": "Zebra task"})
     assert task.status_code == 201
     hits = client.get("/api/search", params={"q": "zebra task"}).json()
@@ -363,7 +363,7 @@ def test_homes_survive_backup_restore_and_export(
 
     again = build_container(settings, FixedClock(c.clock.now()))
     assert again.notes.get(n.id).home == "area"
-    assert again.note_homes.labels([n.id]) == {n.id: "Areas › Career"}
+    assert again.note_homes.labels([n.id]) == {n.id: "Folders › Career"}
     assert again.note_homes.overview().names[NoteHome.INBOX] == "New"
 
 

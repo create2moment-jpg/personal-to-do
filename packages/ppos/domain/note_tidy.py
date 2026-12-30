@@ -40,7 +40,7 @@ class Place:
 
     where: Placement
     name: str  # "Hybrid retrieval", "Feedback"
-    label: str  # "Projects › Hybrid retrieval", "Areas › Career › Feedback"
+    label: str  # "Projects › Hybrid retrieval", "Folders › Career › Feedback"
 
 
 @dataclass(frozen=True)
