@@ -179,6 +179,7 @@ def test_every_table_is_exported_named_as_missing_or_internal(
         for p in ("infrastructure/export_rows.py", "application/export_all.py")
     )
     by_service = {"notes", "note_areas", "note_home_names", "boards", "board_items", "documents"}
+    by_service |= {"note_properties", "note_property_values", "note_property_seals"}
     for table in EXPORTED - by_service:
         assert re.search(rf"(FROM|JOIN) {table}\b", source), table
 

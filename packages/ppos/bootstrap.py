@@ -442,7 +442,8 @@ def build_container(
         note_marks, workspace.tz,
     )  # fmt: skip
     meeting_notes = MeetingNoteService(uow, clock, workspace.tz, notes, open_points)
-    vault = VaultService(notes, uow, clock)
+    note_properties = NotePropertyService(uow, clock, locks)
+    vault = VaultService(notes, uow, clock, note_properties)
     picture_reading = PictureTextService(
         uow,
         workspace,
@@ -460,7 +461,7 @@ def build_container(
         project_page=ProjectPageService(uow, clock, workspace.tz),
         notes=notes,
         note_homes=NoteHomeService(uow, clock, workspace.tz),
-        note_properties=NotePropertyService(uow, clock, locks),
+        note_properties=note_properties,
         note_restructure=NoteRestructureService(uow, clock),
         note_content=NoteContentService(uow, clock, notes),
         note_lines=NoteLineService(uow, notes, clock, workspace.tz),
@@ -536,6 +537,7 @@ def build_container(
             ExportRows(settings.db_path, settings.local_data_dir),
             clock,
             workspace.tz,
+            note_properties,
         ),
         task_links=TaskLinkService(uow),
         open_points=open_points,

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import codecs
 import io
+import json
 import posixpath
 import re
 import zipfile
@@ -27,13 +28,15 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from ppos.application.note_properties import NotePropertyService
 from ppos.application.notes import NoteService
-from ppos.application.ports import NoteQuery, UnitOfWorkFactory
+from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.task_links import boxes_as_tasks, refs_in
 from ppos.application.vault_homes import INBOX, HomeFinder, HomeFolders, wanted_home
 from ppos.domain.boards import MAX_IMAGE, MIME, image_ext
 from ppos.domain.file_names import file_name, fit_path
 from ppos.domain.note_homes import Placement
+from ppos.domain.note_properties import Property, Value, shown, value_from_yaml, yaml_key
 from ppos.domain.notes import Note, NoteKind, inline_tags
 from ppos.domain.pictures import MAX_FILE_BYTES, note_file_at, shown_name
 from ppos.domain.task_links import task_ids, without_box_letters
@@ -91,7 +94,10 @@ _ESCAPED_CALLOUT = re.compile(r"^((?:>[ \t]?)+)\\\[!([A-Za-z]+)\\\]", re.MULTILI
 _FRONT = re.compile(r"^---\r?\n(.*?)\r?\n---\r?\n?", re.DOTALL)
 # what a file's front matter says about the note itself (the rest is the person's own: kept)
 _OWN_KEYS = frozenset({"title", "kind", "tags", "date", "created", "updated", "starred"})
-_KEY_LINE = re.compile(r"^([A-Za-z_][\w-]*)\s*:")
+# a top-level key; a property's may have spaces or other letters, or be quoted
+_KEY_LINE = re.compile(
+    r"""^([A-Za-z_][\w-]*)\s*:|^("(?:\\.|[^"\\])*"|'[^']*'|[^\s#\-"'\[{][^:]*?)\s*:(?=\s|$)"""
+)
 _DUP_SUFFIX = re.compile(r" \(\d+\)$")
 
 
@@ -163,7 +169,7 @@ def _front_blocks(front: str) -> list[tuple[str | None, list[str]]]:
     for ln in m.group(1).splitlines() if m else []:
         k = _KEY_LINE.match(ln)
         if k:
-            blocks.append((k.group(1).lower(), [ln]))
+            blocks.append((_unquote(k.group(1) or k.group(2)).casefold(), [ln]))
         elif blocks:
             blocks[-1][1].append(ln)
         else:
@@ -176,6 +182,7 @@ def to_markdown(
     body: str | None = None,
     aliases: list[str] | None = None,
     home: list[str] | None = None,
+    props: list[tuple[str, str]] | None = None,
 ) -> str:
     """One note as a vault file. Front matter the note itself carries (aliases, cssclasses, its
     own ``created:``…) is merged with ours into exactly one block, and the person's keys are kept
@@ -204,6 +211,9 @@ def to_markdown(
     ]
     lines.append(f"ppos_id: {n.id}")
     lines += home or []  # where it lives (ppos_home…)
+    # property values under their names; a key the note's own front matter has wins
+    mine = {k for k, _ in _front_blocks(obsidian_body(n.body if body is None else body))}
+    lines += [f"{yaml_key(k)}: {v}" for k, v in props or [] if k.casefold() not in mine]
     # which plain keys above are ours: on import only these are the note's own data; a `date:`
     # (or any other key) the person wrote themselves is theirs and stays in the note
     written = [
@@ -325,6 +335,7 @@ class _Entry:
     body_key: str = ""
     home: Placement = INBOX
     from_id: str | None = None  # the file's ppos_id, also when a new note is made of it
+    values: dict[str, Value] = field(default_factory=dict)  # property id -> value
 
 
 def layout_of(body: str) -> tuple[bool, bool]:
@@ -360,6 +371,48 @@ def _front_signature(body: str) -> tuple[dict[str, object], str]:
     }, rest.strip()
 
 
+def _new_values(e: _Entry, have: dict[str, Value], props: dict[str, Property]) -> list[str]:
+    """The properties the file has another value for than the note."""
+    return [i for i, v in e.values.items() if i not in have or shown(props[i], have[i]) != v]
+
+
+def _key_of(values: dict[str, Value]) -> str:
+    return json.dumps(values, sort_keys=True)
+
+
+class _Fitter:
+    """Which front-matter lines are the values of properties that are here."""
+
+    def __init__(self, uow: UnitOfWork) -> None:
+        self.props = {p.id: p for p in uow.note_properties.properties()}
+        self._by_name = {p.name.casefold(): p for p in self.props.values()}
+        names: dict[str, list[str]] = {}
+        for person in uow.people.find():
+            names.setdefault(person.name.casefold(), []).append(person.id)
+        # two people of one name: the line stays in the text
+        self._people = {name: ids[0] for name, ids in names.items() if len(ids) == 1}
+
+    def take(
+        self, blocks: list[tuple[str | None, list[str]]], keep: set[str | None]
+    ) -> tuple[dict[str, Value], list[int]]:
+        """The values, and which blocks they are. ``keep``: keys that stay in the text."""
+        values: dict[str, Value] = {}
+        taken: list[int] = []
+        for at, (key, lines) in enumerate(blocks):
+            prop = self._by_name.get(key or "")
+            if prop is None or key in keep or prop.id in values:
+                continue
+            if any(x.strip() and not x.lstrip().startswith("#") for x in lines[1:]):
+                continue  # a list or a longer value
+            m = _KEY_LINE.match(lines[0])
+            assert m is not None
+            value = value_from_yaml(prop, lines[0][m.end() :], self._people)
+            if value is not None:
+                values[prop.id] = value
+                taken.append(at)
+        return values, taken
+
+
 def _same_note(current: Note, e: _Entry, living: set[str]) -> bool:
     """Would importing this file change the note? Not when only the front matter's layout differs
     (an export re-quotes and reorders it) and the file brings no new title, kind, date or tag."""
@@ -390,8 +443,15 @@ class NotesWritten:
 
 
 class VaultService:
-    def __init__(self, notes: NoteService, uow_factory: UnitOfWorkFactory, clock: Clock) -> None:
+    def __init__(
+        self,
+        notes: NoteService,
+        uow_factory: UnitOfWorkFactory,
+        clock: Clock,
+        properties: NotePropertyService,
+    ) -> None:
         self._notes = notes
+        self._properties = properties
         self._uow = uow_factory
         self._clock = clock
 
@@ -502,7 +562,8 @@ class VaultService:
                 f'ppos_folder: "{folder}"' if prefix and line.startswith("ppos_folder:") else line
                 for line in homes[n.id].front
             ]
-            text = to_markdown(n, obsidian_body(body), aliases, front)
+            values = self._properties.written(n)
+            text = to_markdown(n, obsidian_body(body), aliases, front, values)
             for m in _outside_code(_KEPT_LINK, ticked):
                 name = m.group(2)
                 if name in pictures and name.rsplit(".", 1)[1] not in MIME:
@@ -613,19 +674,26 @@ class VaultService:
         else:
             raise ValidationError("import a vault .zip or a .md file")
 
-        entries = self._parse_entries(files, result)
-        self._resolve_aliases(entries)
         existing = self._notes.find(NoteQuery(limit=100_000))
         by_id = {n.id: n for n in existing}
+        with self._uow.read() as uow:
+            fitter = _Fitter(uow)
+            have = uow.note_properties.values_of(by_id)
+        entries = self._parse_entries(files, result, by_id, fitter)
+        self._resolve_aliases(entries)
         taken = {title_key(n.title) for n in existing}
         same = {
-            (_DUP_SUFFIX.sub("", title_key(n.title)), obsidian_body(n.body).strip())
+            (
+                _DUP_SUFFIX.sub("", title_key(n.title)),
+                obsidian_body(n.body).strip(),
+                _key_of(have.get(n.id, {})),
+            )
             for n in existing
         }
         finder = HomeFinder(self._uow, self._clock)
         for e in entries:
             try:
-                self._plan(e, result, by_id, taken, same, newer)
+                self._plan(e, result, by_id, taken, same, newer, have, fitter.props)
                 if e.action == "create":  # a note that is already here stays where its owner has it
                     want = wanted_home(e.path.split("/")[:-1], e.meta, finder.vault_names)
                     e.home = finder.find(want, dry_run=dry_run)
@@ -642,15 +710,21 @@ class VaultService:
                     e.body = self._pictures_in(e.body, e.path, stored)
                     e.body = self._files_in(e.body, e.path, kept)
         for e in entries:
-            if e.action in ("create", "update") and not dry_run:
+            if e.action in ("create", "update", "values") and not dry_run:
                 try:
-                    self._apply(e, by_id, result)
+                    self._apply(e, by_id, result, newer == "overwrite")
                 except Exception as exc:
                     result.errors.append(f"{e.path}: {exc}")
         return result
 
     # ------------------------------------------------------------------ import steps
-    def _parse_entries(self, files: list[tuple[str, bytes]], result: ImportResult) -> list[_Entry]:
+    def _parse_entries(
+        self,
+        files: list[tuple[str, bytes]],
+        result: ImportResult,
+        by_id: dict[str, Note],
+        fitter: _Fitter,
+    ) -> list[_Entry]:
         entries: list[_Entry] = []
         for path, raw in files:
             text = decode_text(raw)
@@ -715,16 +789,17 @@ class VaultService:
             if kind == NoteKind.JOURNAL and note_date and not ours:
                 consumed.add("date")
             body = body.lstrip("\n")
+            blocks = _front_blocks(fm.group(0)) if fm else []
+            current = by_id.get(str(meta.get("ppos_id") or ""))
+            # a key the note here has in its own front matter is the person's text, not a value
+            keep = {k for k, _ in _front_blocks(obsidian_body(current.body))} if current else set()
+            values, used = fitter.take(blocks, keep | consumed | {k for k, _ in blocks if not k})
             # front matter we do not model (aliases, cssclasses, own created:…) stays, verbatim
-            extra = (
-                [
-                    b
-                    for b in _front_blocks(fm.group(0))
-                    if b[0] and b[0] not in consumed and not b[0].startswith("ppos_")
-                ]
-                if fm
-                else []
-            )
+            extra = [
+                b
+                for at, b in enumerate(blocks)
+                if b[0] and b[0] not in consumed and not b[0].startswith("ppos_") and at not in used
+            ]
             for key in ("aliases", "alias"):  # our own export lists the real title there: not extra
                 names = [a for a in _as_list(meta.get(key)) if title_key(a) != title_key(title)]
                 extra = [b for b in extra if b[0] != key]
@@ -758,6 +833,7 @@ class VaultService:
                     bom=bom,
                     crlf=crlf_style,
                     from_id=nid,
+                    values=values,
                 )
             )
         return entries
@@ -785,8 +861,10 @@ class VaultService:
         result: ImportResult,
         by_id: dict[str, Note],
         taken: set[str],
-        same: set[tuple[str, str]],
+        same: set[tuple[str, str, str]],
         newer: str,
+        have: dict[str, dict[str, Value]],
+        props: dict[str, Property],
     ) -> None:
         """Decide what this file becomes (and report it); nothing is written here."""
         e.final_title = e.title
@@ -797,8 +875,19 @@ class VaultService:
                 e.action = "skip-error"
                 return
             if _same_note(current, e, self._living(current.body, e.body)):
-                result.skipped.append(e.title)
-                e.action = "skip"
+                mine = have.get(current.id, {})
+                differ = _new_values(e, mine, props)
+                # an empty one is filled; one that has something else only when asked to
+                others = [props[i].name for i in differ if i in mine]
+                if differ and (newer == "overwrite" or len(others) < len(differ)):
+                    e.action = "values"
+                    result.updated.append(e.title)
+                else:
+                    e.action = "keep" if differ else "skip"
+                    if not differ:
+                        result.skipped.append(e.title)
+                if others and newer != "overwrite":
+                    result.kept_local.append(f"{e.title} ({', '.join(others)})")
                 return
             if e.file_updated is None:
                 local_newer = None  # the file cannot say when it was exported
@@ -827,11 +916,12 @@ class VaultService:
         e: _Entry,
         result: ImportResult,
         taken: set[str],
-        same: set[tuple[str, str]],
+        same: set[tuple[str, str, str]],
         force: bool = False,
     ) -> None:
         e.body_key = obsidian_body(e.body).strip()
-        if not force and (_DUP_SUFFIX.sub("", title_key(e.title)), e.body_key) in same:
+        values = _key_of(e.values)
+        if not force and (_DUP_SUFFIX.sub("", title_key(e.title)), e.body_key, values) in same:
             result.skipped.append(e.title)
             e.action = "skip"
             return
@@ -841,7 +931,7 @@ class VaultService:
         e.final_title = title
         e.action = "create"
         taken.add(title_key(title))
-        same.add((_DUP_SUFFIX.sub("", title_key(title)), e.body_key))
+        same.add((_DUP_SUFFIX.sub("", title_key(title)), e.body_key, values))
         result.created.append(title)
         if title != e.title:
             result.renamed.append(f"{e.title} → {title}")
@@ -1006,7 +1096,23 @@ class VaultService:
 
         return _sub_outside_code(_MD_IMAGE, md_image, _sub_outside_code(_EMBED_IMAGE, embed, body))
 
-    def _apply(self, e: _Entry, by_id: dict[str, Note], result: ImportResult) -> None:
+    @staticmethod
+    def _put_values(uow: UnitOfWork, note_id: str, e: _Entry, overwrite: bool) -> None:
+        have = uow.note_properties.values(note_id)
+        for prop, value in e.values.items():
+            if overwrite or prop not in have:
+                uow.note_properties.put(note_id, prop, value)
+
+    def _apply(
+        self, e: _Entry, by_id: dict[str, Note], result: ImportResult, overwrite: bool
+    ) -> None:
+        if e.action == "values" and e.note_id:  # the text is as it is: the note is not touched
+            with self._uow() as uow:
+                note = uow.notes.get(e.note_id)
+                if note and not note.locked:
+                    self._put_values(uow, note.id, e, overwrite)
+                uow.commit()
+            return
         if e.action == "update" and e.note_id:
             current = by_id[e.note_id]
             body = with_layout(e.body, e.bom, e.crlf)
@@ -1019,7 +1125,12 @@ class VaultService:
                 and (e.kind != NoteKind.JOURNAL or self._notes.journal_for(e.note_date) is None)
             ):
                 changes["note_date"] = e.note_date
-            self._notes.update(current.id, changes, force_snapshot=True)
+            self._notes.update(
+                current.id,
+                changes,
+                force_snapshot=True,
+                also=lambda uow: self._put_values(uow, current.id, e, overwrite),
+            )
             by_id[current.id] = self._notes.get(current.id)
             return
         fields: dict[str, Any] = {
@@ -1036,7 +1147,13 @@ class VaultService:
         elif e.kind == NoteKind.JOURNAL:
             fields["kind"] = NoteKind.GENERAL  # one journal per day: keep it as a note
         body = with_layout(e.body, e.bom, e.crlf)
-        created = self._notes.create(title=e.final_title, body=body, copy_of=e.from_id, **fields)
+        created = self._notes.create(
+            title=e.final_title,
+            body=body,
+            copy_of=e.from_id,
+            also=lambda uow, note: self._put_values(uow, note.id, e, True),
+            **fields,
+        )
         if e.starred:
             self._notes.star(created.id, True)
         by_id[created.id] = created

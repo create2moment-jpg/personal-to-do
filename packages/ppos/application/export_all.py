@@ -24,6 +24,7 @@ from urllib.parse import quote
 
 from ppos.application.boards import BoardService
 from ppos.application.documents import DocumentService
+from ppos.application.note_properties import NotePropertyService
 from ppos.application.vault import NotesWritten, VaultService
 from ppos.domain.file_names import file_name, fit_path
 from ppos.shared.clock import Clock
@@ -59,6 +60,9 @@ EXPORTED = frozenset(
         "meetings",
         "note_areas",
         "note_home_names",
+        "note_properties",
+        "note_property_seals",
+        "note_property_values",
         "notes",
         "people",
         "person_profiles",
@@ -93,6 +97,7 @@ NOT_IN: tuple[tuple[str, tuple[str, ...]], ...] = (
     ),
     ("workflow schedules and runs", ("workflow_schedules", "workflow_runs")),
     ("saved note views", ("note_views",)),
+    ("how the tables of notes are set up", ("note_tables",)),
     ("words read from pictures", ("picture_text",)),
     ("what was taken out of documents", ("document_chunks", "fact_runs", "facts")),
     ("settings and the setup of the lock", ("workspace_settings", "ai_settings", "lock_keys")),
@@ -226,7 +231,9 @@ class ExportAllService:
         rows: RowSource,
         clock: Clock,
         tz: Callable[[], tzinfo],
+        properties: NotePropertyService,
     ) -> None:
+        self._properties = properties
         self._vault = vault
         self._boards = boards
         self._documents = documents
@@ -289,6 +296,9 @@ class ExportAllService:
             rows = self._rows.read(self._tz(), include_locked)
             tables = []
             long: dict[str, str] = {}
+            columns, values = self._properties.export_rows(include_locked)
+            if len(columns) > 1:  # a row per note that has a value, a column per property
+                rows.tables.append(Table("note properties", columns, values))
             for table in rows.tables:
                 path = f"tables/{table.name}.csv"
                 z.writestr(path, to_csv(table, separator, long))
