@@ -234,7 +234,8 @@ def _overtaken(
         real = sqlite_repos.connect
 
         def connect(path: Path | str) -> sqlite3.Connection:
-            swap()
+            if not threading.current_thread().name.startswith("ppos-"):  # the request, not the app
+                swap()
             return real(path)
 
         monkeypatch.setattr(sqlite_repos, "connect", connect)

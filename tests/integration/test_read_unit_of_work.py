@@ -222,6 +222,8 @@ def _values(client: TestClient, settings: Settings, container: Container) -> dic
         "name"
     ]
     body = {"id": "dialogue-for-read", "title": "R", "day": "2026-11-24"}
+    prop = {"name": "Bench", "type": "text"}
+    out["property_id"] = client.post("/api/notes/properties", json=prop).json()["id"]
     out["ident"] = client.post("/api/dialogues", json=body).json()["id"]
     return out
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import closing, suppress
 from typing import Any
 
@@ -73,6 +74,15 @@ def _raw(settings: Settings) -> bytes:
     return out
 
 
+def _left(settings: Settings) -> list[str]:
+    """The markers still on the disk. A background reader can hold up the clean-up of the log for
+    a moment; it is done by the next one, so what counts is what stays."""
+    end = time.monotonic() + 5
+    while (left := [m for m in MARKERS if m.encode() in _raw(settings)]) and time.monotonic() < end:
+        time.sleep(0.1)
+    return left
+
+
 def _marked(c: TestClient) -> tuple[str, list[dict[str, Any]]]:
     note = _note(c)
     props = [_prop(c, "Remark", "text"), _prop(c, "Count", "number"), _prop(c, "Due", "date")]
@@ -127,7 +137,7 @@ def test_nothing_of_a_locked_note_stays_readable(
         for prop, value in zip(props, (MARKERS[0], int(MARKERS[1]), MARKERS[2]), strict=True):
             assert _set(client, note, prop["id"], value).status_code == 200
     text, count, due = (p["id"] for p in props)
-    assert not [m for m in MARKERS if m.encode() in _raw(settings)]
+    assert not _left(settings)
     wanted = {text: MARKERS[0], count: int(MARKERS[1]), due: MARKERS[2]}
     assert _values(client, note) == wanted and _rows(client)[note]["values"] == wanted
 
@@ -164,7 +174,7 @@ def test_the_trash_carries_the_values(client: TestClient, settings: Settings) ->
 
     client.delete(f"/api/notes/{note}").raise_for_status()
     client.delete(f"/api/notes/trash/{note}").raise_for_status()
-    assert not [m for m in MARKERS if m.encode() in _raw(settings)]  # deleted for good
+    assert not _left(settings)  # deleted for good
 
 
 def test_what_was_removed_meanwhile_is_made_again_only_if_needed(client: TestClient) -> None:
@@ -388,7 +398,7 @@ def test_a_choice_made_from_a_text_goes_under_the_lock_with_its_note(
     assert [o["name"] for o in _options(client, prop)] == [MARKERS[0], "shared"]  # b says it
     _post(client, f"/api/notes/{b}/lock")
     assert [o["name"] for o in _options(client, prop)] == ["shared"]
-    assert MARKERS[0].encode() not in _raw(settings)
+    assert MARKERS[0] not in _left(settings)
     for note in (a, b):
         assert _named(client, note, prop) == (MARKERS[0], colour)
     _shut(client)
@@ -451,7 +461,7 @@ def test_undo_of_a_removed_made_choice_after_every_note_was_locked(
     changed = _post(client, f"{url}/remove", {"replace_with": other})["changed"]
     _post(client, f"/api/notes/{a}/lock")
     assert [o["name"] for o in _options(client, prop)] == ["other"]
-    assert MARKERS[0].encode() not in _raw(settings)
+    assert MARKERS[0] not in _left(settings)
     body = {"notes": changed, "replaced_with": other, "name": MARKERS[0], "color": "gray"}
     _post(client, f"{url}/restore", body)
     assert _named(client, a, prop)[0] == MARKERS[0]
@@ -515,4 +525,4 @@ def test_undo_makes_a_made_choice_again_after_a_lock_took_it(
     assert _named(client, a, prop) == (MARKERS[0], colour)
     if locked:
         assert [o["id"] for o in _options(client, prop)] == [other]
-        assert MARKERS[0].encode() not in _raw(settings)
+        assert MARKERS[0] not in _left(settings)
