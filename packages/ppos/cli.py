@@ -1,4 +1,4 @@
-"""`ppos` command-line interface: serve, migrate, backup, restore, export, doctor."""
+"""`ppos` command-line interface: serve, status, stop, migrate, backup, restore, export, doctor."""
 
 from __future__ import annotations
 
@@ -9,9 +9,12 @@ import logging
 import os
 import shlex
 import shutil
+import signal
 import sqlite3
+import subprocess
 import sys
 import tarfile
+import time
 from pathlib import Path
 
 from ppos import __version__
@@ -21,14 +24,17 @@ from ppos.infrastructure.backup import (
     DB_REL,
     BackupError,
     LostDatabaseError,
+    RunningServer,
     app_is_running,
     create_backup,
+    ended,
     export_json,
     lost_database,
     plain_archive,
     read_manifest,
     recover_at_start,
     restore_backup,
+    running_server,
     set_aside_folders,
     staging,
     undo_restore,
@@ -46,7 +52,12 @@ from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
 from ppos.infrastructure.scratch import process_tag
 from ppos.infrastructure.synced_folders import online_only, risk_lines, synced_risks
+from ppos.infrastructure.updater import Updater, build_id, read_json
 from ppos.shared.errors import PposError
+
+PORT_TRIES = 20  # how far above the preferred port a free one is looked for
+RESTART_WAIT = 30.0  # seconds an update's restart waits for the old process to let go
+STOP_WAIT = 30.0
 
 
 def _interactive() -> bool:
@@ -98,18 +109,6 @@ def _server_file(settings: Settings) -> Path:
     return settings.local_data_dir / "config" / "server.json"
 
 
-def _running_server(settings: Settings) -> tuple[str, int] | None:
-    """Address of the `ppos serve` running on this data folder (so `ppos pair` links fit it)."""
-    import json
-
-    try:
-        info = json.loads(_server_file(settings).read_text(encoding="utf-8"))
-        os.kill(int(info["pid"]), 0)  # raises when that process is gone
-        return str(info["host"]), int(info["port"])
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
-
-
 def _port_free(host: str, port: int) -> bool:
     """Could a server listen on host:port right now? (Checked before anything else starts.)"""
     import socket
@@ -125,6 +124,125 @@ def _port_free(host: str, port: int) -> bool:
     return True
 
 
+def _pick_port(host: str, preferred: int) -> int | None:
+    """``preferred``, else the next free one above it: the same answer every time while the same
+    programs run, so that the app's address stays what the browser knows."""
+    for port in range(preferred, min(preferred + PORT_TRIES, 65535) + 1):
+        if _port_free(host, port):
+            return port
+    return None
+
+
+def _host_problem(host: str) -> str | None:
+    """Why nothing at all can listen on this address (no port would help)."""
+    import socket
+
+    try:
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET) as s:
+            s.bind((host, 0))
+    except OSError as exc:
+        return f"cannot listen on {host}: {exc.strerror or exc}"
+    return None
+
+
+def _address(host: str, port: int) -> str:
+    near = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)  # noqa: S104 - comparing
+    return f"http://{f'[{near}]' if ':' in near else near}:{port}/"
+
+
+def _quoted(path: Path) -> str:
+    return f'"{path}"' if os.name == "nt" else shlex.quote(str(path))
+
+
+def _command(settings: Settings, what: str) -> str:
+    """The command to type for this data folder (commands/ppos.sh says that it is `ppos`)."""
+    words = [os.environ.get("PPOS_COMMAND") or _self_command()]
+    if settings.local_data_dir != (Path.home() / "PersonalProductivityData").resolve():
+        words += ["--data-dir", _quoted(settings.local_data_dir)]
+    return " ".join([*words, what])
+
+
+def _shown_version(version: object, build: object) -> str:
+    if not version:
+        return "unknown (started by an earlier version)"
+    return f"{version} ({build})" if build else str(version)
+
+
+def _data_layout(settings: Settings) -> int:
+    """The newest migration the database has (0: no database, or it cannot be read)."""
+    if not settings.db_path.is_file():
+        return 0
+    try:
+        conn = sqlite3.connect(f"{settings.db_path.as_uri()}?mode=ro", uri=True, timeout=2)
+        try:
+            row = conn.execute("SELECT max(version) FROM schema_migrations").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return 0
+    return int(row[0] or 0)
+
+
+def _unfit(settings: Settings, running: RunningServer) -> str | None:
+    """Why the server that runs is not one to simply open."""
+    if not running.answers:
+        return "it does not answer"
+    info, build = running.info, build_id(REPO_ROOT)
+    if (info.get("version"), info.get("build", "")) != (__version__, build):
+        theirs = _shown_version(info.get("version"), info.get("build"))
+        return f"it is another version: {theirs}, not {_shown_version(__version__, build)}"
+    have, knows = _data_layout(settings), info.get("schema")
+    if have and have != knows:
+        return f"it cannot serve this data (the data has layout {have}, it knows {knows})"
+    return None
+
+
+def _already_running(args: argparse.Namespace, settings: Settings) -> int | None:
+    """The app runs with this data folder: never a second server. Say where, sign the browser in
+    there as a normal start does. None: it does not run."""
+    running = running_server(settings)
+    if running is None:
+        return None
+    from ppos.infrastructure.pairing import new_pairing_code
+    from ppos_api.security import is_loopback, pairing_urls
+
+    address, stop = _address(running.host, running.port), _command(settings, "stop")
+    if problem := _unfit(settings, running):
+        print(
+            f"error: Personal OS is already running with this data folder, at {address}, but "
+            f"{problem}.\n  Stop it, then start again: {stop}",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"Personal OS is already running with this data folder, at {address}\n"
+        f"  (to stop it: {stop})",
+        file=sys.stderr,
+    )
+    want = args.open if args.open is not None else (is_loopback(running.host) and _interactive())
+    watched = sys.stderr is not None and sys.stderr.isatty()
+    links: list[str] = []
+    if settings.require_pairing and (want or (not is_loopback(running.host) and watched)):
+        links = pairing_urls(running.host, running.port, new_pairing_code(settings))
+    if links and watched:
+        shown = "\n".join(f"  {u}" for u in links)
+        print(f"one-time pairing link:\n{shown}", file=sys.stderr)
+    elif settings.require_pairing and not links:
+        print("pair a browser with `ppos pair` (it prints a one-time link).", file=sys.stderr)
+    if want:
+        import webbrowser
+
+        webbrowser.open(links[0] if links else address)
+    return 0
+
+
+def _update_restarts_on(settings: Settings, port: int) -> bool:
+    """Is this the start that ends an update from Settings? The open page waits on that port, so
+    no other will do. (Told from the job's own files, so a job of an earlier version counts.)"""
+    job = read_json(settings.local_data_dir / "cache" / "update" / "job.json")
+    return job.get("port") == port and Updater(REPO_ROOT, settings.local_data_dir).busy()
+
+
 def cmd_serve(args: argparse.Namespace) -> int:
     import copy
     import json
@@ -137,18 +255,45 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
+    settings = _plain_settings(args)
+    host, port = args.host or settings.host, args.port or settings.port
+    if not 0 < port <= 65535:
+        print(f"error: {port} is not a port number (1 to 65535)", file=sys.stderr)
+        return 1
+    restart = _update_restarts_on(settings, port)
+    if restart:
+        end = time.monotonic() + RESTART_WAIT
+        while time.monotonic() < end and (running_server(settings) or not _port_free(host, port)):
+            time.sleep(0.2)
+    # before anything is started, recovered or written: the one that runs is left alone
+    if (code := _already_running(args, settings)) is not None:
+        return code
     settings = _settings(args)
     announce_data_dir(settings)
-    host, port = args.host or settings.host, args.port or settings.port
-    if not _port_free(host, port):
-        # Nothing was started, no browser is opened and the other server's files are left alone.
+    if restart and not _port_free(host, port):
         print(
-            f"error: port {port} is already in use (is Personal OS already running?).\n"
-            f"  Open http://127.0.0.1:{port}/ in your browser; `ppos pair` prints a sign-in link\n"
-            "  for a browser that is not paired yet. To run a second copy, pass --port <number>.",
+            f"error: port {port} is still in use, so the update could not start Personal OS at "
+            f"the same address. Stop what uses it, then: {_command(settings, 'serve')}",
             file=sys.stderr,
         )
         return 1
+    if problem := _host_problem(host):
+        print(f"error: {problem}", file=sys.stderr)
+        return 1
+    free = _pick_port(host, port)
+    if free is None:
+        print(
+            f"error: no free port from {port} to {min(port + PORT_TRIES, 65535)} (other programs "
+            f"use them). Start it with another one: {_command(settings, 'serve --port <number>')}",
+            file=sys.stderr,
+        )
+        return 1
+    if free != port:
+        print(
+            f"Port {port} is used by another program, so Personal OS runs on {free}",
+            file=sys.stderr,
+        )
+        port = free
     if said := finish_go_back(REPO_ROOT, settings.local_data_dir):  # an update that was cut off
         print(f"WARNING: {said}", file=sys.stderr)
     # the bound address, not the Host header, decides whether the page gets its cookie
@@ -207,7 +352,13 @@ def cmd_serve(args: argparse.Namespace) -> int:
         info.write_text(
             json.dumps(
                 {"host": host, "port": port, "pid": os.getpid()}
-                | {"process": process_tag(os.getpid())}
+                | {"process": process_tag(os.getpid()), "version": __version__}
+                | {"build": build_id(REPO_ROOT), "data": str(settings.local_data_dir.resolve())}
+                | {
+                    "schema": max(
+                        (m.version for m in mig.discover(settings.migrations_dir)), default=0
+                    )
+                }
             ),
             encoding="utf-8",
         )
@@ -234,8 +385,84 @@ def _self_command() -> str:
     return f"{shlex.quote(sys.executable)} -m ppos.cli"
 
 
+def cmd_status(args: argparse.Namespace) -> int:
+    settings = _plain_settings(args)
+    running = running_server(settings)
+    if running is None:
+        print("Personal OS is not running")
+        print(f"  data folder: {settings.local_data_dir}")
+        print(f"  version:     {_shown_version(__version__, build_id(REPO_ROOT))}")
+        return 1
+    print(f"Personal OS is running{'' if running.answers else ', but does not answer'}")
+    print(f"  address:     {_address(running.host, running.port)}")
+    print(f"  data folder: {settings.local_data_dir}")
+    print(
+        f"  version:     {_shown_version(running.info.get('version'), running.info.get('build'))}"
+    )
+    return 0
+
+
+def _is_ppos_serve(pid: int) -> bool:
+    """Is that process, by its command line, a `ppos serve`? Nothing else is ever stopped."""
+    try:
+        words = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    except OSError:  # macOS has no /proc
+        try:
+            words = subprocess.run(  # noqa: S603 - fixed arguments
+                ["ps", "-o", "command=", "-p", str(pid)],  # noqa: S607
+                capture_output=True,
+                text=True,
+                check=False,
+            ).stdout.split()
+        except OSError:
+            return False
+    return "serve" in words and any("ppos" in w for w in words[:4])
+
+
+def cmd_stop(args: argparse.Namespace) -> int:
+    """Stop the server of this data folder, wherever it listens."""
+    settings = _plain_settings(args)
+    running = running_server(settings)
+    if running is None:
+        print(f"Personal OS is not running with {settings.local_data_dir}")
+        return 0
+    problem = ""
+    if os.name != "posix":
+        problem = "stopping it from here works on Linux and macOS: press Ctrl+C in its window"
+    elif not _is_ppos_serve(running.pid):
+        problem = (
+            f"the record in {settings.local_data_dir} names process {running.pid}, which does not "
+            "look like Personal OS, so it was left alone"
+        )
+    else:
+        try:
+            os.kill(running.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        except PermissionError:
+            problem = f"Personal OS (process {running.pid}) belongs to another user"
+        end = time.monotonic() + STOP_WAIT
+        while not problem and not ended(running.pid):
+            if time.monotonic() > end:
+                problem = (
+                    f"Personal OS (process {running.pid}) did not stop. Try again, or end it "
+                    f"with: kill -9 {running.pid}"
+                )
+            time.sleep(0.1)
+    if problem:
+        print(f"error: {problem}", file=sys.stderr)
+        return 1
+    print(f"stopped Personal OS at {_address(running.host, running.port)}")
+    return 0
+
+
 def cmd_migrate(args: argparse.Namespace) -> int:
     settings = _settings(args)
+    if args.action != "status" and running_server(settings):
+        raise PposError(
+            f"Personal OS is running with {settings.local_data_dir}. Stop it first: "
+            f"{_command(settings, 'stop')}\nThen run the command again. Nothing was changed."
+        )
     ensure_data_dir(settings)
     lost = lost_database(settings)
     if lost:  # opening it would make an empty one
@@ -588,9 +815,9 @@ def cmd_pair(args: argparse.Namespace) -> int:
             )
         print("sign one out with `ppos pair --revoke <id>`, all with `ppos pair --reset`")
         return 0
-    running = _running_server(settings)
-    host = args.host or (running[0] if running else settings.host)
-    port = args.port or (running[1] if running else settings.port)
+    running = running_server(settings)
+    host = args.host or (running.host if running else settings.host)
+    port = args.port or (running.port if running else settings.port)
     code = new_pairing_code(settings, label=args.label or "")
     print(f"browsers paired so far: {devices.count()}")
     if devices.full():
@@ -715,7 +942,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("serve", help="run the API (and built web UI)")
     p.add_argument("--host", help="address to listen on (default 127.0.0.1; 0.0.0.0 exposes it)")
-    p.add_argument("--port", type=int, help="port (default 8765)")
+    p.add_argument(
+        "--port", type=int, help="preferred port (default 8765; the next free one is used)"
+    )
     p.add_argument(
         "--open",
         action="store_true",
@@ -724,6 +953,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--no-open", dest="open", action="store_false", help="do not open a browser")
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("status", help="is the app running with this data folder, and where")
+    p.set_defaults(func=cmd_status)
+
+    p = sub.add_parser("stop", help="stop the app that runs with this data folder")
+    p.set_defaults(func=cmd_stop)
 
     p = sub.add_parser("migrate", help="inspect or apply schema migrations")
     p.add_argument("action", choices=["status", "up", "down"])

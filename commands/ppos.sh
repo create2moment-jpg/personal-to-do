@@ -7,6 +7,7 @@
 #   ppos refresh          all in one: latest version, stop, build, upgrade, start (--port N changes the port)
 #   ppos build            rebuild the web app
 #   ppos setup            first-time setup
+#   ppos status           is it running, and where
 #   ppos stop             stop the running server
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
@@ -15,6 +16,7 @@
 #   ppos <anything else>  passed to the ppos program itself: backup, restore, export, import, doctor, token, pair…
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/_lib.sh"
+export PPOS_COMMAND=ppos # what messages tell you to type
 parse_data_dir "$@" # --data-dir anywhere: exported for every command below
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 cmd="${1:-serve}"

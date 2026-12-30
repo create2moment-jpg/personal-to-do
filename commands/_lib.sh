@@ -11,7 +11,6 @@ PPOS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PPOS_BIN="$PPOS_ROOT/.venv/bin/ppos"
 PPOS_PY="$PPOS_ROOT/.venv/bin/python"
 PPOS_WEB="$PPOS_ROOT/apps/web"
-PPOS_PORT="${PPOS_PORT:-8765}"
 
 say()  { printf '\033[1;34m›\033[0m %s\n' "$*" >&2; }
 ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*" >&2; }
@@ -190,17 +189,4 @@ get_latest() {
     return 1
   fi
   git -c "$quiet" merge --ff-only --no-overwrite-ignore --quiet "$new"
-}
-
-server_running() {
-  command -v curl >/dev/null 2>&1 || return 1
-  curl -fsS --max-time 1 "http://127.0.0.1:$PPOS_PORT/healthz" 2>/dev/null | grep -q '"status":"ok"'
-}
-
-open_browser() {
-  local url="http://127.0.0.1:$PPOS_PORT/"
-  if command -v open >/dev/null 2>&1; then open "$url"
-  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
-  else echo "$url"
-  fi
 }

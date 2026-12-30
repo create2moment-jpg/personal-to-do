@@ -1346,22 +1346,60 @@ def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
 
-def app_is_running(settings: Settings) -> bool:
-    """Does another ``ppos serve`` use this data folder now? The number of a process that crashed
-    may belong to something else by now, so its port has to answer too."""
+@dataclass(frozen=True)
+class RunningServer:
+    """The `ppos serve` of a data folder, as the record it wrote says."""
+
+    pid: int
+    host: str
+    port: int
+    answers: bool  # its port does
+    info: dict[str, Any]  # the whole record (version, layout of the data it knows, ...)
+
+
+def ended(pid: int) -> bool:
+    """Gone, or killed and not yet collected by its parent (only Linux can tell the second)."""
+    if not process_alive(pid):
+        return True
+    with suppress(OSError, IndexError):
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
+        return stat.rpartition(")")[2].split()[0] == "Z"
+    return False
+
+
+def running_server(settings: Settings) -> RunningServer | None:
+    """ANOTHER process serving this data folder, by ``config/server.json``. The number of a process
+    that crashed may belong to something else by now: when it started says so, and where that
+    cannot be told, its port has to answer."""
     try:
         path = settings.local_data_dir / "config" / "server.json"
         info = json.loads(path.read_text(encoding="utf-8"))
-        host = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(info["host"], info["host"])  # noqa: S104
-        if not process_alive(info["pid"]):
-            return False
-        # after a crash the number can belong to another program: when it started says so
-        if "process" in info and info["process"] != process_tag(int(info["pid"])):
-            return False
-        with socket.create_connection((host, int(info["port"])), timeout=2):
-            return True
+        pid, port, host = int(info["pid"]), int(info["port"]), str(info["host"])
+        if ended(pid):
+            return None
+        # a data folder copied while the app ran carries a record of the other one
+        if "data" in info and info["data"] != str(settings.local_data_dir.resolve()):
+            return None
+        tag = info.get("process")
+        if tag is not None and tag != process_tag(pid):
+            return None
     except (OSError, ValueError, KeyError, TypeError, OverflowError):
-        return False
+        return None
+    try:
+        near = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)  # noqa: S104
+        with socket.create_connection((near, port), timeout=2):
+            answers = True
+    except (OSError, ValueError, OverflowError):
+        answers = False
+    if not answers and (tag is None or str(tag).endswith("-0")):
+        return None
+    return RunningServer(pid, host, port, answers, info)
+
+
+def app_is_running(settings: Settings) -> bool:
+    """Does another ``ppos serve`` use this data folder now, and answer?"""
+    running = running_server(settings)
+    return running is not None and running.answers
 
 
 def _at_work(journal: dict[str, Any]) -> str:

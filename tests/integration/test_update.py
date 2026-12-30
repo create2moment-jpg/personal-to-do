@@ -78,6 +78,10 @@ def db():
     return conn
 
 wanted = int((root / "migrations.txt").read_text())
+if cmd in ("status", "stop"):  # the real ones
+    from ppos.cli import main
+
+    sys.exit(main([cmd]))
 if cmd == "serve":
     from ppos.infrastructure.updater import finish_go_back  # as the real "ppos serve" does
 
@@ -121,7 +125,9 @@ elif cmd == "serve":
 
     server = http.server.HTTPServer(("127.0.0.1", port), Answer)
     (data / "config").mkdir(parents=True, exist_ok=True)
-    (data / "config" / "server.json").write_text(json.dumps({{"pid": os.getpid(), "port": port}}))
+    (data / "config" / "server.json").write_text(json.dumps(
+        {{"pid": os.getpid(), "port": port, "host": "127.0.0.1"}}
+    ))
     server.serve_forever()
 """
 
@@ -179,10 +185,6 @@ class World:
         for name in ("_lib.sh", "update.sh", "backup.sh", "serve.sh", "refresh.sh", "stop.sh"):
             shutil.copy(SOURCE / "commands" / name, self.work / "commands" / name)
             (self.work / "commands" / name).chmod(0o755)
-        # refresh.sh also stops the app on 8765: never somebody's server from a test
-        refresh = self.work / "commands/refresh.sh"
-        assert '"$PPOS_PORT" 8765 |' in refresh.read_text()
-        refresh.write_text(refresh.read_text().replace('"$PPOS_PORT" 8765 |', '"$PPOS_PORT" |'))
         (self.work / "apps/web/version.txt").write_text("one\n")
         (self.work / "apps/web/package.json").write_text("{}\n")
         (self.work / "migrations.txt").write_text("1\n")

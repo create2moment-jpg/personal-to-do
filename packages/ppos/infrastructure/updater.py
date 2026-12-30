@@ -354,7 +354,7 @@ class Updater:
             "source": origin_address(self.root) if disk else "",
             "new_source": False,
         }
-        if disk and (self.state_dir / GO_BACK).is_file() and not self._busy():
+        if disk and (self.state_dir / GO_BACK).is_file() and not self.busy():
             left, frm, to = go_back_left(self.root, self.state_dir / GO_BACK)
             if left != "none":
                 out["problem"] = (
@@ -451,7 +451,8 @@ class Updater:
 
     # ------------------------------------------------------------------ the job
 
-    def _busy(self) -> bool:
+    def busy(self) -> bool:
+        """Is an update job at work now? (It holds a lock in the checkout for as long as it is.)"""
         lock = self._lock_path()
         if lock is None or os.name != "posix":
             return False
@@ -471,7 +472,7 @@ class Updater:
         state = read_json(self.state_dir / "state.json")
         if not state:
             return {"status": "idle"}
-        if state.get("status") == "running" and not self._busy():
+        if state.get("status") == "running" and not self.busy():
             state = read_json(self.state_dir / "state.json")  # it may have just finished
             if state.get("status") == "running":
                 state.update(
