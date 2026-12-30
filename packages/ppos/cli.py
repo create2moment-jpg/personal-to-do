@@ -359,6 +359,9 @@ def _serve(
     from ppos_api.main import create_app
     from ppos_api.security import is_loopback, pairing_urls
 
+    # an earlier version takes no lock: look once more before anything is changed
+    if (code := _already_running(args, settings)) is not None:
+        return code
     if restart and not _port_free(host, port):
         print(
             f"error: port {port} is still in use, so the update could not start Personal OS at "

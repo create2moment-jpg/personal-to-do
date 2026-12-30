@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import shutil
 import sqlite3
 from pathlib import Path
@@ -11,9 +13,9 @@ import pytest
 from ppos import cli
 from ppos.cli import main
 from ppos.infrastructure import migrations as mig
-from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR
+from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
 from ppos.infrastructure.db import connect
-from tests.portkit import free_ports
+from tests.portkit import foreign, free_ports
 
 LAST = len(mig.discover(DEFAULT_MIGRATIONS_DIR))
 
@@ -135,3 +137,28 @@ def test_all_at_once_gives_the_same_layout_as_one_by_one(tmp_path: Path, start: 
 def test_serve_sh_leaves_the_upgrade_to_the_program() -> None:
     script = Path(cli.__file__).parents[2] / "commands" / "serve.sh"
     assert "migrate_if_needed" not in script.read_text()
+
+
+def test_an_earlier_version_that_started_meanwhile_is_seen_before_the_upgrade(
+    tmp_path: Path,
+    served: list[int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """It takes no lock, so the record is looked at again once the lock is ours."""
+    data = old_database(tmp_path / "data")
+    before = layout(data / "db/ppos.sqlite3")
+    with foreign(free_ports(2) + 1) as other:
+        port = int(other.args[-1])  # type: ignore[index,arg-type]
+        real = cli._settings
+
+        def then_it_starts(args: argparse.Namespace) -> Settings:
+            (data / "config").mkdir(exist_ok=True)
+            record = {"pid": other.pid, "host": "127.0.0.1", "port": port}
+            (data / "config/server.json").write_text(json.dumps(record))
+            return real(args)
+
+        monkeypatch.setattr(cli, "_settings", then_it_starts)
+        assert serve(data) == 1 and served == []
+    assert "already running" in capsys.readouterr().err
+    assert layout(data / "db/ppos.sqlite3") == before and not backups(data)
