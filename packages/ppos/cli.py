@@ -295,6 +295,55 @@ def cmd_serve(args: argparse.Namespace) -> int:
         return _held_by_another(args, settings)
 
 
+def _upgrade_before_start(settings: Settings) -> bool:
+    """Bring the database up to this version, after a backup, all or nothing. False: the app must
+    not start, and why was said. The data folder is held by this process."""
+    if not settings.db_path.is_file() or lost_database(settings):
+        return True  # a new one is made, or what is wrong is said, as the app opens it
+    ensure_data_dir(settings)
+    conn = connect(settings.db_path)
+    try:
+        migrations = mig.discover(settings.migrations_dir)
+        todo = mig.pending(conn, migrations)
+        if not todo or mig.is_empty_database(conn):
+            return True
+        if os.environ.get("PPOS_NO_AUTO_MIGRATE") == "1":
+            print(
+                f"error: the database is from an older version ({len(todo)} pending migration(s)) "
+                "and PPOS_NO_AUTO_MIGRATE=1, so Personal OS was not started. Run: "
+                f"{_command(settings, 'migrate up')}",
+                file=sys.stderr,
+            )
+            return False
+        print(
+            f"upgrading the database ({len(todo)} migration(s)); a backup is written first",
+            file=sys.stderr,
+        )
+        try:
+            backup = create_backup(settings, label="pre-migrate-up")
+        except (PposError, OSError, sqlite3.Error) as exc:
+            print(
+                f"error: the backup before the upgrade failed ({exc}), so nothing was upgraded "
+                "and Personal OS was not started. Your data is as it was.",
+                file=sys.stderr,
+            )
+            return False
+        print(f"backup written: {backup.path}", file=sys.stderr)
+        try:
+            mig.upgrade(conn, migrations, at_once=True)
+        except Exception as exc:
+            print(
+                f"error: the database could not be upgraded ({exc}), so Personal OS was not "
+                f"started. Your data is as it was. The backup from just before is {backup.path}",
+                file=sys.stderr,
+            )
+            return False
+        print("database upgraded", file=sys.stderr)
+        return True
+    finally:
+        conn.close()
+
+
 def _serve(
     args: argparse.Namespace, settings: Settings, host: str, port: int, restart: bool
 ) -> int:
@@ -317,6 +366,10 @@ def _serve(
             file=sys.stderr,
         )
         return 1
+    if said := finish_go_back(REPO_ROOT, settings.local_data_dir):  # an update that was cut off
+        print(f"WARNING: {said}", file=sys.stderr)
+    if not _upgrade_before_start(settings):
+        return 1
     if problem := _host_problem(host):
         print(f"error: {problem}", file=sys.stderr)
         return 1
@@ -334,8 +387,6 @@ def _serve(
             file=sys.stderr,
         )
         port = free
-    if said := finish_go_back(REPO_ROOT, settings.local_data_dir):  # an update that was cut off
-        print(f"WARNING: {said}", file=sys.stderr)
     # the bound address, not the Host header, decides whether the page gets its cookie
     settings.host = host
     settings.port = port
@@ -838,10 +889,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                     else ""
                 )
                 print(
-                    "NEXT STEP:      this data is from an older version. "
-                    f"Run `{_self_command()} {where}migrate up` (it takes a backup first), "
-                    "then start "
-                    "the app. `ppos serve` refuses to start until then."
+                    "NEXT STEP:      this data is from an older version. `ppos serve` upgrades it "
+                    "when it starts (a backup is written first). To do it now: "
+                    f"`{_self_command()} {where}migrate up`."
                 )
             ok = conn.execute("PRAGMA integrity_check").fetchone()[0]
             print(f"integrity:      {ok}")

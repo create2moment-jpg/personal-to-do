@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Start Personal OS. Sets up and builds whatever is missing or out of date first:
-#   Python environment → web dependencies → web build → database upgrade → serve.
+#   Python environment → web dependencies → web build → serve.
+# The program upgrades the database itself as it starts, after a backup.
 #
 #   commands/serve.sh [--data-dir DIR] [--port N] [--no-open] [--host HOST]
 #
@@ -17,6 +18,5 @@ if [ -x "$PPOS_BIN" ] && "$PPOS_BIN" status >/dev/null 2>&1; then exec "$PPOS_BI
 
 ensure_python
 build_web
-migrate_if_needed
 say "starting Personal OS (Ctrl+C stops it)"
 exec "$PPOS_BIN" serve "$@"

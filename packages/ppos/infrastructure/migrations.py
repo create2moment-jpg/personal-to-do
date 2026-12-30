@@ -2,8 +2,8 @@
 
 Files live in ``migrations/`` as ``NNNN_name.up.sql`` / ``NNNN_name.down.sql``.
 Applied migrations are recorded with a checksum; editing an applied migration
-is detected and refused. The application never migrates a database holding
-data implicitly: ``ppos migrate up`` takes a backup first.
+is detected and refused. A database holding
+data is upgraded by ``ppos serve`` and ``ppos migrate up`` only, each after a backup.
 """
 
 from __future__ import annotations
@@ -120,26 +120,37 @@ def _split_sql(sql: str) -> list[str]:
     return statements
 
 
+def _apply(conn: sqlite3.Connection, mig: Migration) -> None:
+    _run_script(conn, mig.up_sql)
+    conn.execute(
+        "INSERT INTO schema_migrations (version, name, checksum, applied_at) VALUES (?,?,?,?)",
+        (mig.version, mig.name, mig.checksum, datetime.now(timezone.utc).isoformat()),
+    )
+
+
 def upgrade(
-    conn: sqlite3.Connection, migrations: list[Migration], target: int | None = None
+    conn: sqlite3.Connection,
+    migrations: list[Migration],
+    target: int | None = None,
+    *,
+    at_once: bool = False,
 ) -> list[int]:
+    """Each migration in its own transaction; ``at_once``: all in one, so that a failure (or a
+    crash) leaves the database exactly as it was."""
+    todo = [m for m in pending(conn, migrations) if target is None or m.version <= target]
+    groups = ([todo] if todo else []) if at_once else [[m] for m in todo]
     ran: list[int] = []
-    for mig in pending(conn, migrations):
-        if target is not None and mig.version > target:
-            break
+    for group in groups:
         conn.execute("BEGIN IMMEDIATE")
         try:
-            _run_script(conn, mig.up_sql)
-            conn.execute(
-                "INSERT INTO schema_migrations (version, name, checksum, applied_at)"
-                " VALUES (?,?,?,?)",
-                (mig.version, mig.name, mig.checksum, datetime.now(timezone.utc).isoformat()),
-            )
+            for mig in group:
+                _apply(conn, mig)
             conn.execute("COMMIT")
-        except Exception:
-            conn.execute("ROLLBACK")
+        except BaseException:
+            if conn.in_transaction:  # a full disk can have ended it already
+                conn.execute("ROLLBACK")
             raise
-        ran.append(mig.version)
+        ran += [m.version for m in group]
     return ran
 
 

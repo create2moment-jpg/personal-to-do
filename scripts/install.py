@@ -216,8 +216,7 @@ def main() -> None:
     # --no-env does not save the data folder, so every command it prints must name it
     cmd = f"{quote(ppos)} --data-dir {quote(data_dir)}" if a.no_env else quote(ppos)
     first = (
-        f"\n  First:             {cmd} migrate up"
-        "    (your data is from an older version; this updates it, after a backup)"
+        "\n  Your data is from an older version: it is updated when the app starts, after a backup."
         if behind
         else ""
     )

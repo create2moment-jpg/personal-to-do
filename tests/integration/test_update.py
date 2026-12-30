@@ -88,6 +88,9 @@ if cmd == "serve":
     if said := finish_go_back(root, data):
         print(said, file=sys.stderr)
     wanted = int((root / "migrations.txt").read_text())
+    if os.environ.get("PPOS_NO_AUTO_MIGRATE") != "1":  # and it upgrades, as that does
+        for n in range(1, wanted + 1):
+            db().execute("INSERT OR IGNORE INTO schema_migrations VALUES (?)", (n,))
 
 if cmd == "backup":
     if (data / "DISK_FULL").exists():
