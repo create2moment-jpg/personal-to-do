@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filtered, filterText, grouped, type Property, type Row, placeChain, sorted, tableColumns, valueText } from "./noteProps";
+import { filtered, filterText, grouped, parseNumber, type Property, type Row, placeChain, sorted, tableColumns, valueText, withChoices } from "./noteProps";
 
 const prop = (id: string, type: Property["type"], options: Property["options"] = []): Property => ({ id, name: id, type, options, position: 0 });
 const status = prop("Status", "choice", [
@@ -9,7 +9,7 @@ const status = prop("Status", "choice", [
 const due = prop("Due", "date");
 const owner = prop("Owner", "person");
 const people = [{ id: "p1", name: "Asha" }];
-const row = (title: string, values: Row["values"] = {}, sealed = false): Row => ({ id: title, title, kind: "general", home: "inbox", project_id: null, area_id: null, locked: sealed, sealed, starred: false, updated_at: "2026-11-01", values });
+const row = (title: string, values: Row["values"] = {}, sealed = false): Row => ({ id: title, title, kind: "general", home: "inbox", project_id: null, area_id: null, locked: sealed, sealed, starred: false, updated_at: "2026-11-01", values, choices: {} });
 
 const rows = [row("empty"), row("done", { Status: "d", Due: "2026-11-30" }), row("new", { Status: "n", Due: "2026-11-20" }), row("shut", {}, true)];
 const titles = (r: Row[]) => r.map((x) => x.title);
@@ -46,6 +46,20 @@ describe("tables of notes", () => {
     expect(tableColumns(chain, {}, props)).toEqual([]);
     expect(tableColumns(chain, { "area:a": { columns: [{ id: "Due" }] } }, props)).toEqual(["Due"]);
     expect(tableColumns(chain, { "area:b": { columns: null }, "area:a": { columns: [] } }, props)).toEqual(["Status", "Due", "Owner"]);
+  });
+
+  it("reads a typed number only when it can be read one way", () => {
+    const read = ["7", "-2.5", "1,5", "0,500", "1234,567", "1 000", "1,000,000", "1,234.5", "1.234,5", "1.000.000", "1e+21"];
+    expect(read.map(parseNumber)).toEqual([7, -2.5, 1.5, 0.5, 1234.567, 1000, 1000000, 1234.5, 1234.5, 1000000, 1e21]);
+    for (const t of ["1,000", "12,345", "1,00,000", "1.2.3", "0x10", "Infinity", "ten", ""]) expect(parseNumber(t), t).toBeNull();
+  });
+
+  it("shows a locked note's own choice without offering it", () => {
+    const held = { id: "x", name: "ACME", color: "red", gone: true };
+    const p = withChoices(status, [{ Status: held }, {}, { Status: held }]);
+    expect(p.options.map((o) => o.id)).toEqual(["n", "d", "x"]);
+    expect(valueText(p, "x", people)).toBe("ACME");
+    expect(withChoices(status, [{}])).toBe(status);
   });
 
   it("says a value in words", () => {

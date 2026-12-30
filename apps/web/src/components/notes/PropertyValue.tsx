@@ -5,11 +5,11 @@ import { toast } from "sonner";
 import { api, ApiError } from "../../lib/api";
 import type { NoteValuesOut } from "../../lib/api.gen";
 import { errorText } from "../../lib/errors";
-import { PROPS_KEY, propsApi, type Person, type Property, type Row, type Value, valueText } from "../../lib/noteProps";
+import { parseNumber, PROPS_KEY, propsApi, type Person, type Property, type Row, type Value, valueText } from "../../lib/noteProps";
 import { COLORS } from "../../lib/textFormat";
 import { tryUndo } from "../../lib/tryUndo";
 import { cx } from "../../lib/util";
-import { DateField } from "../DateField";
+import { DateField, isPlausibleDate } from "../DateField";
 import { Pop } from "./Pop";
 
 export const colorStyle = (color: string): CSSProperties => {
@@ -30,6 +30,9 @@ export function Shown({ prop, value, people }: { prop: Property; value: Value | 
 }
 
 const queue = new Map<string, Promise<unknown>>();
+// what was typed and not saved, to try again: the editor opens with it
+const unsaved = new Map<string, string>();
+const typedType = (p: Property) => p.type === "text" || p.type === "number" || p.type === "date";
 
 /**
  * Saves one value by its own request, showing it at once. Requests for the same value go out one after another, so that
@@ -75,10 +78,11 @@ export function useSetValue() {
       const said = `${prop.name}: ${valueText(prop, value, people) || "empty"}`;
       send(value, was, false).then(
         () => toast.success(said, { id: key, action: { label: "Undo", onClick: () => tryUndo(() => send(was, value, true), prop.name) } }),
-        (e: unknown) =>
-          e instanceof ApiError && e.status === 409
-            ? toast.error(`“${prop.name}” was changed elsewhere. Nothing was saved; it shows what is stored now.`, { id: key })
-            : toast.error(`${prop.name} was not saved: ${errorText(e)}`, { id: key }),
+        (e: unknown) => {
+          if (typedType(prop) && value !== null) unsaved.set(key, String(value));
+          if (e instanceof ApiError && e.status === 409) toast.error(`“${prop.name}” was changed elsewhere. Nothing was saved; it shows what is stored now.`, { id: key });
+          else toast.error(`${prop.name} was not saved: ${errorText(e)}`, { id: key });
+        },
       );
     },
     [qc, show],
@@ -86,26 +90,33 @@ export function useSetValue() {
 }
 
 interface EditorProps {
+  note: string;
   prop: Property;
   value: Value;
   people: Person[];
   /** What the editor hangs from; the focus goes back to it. */
   anchor: HTMLElement;
-  onCommit: (value: Value) => void;
+  /** ``was``: the value when the editor opened, which is what this replaces. */
+  onCommit: (value: Value, was: Value) => void;
   onClose: () => void;
 }
+
+type FieldProps = Omit<EditorProps, "onCommit"> & { was: Value; onCommit: (value: Value) => void };
 
 /** Change one value: a list to pick from for a choice, a person or yes/no, else a field. */
 export function ValueEditor(p: EditorProps) {
   const { prop } = p;
+  // a change made since it opened, in another window, must be a conflict and not be written over
+  const was = useRef(p.value).current;
+  const field = { ...p, was, onCommit: (v: Value) => p.onCommit(v, was) };
   return (
     <Pop anchor={p.anchor} label={prop.name} onClose={p.onClose}>
-      {prop.type === "choice" || prop.type === "person" || prop.type === "yesno" ? <PickValue {...p} /> : <TypeValue {...p} />}
+      {typedType(prop) ? <TypeValue {...field} /> : <PickValue {...field} />}
     </Pop>
   );
 }
 
-function PickValue({ prop, value, people, anchor, onCommit, onClose }: EditorProps) {
+function PickValue({ prop, value, people, anchor, onCommit, onClose }: FieldProps) {
   const qc = useQueryClient();
   const [typed, setTyped] = useState("");
   const done = (v: Value) => {
@@ -186,33 +197,46 @@ function PickValue({ prop, value, people, anchor, onCommit, onClose }: EditorPro
   );
 }
 
-function TypeValue({ prop, value, anchor, onCommit, onClose }: EditorProps) {
-  const [text, setText] = useState(value === null ? "" : String(value));
+function TypeValue({ note, prop, was, anchor, onCommit, onClose }: FieldProps) {
+  const key = `${note}/${prop.id}`;
+  const draft = useRef(unsaved.get(key)).current;
+  const start = draft ?? (was === null ? "" : String(was));
+  const [text, setText] = useState(start);
+  const [problem, setProblem] = useState("");
   const box = useRef<HTMLFormElement>(null);
   const settled = useRef(false);
   const latest = useRef(text);
   latest.current = text;
+  /** False: it cannot be read, and nothing is done with it. */
   const commit = useCallback(
     (raw: string) => {
-      if (settled.current) return;
+      if (settled.current) return true;
       const t = raw.trim();
-      const next: Value = !t ? null : prop.type === "number" ? Number(t.replace(",", ".")) : t;
-      if (typeof next === "number" && !Number.isFinite(next)) return void toast.error("That is not a number");
+      const next: Value = !t ? null : prop.type === "number" ? parseNumber(t) : t;
+      if (t && next === null) {
+        unsaved.set(key, raw);
+        setProblem("That can be read more than one way, or is no number. Write it like 1000 or 1.5.");
+        return false;
+      }
       settled.current = true;
+      unsaved.delete(key);
       onCommit(next);
+      return true;
     },
-    [prop.type, onCommit],
+    [key, prop.type, onCommit],
   );
   const finish = (v: string) => {
-    commit(v);
+    if (!commit(v)) return;
     anchor.focus({ preventScroll: true });
     onClose();
   };
-  // closed by a click elsewhere: what was typed is kept
+  // closed by a click elsewhere: what was typed is kept (a date only once it is a whole one)
   useEffect(() => {
     settled.current = false;
     return () => {
-      if (prop.type !== "date" && latest.current !== (value === null ? "" : String(value))) commit(latest.current);
+      const t = latest.current;
+      if (t === start || (prop.type === "date" && !isPlausibleDate(t))) return;
+      if (!commit(t)) toast.error(`${prop.name} was not saved: “${t}” is not a clear number. Open it again to correct it.`);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => void box.current?.querySelector("input")?.select(), []);
@@ -224,19 +248,40 @@ function TypeValue({ prop, value, anchor, onCommit, onClose }: EditorProps) {
         e.preventDefault();
         finish(text);
       }}
+      // the date field saves by itself; this keeps what it has so far, should the panel close first
+      onChange={(e) => prop.type === "date" && setText((e.target as HTMLInputElement).value)}
       onKeyDown={(e) => {
-        if (e.key === "Escape") settled.current = true; // given up
+        if (e.key === "Escape") {
+          settled.current = true; // given up
+          unsaved.delete(key);
+        } else if (e.key === "Enter" && prop.type === "date" && draft !== undefined) {
+          e.preventDefault();
+          finish(latest.current);
+        }
       }}
     >
       {prop.type === "date" ? (
-        <DateField value={value === null ? null : String(value)} label={prop.name} onCommit={(v) => finish(v ?? "")} />
+        <DateField value={start || null} label={prop.name} onCommit={(v) => finish(v ?? "")} />
       ) : (
-        <input className="input" aria-label={prop.name} inputMode={prop.type === "number" ? "decimal" : undefined} value={text} maxLength={500} onChange={(e) => setText(e.target.value)} />
+        <input
+          className="input"
+          aria-label={prop.name}
+          aria-invalid={!!problem}
+          inputMode={prop.type === "number" ? "decimal" : undefined}
+          value={text}
+          maxLength={500}
+          onChange={(e) => (setText(e.target.value), setProblem(""))}
+        />
       )}
-      {value !== null && (
+      {was !== null && (
         <button type="button" className={cx("btn sm ghost")} onClick={() => finish("")}>
           Clear
         </button>
+      )}
+      {(problem || draft !== undefined) && (
+        <small className="np-problem" role="alert">
+          {problem || "Not saved yet. Press Enter to try again."}
+        </small>
       )}
     </form>
   );

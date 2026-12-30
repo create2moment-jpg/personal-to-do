@@ -25,11 +25,15 @@ queryClient.setQueryDefaults(["ai-status"], {
   },
 });
 
+// removing a lock can put a choice back into a property
+globalThis.window?.addEventListener("ppos-lock-removed", () => void queryClient.invalidateQueries({ queryKey: ["note-property-defs"] }));
+
 // "From note" and the open points show words of notes: once one is locked (here or in another window) none of them stay.
 onLockSignal((s) => {
   if (s.type !== "item-locked" || s.kind !== "note") return;
   for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
   for (const k of [["notes", "table"], ["note-props", s.id]]) void queryClient.resetQueries({ queryKey: k });
+  void queryClient.invalidateQueries({ queryKey: ["note-property-defs"] }); // a lock can take a choice out of one
   // anything kept of other screens may hold its words: what is not on screen is forgotten, the rest is read again
   queryClient.removeQueries({ type: "inactive", predicate: (q) => !["lock", "locked-notes", "settings"].includes(String(q.queryKey[0])) });
   for (const k of [["project-page"], ["note", s.id], ["versions", s.id], ["note-graph"], ["person"], ["people-overview"], ["timeline"], ["note-tidy"], ["boards"]]) void queryClient.invalidateQueries({ queryKey: k });

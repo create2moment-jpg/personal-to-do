@@ -27,6 +27,7 @@
 .np-list button svg { width: 1rem; height: 1rem; color: var(--text-3); flex: none; }
 .np-list button.np-quiet { color: var(--text-3); }
 .np-type { display: flex; flex-direction: column; gap: 0.4286rem; align-items: stretch; }
+.np-problem { color: var(--red-text); max-width: 18rem; }
 .np-starters { display: flex; align-items: center; gap: 0.4286rem; justify-content: center; padding: 0.4286rem; border: 1px dashed var(--border); font-size: 0.9286rem; }
 .np-starters:hover { background: var(--surface-hover); }
 .np-new, .np-filter-form { display: flex; flex-direction: column; gap: 0.4286rem; }

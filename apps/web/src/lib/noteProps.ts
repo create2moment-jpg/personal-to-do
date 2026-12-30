@@ -39,7 +39,8 @@ export const propsApi = {
   addOption: (id: string, name: string, color: string) => request<Property>("POST", `${one(id)}/options`, { name, color }),
   updateOption: (id: string, option: string, changes: { name?: string; color?: string }) => request<Property>("PATCH", `${one(id)}/options/${option}`, changes),
   removeOption: (id: string, option: string, replace_with: string | null) => request<{ property: Property; changed: string[] }>("POST", `${one(id)}/options/${option}/remove`, { replace_with }),
-  restoreOption: (id: string, option: string, notes: string[], replaced_with: string | null) => request<Property>("POST", `${one(id)}/options/${option}/restore`, { notes, replaced_with }),
+  restoreOption: (id: string, option: Property["options"][number], notes: string[], replaced_with: string | null) =>
+    request<Property>("POST", `${one(id)}/options/${option.id}/restore`, { notes, replaced_with, name: option.name, color: option.color }),
   values: (note: string) => request<NoteValuesOut>("GET", `/api/notes/${note}/properties`),
   set: (note: string, id: string, value: Value, was: Value, undo = false) => request<{ value: Value }>("PUT", `/api/notes/${note}/properties/${id}`, { value, was, undo }),
   table: (f: NoteFilter) => request<Row[]>("GET", `/api/notes/table?${filterParams(f, { hide_archived: hidesArchived(f) })}`),
@@ -79,6 +80,26 @@ export function tableColumns(chain: string[], tables: Record<string, TableSettin
 }
 
 // ------------------------------------------------------------ values as words
+
+/** A locked note may hold a choice its property no longer has: shown for it, never offered. */
+export function withChoices(p: Property, choices: Row["choices"][]): Property {
+  const more = new Map(choices.flatMap((c) => (c[p.id] && !p.options.some((o) => o.id === c[p.id]!.id) ? [[c[p.id]!.id, c[p.id]!] as const] : [])));
+  return more.size ? { ...p, options: [...p.options, ...more.values()] } : p;
+}
+
+/**
+ * A typed number, when there is one way to read it; else null. "1,5" is one and a half and "1,000,000" a million, but
+ * "1,000" may be either, so it is not guessed. A lone dot is the decimal mark, as numbers are shown here.
+ */
+export function parseNumber(typed: string): number | null {
+  let t = typed.trim();
+  if (/^[+-]?\d{1,3}(\s\d{3})+([.,]\d+)?$/.test(t)) t = t.replace(/\s/g, "");
+  if (/^[+-]?[1-9]\d{0,2}((,\d{3}){2,}(\.\d+)?|(,\d{3})+\.\d+)$/.test(t)) t = t.replace(/,/g, "");
+  else if (/^[+-]?[1-9]\d{0,2}((\.\d{3}){2,}(,\d+)?|(\.\d{3})+,\d+)$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+  else if (/^[+-]?\d*,\d+$/.test(t) && !/^[+-]?[1-9]\d{0,2},\d{3}$/.test(t)) t = t.replace(",", ".");
+  const n = /^[+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?$/i.test(t) ? Number(t) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
 
 export function valueText(p: Property, v: Value | undefined, people: Person[]): string {
   if (v === undefined || v === null) return "";

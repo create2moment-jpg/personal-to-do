@@ -200,11 +200,12 @@ function Manage({ prop, onClose }: { prop: Property; onClose: () => void }) {
         onConfirm={async () => {
           const { id, to } = leaving!;
           setLeaving(null);
+          const option = prop.options.find((o) => o.id === id)!;
           let changed: string[] = [];
           await run(
             async () => (changed = (await propsApi.removeOption(prop.id, id, to || null)).changed),
             "Choice removed",
-            () => propsApi.restoreOption(prop.id, id, changed, to || null),
+            () => propsApi.restoreOption(prop.id, option, changed, to || null),
           );
         }}
       >

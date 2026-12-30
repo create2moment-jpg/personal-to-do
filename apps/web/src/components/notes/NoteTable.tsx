@@ -7,7 +7,7 @@ import { errorText } from "../../lib/errors";
 import { newNotePlace, type NoteFilter } from "../../lib/noteHomes";
 import {
   complete, filtered, type Filter, filterText, type Group, grouped, GROUPABLE, type Person, type Property, propsApi, propsQuery,
-  type Row, type Settings, sorted, tableQuery, tablesQuery, TABLES_KEY, type Value, valueText,
+  type Row, type Settings, sorted, tableQuery, tablesQuery, TABLES_KEY, type Value, valueText, withChoices,
 } from "../../lib/noteProps"; // prettier-ignore
 import { usePeople } from "../../lib/queries";
 import { tryUndo } from "../../lib/tryUndo";
@@ -59,7 +59,8 @@ interface Props {
 export function NoteTable({ place, filter, activeId, onOpen, onTotal }: Props) {
   const qc = useQueryClient();
   const { data: rows, isError, refetch } = useQuery(tableQuery(filter));
-  const { data: props = [] } = useQuery(propsQuery);
+  const { data: defs } = useQuery(propsQuery);
+  const props = useMemo(() => (defs ?? []).map((p) => withChoices(p, (rows ?? []).map((r) => r.choices))), [defs, rows]);
   const { data: people = [] } = usePeople();
   const [settings, change] = useTableSettings(place);
   const set = useSetValue();
@@ -187,11 +188,15 @@ export function NoteTable({ place, filter, activeId, onOpen, onTotal }: Props) {
     setDrafts((d) => ({ ...d, [key]: "" }));
     try {
       const note = await api.createNote({ title, kind: filter.kind ?? "general", ...newNotePlace(filter), tags: filter.tags ?? [] });
-      if (group && groupBy && group.value !== null && group.value !== undefined) await propsApi.set(note.id, groupBy.id, group.value, null);
+      // the note is there from here on: a value that fails is said, and the title is not offered to be added again
+      let unset = "";
+      if (group && groupBy && group.value !== null && group.value !== undefined) {
+        await propsApi.set(note.id, groupBy.id, group.value, null).catch((e: unknown) => (unset = errorText(e)));
+      }
       await qc.invalidateQueries({ queryKey: ["notes"] });
-      toast.success(`Added “${title}”`, {
-        action: { label: "Undo", onClick: () => tryUndo(async () => (await api.deleteNote(note.id), await qc.invalidateQueries({ queryKey: ["notes"] })), title) },
-      });
+      const action = { label: "Undo", onClick: () => tryUndo(async () => (await api.deleteNote(note.id), await qc.invalidateQueries({ queryKey: ["notes"] })), title) };
+      if (unset) toast.error(`Added “${title}”, but its ${groupBy!.name} was not set: ${unset}`, { action });
+      else toast.success(`Added “${title}”`, { action });
     } catch (e) {
       setDrafts((d) => ({ ...d, [key]: title }));
       toast.error(`The note was not added: ${errorText(e)}`);
@@ -416,11 +421,12 @@ export function NoteTable({ place, filter, activeId, onOpen, onTotal }: Props) {
       {editing && editRow && editProp && (
         <ValueEditor
           key={`${editing.note}/${editing.prop}`}
+          note={editing.note}
           prop={editProp}
           value={editRow.values[editProp.id] ?? null}
           people={people}
           anchor={editing.anchor}
-          onCommit={(v) => set(editRow.id, editProp, v, editRow.values[editProp.id] ?? null, people)}
+          onCommit={(v, was) => set(editRow.id, editProp, v, was, people)}
           onClose={() => setEditing(null)}
         />
       )}
@@ -429,6 +435,7 @@ export function NoteTable({ place, filter, activeId, onOpen, onTotal }: Props) {
           anchor={filtering.anchor}
           start={filtering.property}
           props={props}
+          held={new Set((rows ?? []).flatMap((r) => Object.values(r.choices).map((o) => o.id)))}
           people={people}
           onClose={() => setFiltering(null)}
           onAdd={(f) => {
@@ -452,7 +459,7 @@ export function NoteTable({ place, filter, activeId, onOpen, onTotal }: Props) {
   );
 }
 
-function FilterPop({ anchor, start, props, people, onAdd, onClose }: { anchor: HTMLElement; start: string; props: Property[]; people: Person[]; onAdd: (f: Filter) => void; onClose: () => void }) {
+function FilterPop({ anchor, start, props, held, people, onAdd, onClose }: { anchor: HTMLElement; start: string; props: Property[]; held: Set<string>; people: Person[]; onAdd: (f: Filter) => void; onClose: () => void }) {
   const [property, setProperty] = useState(start);
   const p = props.find((x) => x.id === property) ?? props[0]!;
   const ops: [Filter["op"], string][] =
@@ -464,7 +471,7 @@ function FilterPop({ anchor, start, props, people, onAdd, onClose }: { anchor: H
   const [typed, setValue] = useState("");
   const choices: [string, string][] | null =
     p.type === "choice"
-      ? p.options.filter((o) => !o.gone).map((o) => [o.id, o.name])
+      ? p.options.filter((o) => !o.gone || held.has(o.id)).map((o) => [o.id, o.name])
       : p.type === "person"
         ? people.map((x) => [x.id, x.name])
         : p.type === "yesno"
