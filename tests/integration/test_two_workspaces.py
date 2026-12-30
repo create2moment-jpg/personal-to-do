@@ -224,6 +224,8 @@ def test_every_part_of_the_app_asks_for_the_current_workspace(tmp_path: Path) ->
 
 # Shared by the whole process on purpose; none of them says anything about a workspace.
 SHARED_ON_PURPOSE = {
+    # the locks this process holds on data folders, each by its own lock file (device and number)
+    "packages/ppos/infrastructure/data_lock.py:_OURS",
     "packages/ppos/domain/settings.py:_ZONES",  # the names of the world's time zones
     "packages/ppos/infrastructure/db.py:_open",  # open connections, each with its own file
     "packages/ppos/infrastructure/db.py:_open_lock",
