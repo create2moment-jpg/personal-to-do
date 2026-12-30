@@ -24,8 +24,7 @@ export function useTableSettings(place: string): [Settings, (next: Partial<Setti
   const qc = useQueryClient();
   const { data } = useQuery(tablesQuery);
   const settings = complete(data?.[place]);
-  const change = (next: Partial<Settings>, said?: string) => {
-    if (!qc.getQueryData(TABLES_KEY)) return; // not read yet: nothing to change, and nothing to write over
+  const apply = (next: Partial<Settings>, said?: string) => {
     const before = complete(qc.getQueryData<Record<string, Settings>>(TABLES_KEY)?.[place]);
     const save = (s: Settings) => {
       qc.setQueryData<Record<string, Settings>>(TABLES_KEY, (old) => ({ ...old, [place]: s }));
@@ -34,6 +33,12 @@ export function useTableSettings(place: string): [Settings, (next: Partial<Setti
     save({ ...before, ...next }).catch((e: unknown) => toast.error(`The table's settings were not saved: ${errorText(e)}`));
     if (said) toast.success(said, { id: "note-table", action: { label: "Undo", onClick: () => tryUndo(() => save(before), said) } });
   };
+  // a press before the settings are read waits for them: writing over unread ones would lose them
+  const change = (next: Partial<Settings>, said?: string) =>
+    void qc.ensureQueryData(tablesQuery).then(
+      () => apply(next, said),
+      (e: unknown) => toast.error(`The table's settings could not be read: ${errorText(e)}`),
+    );
   return [settings, change];
 }
 

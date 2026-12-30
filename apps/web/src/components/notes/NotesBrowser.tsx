@@ -283,6 +283,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             </button>
             )}
           </div>
+          {newButtons(true)}
           <div className="notes-view-switch" role="group" aria-label="Show as">
             {(["list", "table"] as const).map((mode) => (
               <button key={mode} type="button" aria-pressed={table.mode === mode} onClick={() => {
@@ -295,7 +296,6 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
               </button>
             ))}
           </div>
-          {newButtons(true)}
           {place === "home:inbox" && (
             <button className="btn sm tidy-open" onClick={openTidy}>
               <Inbox /> Tidy the Inbox

@@ -25,6 +25,16 @@ async function noProperties(request: APIRequestContext) {
   for (const p of await (await request.get("/api/notes/properties")).json()) expect((await request.delete(`/api/notes/properties/${p.id}`)).ok()).toBe(true);
 }
 
+const folders: string[] = [];
+
+// other specs write notes of the same names into the same data: none of these stays
+test.afterEach(async ({ request }) => {
+  for (const area of folders.splice(0)) {
+    for (const n of await (await request.get(`/api/notes?home=area&area_id=${area}&limit=100`)).json()) await request.delete(`/api/notes/${n.id}`);
+  }
+  await noProperties(request);
+});
+
 /** GT > V5 release > Data quality check, with names of this run's own. */
 async function folder(request: APIRequestContext, ...notes: string[]) {
   const run = uid();
@@ -33,6 +43,7 @@ async function folder(request: APIRequestContext, ...notes: string[]) {
   const dq = await made<{ id: string }>(request, "/api/notes/areas", { name: "Data quality check", parent_id: v5.id });
   const ids: string[] = [];
   for (const title of notes) ids.push((await made<{ id: string }>(request, "/api/notes", { title, body: "text", home: "area", area_id: dq.id })).id);
+  folders.push(dq.id);
   return { gt: `GT ${run}`, place: `area:${gt.id}`, dq: dq.id, ids };
 }
 
