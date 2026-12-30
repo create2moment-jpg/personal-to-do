@@ -19,7 +19,7 @@ parse_data_dir "$@" # --data-dir anywhere: exported for every command below
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 cmd="${1:-serve}"
 case "$cmd" in
-  --version|-V) ;;                  # the program's own flag
+  --version|-V|-h|--help) ;;        # not options for serve
   -*) cmd=serve; set -- serve "$@" ;; # "ppos --port 9000" = serve with options
 esac
 [ $# -gt 0 ] && shift
@@ -33,7 +33,7 @@ case "$cmd" in
   demo)          exec "$here/demo.sh" "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//' # the whole comment above
     echo; echo "Program commands (ppos <command> --help for details):"
     exec "$PPOS_BIN" --help ;;
 esac
