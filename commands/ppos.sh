@@ -7,6 +7,7 @@
 #   ppos refresh          all in one: latest version, stop, build, upgrade, start (--port N changes the port)
 #   ppos build            rebuild the web app
 #   ppos setup            first-time setup
+#   ppos status           is it running, and where
 #   ppos stop             stop the running server
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
@@ -15,11 +16,12 @@
 #   ppos <anything else>  passed to the ppos program itself: backup, restore, export, import, doctor, token, pair…
 here="$(cd "$(dirname "$0")" && pwd)"
 source "$here/_lib.sh"
+export PPOS_COMMAND=ppos # what messages tell you to type
 parse_data_dir "$@" # --data-dir anywhere: exported for every command below
 set -- ${PPOS_ARGS[@]+"${PPOS_ARGS[@]}"}
 cmd="${1:-serve}"
 case "$cmd" in
-  --version|-V) ;;                  # the program's own flag
+  --version|-V|-h|--help) ;;        # not options for serve
   -*) cmd=serve; set -- serve "$@" ;; # "ppos --port 9000" = serve with options
 esac
 [ $# -gt 0 ] && shift
@@ -30,13 +32,22 @@ case "$cmd" in
   build)         exec "$here/build.sh" "$@" ;;
   setup)         exec "$here/setup.sh" "$@" ;;
   stop)          exec "$here/stop.sh" "$@" ;;
-  demo)          exec "$here/demo.sh" "$@" ;;
+  demo)          exec "$here/demo.sh" ${PPOS_GIVEN_DIR:+--data-dir "$PPOS_GIVEN_DIR"} "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
-    echo; echo "Program commands (ppos <command> --help for details):"
-    exec "$PPOS_BIN" --help ;;
+    usage
+    if [ -x "$PPOS_BIN" ]; then
+      echo; echo "Program commands (ppos <command> --help for details):"
+      exec "$PPOS_BIN" --help
+    fi
+    exit 0 ;;
 esac
 # everything else goes to the program itself (the data folder travels in PPOS_LOCAL_DATA_DIR)
+for a in "$@"; do # asking for help never installs anything
+  case "$a" in -h|--help)
+    if [ -x "$PPOS_BIN" ]; then exec "$PPOS_BIN" "$cmd" "$@"; fi
+    usage; exit 0 ;;
+  esac
+done
 ensure_python
 exec "$PPOS_BIN" "$cmd" "$@"

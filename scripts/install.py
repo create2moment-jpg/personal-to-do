@@ -133,6 +133,53 @@ def write_env(data_dir: Path) -> bool:
     return True
 
 
+def other_ppos(venv_dir: Path) -> tuple[str, Path | None] | None:
+    """What `ppos` in a terminal runs when it is not this checkout: what it is, and the shell file
+    that says so. A function or alias wins over a program on the PATH."""
+    if WINDOWS:
+        return None
+    ours = str(ROOT / "commands" / "ppos.sh")
+    defines = re.compile(r"[ \t]*(function[ \t]+ppos\b|ppos[ \t]*\(\)|alias[ \t]+ppos=)")
+    defined = False
+    for name in (".zshrc", ".bashrc"):
+        rc = Path.home() / name
+        if not rc.is_file():
+            continue
+        lines = rc.read_text(encoding="utf-8", errors="replace").splitlines()
+        starts = [n for n, line in enumerate(lines) if defines.match(line)]
+        if not starts:
+            continue
+        defined = True  # the last one wins; a function may go on over several lines
+        body = lines[starts[-1]]
+        if body.rstrip().endswith(("{", "(")):
+            rest = lines[starts[-1] + 1 :]
+            end = next((n for n, line in enumerate(rest) if line.startswith("}")), len(rest))
+            body = "\n".join([body, *rest[:end]])
+        if ours not in body.replace("\\", ""):
+            return f"a function or alias in ~/{name}", rc
+    found = None if defined else shutil.which("ppos")
+    if found and Path(found).resolve() not in (
+        venv_bin(venv_dir, "ppos").resolve(),
+        Path(ours).resolve(),
+    ):
+        return f"the program {found}", None
+    return None
+
+
+def shell_note(venv_dir: Path, data_dir: Path | None) -> str | None:
+    """One line about another `ppos`, with the command that sets it right. Nothing is changed."""
+    if (other := other_ppos(venv_dir)) is None:
+        return None
+    what, rc = other
+    command = quote(ROOT / "commands" / "install-shell.sh")
+    usual = Path.home() / (".bashrc" if os.environ.get("SHELL", "").endswith("bash") else ".zshrc")
+    if rc is not None and rc != usual:
+        command += f" --rc {quote(rc)}"
+    if data_dir is not None:
+        command += f" --data-dir {quote(data_dir)}"
+    return f"! `ppos` in your terminal is not this copy but {what}. To set it right: {command}"
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description="Install Personal OS on this machine.")
     p.add_argument(
@@ -216,8 +263,7 @@ def main() -> None:
     # --no-env does not save the data folder, so every command it prints must name it
     cmd = f"{quote(ppos)} --data-dir {quote(data_dir)}" if a.no_env else quote(ppos)
     first = (
-        f"\n  First:             {cmd} migrate up"
-        "    (your data is from an older version; this updates it, after a backup)"
+        "\n  Your data is from an older version: it is updated when the app starts, after a backup."
         if behind
         else ""
     )
@@ -234,6 +280,8 @@ def main() -> None:
   Encrypted backup:    {cmd} backup --encrypt""")
     if a.demo:
         print(f"  Demo workspace:      {quote(ppos)} --data-dir {quote(demo_dir)} serve")
+    if note := shell_note(a.venv, data_dir if a.no_env and given_dir else None):
+        print(f"\n{note}")
 
 
 if __name__ == "__main__":

@@ -78,12 +78,19 @@ def db():
     return conn
 
 wanted = int((root / "migrations.txt").read_text())
+if cmd in ("status", "stop"):  # the real ones
+    from ppos.cli import main
+
+    sys.exit(main([cmd]))
 if cmd == "serve":
     from ppos.infrastructure.updater import finish_go_back  # as the real "ppos serve" does
 
     if said := finish_go_back(root, data):
         print(said, file=sys.stderr)
     wanted = int((root / "migrations.txt").read_text())
+    if os.environ.get("PPOS_NO_AUTO_MIGRATE") != "1":  # and it upgrades, as that does
+        for n in range(1, wanted + 1):
+            db().execute("INSERT OR IGNORE INTO schema_migrations VALUES (?)", (n,))
 
 if cmd == "backup":
     if (data / "DISK_FULL").exists():
@@ -121,7 +128,9 @@ elif cmd == "serve":
 
     server = http.server.HTTPServer(("127.0.0.1", port), Answer)
     (data / "config").mkdir(parents=True, exist_ok=True)
-    (data / "config" / "server.json").write_text(json.dumps({{"pid": os.getpid(), "port": port}}))
+    (data / "config" / "server.json").write_text(json.dumps(
+        {{"pid": os.getpid(), "port": port, "host": "127.0.0.1"}}
+    ))
     server.serve_forever()
 """
 
@@ -179,10 +188,6 @@ class World:
         for name in ("_lib.sh", "update.sh", "backup.sh", "serve.sh", "refresh.sh", "stop.sh"):
             shutil.copy(SOURCE / "commands" / name, self.work / "commands" / name)
             (self.work / "commands" / name).chmod(0o755)
-        # refresh.sh also stops the app on 8765: never somebody's server from a test
-        refresh = self.work / "commands/refresh.sh"
-        assert '"$PPOS_PORT" 8765 |' in refresh.read_text()
-        refresh.write_text(refresh.read_text().replace('"$PPOS_PORT" 8765 |', '"$PPOS_PORT" |'))
         (self.work / "apps/web/version.txt").write_text("one\n")
         (self.work / "apps/web/package.json").write_text("{}\n")
         (self.work / "migrations.txt").write_text("1\n")
@@ -621,8 +626,12 @@ def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
     assert (world.root / mine).read_text() == "MINE\n"
     assert world.head() == old and world.server_pid() == pid and not world.leftovers()
 
-    # "ppos refresh" says the same
-    for script, more in (("update.sh", ()), ("refresh.sh", ("--no-shell",))):
+    # "ppos refresh" says the same, with the app running; "ppos update" wants it stopped first
+    for script, more in (("refresh.sh", ("--no-shell",)), ("update.sh", ())):
+        if script == "update.sh":
+            assert world.server
+            world.server.kill()
+            world.server.wait(timeout=10)
         done = subprocess.run(
             ["bash", str(world.root / "commands" / script), *more, "--data-dir", str(world.data)],
             capture_output=True,
@@ -631,7 +640,8 @@ def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
         )
         assert done.returncode != 0 and mine in done.stderr, done.stderr
         assert (world.root / mine).read_text() == "MINE\n" and world.head() == old
-        assert world.server_pid() == pid and world.answer()
+        if script == "refresh.sh":
+            assert world.server_pid() == pid and world.answer()
 
 
 @pytest.mark.parametrize(

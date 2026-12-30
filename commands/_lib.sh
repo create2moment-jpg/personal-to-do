@@ -11,21 +11,49 @@ PPOS_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PPOS_BIN="$PPOS_ROOT/.venv/bin/ppos"
 PPOS_PY="$PPOS_ROOT/.venv/bin/python"
 PPOS_WEB="$PPOS_ROOT/apps/web"
-PPOS_PORT="${PPOS_PORT:-8765}"
 
 say()  { printf '\033[1;34m›\033[0m %s\n' "$*" >&2; }
 ok()   { printf '\033[1;32m✓\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;33m!\033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 
+# The comment at the top of the script that runs.
+usage() { sed -n '2,/^[^#]/{/^#/p;}' "$0" | sed 's/^# \{0,1\}//'; }
+
+# Before a script does anything: "-h"/"--help" shows its usage, and what it does not know stops it
+# with exit 2. $1: options without a value, $2: options with one, $3: "words" when it takes
+# arguments besides them, else "". The script's arguments follow.
+only_options() {
+  local flags=" $1 " valued=" $2 " words="$3" a
+  shift 3
+  for a in "$@"; do case "$a" in -h|--help) usage; exit 0 ;; esac; done
+  while [ $# -gt 0 ]; do
+    a="$1"; shift
+    case "$a" in
+      --*=*) case "$valued" in *" ${a%%=*} "*) continue ;; esac ;;
+      -*)
+        case "$flags" in *" $a "*) continue ;; esac
+        case "$valued" in
+          *" $a "*)
+            [ $# -gt 0 ] || { printf '%s needs a value\n' "$a" >&2; exit 2; }
+            shift; continue ;;
+        esac ;;
+      *) [ -z "$words" ] || continue ;;
+    esac
+    printf 'unknown option: %s (see --help)\n' "$a" >&2
+    exit 2
+  done
+}
+
 # Pull "--data-dir DIR" / "--data-dir=DIR" out of the arguments into PPOS_LOCAL_DATA_DIR.
 # The remaining arguments are left in PPOS_ARGS.
 parse_data_dir() {
   PPOS_ARGS=()
+  PPOS_GIVEN_DIR="" # the folder, when --data-dir named it (not the environment)
   while [ $# -gt 0 ]; do
     case "$1" in
-      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a folder"; export PPOS_LOCAL_DATA_DIR="$2"; shift 2 ;;
-      --data-dir=*) export PPOS_LOCAL_DATA_DIR="${1#--data-dir=}"; shift ;;
+      --data-dir) [ $# -ge 2 ] || die "--data-dir needs a folder"; PPOS_GIVEN_DIR="$2"; export PPOS_LOCAL_DATA_DIR="$2"; shift 2 ;;
+      --data-dir=*) PPOS_GIVEN_DIR="${1#--data-dir=}"; export PPOS_LOCAL_DATA_DIR="$PPOS_GIVEN_DIR"; shift ;;
       *) PPOS_ARGS+=("$1"); shift ;;
     esac
   done
@@ -190,17 +218,4 @@ get_latest() {
     return 1
   fi
   git -c "$quiet" merge --ff-only --no-overwrite-ignore --quiet "$new"
-}
-
-server_running() {
-  command -v curl >/dev/null 2>&1 || return 1
-  curl -fsS --max-time 1 "http://127.0.0.1:$PPOS_PORT/healthz" 2>/dev/null | grep -q '"status":"ok"'
-}
-
-open_browser() {
-  local url="http://127.0.0.1:$PPOS_PORT/"
-  if command -v open >/dev/null 2>&1; then open "$url"
-  elif command -v xdg-open >/dev/null 2>&1; then xdg-open "$url" >/dev/null 2>&1 &
-  else echo "$url"
-  fi
 }

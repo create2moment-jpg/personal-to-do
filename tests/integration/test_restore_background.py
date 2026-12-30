@@ -112,3 +112,20 @@ def test_a_restore_gives_up_on_a_job_that_does_not_end(
     _jobs_done(client)
     assert seen == [2] and not previous_copies(settings)
     assert client.get("/api/tasks/count").json()["total"] == 2
+
+
+def test_closing_the_connections_waits_for_a_job_too(
+    seeded: tuple[TestClient, Settings, Path],
+) -> None:
+    client, settings, _ = seeded
+    go, seen = _busy(client)
+    closing = threading.Thread(target=close_connections, args=(settings.db_path,))
+    closing.start()
+    try:
+        time.sleep(0.5)
+        assert closing.is_alive()  # it waits
+    finally:
+        go.set()
+        closing.join(30)
+    _jobs_done(client)
+    assert seen == [2]

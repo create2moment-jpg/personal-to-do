@@ -6,6 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### Changed: starting, stopping and the port
+
+- The port is now a preference. When another program holds it, the app runs on the next free one, says so and
+  opens the browser there. While the app already runs with your data folder, a second start opens that one.
+- New: `ppos status` and `ppos stop`, which find the app on whatever port it runs.
+- `ppos serve` upgrades the database itself, after a backup, in one step: if it fails, the data stays as it was.
+  `PPOS_NO_AUTO_MIGRATE=1` refuses instead.
+- `ppos migrate up` and `down` are refused while the app runs. One lock per data folder keeps a second server out.
+- `ppos demo` fills the demo folder even when `PPOS_LOCAL_DATA_DIR` names your own data.
+- `ppos update` in a terminal does nothing while the app runs, and says how to stop it (`ppos refresh` stops it itself).
+- `-h` and `--help` only show help, for every command; unknown options are refused. `ppos -V` works.
+- The installer says when `ppos` in your terminal is something else than this copy.
+
 ### Added: the local model helps to prepare, when you ask (B-180)
 
 Only with a local model set up and switched on. Nothing starts by itself; **Suggest** becomes **Stop** while it works.
