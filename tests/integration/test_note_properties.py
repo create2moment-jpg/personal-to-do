@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import sqlite3
+from contextlib import closing
 from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
 
-from ppos.infrastructure.config import Settings
+from ppos.infrastructure import migrations
+from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
+from ppos.infrastructure.db import connect
 
 PW = "correct horse"
 # typed into a text, a number and a date property: none may stay readable once the note is locked
@@ -125,7 +129,7 @@ def test_nothing_of_a_locked_note_stays_readable(
 
     _shut(client)
     said = client.get(f"/api/notes/{note}/properties").json()
-    assert said == {"locked": True, "sealed": True, "values": {}}
+    assert said == {"locked": True, "sealed": True, "values": {}, "choices": {}}
     assert _rows(client)[note]["sealed"] and _rows(client)[note]["values"] == {}
     assert _set(client, note, text, "x", MARKERS[0]).status_code == 423
     assert client.delete(f"/api/notes/properties/{text}").status_code == 423
@@ -294,3 +298,178 @@ def test_values_are_not_searched_or_kept_in_the_history_of_actions(client: TestC
     with client.app.state.container.uow.read() as uow:  # type: ignore[attr-defined]
         kept = uow.conn.execute("SELECT group_concat(details) FROM audit_log").fetchone()[0]
     assert MARKERS[0] not in (kept or "")
+
+
+def _options(c: TestClient, prop: str) -> list[dict[str, Any]]:
+    return next(p for p in c.get("/api/notes/properties").json() if p["id"] == prop)["options"]
+
+
+def _to(c: TestClient, prop: str, type_: str) -> None:
+    c.patch(f"/api/notes/properties/{prop}", json={"type": type_}).raise_for_status()
+
+
+def _named(c: TestClient, note: str, prop: str) -> tuple[str, str]:
+    """(name, colour) of the choice a note shows, as the strip works it out."""
+    said = c.get(f"/api/notes/{note}/properties").json()
+    value = said["values"][prop]
+    known = {o["id"]: o for o in _options(c, prop)}
+    option = known.get(value) or said["choices"][prop]
+    row = _rows(c)[note]
+    assert row["values"][prop] == value and row["choices"] == said["choices"]
+    return option["name"], option["color"]
+
+
+def _container(c: TestClient) -> Any:
+    return c.app.state.container  # type: ignore[attr-defined]
+
+
+def test_a_plain_value_cannot_be_stored_for_a_locked_note(client: TestClient) -> None:
+    _lock_on(client)
+    prop = _prop(client, "Client", "text")
+    note = _note(client)
+    _post(client, f"/api/notes/{note}/lock")
+    with pytest.raises(sqlite3.IntegrityError), _container(client).uow() as uow:
+        uow.note_properties.put(note, prop["id"], "plain")
+
+
+@pytest.mark.parametrize("locked_when", ["before the removal", "before the undo"])
+def test_undo_of_a_removed_choice_never_writes_a_locked_value_plainly(
+    client: TestClient, locked_when: str
+) -> None:
+    _lock_on(client)
+    status = _prop(client, "Status", "choice", "Open", "Done")
+    done = _option(status, "Done")
+    note = _note(client)
+    assert _set(client, note, status["id"], done).status_code == 200
+    url = f"/api/notes/properties/{status['id']}/options/{done}"
+    if locked_when == "before the removal":
+        _post(client, f"/api/notes/{note}/lock")
+    changed = _post(client, f"{url}/remove", {"replace_with": None})["changed"]
+    if locked_when == "before the undo":
+        _post(client, f"/api/notes/{note}/lock")
+    _shut(client)
+    body = {"notes": changed, "replaced_with": None, "name": "Done", "color": "gray"}
+    _post(client, f"{url}/restore", body, 423)
+    assert _count(client, "note_property_values") == 0
+    assert [o["gone"] for o in _options(client, status["id"]) if o["id"] == done] == [True]
+    _open(client)
+    _post(client, f"{url}/restore", body)
+    assert _count(client, "note_property_values") == 0
+    assert _values(client, note) == {status["id"]: done}
+
+
+def _count(c: TestClient, table: str) -> int:
+    with _container(c).uow.read() as uow:
+        return int(uow.conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+
+
+def _from_text(c: TestClient, *texts: str) -> tuple[str, list[str]]:
+    """A text property turned into a choice, with a note per text."""
+    prop = _prop(c, "Client", "text")["id"]
+    notes = []
+    for i, text in enumerate(texts):
+        notes.append(_note(c, f"note {i}"))
+        assert _set(c, notes[-1], prop, text).status_code == 200
+    _to(c, prop, "choice")
+    return prop, notes
+
+
+def test_a_choice_made_from_a_text_goes_under_the_lock_with_its_note(
+    client: TestClient, settings: Settings
+) -> None:
+    _lock_on(client)
+    prop, (a, b, _open_one) = _from_text(client, MARKERS[0], MARKERS[0], "shared")
+    colour = _named(client, a, prop)[1]
+    _post(client, f"/api/notes/{a}/lock")
+    assert [o["name"] for o in _options(client, prop)] == [MARKERS[0], "shared"]  # b says it
+    _post(client, f"/api/notes/{b}/lock")
+    assert [o["name"] for o in _options(client, prop)] == ["shared"]
+    assert MARKERS[0].encode() not in _raw(settings)
+    for note in (a, b):
+        assert _named(client, note, prop) == (MARKERS[0], colour)
+    _shut(client)
+    assert client.get(f"/api/notes/{a}/properties").json()["choices"] == {}
+    assert (
+        MARKERS[0]
+        not in client.get("/api/notes/properties").text + client.get("/api/notes/table").text
+    )
+    _open(client)
+
+    # type back to text: the sealed one still says its word
+    _to(client, prop, "text")
+    assert _values(client, a) == {prop: MARKERS[0]}
+    _to(client, prop, "choice")
+    assert _named(client, a, prop) == (MARKERS[0], colour)
+
+    # chosen away and back again: nothing forgets the name while the note is locked
+    was = _values(client, a)[prop]
+    assert _set(client, a, prop, None, was).status_code == 200
+    assert _set(client, a, prop, was, None, undo=True).status_code == 200
+    assert _named(client, a, prop) == (MARKERS[0], colour)
+
+    for note in (a, b):
+        client.delete(f"/api/notes/{note}/lock").raise_for_status()
+    assert _values(client, a) == _values(client, b)
+    assert _named(client, a, prop) == (MARKERS[0], colour)
+    assert _count(client, "note_property_seals") == 0
+
+
+def test_a_made_choice_and_the_trash(client: TestClient, settings: Settings) -> None:
+    _lock_on(client)
+    prop, (a, b) = _from_text(client, MARKERS[0], MARKERS[0])
+    colour = _named(client, a, prop)[1]
+    client.delete(f"/api/notes/{a}").raise_for_status()  # an open note, in the trash
+    _post(client, f"/api/notes/{b}/lock")
+    assert _options(client, prop) == []
+    client.delete(f"/api/notes/{b}").raise_for_status()  # a locked one too
+    for note in (b, a):
+        _post(client, f"/api/notes/trash/{note}/restore")
+        assert _named(client, note, prop) == (MARKERS[0], colour)
+
+
+def test_a_made_choice_a_person_edits_becomes_their_own(client: TestClient) -> None:
+    _lock_on(client)
+    prop, (a,) = _from_text(client, "ACME")
+    option = _options(client, prop)[0]["id"]
+    url = f"/api/notes/properties/{prop}/options/{option}"
+    client.patch(url, json={"color": "pink"}).raise_for_status()
+    _post(client, f"/api/notes/{a}/lock")
+    assert [(o["name"], o["color"]) for o in _options(client, prop)] == [("ACME", "pink")]
+
+
+def test_undo_of_a_removed_made_choice_after_every_note_was_locked(
+    client: TestClient, settings: Settings
+) -> None:
+    _lock_on(client)
+    prop, (a, _b) = _from_text(client, MARKERS[0], "other")
+    gone, other = (o["id"] for o in _options(client, prop))
+    url = f"/api/notes/properties/{prop}/options/{gone}"
+    changed = _post(client, f"{url}/remove", {"replace_with": other})["changed"]
+    _post(client, f"/api/notes/{a}/lock")
+    assert [o["name"] for o in _options(client, prop)] == ["other"]
+    assert MARKERS[0].encode() not in _raw(settings)
+    body = {"notes": changed, "replaced_with": other, "name": MARKERS[0], "color": "gray"}
+    _post(client, f"{url}/restore", body)
+    assert _named(client, a, prop)[0] == MARKERS[0]
+    assert [o["name"] for o in _options(client, prop)] == ["other"]  # only the locked note has it
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_note_comes_out_of_the_trash_after_a_downgrade_and_upgrade(
+    client: TestClient, settings: Settings, locked: bool
+) -> None:
+    _lock_on(client)
+    prop = _prop(client, "Client", "text")
+    note = _note(client)
+    assert _set(client, note, prop["id"], "ACME").status_code == 200
+    if locked:
+        _post(client, f"/api/notes/{note}/lock")
+    client.delete(f"/api/notes/{note}").raise_for_status()
+    with closing(connect(settings.db_path)) as conn:
+        migrations.downgrade(conn, migrations.discover(DEFAULT_MIGRATIONS_DIR))
+        migrations.prepare_database(conn, DEFAULT_MIGRATIONS_DIR, True)
+    _post(client, f"/api/notes/trash/{note}/restore")
+    assert client.get(f"/api/notes/{note}").status_code == 200
+    assert _values(client, note) == {}
+    if locked:
+        client.delete(f"/api/notes/{note}/lock").raise_for_status()

@@ -20,6 +20,13 @@ CREATE TABLE note_property_values (
     PRIMARY KEY (note_id, property_id)
 );
 CREATE INDEX ix_note_property_values_property ON note_property_values (property_id);
+-- Whatever writes: no plain value for a locked note.
+CREATE TRIGGER note_property_values_locked_i BEFORE INSERT ON note_property_values
+WHEN (SELECT locked FROM notes WHERE id = NEW.note_id) = 1
+BEGIN SELECT RAISE(ABORT, 'a locked note has no plain values'); END;
+CREATE TRIGGER note_property_values_locked_u BEFORE UPDATE ON note_property_values
+WHEN (SELECT locked FROM notes WHERE id = NEW.note_id) = 1
+BEGIN SELECT RAISE(ABORT, 'a locked note has no plain values'); END;
 -- All values of a locked note as one encrypted JSON object.
 CREATE TABLE note_property_seals (
     note_id TEXT PRIMARY KEY REFERENCES notes (id) ON DELETE CASCADE,

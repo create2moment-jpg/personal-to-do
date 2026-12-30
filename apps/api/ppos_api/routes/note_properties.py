@@ -78,12 +78,15 @@ class OptionRemoved(Out):
 class OptionRestore(BaseModel):
     notes: list[str] = Field(max_length=MAX_ROWS)
     replaced_with: str | None = None
+    name: str | None = Field(default=None, max_length=1000)  # as it was, should it be gone
+    color: str | None = None
 
 
 class NoteValuesOut(Out):
     locked: bool
     sealed: bool  # locked and the lock is shut: nothing is said about the values
     values: dict[str, ValueIn]
+    choices: dict[str, OptionOut]  # of a locked note: shown, not among the property's choices
 
 
 class ValuePut(BaseModel):
@@ -108,6 +111,7 @@ class TableRowOut(Out):
     starred: bool
     updated_at: datetime
     values: dict[str, ValueIn]
+    choices: dict[str, OptionOut]
 
 
 class ColumnIn(BaseModel):
@@ -208,7 +212,9 @@ def restore_option(
     property_id: str, option_id: str, body: OptionRestore, c: ContainerDep
 ) -> PropertyOut:
     return _out(
-        c.note_properties.restore_option(property_id, option_id, body.notes, body.replaced_with)
+        c.note_properties.restore_option(
+            property_id, option_id, body.notes, body.replaced_with, body.name, body.color
+        )
     )
 
 
@@ -232,6 +238,7 @@ def note_table(c: ContainerDep, f: ListFilter, hide_archived: bool = False) -> l
             starred=n.starred,
             updated_at=n.updated_at,
             values=r.values,
+            choices={i: OptionOut.model_validate(o) for i, o in r.choices.items()},
         )
         for r in c.note_properties.table(query)
         for n in (r.note,)

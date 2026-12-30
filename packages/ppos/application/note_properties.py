@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ppos.application.locking import LockService
@@ -22,15 +22,18 @@ from ppos.domain.note_properties import (
     MAX_OPTIONS,
     OPTION_COLORS,
     STARTERS,
+    Made,
     Option,
     Property,
     PropertyType,
     Value,
     clean_value,
+    made_of,
     option_color,
     option_name,
     property_name,
     shown,
+    unpark,
     with_option,
     yaml_value,
 )
@@ -51,25 +54,48 @@ def _label(note_id: str) -> str:
     return f"note-props:{note_id}"
 
 
-def _sealed(uow: UnitOfWork, locks: LockService, note_id: str, values: Mapping[str, Value]) -> None:
+def _sealed(
+    uow: UnitOfWork, locks: LockService, note_id: str, values: Mapping[str, Value], made: Made
+) -> None:
+    """Seal the values of a locked note, with the made choices among them. A choice once taken
+    along is kept there, so that Undo finds its name."""
+    for ident, found in made_of(uow.note_properties.properties(removed=True), values).items():
+        made[ident] = {**made.get(ident, {}), **found}
     token = None
-    if values:
-        token = locks.seal(_label(note_id), json.dumps(values, ensure_ascii=False), uow)
+    if values or made:
+        text = json.dumps({"values": dict(values), "made": made}, ensure_ascii=False)
+        token = locks.seal(_label(note_id), text, uow)
     uow.note_properties.set_seal(note_id, token)
 
 
-def _unsealed(locks: LockService, note_id: str, token: str) -> dict[str, Value]:
-    return dict(json.loads(locks.open(_label(note_id), token)))
+def _unsealed(locks: LockService, note_id: str, token: str) -> tuple[dict[str, Value], Made]:
+    found = json.loads(locks.open(_label(note_id), token))
+    return found["values"], found["made"]
 
 
 # ------------------------------------------------------------ what happens to a note
 def seal_values(uow: UnitOfWork, locks: LockService, note_id: str) -> None:
-    """The note is being locked: no value of it stays readable."""
+    """The note is being locked: no value of it stays readable, and no choice made from a text
+    that no open note has."""
     values = uow.note_properties.values(note_id)
     if values:
-        _sealed(uow, locks, note_id, values)
+        _sealed(uow, locks, note_id, values, {})
         uow.note_properties.clear(note_id)
+    dropped = [_prune(uow, p) for p in uow.note_properties.properties(removed=True)]
+    if values or any(dropped):
         uow.wipe()
+
+
+def _prune(uow: UnitOfWork, prop: Property, only: str | None = None) -> bool:
+    """Take the made choices no open note has out of the definition: whatever is sealed or in the
+    trash carries its own copy."""
+    used = set(uow.note_properties.having(prop.id).values())
+    keep = [o for o in prop.options if not o.made or o.id in used or only not in (None, o.id)]
+    if len(keep) == len(prop.options):
+        return False
+    prop.options = keep
+    uow.note_properties.save(prop)
+    return True
 
 
 def open_values(uow: UnitOfWork, locks: LockService, note_id: str) -> None:
@@ -77,54 +103,83 @@ def open_values(uow: UnitOfWork, locks: LockService, note_id: str) -> None:
     token = uow.note_properties.seal(note_id)
     if token is None:
         return
-    _put_plain(uow, note_id, _unsealed(locks, note_id, token))
+    _put_plain(uow, note_id, *_unsealed(locks, note_id, token))
     uow.note_properties.set_seal(note_id, None)
 
 
-def _put_plain(uow: UnitOfWork, note_id: str, values: Mapping[str, Value]) -> None:
+def _put_plain(uow: UnitOfWork, note_id: str, values: Mapping[str, Value], made: Made) -> None:
     """Values that are readable again, as their properties are now."""
     props = {p.id: p for p in uow.note_properties.properties(removed=True)}
     for ident, value in values.items():
-        prop = props[ident]
-        if isinstance(value, str) and prop.type == PropertyType.CHOICE and not prop.option(value):
-            found = prop.named(value) or _made(prop, value)
+        prop = props.get(ident)
+        if prop is None:
+            continue  # this data does not know it: the database was taken back a version
+        value, missing = unpark(prop, value, made)
+        if missing:
+            if missing.id == missing.name:  # a text sealed before the property became a choice
+                value = _made(prop, missing.name).id
+            else:
+                prop.options.append(replace(missing, gone=False))
             uow.note_properties.save(prop)
-            value = found.id
-        uow.note_properties.put(note_id, ident, shown(prop, value))
+        uow.note_properties.put(note_id, ident, value)
 
 
 def _made(prop: Property, name: str) -> Option:
     """A choice made from a text that is there."""
-    option = Option(new_id(), name, OPTION_COLORS[len(prop.options) % len(OPTION_COLORS)])
+    color = OPTION_COLORS[len(prop.options) % len(OPTION_COLORS)]
+    option = Option(new_id(), name, color, made=True)
     prop.options.append(option)
     return option
 
 
-def came_back(uow: UnitOfWork, locks: LockService | None, note_id: str, locked: bool) -> None:
+def _resolved(
+    props: Mapping[str, Property], values: Mapping[str, Value], made: Made
+) -> tuple[dict[str, Value], dict[str, Option]]:
+    """Values as their properties are now; and the choices to show that no definition has."""
+    out: dict[str, Value] = {}
+    choices: dict[str, Option] = {}
+    for ident, value in values.items():
+        if ident in props:
+            out[ident], missing = unpark(props[ident], value, made)
+            if missing:
+                choices[ident] = missing
+    return out, choices
+
+
+def _shown_by(prop: Property, choices: Mapping[str, Option]) -> Property:
+    missing = choices.get(prop.id)
+    return replace(prop, options=[*prop.options, missing]) if missing else prop
+
+
+def came_back(
+    uow: UnitOfWork, locks: LockService | None, note_id: str, locked: bool, made: Made
+) -> None:
     """A note out of the trash: a property or choice removed meanwhile is made again only if one
     of its values needs it."""
     props = uow.note_properties.properties(removed=True)
-    token = uow.note_properties.seal(note_id) if locked else None
-    if token is not None:
+    if locked:
+        token = uow.note_properties.seal(note_id)
+        if token is None:
+            return
         if not any(p.removed_at or any(o.gone for o in p.options) for p in props):
             return  # nothing was removed, so nothing can be missing: no password needed
         if locks is None or locks.key_if_open() is None:
             raise LockedError("a property was removed meanwhile: enter your password to restore")
-        values = _unsealed(locks, note_id, token)
+        values, made = _unsealed(locks, note_id, token)
     else:
         values = uow.note_properties.values(note_id)
     for prop in props:
         if prop.id not in values:
             continue
-        value = shown(prop, values[prop.id])
+        value = unpark(prop, values[prop.id], made)[0]
         option = prop.option(value) if prop.type == PropertyType.CHOICE else None
         if option and option.gone:
             _offer(prop, option.id)
         elif not prop.removed_at:
             continue
         _revive(uow, prop)
-    if token is None:
-        _put_plain(uow, note_id, values)
+    if not locked:
+        _put_plain(uow, note_id, values, made)
 
 
 def _offer(prop: Property, option_id: str) -> None:
@@ -153,6 +208,7 @@ class NoteValues:
     locked: bool
     sealed: bool  # locked and the lock is shut: the values are not read
     values: dict[str, Value]
+    choices: dict[str, Option]  # shown, not offered: a locked note's, gone from the definition
 
 
 @dataclass
@@ -160,6 +216,7 @@ class TableRow:
     note: NoteSummary
     sealed: bool
     values: dict[str, Value]
+    choices: dict[str, Option]
 
 
 class NotePropertyService:
@@ -245,7 +302,7 @@ class NotePropertyService:
             if (
                 self._holders(uow, prop.id)
                 or any(prop.id in v for _i, v, _s in trash)
-                or any(prop.id in _unsealed(self._locks, i, s) for i, s in sealed_trash)
+                or any(prop.id in _unsealed(self._locks, i, s)[0] for i, s in sealed_trash)
             ):
                 raise ValidationError(
                     "notes have a value for this property (also count those in the trash): "
@@ -258,7 +315,6 @@ class NotePropertyService:
                 option = prop.named(text)
                 if option is None or option.name != text:
                     option = _made(prop, text)
-                    with_option(prop, option.id, made=True)
                 with_option(prop, option.id, gone=False)
                 repo.put(note_id, prop.id, option.id)
             if sum(not o.gone for o in prop.options) > MAX_OPTIONS:
@@ -266,20 +322,9 @@ class NotePropertyService:
         else:
             for note_id, value in repo.having(prop.id).items():
                 repo.put(note_id, prop.id, shown_as_text(prop, value))
-            self._drop_made(uow, prop)
+            # no text stays behind in the definition; sealed and trashed values carry their own
+            prop.options = [o for o in prop.options if not o.made]
         prop.type = to
-
-    def _drop_made(self, uow: UnitOfWork, prop: Property) -> None:
-        """Back to text: the choices that were only made from texts go, so that no text stays
-        behind in the definition. One that a sealed or trashed value may mean stays."""
-        repo = uow.note_properties
-        trash = repo.trashed()
-        seals = {**repo.seals(), **{i: s for i, _v, s in trash if s}}
-        if seals and self._locks.key_if_open() is None:
-            return
-        used = {v.get(prop.id) for _i, v, _s in trash}
-        used |= {_unsealed(self._locks, i, s).get(prop.id) for i, s in seals.items()}
-        prop.options = [o for o in prop.options if not o.made or o.id in used]
 
     def use(self, property_id: str) -> int:
         """In how many notes it has a value."""
@@ -332,7 +377,7 @@ class NotePropertyService:
                 name = option_name(name, prop.options, but=option_id)
                 with_option(prop, option_id, name=name, made=False)
             if color is not None:
-                with_option(prop, option_id, color=option_color(color))
+                with_option(prop, option_id, color=option_color(color), made=False)
             self._save(uow, prop, "update")
             uow.commit()
             return prop
@@ -355,28 +400,49 @@ class NotePropertyService:
                 if shown(prop, value) == option_id
             ]
             for note_id in changed:
-                self._set_holder(uow, note_id, prop.id, replace_with)
+                note = uow.notes.get(note_id)
+                assert note is not None
+                self._set_holder(uow, note, prop.id, replace_with)
             with_option(prop, option_id, gone=True)
             self._save(uow, prop, "update")
             uow.commit()
             return prop, changed
 
     def restore_option(
-        self, property_id: str, option_id: str, notes: list[str], replaced_with: str | None
+        self,
+        property_id: str,
+        option_id: str,
+        notes: list[str],
+        replaced_with: str | None,
+        name: str | None = None,
+        color: str | None = None,
     ) -> Property:
-        """Undo of ``remove_option``. A note whose value was changed since keeps that."""
+        """Undo of ``remove_option``. A note whose value was changed since keeps that. ``name``
+        and ``color``: as they were, for a made choice a lock took out of the definition."""
         with self._uow() as uow:
             prop = self._choice(uow, property_id)
             if prop.option(option_id) is None:
-                raise NotFoundError("choice", option_id)
+                if name is None:
+                    raise NotFoundError("choice", option_id)
+                name = option_name(name, [])
+                kept = Option(option_id, name, option_color(color or "gray"), True, True)
+                prop.options.append(kept)
             _offer(prop, option_id)
+            uow.note_properties.save(prop)  # first: sealing reads the choice from here
+            locked = False
             for note_id in notes:
                 note = uow.notes.get(note_id)
                 if note is None:
                     continue
-                values = self._read(uow, note)
-                if shown(prop, values.get(prop.id)) == replaced_with:
-                    self._set_holder(uow, note_id, prop.id, option_id)
+                if note.locked:
+                    self._locks.key()
+                values, made = self._read(uow, note)
+                if unpark(prop, values.get(prop.id), made)[0] == replaced_with:
+                    self._set_holder(uow, note, prop.id, option_id)
+                    locked = locked or note.locked
+            if locked:
+                _prune(uow, prop, option_id)
+                uow.wipe()
             self._save(uow, prop, "update")
             uow.commit()
             return prop
@@ -388,9 +454,9 @@ class NotePropertyService:
             if note is None:
                 raise NotFoundError("note", note_id)
             if note.locked and self._locks.key_if_open() is None:
-                return NoteValues(True, True, {})
+                return NoteValues(True, True, {}, {})
             props = {p.id: p for p in uow.note_properties.properties()}
-            return NoteValues(note.locked, False, _visible(props, self._read(uow, note)))
+            return NoteValues(note.locked, False, *_resolved(props, *self._read(uow, note)))
 
     def set(
         self, note_id: str, property_id: str, value: object, was: object, undo: bool = False
@@ -405,10 +471,11 @@ class NotePropertyService:
             if note.locked:
                 self._locks.key()
             prop = self._property(uow, property_id)
-            current = shown(prop, self._read(uow, note).get(prop.id))
+            values, made = self._read(uow, note)
+            current = unpark(prop, values.get(prop.id), made)[0]
             new = clean_value(prop.type, value)
             try:
-                old = shown(prop, clean_value(prop.type, was))
+                old = unpark(prop, clean_value(prop.type, was), made)[0]
             except ValidationError:
                 old = was  # type: ignore[assignment]  # never what is there: a conflict
             if new == current:  # also a repeated request whose answer was lost
@@ -416,25 +483,38 @@ class NotePropertyService:
             if old != current:
                 raise ValueConflictError(CHANGED, current)
             if new is not None:
-                self._accept(uow, prop, new, undo)
-            values = self._read(uow, note)
+                sealed = made.get(prop.id, {}) if note.locked else None
+                self._accept(uow, prop, new, undo, sealed)
             if note.locked:
+                values, made = self._read(uow, note)
                 values.pop(prop.id, None)
                 if new is not None:
                     values[prop.id] = new
-                _sealed(uow, self._locks, note.id, values)
+                _sealed(uow, self._locks, note.id, values, made)
             else:
                 uow.note_properties.put(note.id, prop.id, new)
             uow.commit()
             return new
 
-    def _accept(self, uow: UnitOfWork, prop: Property, value: Value, undo: bool) -> None:
+    def _accept(
+        self,
+        uow: UnitOfWork,
+        prop: Property,
+        value: Value,
+        undo: bool,
+        sealed: Mapping[str, object] | None,
+    ) -> None:
+        """``sealed``: of a locked note, the made choices its seal keeps."""
         if prop.type == PropertyType.CHOICE:
             option = prop.option(value)
             if option and option.gone and undo:
                 _offer(prop, option.id)
                 uow.note_properties.save(prop)
-            elif not undo and (option is None or option.gone):
+            elif option and not option.gone:
+                return
+            # Undo may name a choice the definition has no more only if the seal knows it, or
+            # it is the text a value was before the property became a choice
+            elif not (undo and sealed is not None):
                 raise ValidationError("that choice does not exist any more")
         elif prop.type == PropertyType.PERSON and not undo and uow.people.get(str(value)) is None:
             raise NotFoundError("person", str(value))
@@ -452,9 +532,11 @@ class NotePropertyService:
             for n in notes:
                 sealed = n.locked and not is_open
                 values = plain.get(n.id, {})
+                made: Made = {}
                 if n.locked and is_open and n.id in seals:
-                    values = _unsealed(self._locks, n.id, seals[n.id])
-                rows.append(TableRow(n, sealed, {} if sealed else _visible(props, values)))
+                    values, made = _unsealed(self._locks, n.id, seals[n.id])
+                shown_values = ({}, {}) if sealed else _resolved(props, values, made)
+                rows.append(TableRow(n, sealed, *shown_values))
             return rows
 
     def tables(self) -> dict[str, dict[str, Any]]:
@@ -470,13 +552,15 @@ class NotePropertyService:
     def written(self, note: Note) -> list[tuple[str, str]]:
         """(property name, value as YAML) of a note; a locked one needs the lock open."""
         with self._uow.read() as uow:
-            values = self._read(uow, note)
+            values, made = self._read(uow, note)
             if not values:
                 return []
+            props = {p.id: p for p in uow.note_properties.properties()}
+            values, choices = _resolved(props, values, made)
             people = {p.id: p.name for p in uow.people.find()}
             out = []
-            for prop in uow.note_properties.properties():
-                text = yaml_value(prop, values.get(prop.id), people)
+            for prop in props.values():
+                text = yaml_value(_shown_by(prop, choices), values.get(prop.id), people)
                 if text is not None:
                     out.append((prop.name, text))
             return out
@@ -489,46 +573,51 @@ class NotePropertyService:
             titles = {i: t for i, t, _k, _u in uow.notes.titles()}
             locked = set(uow.notes.locked_ids())
             values = uow.note_properties.values_of(titles.keys() - locked)
+            made: dict[str, Made] = {}
             if include_locked:
                 for note_id, token in uow.note_properties.seals().items():
-                    values[note_id] = _unsealed(self._locks, note_id, token)
+                    values[note_id], made[note_id] = _unsealed(self._locks, note_id, token)
             rows = []
+            by_id = {p.id: p for p in props}
             for note_id in sorted(titles, key=lambda i: (titles[i].casefold(), i)):
-                mine = _visible({p.id: p for p in props}, values.get(note_id, {}))
+                mine, choices = _resolved(by_id, values.get(note_id, {}), made.get(note_id, {}))
                 if mine:
-                    cells = (_cell(p, mine.get(p.id), people) for p in props)
+                    cells = (_cell(_shown_by(p, choices), mine.get(p.id), people) for p in props)
                     rows.append([titles[note_id], *cells])
             return ["Note", *(p.name for p in props)], rows
 
     # ------------------------------------------------------------ helpers
-    def _read(self, uow: UnitOfWork, note: Note) -> dict[str, Value]:
+    def _read(self, uow: UnitOfWork, note: Note) -> tuple[dict[str, Value], Made]:
         if not note.locked:
-            return uow.note_properties.values(note.id)
+            return uow.note_properties.values(note.id), {}
         token = uow.note_properties.seal(note.id)
-        return _unsealed(self._locks, note.id, token) if token else {}
+        return _unsealed(self._locks, note.id, token) if token else ({}, {})
 
     def _holders(self, uow: UnitOfWork, property_id: str) -> dict[str, Value]:
         """note id -> value of every note that has one. Locked notes can only be asked while the
         lock is open: 423 otherwise, so no count and no change ever leaves them out."""
         out = uow.note_properties.having(property_id)
+        prop = self._property(uow, property_id)
         for note_id, token in uow.note_properties.seals().items():
             if self._locks.key_if_open() is None:
                 raise LockedError(UNLOCK_FIRST)
-            value = _unsealed(self._locks, note_id, token).get(property_id)
+            values, made = _unsealed(self._locks, note_id, token)
+            value = unpark(prop, values.get(property_id), made)[0]
             if value is not None:
                 out[note_id] = value
         return out
 
-    def _set_holder(self, uow: UnitOfWork, note_id: str, property_id: str, value: Value) -> None:
-        token = uow.note_properties.seal(note_id)
-        if token is None:
-            uow.note_properties.put(note_id, property_id, value)
+    def _set_holder(self, uow: UnitOfWork, note: Note, property_id: str, value: Value) -> None:
+        """By whether the note is locked, never by whether it has a seal."""
+        if not note.locked:
+            uow.note_properties.put(note.id, property_id, value)
             return
-        values = _unsealed(self._locks, note_id, token)
+        self._locks.key()
+        values, made = self._read(uow, note)
         values.pop(property_id, None)
         if value is not None:
             values[property_id] = value
-        _sealed(uow, self._locks, note_id, values)
+        _sealed(uow, self._locks, note.id, values, made)
 
     def _property(self, uow: UnitOfWork, property_id: str) -> Property:
         found = next((p for p in uow.note_properties.properties() if p.id == property_id), None)
@@ -551,10 +640,6 @@ class NotePropertyService:
 def shown_as_text(prop: Property, value: Value) -> str:
     option = prop.option(value)
     return option.name if option else str(value)
-
-
-def _visible(props: Mapping[str, Property], values: Mapping[str, Value]) -> dict[str, Value]:
-    return {i: shown(props[i], v) for i, v in values.items() if i in props}
 
 
 def _cell(prop: Property, value: Value, people: Mapping[str, str]) -> Any:

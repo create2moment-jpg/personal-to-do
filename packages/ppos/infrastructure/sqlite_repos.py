@@ -29,6 +29,7 @@ from ppos.domain.locks import SEALED_PREFIX
 from ppos.domain.md_links import without_stored
 from ppos.domain.note_marks import marked
 from ppos.domain.note_points import points
+from ppos.domain.note_properties import made_of
 from ppos.domain.notes import (
     EntityType,
     Link,
@@ -1009,8 +1010,11 @@ class SqliteNoteRepository:
         seal = self._c.execute(
             "SELECT sealed FROM note_property_seals WHERE note_id = ?", (note_id,)
         ).fetchone()
+        props = SqliteNotePropertyRepository(self._c).properties(removed=True)
+        kept = {v["property_id"]: json.loads(v["value"]) for v in values}
         payload = json.dumps(
             {
+                "made": made_of(props, kept),  # a lock may take these out of the definitions
                 "note": dict(row),
                 "versions": [dict(v) for v in versions],
                 "values": [dict(v) for v in values],
@@ -1051,10 +1055,16 @@ class SqliteNoteRepository:
             return False
         data = json.loads(row[0])
         rehome_payload(self._c, data["note"])
+        # a property made before the database was taken back a version is not here any more
+        known = {r[0] for r in self._c.execute("SELECT id FROM note_properties")}
         for table, rec in [
             ("notes", data["note"]),
             *[("note_versions", v) for v in data["versions"]],
-            *[("note_property_values", v) for v in data.get("values", [])],
+            *(
+                ("note_property_values", v)
+                for v in data.get("values", [])
+                if v["property_id"] in known
+            ),
             *(
                 [("note_property_seals", {"note_id": note_id, "sealed": data["sealed"]})]
                 if data.get("sealed")

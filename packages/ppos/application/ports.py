@@ -30,7 +30,7 @@ from ppos.domain.note_homes import (
     NoteView,
     Placement,
 )
-from ppos.domain.note_properties import Property, Value
+from ppos.domain.note_properties import Made, Property, Value
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.pictures import Picture
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
@@ -947,6 +947,7 @@ class NotePropertyRepository(Protocol):
     def set_seal(self, note_id: str, sealed: str | None) -> None: ...
     def trashed(self) -> list[tuple[str, dict[str, Value], str | None]]: ...
     def tables(self) -> dict[str, dict[str, Any]]: ...
+    def trashed_made(self, note_id: str) -> Made: ...
     def set_table(self, place: str, settings: dict[str, Any], at: datetime) -> None: ...
 
 

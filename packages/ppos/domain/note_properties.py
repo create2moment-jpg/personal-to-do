@@ -154,6 +154,37 @@ def shown(prop: Property, value: Value) -> Value:
     return value
 
 
+# What a sealed or trashed value takes along: a choice made from a text may leave the definition.
+Made = dict[str, dict[str, list[str]]]  # property id -> option id -> [name, colour]
+
+
+def made_of(props: Iterable[Property], values: Mapping[str, Value]) -> Made:
+    out: Made = {}
+    for prop in props:
+        option = prop.option(values.get(prop.id))
+        if option and option.made:
+            out[prop.id] = {option.id: [option.name, option.color]}
+    return out
+
+
+def unpark(prop: Property, value: Value, made: Made) -> tuple[Value, Option | None]:
+    """A sealed or trashed value as its property is now; with it, the choice to show it by when
+    the definition has none."""
+    if not isinstance(value, str):
+        return value, None
+    record = made.get(prop.id, {}).get(value)
+    if record and not prop.option(value):
+        name, color = record
+        if prop.type == PropertyType.TEXT:
+            return name, None
+        same = next((o for o in prop.options if o.name == name), None)
+        return (same.id, None) if same else (value, Option(value, name, color, True, True))
+    value = shown(prop, value)
+    if prop.type == PropertyType.CHOICE and isinstance(value, str) and not prop.option(value):
+        return value, Option(value, value, "gray", True, True)  # sealed before it was a choice
+    return value, None
+
+
 def with_option(prop: Property, ident: str, **changes: Any) -> None:
     prop.options = [replace(o, **changes) if o.id == ident else o for o in prop.options]
 

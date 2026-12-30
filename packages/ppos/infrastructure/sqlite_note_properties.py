@@ -9,7 +9,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
-from ppos.domain.note_properties import Option, Property, PropertyType, Value
+from ppos.domain.note_properties import Made, Option, Property, PropertyType, Value
 
 
 def _dump(value: Any) -> str:
@@ -122,6 +122,13 @@ class SqliteNotePropertyRepository:
             (i, {v["property_id"]: json.loads(v["value"]) for v in json.loads(values or "[]")}, s)
             for i, values, s in rows
         ]
+
+    def trashed_made(self, note_id: str) -> Made:
+        """The made choices a note in the trash took along."""
+        row = self._c.execute(
+            "SELECT json_extract(payload, '$.made') FROM note_trash WHERE id = ?", (note_id,)
+        ).fetchone()
+        return dict(json.loads(row[0] or "{}")) if row else {}
 
     # ------------------------------------------------------------ tables
     def tables(self) -> dict[str, dict[str, Any]]:

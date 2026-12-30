@@ -2482,6 +2482,7 @@ export interface NoteValuesOut {
   locked: boolean;
   sealed: boolean;
   values: Record<string, boolean | number | string | null>;
+  choices: Record<string, OptionOut>;
 }
 
 export interface NoteVersionOut {
@@ -2572,6 +2573,8 @@ export interface OptionRemoved {
 export interface OptionRestore {
   notes: string[];
   replaced_with?: string | null;
+  name?: string | null;
+  color?: string | null;
 }
 
 export interface OptionUpdate {
@@ -3808,6 +3811,7 @@ export interface TableRowOut {
   starred: boolean;
   updated_at: string;
   values: Record<string, boolean | number | string | null>;
+  choices: Record<string, OptionOut>;
 }
 
 export interface TableSettings {

@@ -698,10 +698,11 @@ class NoteService:
     def restore_deleted(self, note_id: str) -> Note:
         """Bring a deleted note back (same id, with its history and links)."""
         with self._uow() as uow:
+            made = uow.note_properties.trashed_made(note_id)
             if not uow.notes.untrash(note_id):
                 raise NotFoundError("deleted note", note_id)
             note = _require_note(uow, note_id)
-            came_back(uow, self._locks, note_id, note.locked)
+            came_back(uow, self._locks, note_id, note.locked, made)
             if not note.locked:
                 _index_links(uow, note)
             name_taken(uow, note.title, note.id)
