@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tarfile
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 from ppos import __version__
@@ -47,6 +48,8 @@ from ppos.infrastructure.config import (
     ensure_data_dir,
     old_data_dir_name_only,
 )
+from ppos.infrastructure.data_lock import DataBusyError, holder, holding
+from ppos.infrastructure.data_lock import record as record_holder
 from ppos.infrastructure.data_summary import data_summary
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
@@ -58,6 +61,7 @@ from ppos.shared.errors import PposError
 PORT_TRIES = 20  # how far above the preferred port a free one is looked for
 RESTART_WAIT = 30.0  # seconds an update's restart waits for the old process to let go
 STOP_WAIT = 30.0
+START_WAIT = 30.0  # for another start on this data folder to come up
 
 
 def _interactive() -> bool:
@@ -201,6 +205,12 @@ def _already_running(args: argparse.Namespace, settings: Settings) -> int | None
     """The app runs with this data folder: never a second server. Say where, sign the browser in
     there as a normal start does. None: it does not run."""
     running = running_server(settings)
+    end = time.monotonic() + START_WAIT
+    while running and not running.answers and holder(settings.local_data_dir) is not None:
+        if time.monotonic() > end:  # it is starting, stopping or hung
+            break
+        time.sleep(0.2)
+        running = running_server(settings)
     if running is None:
         return None
     from ppos.infrastructure.pairing import new_pairing_code
@@ -236,6 +246,24 @@ def _already_running(args: argparse.Namespace, settings: Settings) -> int | None
     return 0
 
 
+def _held_by_another(args: argparse.Namespace, settings: Settings) -> int:
+    """Another process holds the data folder: wait for its server to come up, or for it to end."""
+    end = time.monotonic() + START_WAIT
+    while holder(settings.local_data_dir) is not None and time.monotonic() < end:
+        running = running_server(settings)
+        if running and running.answers:
+            break
+        time.sleep(0.2)
+    if (code := _already_running(args, settings)) is not None:
+        return code
+    print(
+        f"error: another ppos command is at work in {settings.local_data_dir}, so Personal OS was "
+        "not started. Try again when it has ended.",
+        file=sys.stderr,
+    )
+    return 1
+
+
 def _update_restarts_on(settings: Settings, port: int) -> bool:
     """Is this the start that ends an update from Settings? The open page waits on that port, so
     no other will do. (Told from the job's own files, so a job of an earlier version counts.)"""
@@ -244,17 +272,6 @@ def _update_restarts_on(settings: Settings, port: int) -> bool:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
-    import copy
-    import json
-
-    import uvicorn
-    from uvicorn.config import LOGGING_CONFIG
-
-    from ppos.infrastructure.pairing import new_pairing_code
-    from ppos.infrastructure.updater import finish_go_back
-    from ppos_api.main import create_app
-    from ppos_api.security import is_loopback, pairing_urls
-
     settings = _plain_settings(args)
     host, port = args.host or settings.host, args.port or settings.port
     if not 0 < port <= 65535:
@@ -268,8 +285,31 @@ def cmd_serve(args: argparse.Namespace) -> int:
     # before anything is started, recovered or written: the one that runs is left alone
     if (code := _already_running(args, settings)) is not None:
         return code
-    settings = _settings(args)
+    settings = _settings(args)  # before the lock: an interrupted restore may move the folder
     announce_data_dir(settings)
+    enforce_data_boundary(settings)
+    try:
+        with holding(settings.local_data_dir, "serve"):
+            return _serve(args, settings, host, port, restart)
+    except DataBusyError:
+        return _held_by_another(args, settings)
+
+
+def _serve(
+    args: argparse.Namespace, settings: Settings, host: str, port: int, restart: bool
+) -> int:
+    """Start the server; the data folder is ours."""
+    import copy
+    import json
+
+    import uvicorn
+    from uvicorn.config import LOGGING_CONFIG
+
+    from ppos.infrastructure.pairing import new_pairing_code
+    from ppos.infrastructure.updater import finish_go_back
+    from ppos_api.main import create_app
+    from ppos_api.security import is_loopback, pairing_urls
+
     if restart and not _port_free(host, port):
         print(
             f"error: port {port} is still in use, so the update could not start Personal OS at "
@@ -347,21 +387,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
     }
     log_config["handlers"]["access"]["filters"] = ["mask_pair", "mask_vault"]
     info = _server_file(settings)
+    about = {"host": host, "port": port, "pid": os.getpid(), "what": "serve"} | {
+        "process": process_tag(os.getpid()),
+        "version": __version__,
+        "build": build_id(REPO_ROOT),
+        "checkout": str(REPO_ROOT),
+        "data": str(settings.local_data_dir.resolve()),
+        "schema": max((m.version for m in mig.discover(settings.migrations_dir)), default=0),
+    }
+    record_holder(settings.local_data_dir, about)
     try:
         info.parent.mkdir(parents=True, exist_ok=True)
-        info.write_text(
-            json.dumps(
-                {"host": host, "port": port, "pid": os.getpid()}
-                | {"process": process_tag(os.getpid()), "version": __version__}
-                | {"build": build_id(REPO_ROOT), "data": str(settings.local_data_dir.resolve())}
-                | {
-                    "schema": max(
-                        (m.version for m in mig.discover(settings.migrations_dir)), default=0
-                    )
-                }
-            ),
-            encoding="utf-8",
-        )
+        info.write_text(json.dumps(about), encoding="utf-8")
     except OSError:
         pass
     try:
@@ -389,6 +426,10 @@ def cmd_status(args: argparse.Namespace) -> int:
     settings = _plain_settings(args)
     running = running_server(settings)
     if running is None:
+        held = holder(settings.local_data_dir)
+        if held is not None and held.get("what") == "serve":
+            print(f"Personal OS is starting\n  data folder: {settings.local_data_dir}")
+            return 0
         print("Personal OS is not running")
         print(f"  data folder: {settings.local_data_dir}")
         print(f"  version:     {_shown_version(__version__, build_id(REPO_ROOT))}")
@@ -424,6 +465,10 @@ def cmd_stop(args: argparse.Namespace) -> int:
     settings = _plain_settings(args)
     running = running_server(settings)
     if running is None:
+        held = holder(settings.local_data_dir)
+        if held is not None and held.get("what") == "serve":
+            print("error: Personal OS is still starting. Try again in a moment.", file=sys.stderr)
+            return 1
         print(f"Personal OS is not running with {settings.local_data_dir}")
         return 0
     problem = ""
@@ -458,11 +503,23 @@ def cmd_stop(args: argparse.Namespace) -> int:
 
 def cmd_migrate(args: argparse.Namespace) -> int:
     settings = _settings(args)
-    if args.action != "status" and running_server(settings):
-        raise PposError(
-            f"Personal OS is running with {settings.local_data_dir}. Stop it first: "
-            f"{_command(settings, 'stop')}\nThen run the command again. Nothing was changed."
-        )
+    if args.action == "status":
+        return _migrate(args, settings)
+    running = (
+        f"Personal OS is running with {settings.local_data_dir}. Stop it first: "
+        f"{_command(settings, 'stop')}\nThen run the command again. Nothing was changed."
+    )
+    enforce_data_boundary(settings)
+    try:
+        with holding(settings.local_data_dir, "migrate"):
+            if app_is_running(settings):
+                raise PposError(running)
+            return _migrate(args, settings)
+    except DataBusyError:
+        raise PposError(running) from None
+
+
+def _migrate(args: argparse.Namespace, settings: Settings) -> int:
     ensure_data_dir(settings)
     lost = lost_database(settings)
     if lost:  # opening it would make an empty one
@@ -552,8 +609,16 @@ def cmd_restore(args: argparse.Namespace) -> int:
         return 2
     settings = _settings(args)
     enforce_data_boundary(settings)
-    if args.undo:
-        return _restore_undo(args, settings)
+    root = settings.local_data_dir
+    try:  # a folder that is not there is not made: an undo moves one into its place
+        with holding(root, "restore") if root.is_dir() else nullcontext():
+            return _restore_undo(args, settings) if args.undo else _restore(args, settings)
+    except DataBusyError:
+        _refuse_if_running(settings)
+        raise
+
+
+def _restore(args: argparse.Namespace, settings: Settings) -> int:
     archive = Path(args.archive).resolve()
     if not archive.is_file():
         print(f"error: no such backup file: {archive}", file=sys.stderr)
@@ -700,7 +765,14 @@ def cmd_demo(args: argparse.Namespace) -> int:
     settings = _settings(args)
     if not getattr(args, "data_dir", None) and "PPOS_LOCAL_DATA_DIR" not in os.environ:
         settings = Settings(local_data_dir=Path.home() / "PersonalProductivityDemo")
-    counts = seed_demo(build_container(settings))
+    enforce_data_boundary(settings)
+    try:
+        with holding(settings.local_data_dir, "demo"):
+            _refuse_if_running(settings)
+            counts = seed_demo(build_container(settings))
+    except DataBusyError:
+        _refuse_if_running(settings)
+        raise
     print(f"demo workspace ready in {settings.local_data_dir}: {counts}")
     print(f"run it with: ppos --data-dir {settings.local_data_dir} serve")
     return 0

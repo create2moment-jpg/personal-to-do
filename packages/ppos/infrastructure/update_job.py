@@ -67,7 +67,7 @@ def data_fingerprint(data: Path) -> str:
                     seen.update(repr(row).encode("utf-8", errors="replace"))
     for path in carried_files(data):
         name = path.relative_to(data).as_posix()
-        if name == "config/server.json" or name.startswith("logs/"):
+        if name in ("config/server.json", "config/server.lock") or name.startswith("logs/"):
             continue  # written by every start
         stat = path.stat()
         seen.update(f"\0{name} {stat.st_size} {stat.st_mtime_ns}".encode())

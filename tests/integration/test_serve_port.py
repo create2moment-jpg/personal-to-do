@@ -147,7 +147,9 @@ def test_a_running_app_that_does_not_fit_is_said(
 ) -> None:
     app = apps[0]
     app.start()
-    write_record(app.data, **{k: v for k, v in (record(app.data) | changed).items() if v})
+    theirs = {k: v for k, v in (record(app.data) | changed).items() if v}
+    write_record(app.data, **theirs)
+    (app.data / "config/server.lock").write_text(json.dumps(theirs))  # what its holder said
     assert run(app.data, "serve", "--open") == 1
     said = capsys.readouterr().err
     assert words in said and app.address in said and f"--data-dir {app.data} stop" in said

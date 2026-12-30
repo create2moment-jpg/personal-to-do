@@ -33,7 +33,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
 from ppos import __version__
-from ppos.infrastructure import folders, scratch
+from ppos.infrastructure import data_lock, folders, scratch
 from ppos.infrastructure.backup_crypto import (
     BackupCryptoError,
     decrypt_file,
@@ -85,6 +85,7 @@ LIVE_SECRETS = (
     scratch.PLACES_FILE,  # where this computer's scratch folders are (B-165)
     f"{scratch.PLACES_FILE}.tmp",
     "config/server.json",
+    data_lock.LOCK_FILE,  # who works in this data folder now
     "config/vault_attempts",  # wrong passphrases tried on this computer
     "config/vault_attempts.tmp",
     "config/vault_cost",  # how costly this computer's vault files are (age_cipher.py)
@@ -1175,6 +1176,7 @@ def _finish_swap(
     """``leftover``: the emptied new folder of a contents swap. Unless it is scratch of ours it
     is removed only when it is really empty."""
     root = settings.local_data_dir
+    data_lock.drop_second_name(root, aside)
     _carry_backups(aside, root)
     _carry_vault_sync(aside, root)
     try:
@@ -1367,13 +1369,22 @@ def ended(pid: int) -> bool:
     return False
 
 
+def _record(settings: Settings) -> tuple[dict[str, Any], bool]:
+    """What the server of this data folder wrote, and whether it holds the lock now."""
+    held = data_lock.holder(settings.local_data_dir)
+    if held and held.get("what") == "serve" and "port" in held:
+        return held, True
+    path = settings.local_data_dir / "config" / "server.json"
+    info = json.loads(path.read_text(encoding="utf-8"))  # an earlier version, or no locks here
+    return info, False
+
+
 def running_server(settings: Settings) -> RunningServer | None:
-    """ANOTHER process serving this data folder, by ``config/server.json``. The number of a process
-    that crashed may belong to something else by now: when it started says so, and where that
-    cannot be told, its port has to answer."""
+    """ANOTHER process serving this data folder. The lock says so for certain; else
+    ``config/server.json`` does, and the number of a process that crashed may belong to something
+    else by now: when it started says so, and where that cannot be told, its port has to answer."""
     try:
-        path = settings.local_data_dir / "config" / "server.json"
-        info = json.loads(path.read_text(encoding="utf-8"))
+        info, held = _record(settings)
         pid, port, host = int(info["pid"]), int(info["port"]), str(info["host"])
         if ended(pid):
             return None
@@ -1381,9 +1392,9 @@ def running_server(settings: Settings) -> RunningServer | None:
         if "data" in info and info["data"] != str(settings.local_data_dir.resolve()):
             return None
         tag = info.get("process")
-        if tag is not None and tag != process_tag(pid):
+        if not held and tag is not None and tag != process_tag(pid):
             return None
-    except (OSError, ValueError, KeyError, TypeError, OverflowError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, OverflowError):
         return None
     try:
         near = {"0.0.0.0": "127.0.0.1", "::": "::1"}.get(host, host)  # noqa: S104
@@ -1391,13 +1402,15 @@ def running_server(settings: Settings) -> RunningServer | None:
             answers = True
     except (OSError, ValueError, OverflowError):
         answers = False
-    if not answers and (tag is None or str(tag).endswith("-0")):
+    if not answers and not held and (tag is None or str(tag).endswith("-0")):
         return None
     return RunningServer(pid, host, port, answers, info)
 
 
 def app_is_running(settings: Settings) -> bool:
-    """Does another ``ppos serve`` use this data folder now, and answer?"""
+    """Does another process hold this data folder, or a ``ppos serve`` without the lock answer?"""
+    if data_lock.holder(settings.local_data_dir) is not None:
+        return True
     running = running_server(settings)
     return running is not None and running.answers
 
@@ -1791,6 +1804,9 @@ def _keep_live_secrets(root: Path, stage: Path, names: tuple[str, ...] = LIVE_SE
     """The restored folder keeps THIS install's token and paired browsers, never those of the backup
     (older backups carried them): a revoked browser stays revoked, and the token does not change."""
     for rel in names:
+        if rel == data_lock.LOCK_FILE:
+            data_lock.carry(root, stage)  # the same file, not a copy
+            continue
         (stage / rel).unlink(missing_ok=True)
         live = root / rel
         if live.is_file() and not live.is_symlink():
@@ -2118,7 +2134,9 @@ def undo_restore(settings: Settings, folder: Path, notes: list[str]) -> Path | N
     else:
         for rel in LIVE_SECRETS:  # as after a restore: a browser signed out stays signed out
             live = root / rel
-            if live.is_file() and not live.is_symlink():
+            if rel == data_lock.LOCK_FILE:
+                data_lock.carry(root, folder)
+            elif live.is_file() and not live.is_symlink():
                 (folder / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(live, folder / rel)
         aside = _free_name(_previous_path(settings, inner))
