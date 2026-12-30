@@ -626,8 +626,12 @@ def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
     assert (world.root / mine).read_text() == "MINE\n"
     assert world.head() == old and world.server_pid() == pid and not world.leftovers()
 
-    # "ppos refresh" says the same
-    for script, more in (("update.sh", ()), ("refresh.sh", ("--no-shell",))):
+    # "ppos refresh" says the same, with the app running; "ppos update" wants it stopped first
+    for script, more in (("refresh.sh", ("--no-shell",)), ("update.sh", ())):
+        if script == "update.sh":
+            assert world.server
+            world.server.kill()
+            world.server.wait(timeout=10)
         done = subprocess.run(
             ["bash", str(world.root / "commands" / script), *more, "--data-dir", str(world.data)],
             capture_output=True,
@@ -636,7 +640,8 @@ def test_a_file_of_your_own_where_the_new_version_writes_stops_it(
         )
         assert done.returncode != 0 and mine in done.stderr, done.stderr
         assert (world.root / mine).read_text() == "MINE\n" and world.head() == old
-        assert world.server_pid() == pid and world.answer()
+        if script == "refresh.sh":
+            assert world.server_pid() == pid and world.answer()
 
 
 @pytest.mark.parametrize(
