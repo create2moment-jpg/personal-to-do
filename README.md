@@ -16,8 +16,9 @@ After [installing](#quick-start): `ppos demo` creates a separate workspace with 
 synthetic data, and `ppos --data-dir ~/PersonalProductivityDemo serve --open` starts it.
 (From a development checkout: `make setup && make build && make demo`.)
 
-Open http://127.0.0.1:8765. A "Demo data" badge makes it clear nothing is real;
-your own workspace is never touched. Try: drag a backlog card onto the board,
+Open the address it prints (http://127.0.0.1:8765 unless that port is taken). A "Demo data" badge makes it clear nothing is real;
+your own workspace is never touched (`ppos demo` uses its own folder even when
+`PPOS_LOCAL_DATA_DIR` names yours). Try: drag a backlog card onto the board,
 press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, open Notes.
 
 ## Principles
@@ -30,7 +31,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   With a local AI model switched on, it only *proposes*; changes are reviewed and audited
   ([ADR-0004](docs/adr/0004-ai-proposes-application-decides.md)).
 - **Safe upgrades.** `git pull` never touches your data. Schema changes are
-  explicit (`ppos migrate up`), backed up first and reversible.
+  run by `ppos serve` as it starts (or `ppos migrate up`), backed up first and reversible.
 
 ## What works today
 
@@ -302,7 +303,7 @@ press `c` and type `Prep review #demo !1 ~45m @tomorrow`, press `Ctrl/⌘ K`, op
   (Display size: Auto / S / M / L / XL), optional celebration moments.
 - **Export everything** (Settings → Backup & Data): one zip readable without the app, with notes, board pictures and PDF,
   tables for Excel and a page listing it all; locked things only when asked. Notes, weeks and reviews have **Print** (save as PDF).
-- **CLI**: `ppos serve | migrate | backup [--encrypt] | restore | export | import | demo | doctor | token`, and `ppos --version`.
+- **CLI**: `ppos serve | status | stop | migrate | backup [--encrypt] | restore | export | import | demo | doctor | token`, and `ppos --version`.
 
 ### Moving from another tool
 
@@ -476,11 +477,24 @@ migration", run step 4. Roll back by restoring the backup from step 1 with the o
   `reverse_proxy` already does this) and `PPOS_ALLOWED_HOSTS='["box.example"]'`. When the proxy
   runs on this machine and sends `X-Forwarded-Proto: https`, the device cookie is marked
   `Secure`. Pair each browser with `ppos pair --base-url https://box.example`.
-- `ppos serve` on a port that is already in use stops with a message (it opens no browser
-  and leaves the running server alone). A pairing link is shown only on a terminal; start it
-  from a service or with `--no-open` and use `ppos pair` when you need one.
+- A pairing link is shown only on a terminal; start the app from a service or with `--no-open`
+  and use `ppos pair` when you need one.
 - Report vulnerabilities as described in [SECURITY.md](SECURITY.md); design and
   residual risks are in [docs/threat-model.md](docs/threat-model.md).
+
+## Ports: start, status and stop
+
+The port given (`--port`, else `PPOS_PORT`, else 8765) is the **preferred** one. When another program
+holds it, `ppos serve` takes the next free one above it, says so, and opens the browser there.
+Paired browsers, the installed web app and text kept in the browser belong to one address, so
+choose a preferred port that is usually free.
+
+- Personal OS already running with the same data folder, on any port: no second copy is started.
+  `ppos serve` says where it runs and opens the browser there. Another data folder counts as
+  another program.
+- `ppos status` shows whether it runs, its address, data folder and version (exit code 0 when it
+  runs, 1 when not). `ppos stop` stops the one of this data folder, wherever it listens.
+- `ppos migrate up` and `down` are refused while it runs.
 
 ## Upgrading (bundle users)
 
@@ -491,9 +505,10 @@ Your data lives in `PPOS_LOCAL_DATA_DIR`, outside the app folder, so replacing t
 3. Copy the old folder's `.env` into the new folder (it holds `PPOS_LOCAL_DATA_DIR`), or
    pass `--data-dir DIR` to the installer.
 4. In the new folder run `python3 scripts/install.py` (Windows: `py scripts\install.py`).
-5. `.venv/bin/ppos migrate up` — it backs up first and shows what it applies;
-   `ppos serve` refuses to start on an older database until you do.
-6. Start it: `.venv/bin/ppos serve` (it opens your browser, signed in). Check the version in Settings or with
+5. Start it: `.venv/bin/ppos serve`. It backs up, upgrades the database and opens your browser,
+   signed in. If the backup or the upgrade fails it does not start and the data stays as it was.
+   (With `PPOS_NO_AUTO_MIGRATE=1` it refuses instead: run `.venv/bin/ppos migrate up` first.)
+   Check the version in Settings or with
    `ppos --version`.
 
 To roll back, stop the app, `ppos restore <backup> --force` with the old version
