@@ -84,7 +84,7 @@ def _setup(c: TestClient) -> tuple[dict[str, str], str]:
 
 
 def test_values_are_front_matter_and_come_back(client: TestClient) -> None:
-    made, note = _setup(client)
+    _made, note = _setup(client)
     had = _values(client, note)
     files = _export(client)
     text = next(t for t in files.values() if "Checks" in t)
@@ -133,7 +133,7 @@ def test_import_fills_what_is_empty_and_replaces_only_when_asked(client: TestCli
 
 
 def test_front_matter_that_is_not_a_value_stays_in_the_text(client: TestClient) -> None:
-    made, note = _setup(client)
+    made, _note = _setup(client)
     body = "---\nDue: soon, I hope\nReviewer: Bo\nStatus: nope\n---\n\nText"
     files = {"Other.md": body}
     created = _import(client, files)["created"]
