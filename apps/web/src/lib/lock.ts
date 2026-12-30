@@ -65,7 +65,7 @@ export const onUnlocked = (fn: () => void) => {
 export const announceUnlocked = () => window.dispatchEvent(new Event(UNLOCKED));
 
 /** The queries that hold what a note or board says. */
-const CONTENT = ["note", "versions", "board", "picture-last", "dialogue"];
+const CONTENT = ["note", "versions", "note-props", "board", "picture-last", "dialogue"];
 type NoteData = { id: string; locked?: boolean; sealed?: boolean };
 type BoardData = { board: { locked?: boolean }; refs: Record<string, { locked?: boolean }> };
 
@@ -73,7 +73,7 @@ type BoardData = { board: { locked?: boolean }; refs: Record<string, { locked?: 
 function surelyOpen(qc: QueryClient, q: Query, locked: Set<string>): boolean {
   const open = (n: NoteData | undefined) => !!n && n.locked === false && !n.sealed && !locked.has(n.id) && !isSecretNote(n.id);
   const [kind, id] = q.queryKey as [string, string?];
-  if (kind === "versions") return open(qc.getQueryData<NoteData>(["note", id]));
+  if (kind === "versions" || kind === "note-props") return open(qc.getQueryData<NoteData>(["note", id]));
   if (kind !== "board") return open(q.state.data as NoteData | undefined);
   const b = q.state.data as BoardData | undefined;
   // a card of a note shows its words: one of a note that is locked (by now) takes the board's copy with it
@@ -92,6 +92,7 @@ export function forgetLockedContent(qc: QueryClient) {
   const kept = new Set(qc.getQueryCache().findAll({ predicate: (q) => content(q) && q.getObserversCount() > 0 && surelyOpen(qc, q, locked) }));
   // reset (not just invalidate): drops decrypted data, and open views fetch again
   void qc.resetQueries({ predicate: (q) => content(q) && !kept.has(q) });
+  void qc.resetQueries({ queryKey: ["notes", "table"] }); // it holds the values of locked notes
   // what stays is read again, without leaving the screen: locked a moment ago elsewhere, it comes back sealed (or refused)
   void qc.invalidateQueries({ predicate: (q) => kept.has(q) }).then(() => qc.resetQueries({ predicate: (q) => kept.has(q) && q.queryKey[0] === "board" && q.state.status === "error" }));
   for (const k of ["notes", "boards", "note-connections", "lock"]) void qc.invalidateQueries({ queryKey: [k] });

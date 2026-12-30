@@ -29,6 +29,7 @@ queryClient.setQueryDefaults(["ai-status"], {
 onLockSignal((s) => {
   if (s.type !== "item-locked" || s.kind !== "note") return;
   for (const k of ["task-notes", "open-points", "note-connections"]) void queryClient.resetQueries({ queryKey: [k] });
+  for (const k of [["notes", "table"], ["note-props", s.id]]) void queryClient.resetQueries({ queryKey: k });
   // anything kept of other screens may hold its words: what is not on screen is forgotten, the rest is read again
   queryClient.removeQueries({ type: "inactive", predicate: (q) => !["lock", "locked-notes", "settings"].includes(String(q.queryKey[0])) });
   for (const k of [["project-page"], ["note", s.id], ["versions", s.id], ["note-graph"], ["person"], ["people-overview"], ["timeline"], ["note-tidy"], ["boards"]]) void queryClient.invalidateQueries({ queryKey: k });

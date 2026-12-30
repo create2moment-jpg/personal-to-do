@@ -3812,7 +3812,7 @@ export interface TableRowOut {
 
 export interface TableSettings {
   mode?: "list" | "table";
-  columns?: ColumnIn[];
+  columns?: ColumnIn[] | null;
   sort?: SortIn | null;
   group?: string | null;
   filters?: FilterIn[];

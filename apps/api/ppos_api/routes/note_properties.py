@@ -128,7 +128,7 @@ class FilterIn(BaseModel):
 
 class TableSettings(BaseModel):
     mode: Literal["list", "table"] = "list"
-    columns: list[ColumnIn] = Field(default=[], max_length=100)
+    columns: list[ColumnIn] | None = Field(default=None, max_length=100)  # None: all of them
     sort: SortIn | None = None
     group: str | None = Field(default=None, max_length=64)
     filters: list[FilterIn] = Field(default=[], max_length=50)

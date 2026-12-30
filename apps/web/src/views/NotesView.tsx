@@ -8,6 +8,7 @@ import { Selection } from "@tiptap/pm/state";
 import { NoteAssist } from "../components/NoteAssist";
 import { NoteBody } from "../components/editor/NoteBody";
 import { MeetingPanel } from "../components/notes/MeetingPanel";
+import { PropertyStrip } from "../components/notes/PropertyStrip";
 import { PictureViewer } from "../components/editor/PictureViewer";
 import { rememberNote } from "../lib/pictureTarget";
 import { FormatBar } from "../components/editor/FormatBar";
@@ -98,7 +99,7 @@ const POINTS = "~points";
 const MARKS = "~marks";
 
 /** Words after `#/notes/` that are pages of the API, not notes: they show "Not found" instead of trying to open a note. */
-const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points"]);
+const NOT_NOTES = new Set(["titles", "tags", "trash", "export.zip", "import", "files", "search", "connections", "homes", "areas", "views", "projects", "move", "restructure", "content", "points", "table", "tables", "properties"]);
 
 export function NotesView({ noteId: routeId }: { noteId?: string }) {
   useEffect(() => printNotesInLight(), []);
@@ -1240,6 +1241,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
             Edited {relativeTime(note.updated_at)}
           </span>
         </div>
+        <PropertyStrip note={note} disabled={held} />
         {front && (
           <details className="note-frontmatter">
             <summary>Properties ({front.trim().split("\n").length - 2} lines of front matter, kept as written)</summary>
