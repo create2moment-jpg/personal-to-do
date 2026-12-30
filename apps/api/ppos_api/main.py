@@ -76,6 +76,7 @@ from ppos_api.routes import (
     minutes,
     note_homes,
     note_lines,
+    note_properties,
     note_tidy,
     notes,
     people,
@@ -506,6 +507,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(storage.router)
     app.include_router(drawings.router)
     app.include_router(minutes.router)
+    app.include_router(note_properties.router)  # before notes: /api/notes/table is not a note id
     app.include_router(note_tidy.router)  # before notes: /api/notes/tidy is not a note id
     app.include_router(note_homes.router)  # before notes: /api/notes/homes is not a note id
     app.include_router(notes.router)

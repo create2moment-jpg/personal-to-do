@@ -12,6 +12,7 @@ from typing import Any
 from ppos.application.idempotency import RecentCreates, Request, fit_title
 from ppos.application.kept_links import DRAWN, KeptLinks, name_taken, purged, something_locked
 from ppos.application.locking import LockService
+from ppos.application.note_properties import came_back, open_values, seal_values
 from ppos.application.pictures import LockedPictures
 from ppos.application.ports import NoteQuery, UnitOfWork, UnitOfWorkFactory
 from ppos.application.trash import plan_empty, require_same_stamp
@@ -186,6 +187,7 @@ class NoteService:
                     d.content, d.sealed = locks.seal(f"dialogue:{d.id}", d.content, uow), True
                     uow.dialogues.put(d)
             uow.embeddings.delete(f"note:{note_id}")
+            seal_values(uow, locks, note_id)
             uow.audit.record("note", note_id, "lock", details={"title": note.title})
             self._hide_old_titles(uow, note)
             uow.commit()
@@ -205,6 +207,7 @@ class NoteService:
                 if opened.title != v.title:
                     uow.notes.set_version_title(note_id, v.version, opened.title)
             uow.notes.set_body(note_id, note.body, False)
+            open_values(uow, self._lock_service(), note_id)
             for d in uow.dialogues.of_note(note_id):
                 if d.sealed:
                     d.content = self._lock_service().open(f"dialogue:{d.id}", d.content)
@@ -662,6 +665,7 @@ class NoteService:
             if only_if_empty and (
                 note.body.strip() or note.title != "Untitled" or note.tags or note.starred
                 or note.locked or note.version > 1
+                or uow.note_properties.values(note_id)  # a value is something written
             ):  # fmt: skip
                 return False
             if note.locked:
@@ -697,6 +701,7 @@ class NoteService:
             if not uow.notes.untrash(note_id):
                 raise NotFoundError("deleted note", note_id)
             note = _require_note(uow, note_id)
+            came_back(uow, self._locks, note_id, note.locked)
             if not note.locked:
                 _index_links(uow, note)
             name_taken(uow, note.title, note.id)

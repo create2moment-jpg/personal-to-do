@@ -22,7 +22,6 @@ from ppos.domain.goals import Goal
 from ppos.domain.habits import Habit
 from ppos.domain.locks import LockKeys
 from ppos.domain.meetings import Meeting, MeetingSeries, Person, PrepareDraft, Topic
-from ppos.domain.note_properties import Property, Value
 from ppos.domain.note_homes import (
     HomeCounts,
     NoteArea,
@@ -31,6 +30,7 @@ from ppos.domain.note_homes import (
     NoteView,
     Placement,
 )
+from ppos.domain.note_properties import Property, Value
 from ppos.domain.notes import EntityType, Link, Note, NoteKind, NoteSummary, NoteVersion
 from ppos.domain.pictures import Picture
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan

@@ -63,7 +63,6 @@ from ppos.infrastructure.sqlite_facts import SqliteFactRepository
 from ppos.infrastructure.sqlite_goals import SqliteGoalRepository
 from ppos.infrastructure.sqlite_habits import SqliteHabitRepository
 from ppos.infrastructure.sqlite_locks import SqliteLockKeyRepository
-from ppos.infrastructure.sqlite_note_properties import SqliteNotePropertyRepository
 from ppos.infrastructure.sqlite_note_homes import (
     SqliteNoteHomeRepository,
     note_order,
@@ -71,6 +70,7 @@ from ppos.infrastructure.sqlite_note_homes import (
     note_where,
     rehome_payload,
 )
+from ppos.infrastructure.sqlite_note_properties import SqliteNotePropertyRepository
 from ppos.infrastructure.sqlite_picture_text import SqlitePictureText
 from ppos.infrastructure.sqlite_pictures import SqlitePictureUses
 from ppos.infrastructure.sqlite_planning import (

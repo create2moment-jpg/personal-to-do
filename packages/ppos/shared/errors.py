@@ -50,6 +50,14 @@ class KeptAsCopyError(ConflictError):
     """A line for a note was put away as a locked copy: it is not written into the note."""
 
 
+class ValueConflictError(ConflictError):
+    """A property value was not what the caller was about to replace; ``value`` is what it is."""
+
+    def __init__(self, message: str, value: object) -> None:
+        super().__init__(message)
+        self.value = value
+
+
 class GoneError(PposError):
     """It was done, but what it was done to is deleted now."""
 

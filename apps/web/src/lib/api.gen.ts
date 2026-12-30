@@ -785,6 +785,11 @@ export interface CleanSafetyIn {
   names?: string[];
 }
 
+export interface ColumnIn {
+  id: string;
+  width?: number | null;
+}
+
 export interface ColumnTaskOut {
   id: string;
   title: string;
@@ -1459,6 +1464,12 @@ export interface FileIn {
   starred?: boolean | null;
   project_id?: string | null;
   area_id?: string | null;
+}
+
+export interface FilterIn {
+  property: string;
+  op: "is" | "empty" | "overdue" | "week" | "before" | "after";
+  value?: boolean | number | string | null;
 }
 
 export interface FilterModel {
@@ -2467,6 +2478,12 @@ export interface NoteUpdate {
   keep_stored?: boolean;
 }
 
+export interface NoteValuesOut {
+  locked: boolean;
+  sealed: boolean;
+  values: Record<string, boolean | number | string | null>;
+}
+
 export interface NoteVersionOut {
   note_id: string;
   version: number;
@@ -2529,6 +2546,37 @@ export interface OpenTaskOut {
   title: string;
   status: string;
   scheduled_date: string | null;
+}
+
+export interface OptionIn {
+  name: string;
+  color?: string;
+}
+
+export interface OptionOut {
+  id: string;
+  name: string;
+  color: string;
+  gone: boolean;
+}
+
+export interface OptionRemove {
+  replace_with?: string | null;
+}
+
+export interface OptionRemoved {
+  property: PropertyOut;
+  changed: string[];
+}
+
+export interface OptionRestore {
+  notes: string[];
+  replaced_with?: string | null;
+}
+
+export interface OptionUpdate {
+  name?: string | null;
+  color?: string | null;
 }
 
 export interface OriginOut {
@@ -2989,6 +3037,28 @@ export interface PromptPageOut {
   title: string;
   book: string;
   rated: boolean;
+}
+
+export interface PropertyIn {
+  name: string;
+  type: PropertyType;
+  options?: OptionIn[];
+}
+
+export interface PropertyOut {
+  id: string;
+  name: string;
+  type: PropertyType;
+  options: OptionOut[];
+  position: number;
+}
+
+export type PropertyType = "choice" | "person" | "date" | "text" | "number" | "yesno";
+
+export interface PropertyUpdate {
+  name?: string | null;
+  type?: PropertyType | null;
+  position?: number | null;
 }
 
 export interface ProposalOut {
@@ -3519,6 +3589,11 @@ export interface SnippetOut {
   starred: boolean;
 }
 
+export interface SortIn {
+  key: string;
+  dir?: "asc" | "desc";
+}
+
 export interface SourceOut {
   number: number;
   item_id: string;
@@ -3719,6 +3794,28 @@ export interface SyncedRiskOut {
   service: string;
   message: string;
   steps: string[];
+}
+
+export interface TableRowOut {
+  id: string;
+  title: string;
+  kind: NoteKind;
+  home: NoteHome;
+  project_id: string | null;
+  area_id: string | null;
+  locked: boolean;
+  sealed: boolean;
+  starred: boolean;
+  updated_at: string;
+  values: Record<string, boolean | number | string | null>;
+}
+
+export interface TableSettings {
+  mode?: "list" | "table";
+  columns?: ColumnIn[];
+  sort?: SortIn | null;
+  group?: string | null;
+  filters?: FilterIn[];
 }
 
 export interface TaskBlockOut {
@@ -4117,12 +4214,26 @@ export interface UseIn {
   body?: string | null;
 }
 
+export interface UseOut {
+  notes: number;
+}
+
 export interface ValidationError {
   loc: (string | number)[];
   msg: string;
   type: string;
   input: unknown;
   ctx: Record<string, unknown>;
+}
+
+export interface ValueOut {
+  value: boolean | number | string | null;
+}
+
+export interface ValuePut {
+  value: boolean | number | string | null;
+  was: boolean | number | string | null;
+  undo?: boolean;
 }
 
 export interface VersionName {

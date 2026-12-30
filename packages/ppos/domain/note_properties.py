@@ -49,6 +49,7 @@ class Option:
     name: str
     color: str = "gray"
     gone: bool = False  # removed: offered no more, still read where a value has it
+    made: bool = False  # made from a text when the type changed, not named by a person
 
 
 @dataclass
@@ -238,3 +239,15 @@ def _is_date(text: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+# what one press on first use makes: ordinary properties, free to rename or remove
+STARTERS: tuple[tuple[str, PropertyType, tuple[tuple[str, str], ...]], ...] = (
+    (
+        "Status",
+        PropertyType.CHOICE,
+        (("Not started", "gray"), ("In progress", "blue"), ("Done", "green")),
+    ),
+    ("Owner", PropertyType.PERSON, ()),
+    ("Due", PropertyType.DATE, ()),
+)
