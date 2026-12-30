@@ -80,6 +80,8 @@ textarea.doc-title { resize: none; overflow: hidden; display: block; font-family
 .import-summary dt { font-weight: 600; display: flex; gap: 0.4286rem; align-items: center; }
 .import-summary dd { margin: 0.1429rem 0 0; overflow-wrap: anywhere; font-size: 0.9286rem; }
 .import-newer { display: grid; gap: 0.2857rem; margin: 0.7143rem 0; font-size: 0.9286rem; }
+.import-values { font-size: 0.9286rem; }
+.import-values ul { margin: 0.2857rem 0 0; padding-left: 1.2rem; max-height: 14rem; overflow: auto; overflow-wrap: anywhere; }
 
 @media (max-width: 860px) {
   .note-banner { margin-left: 0.8571rem; margin-right: 0.8571rem; }

@@ -4,7 +4,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
 import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { api } from "../../lib/api";
+import { api, ApiError } from "../../lib/api";
 import { type Property, propsApi, type Value } from "../../lib/noteProps";
 import { NoteTable } from "./NoteTable";
 import { PropertyStrip } from "./PropertyStrip";
@@ -117,4 +117,50 @@ it("says a new note was made when only its value failed, and does not offer the 
   expect(create).toHaveBeenCalledTimes(1);
   expect(field("New note in Yes").value).toBe("");
   expect(vi.mocked(toast.error).mock.calls[0]?.[0]).toContain("but its Signed was not set");
+});
+
+const tick = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))));
+
+function saver() {
+  let save!: ReturnType<typeof useSetValue>;
+  mount(createElement(() => ((save = useSetValue()), null)));
+  return (...args: Parameters<ReturnType<typeof useSetValue>>) => act(() => save(...args));
+}
+
+it("sends the original value too, so that a change from another window is said", async () => {
+  const set = vi.spyOn(propsApi, "set").mockRejectedValue(new ApiError(409, "changed"));
+  vi.mocked(toast.error).mockClear();
+  saver()("n", prop("Signed", "yesno"), true, true, []);
+  await tick();
+  expect(set).toHaveBeenCalledWith("n", "Signed", true, true, false, undefined);
+  expect(vi.mocked(toast.error).mock.calls[0]?.[0]).toContain("changed elsewhere");
+});
+
+it("sends a choice's name and colour with its Undo, should a lock have taken it out", async () => {
+  const set = vi.spyOn(propsApi, "set").mockResolvedValue({ value: null });
+  vi.mocked(toast.success).mockClear();
+  const p: Property = { ...prop("Client", "choice"), options: [{ id: "x", name: "ACME", color: "red", gone: false }] };
+  saver()("n", p, null, "x", []);
+  await tick();
+  const action = (vi.mocked(toast.success).mock.calls[0]![1] as unknown as { action: { onClick: () => void } }).action;
+  act(() => action.onClick());
+  await tick();
+  expect(set).toHaveBeenLastCalledWith("n", "Client", "x", null, true, { name: "ACME", color: "red" });
+});
+
+it("saves a date that was cleared just before the panel was closed", () => {
+  const saved = vi.fn();
+  const show = mount(editor(prop("Due", "date"), "2027-05-05", saved));
+  type("Due", "");
+  show(null);
+  expect(saved).toHaveBeenCalledWith(null, "2027-05-05");
+});
+
+it("leaves the date as it was when it is closed half typed", () => {
+  const saved = vi.fn();
+  const show = mount(editor(prop("Due", "date"), "2027-05-05", saved));
+  Object.defineProperty(field("Due"), "validity", { value: { badInput: true } });
+  type("Due", "");
+  show(null);
+  expect(saved).not.toHaveBeenCalled();
 });

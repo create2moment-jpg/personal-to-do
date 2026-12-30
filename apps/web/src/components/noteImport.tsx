@@ -17,6 +17,7 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
   const [newer, setNewer] = useState<Newer>("keep");
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<ImportReport | null>(null);
+  const [done, setDone] = useState<ImportReport | null>(null); // imported: what became of values stays to be read
   const shown = preview ?? report;
   if (!file || !report || !shown) return null;
   const blocked = report.kept_local.length + report.conflicts.length; // from the first look: the choice stays after it changes what is listed
@@ -37,13 +38,33 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
       toast.success(`Imported ${r.created.length} new, updated ${r.updated.length}${r.kept_local.length ? `, kept ${r.kept_local.length} edited here` : ""}`, {
         description: [r.errors.length ? `${r.errors.length} could not be read` : "", r.attachments_imported ? `${r.attachments_imported} picture${r.attachments_imported === 1 ? "" : "s"} imported` : ""].filter(Boolean).join(" · ") || undefined,
       });
-      onClose();
+      if (r.values.length) setDone(r);
+      else onClose();
     } catch (e) {
       toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  if (done) {
+    const close = () => {
+      setDone(null);
+      onClose();
+    };
+    return (
+      <Dialog open onClose={close} label="Review the import" width={620}>
+        <div className="import-review">
+          <h3>Imported · {file.name}</h3>
+          <ValueLines lines={done.values} />
+          <div className="lc-foot">
+            <button className="btn primary" onClick={close}>
+              Close
+            </button>
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
   const rows: [string, string[], string][] = [
     ["New notes", shown.created, "will be created"],
     ["New places", shown.places, "made for the notes that live there"],
@@ -77,14 +98,16 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
               </div>
             ))}
         </dl>
-        {blocked > 0 && (
+        <ValueLines lines={shown.values} />
+        {(blocked > 0 || report.values.length > 0) && (
           <label className="import-newer">
-            For the {blocked} note{blocked === 1 ? "" : "s"} you edited here:
+            {blocked > 0 ? `For the ${blocked} note${blocked === 1 ? "" : "s"} you edited here:` : "Where a value differs from yours:"}
             <select className="select" value={newer} onChange={(e) => void choose(e.target.value as Newer)}>
               <option value="keep">Keep mine (skip the file)</option>
-              <option value="copy">Import the file as a copy “… (from vault)”</option>
+              {blocked > 0 && <option value="copy">Import the file as a copy “… (from vault)”</option>}
               <option value="overwrite">Overwrite with the file (old text stays in History)</option>
             </select>
+            {report.values.length > 0 && <span className="faint">“Overwrite” takes the file’s values for notes exported from here. Values have no history.</span>}
           </label>
         )}
         <div className="lc-foot">
@@ -97,5 +120,22 @@ export function ImportReview({ file, report, onClose }: { file: File | null; rep
         </div>
       </div>
     </Dialog>
+  );
+}
+
+/** One line for each value the file and a note do not agree on. */
+function ValueLines({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <div className="import-values">
+      <strong>
+        Property values <span className="chip">{lines.length}</span>
+      </strong>
+      <ul>
+        {lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+    </div>
   );
 }

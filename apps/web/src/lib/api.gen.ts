@@ -2499,6 +2499,7 @@ export interface NotesImportedOut {
   updated: string[];
   skipped: string[];
   renamed: string[];
+  values: string[];
   kept_local: string[];
   conflicts: string[];
   errors: string[];
@@ -4238,6 +4239,7 @@ export interface ValuePut {
   value: boolean | number | string | null;
   was: boolean | number | string | null;
   undo?: boolean;
+  choice?: OptionIn | null;
 }
 
 export interface VersionName {

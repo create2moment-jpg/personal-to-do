@@ -42,7 +42,7 @@ export const propsApi = {
   restoreOption: (id: string, option: Property["options"][number], notes: string[], replaced_with: string | null) =>
     request<Property>("POST", `${one(id)}/options/${option.id}/restore`, { notes, replaced_with, name: option.name, color: option.color }),
   values: (note: string) => request<NoteValuesOut>("GET", `/api/notes/${note}/properties`),
-  set: (note: string, id: string, value: Value, was: Value, undo = false) => request<{ value: Value }>("PUT", `/api/notes/${note}/properties/${id}`, { value, was, undo }),
+  set: (note: string, id: string, value: Value, was: Value, undo = false, choice?: { name: string; color: string }) => request<{ value: Value }>("PUT", `/api/notes/${note}/properties/${id}`, { value, was, undo, choice }),
   table: (f: NoteFilter) => request<Row[]>("GET", `/api/notes/table?${filterParams(f, { hide_archived: hidesArchived(f) })}`),
   tables: () => request<Record<string, TableSettings>>("GET", "/api/notes/tables"),
   setTable: (place: string, settings: Settings) => request<void>("PUT", `/api/notes/tables/${place}`, settings),

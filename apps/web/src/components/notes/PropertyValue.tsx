@@ -57,13 +57,19 @@ export function useSetValue() {
   return useCallback(
     (note: string, prop: Property, value: Value, was: Value, people: Person[]) => {
       const key = `${note}/${prop.id}`;
+      // the value it had is sent too: should another window have changed it, that must be said
+      const same = value === was;
       const send = (to: Value, from: Value, undo: boolean) => {
-        show(note, prop.id, to);
+        if (!same) show(note, prop.id, to);
         const after = (queue.get(key) ?? Promise.resolve())
           .catch(() => undefined)
-          .then(() => propsApi.set(note, prop.id, to, from, undo))
+          .then(() => {
+            // Undo of a choice says what it was, should a lock have taken it out meanwhile
+            const o = undo && prop.type === "choice" ? prop.options.find((x) => x.id === to) : undefined;
+            return propsApi.set(note, prop.id, to, from, undo, o && { name: o.name, color: o.color });
+          })
           .catch((e: unknown) => {
-            show(note, prop.id, from);
+            if (!same) show(note, prop.id, from);
             throw e;
           })
           .finally(() => {
@@ -74,12 +80,11 @@ export function useSetValue() {
         queue.set(key, after);
         return after;
       };
-      if (value === was) return;
       const said = `${prop.name}: ${valueText(prop, value, people) || "empty"}`;
       send(value, was, false).then(
-        () => toast.success(said, { id: key, action: { label: "Undo", onClick: () => tryUndo(() => send(was, value, true), prop.name) } }),
+        () => same || toast.success(said, { id: key, action: { label: "Undo", onClick: () => tryUndo(() => send(was, value, true), prop.name) } }),
         (e: unknown) => {
-          if (typedType(prop) && value !== null) unsaved.set(key, String(value));
+          if (typedType(prop) && value !== null && !same) unsaved.set(key, String(value));
           if (e instanceof ApiError && e.status === 409) toast.error(`“${prop.name}” was changed elsewhere. Nothing was saved; it shows what is stored now.`, { id: key });
           else toast.error(`${prop.name} was not saved: ${errorText(e)}`, { id: key });
         },
@@ -233,9 +238,12 @@ function TypeValue({ note, prop, was, anchor, onCommit, onClose }: FieldProps) {
   // closed by a click elsewhere: what was typed is kept (a date only once it is a whole one)
   useEffect(() => {
     settled.current = false;
+    const input = box.current!.querySelector("input")!;
     return () => {
       const t = latest.current;
-      if (t === start || (prop.type === "date" && !isPlausibleDate(t))) return;
+      // an empty date field was cleared, unless the browser holds a half typed date in it
+      const half = prop.type === "date" && (t ? !isPlausibleDate(t) : input.validity.badInput);
+      if (t === start || half) return;
       if (!commit(t)) toast.error(`${prop.name} was not saved: “${t}” is not a clear number. Open it again to correct it.`);
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
