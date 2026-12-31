@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -158,5 +159,90 @@ def pace(goal: Goal, progress: Progress, today: date) -> GoalPace:
     return "behind"
 
 
+@dataclass(frozen=True)
+class NextStep:
+    """What is left of a goal, in plain words: how much a week gets it done in time."""
+
+    left: str  # "6 tasks left"
+    rate: str | None  # "2 a week"; None when the period ends within a week
+    behind: str | None  # "2 tasks behind", only when the pace says so
+    tasks_a_week: int | None = None  # for a goal measured by its tasks
+
+
+def next_step(goal: Goal, progress: Progress, today: date) -> NextStep | None:
+    """None when there is nothing to work out: not running, done, or measured by its sub-goals."""
+    start, end = goal.bounds
+    value = progress.value
+    if goal.status != "active" or not start <= today <= end or value is None or value >= 1:
+        return None
+    days = (end - today).days + 1  # today can still be used
+    weeks = days / 7 if days > 7 else None
+    elapsed = ((today - start).days + 1) / ((end - start).days + 1)
+    late = pace(goal, progress, today) == "behind"
+    if goal.progress_mode == "manual":
+        left = 100 - (goal.manual_progress or 0)
+        rate = f"about {math.ceil(left / weeks)}% a week" if weeks else None
+        return NextStep(f"{left}% left", rate, _behind(late, elapsed * 100 - value * 100, "%"))
+    if goal.progress_mode == "metric":
+        first, target = goal.metric_start or 0.0, goal.metric_target or 0.0
+        current = goal.metric_current if goal.metric_current is not None else first
+        left_over = abs(target - current)
+        unit = f" {goal.metric_unit}" if goal.metric_unit else ""
+        gap = abs(first + elapsed * (target - first) - current)
+        return NextStep(
+            f"{_num(left_over)}{unit} to go",
+            _amount_a_week(left_over, weeks, unit) if weeks else None,
+            _behind(late, _tidy(gap), unit),
+        )
+    if not progress.total:
+        return None  # an average of its sub-goals: each of them says its own
+    open_tasks = progress.total - progress.done
+    gap = math.floor(elapsed * progress.total + 1e-9) - progress.done
+    return NextStep(
+        f"{open_tasks} {_tasks(open_tasks)} left",
+        _tasks_a_week(open_tasks / weeks) if weeks else None,
+        _behind(late, gap, f" {_tasks(gap)}"),
+        math.ceil(open_tasks / weeks - 0.1) or 1 if weeks else open_tasks,
+    )
+
+
+def _tasks(n: float) -> str:
+    return "task" if n == 1 else "tasks"
+
+
+def _behind(late: bool, gap: float, unit: str) -> str | None:
+    gap = round(gap) if unit == "%" else gap
+    return f"{_num(gap)}{unit} behind" if late and gap > 0 else None
+
+
+def _tasks_a_week(rate: float) -> str:
+    if rate < 0.9:
+        return _every(1 / rate, "1")
+    low, high = math.floor(rate + 0.1), math.ceil(rate - 0.1)
+    return f"{high} a week" if low >= high else f"{low}–{high} a week"
+
+
+def _amount_a_week(left: float, weeks: float, unit: str) -> str | None:
+    rate = left / weeks
+    if rate >= 0.9 or left < 1:
+        return f"{_num(_tidy(rate))}{unit} a week"
+    return _every(1 / rate, "1")
+
+
+def _every(weeks: float, what: str) -> str:
+    n = math.floor(weeks + 0.1)
+    return f"{what} a week" if n <= 1 else f"{what} every {n} weeks"
+
+
+def _tidy(x: float) -> float:
+    """Rounded up to a number one would say: whole from 20 on, else two digits that matter."""
+    if x >= 20:
+        return float(math.ceil(x - 1e-9))
+    if x <= 0:
+        return 0.0
+    places = max(0, 1 - math.floor(math.log10(x)))
+    return math.ceil(round(x * 10.0**places, 6)) / 10.0**places
+
+
 def _num(x: float) -> str:
-    return str(int(x)) if float(x).is_integer() else f"{x:g}"
+    return str(int(x)) if float(x).is_integer() else f"{x:.10g}"

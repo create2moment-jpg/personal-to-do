@@ -13,9 +13,11 @@ from ppos.application.undo import UndoBin
 from ppos.domain.goals import (
     Goal,
     GoalPace,
+    NextStep,
     Progress,
     check_parent,
     combine,
+    next_step,
     own_progress,
     pace,
     period_of,
@@ -36,6 +38,7 @@ class GoalNode:
     goal: Goal
     progress: Progress
     pace: GoalPace
+    step: NextStep | None = None
     expectation_ids: list[str] = field(default_factory=list)
     project_ids: list[str] = field(default_factory=list)
     skill_ids: list[str] = field(default_factory=list)
@@ -235,7 +238,14 @@ class GoalService:
             active_children = [c.progress for c in children if c.goal.status != "dropped"]
             prog = combine(g, own_progress(g, done, total), active_children)
             return GoalNode(
-                g, prog, pace(g, prog, today), exps[g.id], projs[g.id], skills[g.id], children
+                g,
+                prog,
+                pace(g, prog, today),
+                next_step(g, prog, today),
+                exps[g.id],
+                projs[g.id],
+                skills[g.id],
+                children,
             )
 
         order = {"year": 0, "quarter": 1, "month": 2}

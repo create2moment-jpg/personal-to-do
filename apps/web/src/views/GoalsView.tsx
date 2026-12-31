@@ -1,9 +1,10 @@
 import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
-import { CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, FolderKanban, Pencil, Plus, Sprout, Target, Trash2, TrendingUp } from "lucide-react";
+import { CalendarPlus, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, CornerDownRight, FolderKanban, Pencil, Plus, Sprout, Target, Trash2, TrendingUp } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { PlanSteps } from "../components/PlanSteps";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TaskCard } from "../components/TaskCard";
 import { Dialog, EmptyState } from "../components/primitives";
@@ -14,7 +15,7 @@ import { dropProps } from "../lib/drop";
 import { invalidateTasks, useProjects } from "../lib/queries";
 import type { CareerMatrix, Goal, GoalHorizon, GoalMode, GoalNode, GoalPace } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { cx } from "../lib/util";
+import { cx, friendlyDate } from "../lib/util";
 import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
 import { Kpi } from "./WeekView";
@@ -129,6 +130,8 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
   const g = node.goal;
   const [open, setOpen] = useState(depth === 0);
   const [over, setOver] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const step = node.step;
   const pct = node.progress.value === null ? null : Math.round(node.progress.value * 100);
   const expectations = useMemo(() => {
     const all = career?.levels.flatMap((l) => l.rows.map((r) => r.expectation)) ?? [];
@@ -189,6 +192,21 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
           <span className="goal-pct tnum">{pct === null ? "—" : `${pct}%`}</span>
           <span className="faint goal-basis">{node.progress.basis}</span>
         </div>
+        {step && (
+          <div className="goal-step">
+            <span>
+              {step.behind && <strong>{step.behind}. </strong>}
+              {step.left}
+              {step.rate ? <> · <b>{step.rate}</b></> : ""} until {friendlyDate(node.period_end)}
+            </span>
+            {step.tasks_a_week !== null && (
+              <button className="btn sm ghost" aria-label={`Plan next steps: ${g.title}`} onClick={() => setPlanning(true)}>
+                <CalendarPlus /> Plan next steps
+              </button>
+            )}
+          </div>
+        )}
+        {planning && <PlanSteps goal={g} aWeek={step?.tasks_a_week ?? 1} until={node.period_end} onClose={() => setPlanning(false)} onPlanned={() => invalidate(qc)} />}
         {(expectations.length > 0 || node.project_ids.length > 0 || node.skill_ids.length > 0) && (
           <div className="goal-links">
             {expectations.map((e) => (

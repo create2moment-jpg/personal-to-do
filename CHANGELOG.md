@@ -6,6 +6,13 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### New: goals say what is left and how to get there (B-188)
+
+- Under a running goal: what is left, how much a week gets it done in time, and by how much it is behind
+  ("2 tasks behind. 8 tasks left · 1–2 a week until Wed 31 Mar"). Works for linked tasks, a number and an estimate.
+- "Plan next steps" offers the goal's open tasks for the coming seven days on your workdays, those left behind first.
+  Nothing gets a day until you press Plan, and that can be undone.
+
 ### New: properties of notes and tables of notes (B-068)
 
 - A property is a name and a type: choice (with colours), person, date, text, number or yes/no. Values are shown

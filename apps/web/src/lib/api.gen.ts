@@ -1586,6 +1586,7 @@ export interface GoalsNodeOut {
   goal: GoalOut;
   progress: ProgressOut;
   pace: "active" | "achieved" | "paused" | "dropped" | "ahead" | "on track" | "behind" | "not started" | "upcoming" | "ended";
+  step: StepOut | null;
   period_start: string;
   period_end: string;
   expectation_ids: string[];
@@ -3747,6 +3748,13 @@ export interface StepIn {
 export interface StepLeft {
   title: string;
   why: string;
+}
+
+export interface StepOut {
+  left: string;
+  rate: string | null;
+  behind: string | null;
+  tasks_a_week: number | null;
 }
 
 export interface StorageKeptOut {

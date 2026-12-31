@@ -70,6 +70,7 @@ def test_goals_api(client: TestClient) -> None:
     node = t["roots"][0]
     assert node["progress"]["value"] == 0.75 and node["progress"]["basis"] == "3 of 4 talks"
     assert node["period_start"] == "2026-01-01" and node["pace"] in ("ahead", "on track", "behind")
+    assert node["step"]["left"] == "1 talks to go" and node["step"]["tasks_a_week"] is None
     q = client.post(
         "/api/goals", json={"title": "Q4 talk", "horizon": "quarter", "parent_id": gid}
     ).json()

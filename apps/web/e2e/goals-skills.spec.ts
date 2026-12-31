@@ -55,6 +55,42 @@ test("goals: demo tree with progress, add a quarter goal, add a task, link a car
   await expect(page.locator("[data-sonner-toast]", { hasText: "Goal achieved" })).toBeVisible();
 });
 
+test("goals: what is left is said, and the next tasks get a day only after Plan", async ({ page }) => {
+  await open(page, "goals");
+  await page.getByRole("button", { name: "Add goal" }).click();
+  const dialog = page.getByRole("dialog", { name: "New goal" });
+  await dialog.getByPlaceholder(/Lead the retrieval launch/).fill("E2E: steps of a year goal");
+  await dialog.getByRole("group", { name: "Horizon" }).getByRole("button", { name: "Year" }).click();
+  await dialog.getByRole("button", { name: "Add goal" }).click();
+  const goal = page.getByRole("article", { name: "Goal: E2E: steps of a year goal" });
+  if ((await goal.locator(".goal-name").count()) && !(await goal.locator(".goal-details").count())) await goal.locator(".goal-name").click();
+  for (const title of ["Step one of the year", "Step two of the year"]) {
+    await goal.getByPlaceholder(/Add a task that moves this goal/).fill(title);
+    await goal.getByPlaceholder(/Add a task that moves this goal/).press("Enter");
+    await expect(goal.locator(".task-card", { hasText: title })).toBeVisible();
+  }
+  await expect(goal.locator(".goal-step")).toContainText("2 tasks left");
+
+  await goal.getByRole("button", { name: /Plan next steps/ }).click();
+  const plan = page.getByRole("dialog", { name: "Plan next steps" });
+  const first = plan.getByRole("checkbox", { name: "Step one of the year" });
+  await expect(first).toBeVisible();
+  await first.setChecked(true);
+  await plan.getByRole("checkbox", { name: "Step two of the year" }).setChecked(false);
+  const day = await plan.getByLabel("Day for Step one of the year").inputValue();
+  await plan.getByRole("button", { name: "Plan 1" }).click();
+  await expect(plan).toBeHidden();
+  const days = async () => {
+    const tree = (await (await page.request.get("/api/goals")).json()) as { roots: { goal: { id: string; title: string } }[] };
+    const id = tree.roots.find((n) => n.goal.title === "E2E: steps of a year goal")!.goal.id;
+    const tasks = (await (await page.request.get(`/api/goals/${id}/tasks`)).json()) as { title: string; scheduled_date: string | null }[];
+    return Object.fromEntries(tasks.map((t) => [t.title, t.scheduled_date]));
+  };
+  expect(await days()).toEqual({ "Step one of the year": day, "Step two of the year": null });
+  await page.locator("[data-sonner-toast]", { hasText: "1 task planned" }).getByRole("button", { name: "Undo" }).click();
+  await expect.poll(days).toEqual({ "Step one of the year": null, "Step two of the year": null });
+});
+
 test("skills: demo matrix, rate with the dots, add a skill, link evidence, make a gap a goal", async ({ page }) => {
   await open(page, "skills");
   const design = page.locator(".skill-line", { hasText: "System design" });

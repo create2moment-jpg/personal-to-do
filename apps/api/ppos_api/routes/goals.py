@@ -55,10 +55,21 @@ class ProgressOut(BaseModel):
     total: int
 
 
+class StepOut(BaseModel):
+    """What is left, and how much a week gets it done by ``period_end``."""
+
+    model_config = ConfigDict(from_attributes=True)
+    left: str
+    rate: str | None
+    behind: str | None
+    tasks_a_week: int | None
+
+
 class NodeOut(BaseModel):
     goal: GoalOut
     progress: ProgressOut
     pace: GoalPace
+    step: StepOut | None
     period_start: date
     period_end: date
     expectation_ids: list[str]
@@ -119,6 +130,7 @@ def node_out(n: GoalNode) -> NodeOut:
         goal=GoalOut.model_validate(n.goal),
         progress=ProgressOut.model_validate(n.progress),
         pace=n.pace,
+        step=StepOut.model_validate(n.step) if n.step else None,
         period_start=start,
         period_end=end,
         expectation_ids=n.expectation_ids,
