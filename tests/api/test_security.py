@@ -378,6 +378,9 @@ def test_no_log_shows_what_was_searched_for(tmp_path: Path) -> None:
             server.terminate()
             server.wait(20)
         said = out.read_text()
+        if "serve" in start:  # requests that worked go to the file
+            assert "/api/search" not in said
+            said += (tmp_path / "data/cache/log/requests.log").read_text()
         assert '"GET /api/search HTTP/1.1" 200' in said, said
         assert "whisky" not in said
 
