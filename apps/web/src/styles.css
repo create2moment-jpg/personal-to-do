@@ -248,6 +248,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .logo { width: 2rem; height: 2rem; border-radius: 0.5714rem; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #ff7ab6)); box-shadow: inset 0 1px 0 rgb(255 255 255 / 25%), 0 2px 0.5714rem -2px color-mix(in srgb, var(--accent) 60%, transparent); }
 .logo svg { width: 1.1429rem; height: 1.1429rem; }
 .workspace-name { font-weight: 650; font-size: 0.9643rem; letter-spacing: -0.01em; }
+.workspace-version { margin-left: 0.4286rem; font-size: 0.7857rem; font-weight: 500; letter-spacing: 0; color: var(--text-3); white-space: nowrap; }
 .workspace-sub { font-size: 0.8214rem; color: var(--text-3); }
 .search-trigger { flex: none; display: flex; align-items: center; gap: 0.5714rem; height: 2.2857rem; padding: 0 0.7143rem; margin: 0 2px 0.8571rem; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); color: var(--text-3); cursor: pointer; box-shadow: var(--shadow-sm); font-size: 0.9286rem; }
 .search-trigger:hover { border-color: var(--border-strong); color: var(--text-2); }

@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-31
+
+- The version is shown beside the name at the top of the sidebar; pointing at it shows the exact build.
+
 ## [0.2.0] - 2026-12-31
 
 ### Changed: a quiet terminal, and updates in the sidebar (B-194, B-195)

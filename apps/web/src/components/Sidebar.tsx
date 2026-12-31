@@ -111,7 +111,14 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
           <Zap strokeWidth={2.4} />
         </div>
         <div className="workspace-text">
-          <div className="workspace-name">Personal OS</div>
+          <div className="workspace-name">
+            Personal OS
+            {health.data && (
+              <span className="workspace-version" title={`Version ${health.data.version}${health.data.build ? ` (${health.data.build.slice(0, 7)})` : ""}`}>
+                v{health.data.version}
+              </span>
+            )}
+          </div>
           <div className="workspace-sub">{health.data?.demo ? "Demo workspace" : "Local · private"}</div>
         </div>
         {hoverMode && (

@@ -76,6 +76,8 @@ test("the sidebar leads there and looks in one press, and says when a version is
   const fake = await fakeServer(page);
   await page.goto("/#/today");
   const nav = page.getByRole("navigation", { name: "Primary" });
+  const { version } = (await (await page.request.get("/api/health")).json()) as { version: string };
+  await expect(nav.locator(".workspace-name")).toHaveText(`Personal OSv${version}`);
   await expect(nav.getByRole("button", { name: "Updates" })).toBeVisible();
   expect(fake.posts).toEqual([]);
   await nav.getByRole("button", { name: "Updates" }).click();
