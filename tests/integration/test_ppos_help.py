@@ -44,6 +44,7 @@ THROUGH_PPOS = [
     *("serve", "start", "update", "refresh", "build", "setup", "stop", "demo", "migrate", "voice"),
     *("status", "backup", "restore", "export", "import", "doctor", "token", "pair", "uninstall"),
     "vault",
+    "debug",
 ]
 WOULD_ACT = ("git", "npm", "node", "lsof", "curl", "open", "xdg-open", "ps", "pip", "kill")
 PYTHONS = ("python3", "python3.10", "python3.11", "python3.12", "python3.13")

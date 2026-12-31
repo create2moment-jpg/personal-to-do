@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-31
+
+- `ppos debug` (`commands/debug/page.sh`) says why a browser shows an old page and what to do. It only reads.
+
 ## [0.2.1] - 2026-12-31
 
 - The version is shown beside the name at the top of the sidebar; pointing at it shows the exact build.

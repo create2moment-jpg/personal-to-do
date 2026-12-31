@@ -10,6 +10,7 @@
 #   ppos status           is it running, and where
 #   ppos stop             stop the running server
 #   ppos logs             every request, to scroll through (-f: as they come); serve shows only failed ones
+#   ppos debug            the browser shows an old page? says why and what to do (only reads)
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
 #   ppos voice install    set up speaking instead of typing (also: status, remove)
@@ -33,6 +34,7 @@ case "$cmd" in
   build)         exec "$here/build.sh" "$@" ;;
   setup)         exec "$here/setup.sh" "$@" ;;
   stop)          exec "$here/stop.sh" "$@" ;;
+  debug)         exec "$here/debug/page.sh" "$@" ;;
   demo)          exec "$here/demo.sh" ${PPOS_GIVEN_DIR:+--data-dir "$PPOS_GIVEN_DIR"} "$@" ;;
   migrate)       if [ $# -eq 0 ]; then exec "$here/migrate.sh"; fi ;;
   help|-h|--help)
