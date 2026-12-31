@@ -25,7 +25,7 @@ import { plural, undoRollOver } from "../../lib/rollover";
 import { invalidateTasks } from "../../lib/queries";
 import { useUi } from "../../lib/ui-store";
 import { useFirstThen } from "../../lib/useFirstThen";
-import { addDays, cx, formatMinutes, friendlyDate, greeting, greetingEmoji,    prettyDay } from "../../lib/util";
+import { addDays, cx, dateFromIso, formatMinutes, friendlyDate, greeting,    prettyDay } from "../../lib/util";
 import "../../styles/planning.css";
 import { errorText } from "../../lib/errors";
 
@@ -52,6 +52,9 @@ function DialoguesSoon() {
   );
 }
 
+/** A part of the date in the browser's language, on the page's own day (no time zone involved). */
+const dayPart = (iso: string, options: Intl.DateTimeFormatOptions) => dateFromIso(iso).toLocaleDateString(undefined, options);
+
 export function HeroWidget() {
   const { day, setDay, isToday, clockDay, data, settings, doneCount, topLevel, progress, dayOff, loadPct, emptyWorkspace } = useTodayCtx();
   const plan = data.plan;
@@ -59,33 +62,37 @@ export function HeroWidget() {
   return (
     <>
       <header className="hero">
-        <div>
+        <div className="hero-day">
+          <h1 className="hero-title" aria-label={prettyDay(day)}>
+            <span className="hero-weekday">{dayPart(day, { weekday: "long" })}</span>
+            <span className="hero-date">{dayPart(day, { month: "short", day: "numeric" })}</span>
+          </h1>
+          <div className="hero-nav">
+            <button className="btn icon sm ghost" aria-label="Previous day" onClick={() => setDay(addDays(day, -1))}>
+              <ChevronLeft />
+            </button>
+            <button className="btn icon sm ghost" aria-label="Next day" onClick={() => setDay(addDays(day, 1))}>
+              <ChevronRight />
+            </button>
+          </div>
+          {!isToday && (
+            <button className="btn sm ghost hero-back" onClick={() => setDay(clockDay)}>
+              Back to today
+            </button>
+          )}
+        </div>
+        <div className="hero-aim">
           <div className="hero-greeting">
-            {isToday ? `${greetingEmoji()} ${greeting()}` : "Planning"}
-            <span className="faint">·</span>
+            {isToday ? greeting() : "Planning"}
             <button type="button" className="btn icon sm ghost hero-edit" aria-label="Edit layout" title="Edit layout: move, resize, hide and add widgets" onClick={beginLayoutEdit}>
               <LayoutDashboard />
             </button>
-            <div style={{ display: "inline-flex", gap: 2 }}>
-              <button className="btn icon sm ghost" aria-label="Previous day" onClick={() => setDay(addDays(day, -1))}>
-                <ChevronLeft />
-              </button>
-              {!isToday && (
-                <button className="btn sm ghost" onClick={() => setDay(clockDay)}>
-                  Back to today
-                </button>
-              )}
-              <button className="btn icon sm ghost" aria-label="Next day" onClick={() => setDay(addDays(day, 1))}>
-                <ChevronRight />
-              </button>
-            </div>
           </div>
-          <h1 className="hero-title">{prettyDay(day)}</h1>
           <ObjectiveInput key={day} day={day} value={plan.objective} />
           {isToday && <DialoguesSoon />}
         </div>
         <div className="hero-stats">
-          <ProgressRing value={progress} label={`${doneCount} of ${topLevel.length} tasks done`} />
+          <ProgressRing value={progress} size={104} stroke={10} label={`${doneCount} of ${topLevel.length} tasks done`} />
           <div className={cx("stat", cap.overcommitted && !dayOff && "warn")}>
             <div className="stat-label">
               <Gauge /> Planned focus

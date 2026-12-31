@@ -24,7 +24,7 @@
 .prep-title h2 { margin: 0; font-size: 1.2857rem; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .prep-title .faint { font-size: 0.8571rem; }
 .sheet-body.prep-body { padding: 0.5714rem 1.1429rem 1.4286rem; }
-.prep-section h3 { display: flex; align-items: center; gap: 0.5714rem; margin: 1.1429rem 0 0.3571rem; font-size: 0.8571rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+.prep-section h3 { display: flex; align-items: center; gap: 0.5714rem; margin: 1.1429rem 0 0.3571rem; font-size: 0.8571rem; font-weight: 650; color: var(--text-2); }
 .prep-section h3 .faint { font-weight: 400; text-transform: none; letter-spacing: 0; }
 .prep-section ul { list-style: none; margin: 0; padding: 0; }
 .prep-none { margin: 0; font-size: 0.9286rem; }

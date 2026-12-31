@@ -118,15 +118,20 @@ export function DroppablePanel({ id, active, children }: { id: string; active: b
 export function ObjectiveInput({ day, value }: { day: string; value: string }) {
   const field = useKeptField("day.objective", day, value);
   return (
-    <input
+    <textarea
+      rows={1}
       className="objective-input"
       ref={field.ref}
       value={field.value}
       placeholder="Set today’s objective — what would make today a win?"
       aria-label="Daily objective"
-      onChange={(e) => field.change(e.target.value)}
+      onChange={(e) => field.change(e.target.value.replace(/\s*\n\s*/g, " "))}
       onBlur={() => void field.flush()}
-      onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+      onKeyDown={(e) => {
+        if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
+        e.preventDefault(); // one line: Enter means done
+        e.currentTarget.blur();
+      }}
     />
   );
 }

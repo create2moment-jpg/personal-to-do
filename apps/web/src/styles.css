@@ -211,7 +211,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .dot { width: 0.5714rem; height: 0.5714rem; border-radius: 50%; flex: none; display: inline-block; }
 
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
-.section-label { font-size: 0.7857rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-3); }
+.section-label { font-size: 0.8571rem; font-weight: 600; color: var(--text-3); }
 .divider { height: 1px; background: var(--border); margin: 0.8571rem 0; }
 
 .segmented { display: inline-flex; padding: 2px; background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm); gap: 2px; }
@@ -502,7 +502,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 [cmdk-input]::placeholder { color: var(--text-3); }
 .cmdk-search-icon { position: absolute; left: 1.2143rem; top: 1.2857rem; width: 1.2857rem; height: 1.2857rem; color: var(--text-3); }
 [cmdk-list] { max-height: min(31.4286rem, 60vh); overflow-y: auto; padding: 0.4286rem; scroll-padding: 0.5714rem; }
-[cmdk-group-heading] { padding: 0.7143rem 0.7143rem 0.4286rem; font-size: 0.7857rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+[cmdk-group-heading] { padding: 0.7143rem 0.7143rem 0.4286rem; font-size: 0.8571rem; font-weight: 600; color: var(--text-3); }
 [cmdk-item] { display: flex; align-items: center; gap: 0.7143rem; height: 2.8571rem; padding: 0 0.7143rem; border-radius: var(--radius-sm); font-size: 0.9643rem; cursor: pointer; color: var(--text); }
 [cmdk-item] svg { width: 1.1429rem; height: 1.1429rem; color: var(--text-2); flex: none; }
 [cmdk-item][data-selected="true"] { background: var(--surface-hover); }
@@ -830,7 +830,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .provenance { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-3); margin-bottom: 1.2rem; }
 .provenance code { font-family: var(--mono); font-size: 0.78rem; color: var(--text-2); }
 .doc-page { border-top: 1px solid var(--border); padding-top: 0.8rem; margin-top: 1rem; }
-.doc-page-label { font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 0.4rem; }
+.doc-page-label { font-size: 0.8571rem; font-weight: 600; color: var(--text-3); margin-bottom: 0.4rem; }
 .doc-chunk { padding: 0.4rem 0.6rem; margin: 0 -0.6rem; border-radius: var(--radius-sm); transition: background 0.3s; }
 .doc-chunk p { margin: 0; line-height: 1.65; white-space: pre-wrap; }
 .doc-chunk.hit { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
@@ -976,16 +976,13 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 
 /* ---------- Goals ---------- */
 .year-switch { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 1rem; }
-.goal { margin-bottom: 0.6rem; }
 .goal-card { padding: 0.75rem 1rem 0.8rem; display: flex; flex-direction: column; gap: 0.5rem; }
-.goal.h-year > .goal-card { border-left: 3px solid var(--series-1); }
 .goal.is-achieved > .goal-card { opacity: 0.8; }
 .goal.is-dropped > .goal-card, .goal.is-paused > .goal-card { opacity: 0.55; }
 .goal-top { display: flex; align-items: center; gap: 0.4rem; }
 .goal-title { display: flex; align-items: center; gap: 0.5rem; flex: 1; min-width: 0; flex-wrap: wrap; }
 .goal-emoji { font-size: 1.15rem; }
 .goal-name { border: 0; background: none; padding: 0; font: inherit; font-weight: 620; font-size: 1.02rem; color: var(--text); cursor: pointer; text-align: left; }
-.goal.h-year .goal-name { font-size: 1.12rem; }
 .goal-actions { display: flex; gap: 0.2rem; align-items: center; flex: none; }
 .goal-progress { display: flex; align-items: center; gap: 0.7rem; padding-left: 2.2rem; }
 .goal-progress .capacity-track { flex: 1; margin-top: 0; max-width: 28rem; }

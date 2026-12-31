@@ -109,21 +109,25 @@ def test_the_next_step_of_a_goal_measured_by_tasks() -> None:
 
 def test_the_next_step_of_a_number_or_an_estimate() -> None:
     money = _metric("year", "2027", 0, 10000, 1450, "€")
-    assert _step(money, date(2027, 1, 20)) == ("8550 € to go", "173 € a week", None)
+    assert _step(money, date(2027, 1, 20)) == ("8550 of 10000 € to go", "173 € a week", None)
     talks = _metric("year", "2027", 0, 4, 0, "talks")
     assert _step(talks, date(2027, 7, 1)) == (
-        "4 talks to go",
+        "4 of 4 talks to go",
         "1 every 6 weeks",
-        "2 talks behind",
+        "2 behind",
     )
     bugs = _metric("quarter", "2027-Q1", 40, 10, 40, "bugs")
     assert _step(bugs, date(2027, 2, 15)) == (
-        "30 bugs to go",
+        "30 of 30 bugs to go",
         "4.7 bugs a week",
-        "16 bugs behind",
+        "16 behind",
     )
     recall = _metric("quarter", "2027-Q1", 0.8, 0.9, 0.82, "recall")
-    assert _step(recall, date(2027, 1, 4)) == ("0.08 recall to go", "0.0065 recall a week", None)
+    assert _step(recall, date(2027, 1, 4)) == (
+        "0.08 of 0.1 recall to go",
+        "0.0065 recall a week",
+        None,
+    )
     guess = g("quarter", "2027-Q1", progress_mode="manual", manual_progress=20)
     assert _step(guess, date(2027, 2, 15)) == ("80% left", "about 13% a week", "31% behind")
 

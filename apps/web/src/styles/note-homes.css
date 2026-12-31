@@ -62,7 +62,7 @@ button.rail-fold:hover { color: var(--text); }
 }
 .rail-empty { display: grid; gap: 0.4286rem; justify-items: start; padding: 0.2857rem 0.5714rem 0.7143rem 2.2857rem; font-size: 0.8571rem; }
 .rail-head { display: flex; align-items: center; justify-content: space-between; margin: 1.1429rem 0 0.2857rem; padding-left: 0.5714rem; }
-.rail-head h2, .rail-head-fold { margin: 0; font-size: 0.7857rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
+.rail-head h2, .rail-head-fold { margin: 0; font-size: 0.8571rem; font-weight: 600; color: var(--text-3); }
 .rail-head-fold { flex: 1; display: flex; align-items: center; gap: 0.2857rem; min-height: 1.8571rem; padding: 0 0.4286rem 0 0; margin-left: -0.4286rem; background: none; border: 0; font-family: inherit; cursor: pointer; border-radius: var(--radius-sm); }
 .rail-head-fold:hover { color: var(--text); }
 .rail-note { padding: 0.2857rem 0.5714rem 0.2857rem 2.1429rem; font-size: 0.8571rem; }

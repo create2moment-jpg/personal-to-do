@@ -6,10 +6,19 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+### New: a warmer look, and the dark palette Dusk (B-192)
+
+- Settings → Appearance → Dusk: plum to wine behind glass cards, a coral accent, and one colour for each goal
+  and everything under it. It is a choice; the other palettes keep their colours.
+- In every palette: titles and big numbers in a condensed display face, a date card at the top of Today with
+  the day's objective beside it, and each top goal as one card with its sub-goals inside.
+- A goal's bar marks where today is, so you see at a glance whether you are ahead of the date or behind it.
+- Section labels are written in normal letters instead of capitals.
+
 ### New: goals say what is left and how to get there (B-188)
 
 - Under a running goal: what is left, how much a week gets it done in time, and by how much it is behind
-  ("2 tasks behind. 8 tasks left · 1–2 a week until Wed 31 Mar"). Works for linked tasks, a number and an estimate.
+  ("2 tasks behind", 8 tasks left · 1–2 a week until Wed 31 Mar"). Works for linked tasks, a number and an estimate.
 - "Plan next steps" offers the goal's open tasks for the coming seven days on your workdays, those left behind first.
   Nothing gets a day until you press Plan, and that can be undone.
 

@@ -16,11 +16,12 @@ export type SidebarWidth = "narrow" | "default" | "wide";
 export type Density = "comfortable" | "compact";
 export type DisplaySize = "auto" | "compact" | "comfortable" | "large" | "xl";
 export type Celebrations = "on" | "subtle" | "off";
-export type DarkPalette = "graphite" | "obsidian" | "midnight" | "forest" | "aubergine" | "harbor" | "ember";
+export type DarkPalette = "graphite" | "obsidian" | "midnight" | "forest" | "aubergine" | "harbor" | "ember" | "dusk";
 export type LightPalette = "classic" | "paper" | "mist" | "sage";
 
 /** Dark palettes: [name, description, background, surface] for previews. */
 export const DARK_PALETTES: Record<DarkPalette, { label: string; hint: string; bg: string; surface: string; text?: string }> = {
+  dusk: { label: "Dusk", hint: "Plum to wine, glass cards, coral light", bg: "#190f20", surface: "#2a1d31", text: "#f7eef4" },
   graphite: { label: "Graphite", hint: "Neutral near-black (default)", bg: "#0e0e10", surface: "#161618" },
   obsidian: { label: "Obsidian", hint: "True black, ideal for OLED", bg: "#000000", surface: "#0c0c0d" },
   midnight: { label: "Midnight", hint: "Deep navy", bg: "#0b1020", surface: "#111831" },
@@ -220,7 +221,7 @@ export function applyAppearance(a: Appearance) {
   // decorations belong to seasonal themes; the stylesheet also hides the moving ones under prefers-reduced-motion
   root.dataset.decor = season ? a.decor : "off";
   // set for every theme that has its own contrast-checked control borders (styles/themes.css)
-  if (season || (!dark && a.light !== "classic") || (dark && (a.dark === "harbor" || a.dark === "ember"))) root.dataset.themed = "";
+  if (season || (!dark && a.light !== "classic") || (dark && (a.dark === "harbor" || a.dark === "ember" || a.dark === "dusk"))) root.dataset.themed = "";
   else delete root.dataset.themed;
   root.dataset.display = a.display;
   root.dataset.font = a.font;

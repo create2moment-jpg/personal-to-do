@@ -190,9 +190,9 @@ def next_step(goal: Goal, progress: Progress, today: date) -> NextStep | None:
         unit = f" {goal.metric_unit}" if goal.metric_unit else ""
         gap = abs(first + elapsed * (target - first) - current)
         return NextStep(
-            f"{_num(left_over)}{unit} to go",
+            f"{_num(left_over)} of {_num(abs(target - first))}{unit} to go",
             _amount_a_week(left_over, weeks, unit) if weeks else None,
-            _behind(late, _tidy(gap), unit),
+            _behind(late, _tidy(gap), ""),
         )
     if not progress.total:
         return None  # an average of its sub-goals: each of them says its own

@@ -262,8 +262,8 @@ export function ProgressRing({ value, size = 64, stroke = 6, label }: { value: n
         />
         <defs>
           <linearGradient id="ring-grad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="var(--accent)" />
-            <stop offset="100%" stopColor="var(--green)" />
+            <stop offset="0%" stopColor="var(--glow-1, var(--accent))" />
+            <stop offset="100%" stopColor="var(--glow-2, var(--green))" />
           </linearGradient>
         </defs>
       </svg>

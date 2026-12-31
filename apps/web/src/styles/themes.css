@@ -42,6 +42,17 @@ html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
   --text: #f2ebe3; --text-2: #b8aca0; --text-3: #9a8d80; --overlay: rgb(10 8 6 / 65%);
 }
 
+/* dusk: the surfaces here are the solid ones (menus, dialogs); styles/look.css makes cards glass over the evening sky */
+:root[data-theme="dark"][data-dark="dusk"] {
+  --red-text: #ffa39e; --blue-text: #a3c7ff; --green-text: #6fdcab; --purple: #c4acff;
+  --bg: #190f20; --bg-sunken: #130b19; --surface: #2a1d31; --surface-2: #302238; --surface-hover: #3b2b43;
+  --border: rgb(255 215 240 / 11%); --border-strong: rgb(255 215 240 / 19%); --control-border: #ab90b3;
+  --text: #f7eef4; --text-2: #d8c8d5; --text-3: #c6b4c4; --overlay: rgb(14 6 18 / 65%);
+  --orange: #ffa766; --orange-text: #ffb47c; --sky-warm: #5a1c30; --sky-cool: #35204f; /* a card on the warm corner is the lightest ground text stands on */
+}
+/* its own coral, unless another accent than the standard one was chosen */
+:root[data-theme="dark"][data-dark="dusk"][data-accent="indigo"] { --accent: #d63a64; --accent-2: #e2557b; }
+
 /* ---------- seasonal themes (each has a light and a dark variant and sets its own accent) ---------- */
 /* winter, festive: snow-white / night blue with evergreen, red and gold */
 :root[data-season="winter-festive"][data-theme="light"] {
@@ -121,7 +132,7 @@ html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
 
 /* ---------- theme picker and zoom setting (Settings → Appearance) ---------- */
 .theme-picker { display: flex; flex-direction: column; gap: 1.1429rem; width: 100%; }
-.theme-group-title { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); margin-bottom: 0.5rem; }
+.theme-group-title { font-size: 0.8571rem; font-weight: 650; color: var(--text-3); margin-bottom: 0.5rem; }
 .theme-tile .palette-preview span { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pv-text) 16%, transparent); }
 .theme-tile .palette-preview em { position: absolute; left: 0.7143rem; bottom: 0.7143rem; width: 2.4rem; height: 0.3571rem; border-radius: 0.2rem; opacity: 0.8; }
 .theme-tile .palette-preview { border-color: color-mix(in srgb, var(--pv-text) 18%, transparent); }

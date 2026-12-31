@@ -16,7 +16,7 @@
 .pp-sbs-col h2 a:hover { text-decoration: underline; }
 .pp-sbs-when { font-size: 0.8571rem; color: var(--text-3); }
 .pp-sbs-next { display: block; padding: 0.5714rem 0.7143rem; border-radius: var(--radius-sm); background: var(--bg-sunken); color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
-.pp-sbs-next small { display: block; font-size: 0.7143rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.pp-sbs-next small { display: block; font-size: 0.8571rem; font-weight: 650; color: var(--text-3); }
 .pp-sbs-next span { font-weight: 500; }
 .pp-sbs-col ul { list-style: none; margin: 0 -0.4286rem; padding: 0; }
 .pp-sbs-task { display: block; width: 100%; padding: 0.3571rem 0.4286rem; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; overflow-wrap: anywhere; }

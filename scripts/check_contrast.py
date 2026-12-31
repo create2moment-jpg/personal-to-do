@@ -119,6 +119,8 @@ def main() -> int:
     for name, t in themes.items():
         accents_here = [own_accent[name]] if name in own_accent else accents
         surfaces = [t[k] for k in ("bg", "bg-sunken", "surface", "surface-2", "surface-hover")]
+        if "sky-warm" in t:  # glass cards: at their lightest on the warm corner of the sky
+            surfaces.append(mix("#ffe4f5", t["sky-warm"], 0.11))
         checks: list[tuple] = [  # (what, value, ratio[, minimum: 4.5 unless given])
             (k, t[k], min(ratio(t[k], s) for s in surfaces)) for k in ("text", "text-2", "text-3")
         ]

@@ -36,6 +36,7 @@ const LIGHT = [
 const DARK = [
   ["Harbor", "harbor", "rgb(8, 20, 31)"],
   ["Ember", "ember", "rgb(20, 17, 15)"],
+  ["Dusk", "dusk", "rgb(25, 15, 32)"],
 ] as const;
 
 test("pick each new light and dark palette", async ({ page }) => {

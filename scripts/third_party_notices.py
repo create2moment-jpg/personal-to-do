@@ -281,7 +281,16 @@ def render() -> str:
                     texts.setdefault(key, (t.strip(), []))[1].append(f"{p['name']} {p['version']}")
         lines.append("")
     lines += voice()
+    font = "Barlow Condensed (font)"
+    licence = OUT.parent / "apps/web/src/assets/fonts/BarlowCondensed-OFL.txt"
+    texts[font] = (licence.read_text(encoding="utf-8").strip(), [font])
     lines += [
+        "## Font",
+        "",
+        "The large type is Barlow Condensed SemiBold by The Barlow Project Authors",
+        "(https://github.com/jpt/barlow), SIL Open Font License 1.1: two unchanged files of",
+        "@fontsource/barlow-condensed 6.0.2 in `apps/web/src/assets/fonts`.",
+        "",
         "## Word list",
         "",
         "`packages/ppos/domain/wordlist.py` is the EFF long word list by Joseph Bonneau,",

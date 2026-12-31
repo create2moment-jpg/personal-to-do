@@ -22,7 +22,7 @@
 
 .pp-next { display: flex; align-items: baseline; gap: 1.1429rem; padding: 0.8571rem 1.2857rem; margin-bottom: 1.1429rem; border-left: 4px solid var(--project); }
 .pp-next:focus-within { border-color: var(--accent); border-left-color: var(--project); box-shadow: 0 0 0 0.2143rem var(--accent-soft); }
-.pp-next label { flex: none; font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-3); }
+.pp-next label { flex: none; font-size: 0.8571rem; font-weight: 650; color: var(--text-3); }
 .pp-next textarea { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; resize: none; overflow: hidden; color: var(--text); font: inherit; font-size: 1.2857rem; font-weight: 500; line-height: 1.45; padding: 0; }
 .pp-next textarea::placeholder { color: var(--text-3); font-weight: 400; }
 
@@ -78,7 +78,7 @@
 .pp-row-sub { font-size: 0.8214rem; color: var(--text-3); }
 
 .pp-group { margin-top: 1rem; }
-.pp-group h3 { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin: 0 0 0.4286rem; }
+.pp-group h3 { font-size: 0.8571rem; font-weight: 650; color: var(--text-2); margin: 0 0 0.4286rem; }
 .pp-group.in_progress h3 { color: var(--accent-text); }
 .pp-group.blocked h3 { color: var(--orange-text); }
 .pp-group h3 .faint { font-weight: 500; }
@@ -146,5 +146,5 @@
 .pp-opened { margin-top: 1rem; padding-top: 0.8571rem; border-top: 1px solid var(--border); }
 .pp-opened > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5714rem; }
 .pp-opened h3 { margin: 0; font-size: 1rem; }
-.pp-opened h4 { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-2); margin: 0 0 0.2857rem; }
+.pp-opened h4 { font-size: 0.8571rem; font-weight: 650; color: var(--text-2); margin: 0 0 0.2857rem; }
 .pp-opened-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 1.7143rem; align-items: start; }

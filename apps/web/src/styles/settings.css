@@ -203,7 +203,7 @@
 
 /* navigation items: reorder and hide */
 .sx-nav-group + .sx-nav-group { margin-top: 0; }
-.sx-nav-title { padding: 0.55rem 1rem 0.2rem; font-size: 0.75rem; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.06em; border-top: 1px solid var(--sx-hair); }
+.sx-nav-title { padding: 0.55rem 1rem 0.2rem; font-size: 0.8571rem; font-weight: 600; color: var(--text-3); border-top: 1px solid var(--sx-hair); }
 .sx-nav-title:first-child { border-top: 0; }
 .sx-nav-item { display: flex; align-items: center; gap: 0.7rem; padding: 0.35rem 0.75rem 0.35rem 1rem; min-height: 2.7rem; }
 .sx-nav-item + .sx-nav-item { border-top: 1px solid var(--sx-hair); }
@@ -254,7 +254,7 @@
 /* ---------- sidebar: sections, Changed, footer links ---------- */
 .sx-cats-top { margin-bottom: 0.6rem; }
 .sx-sec { margin-bottom: 0.7rem; }
-.sx-sec-title { margin: 0 0.55rem 0.2rem; font-size: 0.7143rem; font-weight: 650; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-3); }
+.sx-sec-title { margin: 0 0.55rem 0.2rem; font-size: 0.8571rem; font-weight: 650; color: var(--text-3); }
 .sx-badge { margin-left: auto; min-width: 1.4rem; height: 1.3rem; padding: 0 0.4rem; border-radius: 99px; display: grid; place-items: center; background: color-mix(in srgb, var(--text) 12%, transparent); color: var(--text-2); font-size: 0.8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .sx-cat .sx-badge + .chev { margin-left: 0.4rem; }
 .sx-cat[aria-current="page"] .sx-badge { background: rgb(255 255 255 / 28%); color: #fff; }

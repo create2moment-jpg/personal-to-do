@@ -15,7 +15,7 @@ import { dropProps } from "../lib/drop";
 import { invalidateTasks, useProjects } from "../lib/queries";
 import type { CareerMatrix, Goal, GoalHorizon, GoalMode, GoalNode, GoalPace } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { cx, friendlyDate } from "../lib/util";
+import { cx, friendlyDate, isoDay } from "../lib/util";
 import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
 import { Kpi } from "./WeekView";
@@ -23,6 +23,8 @@ import { tryUndo } from "../lib/tryUndo";
 
 const HORIZON_LABEL: Record<GoalHorizon, string> = { year: "Year", quarter: "Quarter", month: "Month" };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** Each top goal and all under it share one of these colours (styles/look.css). */
+const TONES = 6;
 const PACE_TONE: Partial<Record<GoalPace, string>> = { ahead: "green", "on track": "accent", behind: "orange", achieved: "green", dropped: "red" };
 
 export function periodLabel(period: string): string {
@@ -102,8 +104,8 @@ export function GoalsView() {
         </div>
       )}
 
-      {roots.map((n) => (
-        <GoalItem key={n.goal.id} node={n} depth={0} career={career} onEdit={(g) => setEditing({ goal: g })} onAddChild={(g) => setEditing({ parent: g, horizon: g.horizon === "year" ? "quarter" : "month" })} />
+      {roots.map((n, i) => (
+        <GoalItem key={n.goal.id} node={n} depth={0} tone={i % TONES} career={career} onEdit={(g) => setEditing({ goal: g })} onAddChild={(g) => setEditing({ parent: g, horizon: g.horizon === "year" ? "quarter" : "month" })} />
       ))}
 
       {!isLoading && roots.length === 0 && (
@@ -125,13 +127,22 @@ export function GoalsView() {
   );
 }
 
-function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode; depth: number; career?: CareerMatrix; onEdit: (g: Goal) => void; onAddChild: (g: Goal) => void }) {
+/** How much of a period has passed, in percent; null outside it. */
+function timePassed(start: string, end: string): number | null {
+  const today = isoDay();
+  if (today < start || today > end) return null;
+  const at = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 86_400_000;
+  return Math.round(((at(today) - at(start) + 1) / (at(end) - at(start) + 1)) * 100);
+}
+
+function GoalItem({ node, depth, tone, career, onEdit, onAddChild }: { node: GoalNode; depth: number; tone?: number; career?: CareerMatrix; onEdit: (g: Goal) => void; onAddChild: (g: Goal) => void }) {
   const qc = useQueryClient();
   const g = node.goal;
   const [open, setOpen] = useState(depth === 0);
   const [over, setOver] = useState(false);
   const [planning, setPlanning] = useState(false);
   const step = node.step;
+  const due = g.status === "active" ? timePassed(node.period_start, node.period_end) : null;
   const pct = node.progress.value === null ? null : Math.round(node.progress.value * 100);
   const expectations = useMemo(() => {
     const all = career?.levels.flatMap((l) => l.rows.map((r) => r.expectation)) ?? [];
@@ -148,8 +159,8 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
   };
 
   return (
-    <div className={cx("goal", `h-${g.horizon}`, g.status !== "active" && `is-${g.status}`)} style={{ marginLeft: depth ? `${depth * 1.6}rem` : 0 }}>
-      <article className={cx("card goal-card", over && "drop-over-zone")} {...dropProps(`goal:${g.id}`, setOver, () => invalidate(qc))} aria-label={`Goal: ${g.title}`}>
+    <div className={cx("goal", `h-${g.horizon}`, g.status !== "active" && `is-${g.status}`, depth === 0 && "card root")} data-tone={tone}>
+      <article className={cx("goal-card", over && "drop-over-zone")} {...dropProps(`goal:${g.id}`, setOver, () => invalidate(qc))} aria-label={`Goal: ${g.title}`}>
         <div className="goal-top">
           <button className="btn icon sm ghost" aria-label={`${open ? "Collapse" : "Expand"} ${g.title}`} aria-expanded={open} onClick={() => setOpen(!open)}>
             <ChevronDown style={{ transform: open ? undefined : "rotate(-90deg)", transition: "transform .15s" }} />
@@ -161,9 +172,11 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
               {g.title}
             </button>
             <span className="chip">{HORIZON_LABEL[g.horizon]} · {periodLabel(g.period)}</span>
-            <span className={cx("chip", PACE_TONE[node.pace])} title="Compares progress with the share of the period that has passed — a hint, not a judgement">
-              {node.pace}
-            </span>
+            {!step?.behind && (
+              <span className={cx("chip", PACE_TONE[node.pace])} title="Compares progress with the share of the period that has passed — a hint, not a judgement">
+                {node.pace}
+              </span>
+            )}
           </div>
           <div className="goal-actions">
             {g.status === "active" ? (
@@ -184,18 +197,21 @@ function GoalItem({ node, depth, career, onEdit, onAddChild }: { node: GoalNode;
               <Pencil />
             </button>
           </div>
+          <span className="goal-pct tnum">{pct === null ? "–" : `${pct}%`}</span>
         </div>
         <div className="goal-progress">
-          <div className="capacity-track" role="meter" aria-label={`Progress of ${g.title}`} aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100}>
-            <motion.i initial={false} animate={{ width: `${pct ?? 0}%` }} style={{ background: g.status === "achieved" ? "var(--green)" : "var(--series-1)" }} />
+          <div className="goal-track">
+            <div className="capacity-track" role="meter" aria-label={`Progress of ${g.title}`} aria-valuenow={pct ?? 0} aria-valuemin={0} aria-valuemax={100}>
+              <motion.i initial={false} animate={{ width: `${pct ?? 0}%` }} />
+            </div>
+            {due !== null && <span className="goal-now" style={{ left: `${due}%` }} title={`Today: ${due}% of the time has passed`} />}
           </div>
-          <span className="goal-pct tnum">{pct === null ? "—" : `${pct}%`}</span>
           <span className="faint goal-basis">{node.progress.basis}</span>
         </div>
         {step && (
           <div className="goal-step">
             <span>
-              {step.behind && <strong>{step.behind}. </strong>}
+              {step.behind && <strong className="goal-late">{step.behind}</strong>}
               {step.left}
               {step.rate ? <> · <b>{step.rate}</b></> : ""} until {friendlyDate(node.period_end)}
             </span>
