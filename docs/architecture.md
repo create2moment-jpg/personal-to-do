@@ -111,8 +111,8 @@ canonical tables apart from FTS5, which is a derived index).
 
 - Expected errors are typed (`shared/errors.py`) and mapped to HTTP codes in
   one place; unexpected errors are 500s with logs.
-- Each request gets a `Server-Timing` header; API logs contain method, path,
-  status and latency, never request bodies (private content).
+- Each request gets a `Server-Timing` header; the request log holds method, path
+  and status (`ppos serve` shows failed ones, `ppos logs` all), never request bodies (private content).
 - `ppos doctor` checks boundary, schema version and `PRAGMA integrity_check`.
 
 ## 7. Performance notes

@@ -1,7 +1,8 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Check, Circle, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
+import { useUpdateStatus } from "../lib/queries";
 import type { UpdateJob, UpdateStatus } from "../lib/types";
 import { resumeUpdate, startUpdate, tookCheck, useUpdateRun } from "../lib/updateRun";
 import { clockTime, getWorkspaceTimeZone } from "../lib/util";
@@ -15,11 +16,9 @@ const lookedAt = (seconds: number) => {
   return `${d.toLocaleDateString(undefined, { timeZone: getWorkspaceTimeZone(), day: "numeric", month: "short" })} at ${clockTime(d)}`;
 };
 
-const useStatus = () => useQuery({ queryKey: ["update-status"], queryFn: api.updateStatus, staleTime: 0, retry: false });
-
 /** The version running, for the version line of "This app". `build`: the health answer's, a commit only in a git copy. */
 export function useRunningVersion(build: string | undefined): string {
-  const s = useStatus().data;
+  const s = useUpdateStatus(0).data;
   const id = s?.running_build || (build && /^[0-9a-f]{10}$/.test(build) ? build : "");
   return id ? `version ${id.slice(0, 7)}${s?.running_date ? ` from ${day(s.running_date)}` : ""}` : "";
 }
@@ -100,7 +99,7 @@ function headline(s: UpdateStatus): string {
 export function UpdateSettings() {
   const qc = useQueryClient();
   const run = useUpdateRun();
-  const status = useStatus();
+  const status = useUpdateStatus(0);
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const s = status.data;

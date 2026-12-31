@@ -6,6 +6,15 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-31
+
+### Changed: a quiet terminal, and updates in the sidebar (B-194, B-195)
+
+- `ppos serve` shows its start, warnings and requests that failed, no longer a line for each request that worked.
+  `ppos logs` opens all of them to scroll through (`-f` follows them); `--verbose` shows them as before.
+- "Updates" above Settings in the sidebar looks for a new version in one press and shows "Update ready" when there
+  is one. As before, nothing is looked up until you press it.
+
 ### New: a warmer look, and the dark palette Dusk (B-192)
 
 - Settings → Appearance → Dusk: plum to wine behind glass cards, a coral accent, and one colour for each goal

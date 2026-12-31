@@ -1,7 +1,7 @@
 import { keyLabel, useKeymap } from "../lib/keymap";
 import { motion } from "framer-motion";
 import { isSubtask } from "../lib/types";
-import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, GripVertical, Lock as LockIcon, Pin, PinOff, Plus, Search, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, GripVertical, Lock as LockIcon, Pin, PinOff, Plus, RefreshCw, Search, Zap } from "lucide-react";
 import { SETTINGS_ITEM, type NavItem } from "../lib/nav";
 import { moveNavItem, reorderNavItem, resolveNav, toggleNavHidden, useNavPrefs } from "../lib/navPrefs";
 import { useEditing } from "../lib/layoutStore";
@@ -10,7 +10,8 @@ import { CATALOG } from "../lib/layoutCatalog";
 import type { SidebarMode } from "../lib/theme";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
-import { useHealth, useTaskCount, useToday } from "../lib/queries";
+import { useHealth, useTaskCount, useToday, useUpdateStatus } from "../lib/queries";
+import { askForCheck } from "../lib/updateRun";
 import { useUi, type ViewId } from "../lib/ui-store";
 import { MOD } from "../lib/platform";
 import { cx, isoDay } from "../lib/util";
@@ -50,6 +51,11 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
   const health = useHealth();
   const today = useToday(isoDay());
   const backlog = useTaskCount({ status: "backlog", plannable: true }); // the true total, not a page
+
+  const updates = useUpdateStatus(); // from the last look: only pressing the button goes to the network
+  const updateReady = !!updates.data && !updates.data.problem && (updates.data.new_count > 0 || updates.data.stale);
+  const updateLabel = updateReady ? "Update ready" : "Updates";
+  const updateTip = updateReady ? "See what is new and update" : "Look for a new version";
 
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,
@@ -143,6 +149,22 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
           <div className="demo-badge" title="Synthetic data created with `ppos demo`">
             <FlaskConical /> <span>Demo data — nothing here is real</span>
           </div>
+        )}
+        {updates.data && (
+          <button
+            type="button"
+            className={cx("nav-item nav-updates", updateReady && "ready")}
+            title={rail ? undefined : updateTip}
+            aria-label={rail ? updateLabel : undefined}
+            onClick={() => (askForCheck(), ui.navigate("settings", "about-update"))}
+            onMouseEnter={(e) => showTip(updateTip, e.currentTarget)}
+            onFocus={(e) => showTip(updateTip, e.currentTarget)}
+            onMouseLeave={() => setTip(null)}
+            onBlur={() => setTip(null)}
+          >
+            <RefreshCw />
+            <span className="label">{updateLabel}</span>
+          </button>
         )}
         {item(SETTINGS_ITEM)}
         <button className="btn primary capture-cta" onClick={() => ui.openCapture()} aria-label={rail ? "New capture" : undefined} onMouseEnter={(e) => showTip("New capture · C", e.currentTarget)} onMouseLeave={() => setTip(null)} onFocus={(e) => showTip("New capture · C", e.currentTarget)} onBlur={() => setTip(null)}>

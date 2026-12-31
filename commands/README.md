@@ -53,6 +53,7 @@ ppos update          # get the latest version and make it ready
 ppos refresh         # all in one: latest version, stop, build, start (--port N to change the port for good)
 ppos status          # is it running, where, which data folder and version
 ppos stop            # stop it (--port N: whatever Personal OS listens there)
+ppos logs            # every request, to scroll through; -f shows them as they come
 ppos build | setup | demo | migrate
 ppos backup          # anything else goes to the ppos program: backup, restore, export, import, doctor, pair, token …
 ppos help

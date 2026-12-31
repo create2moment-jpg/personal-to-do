@@ -14,6 +14,7 @@ import sqlite3
 import subprocess
 import sys
 import tarfile
+import threading
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -53,6 +54,7 @@ from ppos.infrastructure.data_lock import record as record_holder
 from ppos.infrastructure.data_summary import data_summary
 from ppos.infrastructure.db import connect
 from ppos.infrastructure.disk_space import DiskSpace, shown_size
+from ppos.infrastructure.request_log import follow, last_lines, request_log
 from ppos.infrastructure.scratch import process_tag
 from ppos.infrastructure.synced_folders import online_only, risk_lines, synced_risks
 from ppos.infrastructure.updater import Updater, build_id, read_json
@@ -439,7 +441,28 @@ def _serve(
         "mask_pair": {"()": "ppos_api.security.MaskPairingCodes"},
         "mask_vault": {"()": "ppos_api.routes.secrets_vault.MaskVaultRequests"},
     }
-    log_config["handlers"]["access"]["filters"] = ["mask_pair", "mask_vault"]
+    masks = ["mask_pair", "mask_vault"]
+    if not args.verbose:  # the terminal shows what failed; the file has every request
+        log_config["filters"]["failed_only"] = {"()": "ppos.infrastructure.request_log.FailedOnly"}
+    log_config["handlers"]["access"]["filters"] = [
+        *masks,
+        *(() if args.verbose else ["failed_only"]),
+    ]
+    log_config["filters"]["path_only"] = {"()": "ppos_api.security.PathOnly"}
+    log_config["formatters"]["file"] = {"format": "%(asctime)s %(message)s"}
+    log_config["handlers"]["requests"] = {
+        "class": "ppos.infrastructure.request_log.RequestFile",
+        "path": str(request_log(settings.local_data_dir)),
+        "formatter": "file",
+        "filters": [*masks, "path_only"],
+    }
+    log_config["loggers"]["uvicorn.access"]["handlers"] = ["access", "requests"]
+    if not args.verbose:
+        print(
+            "Only failed requests are shown here. All of them: "
+            f"{_command(settings, 'logs')} (or start with --verbose)",
+            file=sys.stderr,
+        )
     info = _server_file(settings)
     about = {"host": host, "port": port, "pid": os.getpid(), "what": "serve"} | {
         "process": process_tag(os.getpid()),
@@ -512,6 +535,30 @@ def _is_ppos_serve(pid: int) -> bool:
         except OSError:
             return False
     return "serve" in words and any("ppos" in w for w in words[:4])
+
+
+def cmd_logs(args: argparse.Namespace) -> int:
+    """The requests of this data folder's server: scrollable in a terminal, or as they come."""
+    path = request_log(_plain_settings(args).local_data_dir)
+    lines = last_lines(path, args.lines)
+    if args.follow:
+        print("\n".join(lines[-20:]) or "(nothing yet)", flush=True)
+        try:
+            for line in follow(path, threading.Event()):
+                print(line, flush=True)
+        except KeyboardInterrupt:
+            pass
+        return 0
+    if not lines:
+        print(f"no requests are recorded yet in {path}")
+        return 0
+    text = "\n".join(lines) + "\n"
+    less = shutil.which("less")
+    if less and sys.stdout.isatty():  # opens at the newest line; q leaves
+        subprocess.run([less, "+G", "-S"], input=text, text=True, check=False)  # noqa: S603
+    else:
+        print(text, end="")
+    return 0
 
 
 def cmd_stop(args: argparse.Namespace) -> int:
@@ -1097,7 +1144,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="open the app in your browser (the default when started from a terminal)",
     )
     p.add_argument("--no-open", dest="open", action="store_false", help="do not open a browser")
+    p.add_argument(
+        "--verbose", action="store_true", help="show every request here, not only failed ones"
+    )
     p.set_defaults(func=cmd_serve)
+
+    p = sub.add_parser("logs", help="show the requests of the app (scroll with the arrows, q ends)")
+    p.add_argument("-f", "--follow", action="store_true", help="show new ones as they come")
+    p.add_argument("-n", "--lines", type=int, default=5000, help="how many (default 5000)")
+    p.set_defaults(func=cmd_logs)
 
     p = sub.add_parser("status", help="is the app running with this data folder, and where")
     p.set_defaults(func=cmd_status)

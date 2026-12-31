@@ -9,6 +9,7 @@
 #   ppos setup            first-time setup
 #   ppos status           is it running, and where
 #   ppos stop             stop the running server
+#   ppos logs             every request, to scroll through (-f: as they come); serve shows only failed ones
 #   ppos demo             the app with made-up demo data (port 8766)
 #   ppos migrate          show and apply database upgrades
 #   ppos voice install    set up speaking instead of typing (also: status, remove)

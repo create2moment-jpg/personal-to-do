@@ -367,3 +367,7 @@
 .kbd-clash { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; justify-content: space-between; color: var(--text); }
 .kbd-choices { display: flex; flex-wrap: wrap; gap: 0.4rem; }
 .kbd-choices .sx-btn { height: auto; min-height: 2rem; }
+
+/* ---------- "Updates" in the sidebar ---------- */
+.nav-updates { width: 100%; border: 0; background: transparent; font: inherit; font-weight: 500; text-align: left; }
+.nav-updates.ready { color: var(--accent-text); background: var(--accent-soft); }

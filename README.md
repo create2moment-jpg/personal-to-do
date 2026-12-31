@@ -501,6 +501,9 @@ choose a preferred port that is usually free.
   another program.
 - `ppos status` shows whether it runs, its address, data folder and version (exit code 0 when it
   runs, 1 when not). `ppos stop` stops the one of this data folder, wherever it listens.
+- The terminal of `ppos serve` shows only requests that failed. Every request is in
+  `cache/log/requests.log` of the data folder (at most two files of 2 MB, in no backup): `ppos logs`
+  opens it to scroll through, `ppos logs -f` follows it, `ppos serve --verbose` shows all as before.
 - `ppos migrate up` and `down` are refused while it runs.
 
 ## Upgrading (bundle users)

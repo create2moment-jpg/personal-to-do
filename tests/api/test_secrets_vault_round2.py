@@ -252,7 +252,7 @@ def test_n6_the_access_log_is_masked_too(monkeypatch: pytest.MonkeyPatch, tmp_pa
     used: dict[str, Any] = {}
     monkeypatch.setattr("uvicorn.run", lambda *_, **kw: used.update(kw))
     monkeypatch.setattr(cli, "_port_free", lambda *_: True)
-    cli.main(["--data-dir", str(tmp_path / "data"), "serve", "--no-open"])
+    cli.main(["--data-dir", str(tmp_path / "data"), "serve", "--no-open", "--verbose"])
     config = used["log_config"]
     assert config != LOGGING_CONFIG
     chain = logging.Filterer()

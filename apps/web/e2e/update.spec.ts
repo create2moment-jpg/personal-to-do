@@ -72,6 +72,18 @@ test("looks only when asked, then lists what is new", async ({ page }) => {
   expect(fake.posts).toEqual(["check"]);
 });
 
+test("the sidebar leads there and looks in one press, and says when a version is ready", async ({ page }) => {
+  const fake = await fakeServer(page);
+  await page.goto("/#/today");
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  await expect(nav.getByRole("button", { name: "Updates" })).toBeVisible();
+  expect(fake.posts).toEqual([]);
+  await nav.getByRole("button", { name: "Updates" }).click();
+  await expect(section(page).getByRole("status")).toHaveText("A newer version is ready: 2 changes.");
+  expect(fake.posts).toEqual(["check"]);
+  await expect(nav.getByRole("button", { name: "Update ready" })).toBeVisible();
+});
+
 test("Ctrl+K finds it and checks; the newest version is said plainly; search finds the row", async ({ page }) => {
   const fake = await fakeServer(page, 0);
   await page.goto("/#/today");

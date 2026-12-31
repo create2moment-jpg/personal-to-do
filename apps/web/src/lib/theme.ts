@@ -21,7 +21,6 @@ export type LightPalette = "classic" | "paper" | "mist" | "sage";
 
 /** Dark palettes: [name, description, background, surface] for previews. */
 export const DARK_PALETTES: Record<DarkPalette, { label: string; hint: string; bg: string; surface: string; text?: string }> = {
-  dusk: { label: "Dusk", hint: "Plum to wine, glass cards, coral light", bg: "#190f20", surface: "#2a1d31", text: "#f7eef4" },
   graphite: { label: "Graphite", hint: "Neutral near-black (default)", bg: "#0e0e10", surface: "#161618" },
   obsidian: { label: "Obsidian", hint: "True black, ideal for OLED", bg: "#000000", surface: "#0c0c0d" },
   midnight: { label: "Midnight", hint: "Deep navy", bg: "#0b1020", surface: "#111831" },
@@ -29,6 +28,7 @@ export const DARK_PALETTES: Record<DarkPalette, { label: string; hint: string; b
   aubergine: { label: "Aubergine", hint: "Deep plum", bg: "#120d16", surface: "#1a1320" },
   harbor: { label: "Harbor", hint: "Deep sea blue", bg: "#08141f", surface: "#0e1e2d", text: "#e6eef6" },
   ember: { label: "Ember", hint: "Warm charcoal", bg: "#14110f", surface: "#1d1916", text: "#f2ebe3" },
+  dusk: { label: "Dusk", hint: "Plum to wine, glass cards, coral light", bg: "#190f20", surface: "#2a1d31", text: "#f7eef4" },
 };
 
 /** Light palettes, like the dark ones: for previews (the colours themselves live in styles/themes.css). */

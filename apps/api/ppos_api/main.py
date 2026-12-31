@@ -417,7 +417,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
         response.headers["Server-Timing"] = f"app;dur={elapsed_ms:.1f}"
         if request.url.path.startswith("/api/"):
             # Structured log; never log request bodies (private content).
-            log.info(
+            log.debug(  # `ppos serve` lists requests from the access log
                 "request", extra={"method": request.method,
                                   "path": secrets_vault.shown_path(request.url.path),
                                   "status": response.status_code, "ms": round(elapsed_ms, 1)},

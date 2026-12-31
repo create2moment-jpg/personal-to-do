@@ -246,3 +246,6 @@ export function useUpdateNote(id: string) {
     },
   });
 }
+
+/** The version running and what the last look for a new one found; never asks the network. Not an answer on another computer. */
+export const useUpdateStatus = (staleTime = 10 * 60_000) => useQuery({ queryKey: ["update-status"], queryFn: api.updateStatus, staleTime, retry: false });
