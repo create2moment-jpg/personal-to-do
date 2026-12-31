@@ -21,14 +21,14 @@ export type LightPalette = "classic" | "paper" | "mist" | "sage";
 
 /** Dark palettes: [name, description, background, surface] for previews. */
 export const DARK_PALETTES: Record<DarkPalette, { label: string; hint: string; bg: string; surface: string; text?: string }> = {
-  graphite: { label: "Graphite", hint: "Neutral near-black (default)", bg: "#0e0e10", surface: "#161618" },
+  graphite: { label: "Graphite", hint: "Neutral near-black", bg: "#0e0e10", surface: "#161618" },
   obsidian: { label: "Obsidian", hint: "True black, ideal for OLED", bg: "#000000", surface: "#0c0c0d" },
   midnight: { label: "Midnight", hint: "Deep navy", bg: "#0b1020", surface: "#111831" },
   forest: { label: "Forest", hint: "Green-tinted night", bg: "#0b110e", surface: "#111a15" },
   aubergine: { label: "Aubergine", hint: "Deep plum", bg: "#120d16", surface: "#1a1320" },
   harbor: { label: "Harbor", hint: "Deep sea blue", bg: "#08141f", surface: "#0e1e2d", text: "#e6eef6" },
   ember: { label: "Ember", hint: "Warm charcoal", bg: "#14110f", surface: "#1d1916", text: "#f2ebe3" },
-  dusk: { label: "Dusk", hint: "Plum to wine, glass cards, coral light", bg: "#190f20", surface: "#2a1d31", text: "#f7eef4" },
+  dusk: { label: "Dusk", hint: "Plum to wine, glass cards (default)", bg: "#190f20", surface: "#2a1d31", text: "#f7eef4" },
 };
 
 /** Light palettes, like the dark ones: for previews (the colours themselves live in styles/themes.css). */
@@ -134,9 +134,23 @@ export const FONTS: Record<FontChoice, { label: string; stack: string }> = {
 
 const KEY = "ppos.appearance";
 export const DEFAULTS: Appearance = {
-  theme: "system", accent: "indigo", density: "comfortable", dark: "graphite", light: "classic", season: "off", hemisphere: "auto", decor: "full", snowFront: true, burst: true, display: "auto", celebrations: "on",
+  theme: "dark", accent: "indigo", density: "comfortable", dark: "dusk", light: "classic", season: "off", hemisphere: "auto", decor: "full", snowFront: true, burst: true, display: "auto", celebrations: "on",
   customAccent: "#5b5bd6", font: "inter", fontSize: 0, radius: "default", motion: "system", translucent: true, sidebar: "always", sidebarWidth: "default", dock: "shown", navCounts: true, startView: "today",
 };
+
+const LOOK_KEY = "ppos.look";
+/** Dusk became the standard look in 0.2.4 (the owner's wish): a browser whose appearance the app had stored before moves to it once. Whatever is chosen afterwards stays. */
+export function adoptStandardLook(): void {
+  try {
+    if (localStorage.getItem(LOOK_KEY)) return;
+    localStorage.setItem(LOOK_KEY, "dusk");
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "null") as Record<string, unknown> | null;
+    if (!stored || !("startView" in stored)) return; // nothing stored, or not by the app: the defaults apply
+    localStorage.setItem(KEY, JSON.stringify({ ...stored, theme: DEFAULTS.theme, dark: DEFAULTS.dark, accent: DEFAULTS.accent, season: DEFAULTS.season }));
+  } catch {
+    /* storage unavailable or damaged: loadStored falls back to the defaults */
+  }
+}
 
 // UI preferences only (per browser). Never personal content.
 function loadStored(): Appearance {

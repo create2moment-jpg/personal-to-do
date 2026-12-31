@@ -17,7 +17,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { quietWhileFull } from "./lib/diskFull";
 import { cachedTimeZone, setWorkspaceTimeZone } from "./lib/util";
 import { queryClient } from "./lib/queries";
-import { applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
+import { adoptStandardLook, applyAppearance, loadAppearance, useAppearance } from "./lib/theme";
 import { applyZoom, loadZoom } from "./lib/zoom";
 import "./lib/noteFiles"; // a click on a kept file asks what to do with it, wherever a note is shown
 import "./styles.css";
@@ -38,6 +38,7 @@ import "./styles/blanks.css";
 }
 captureBindFromUrl(); // first: before anything reads the address (the pairing secret rides in its fragment)
 quietWhileFull(toast);
+adoptStandardLook();
 applyAppearance(loadAppearance());
 applyZoom(loadZoom());
 // "Open at launch": an address with no route yet (the app was just started) goes to the chosen view; any real link is left alone

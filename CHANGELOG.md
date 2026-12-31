@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-31
+
+- Dusk is the standard look. A browser with another palette moves to it once; what you choose afterwards stays.
+- Fixed: with Dusk chosen, light mode had the see-through cards and the evening background too.
+
 ## [0.2.3] - 2026-12-31
 
 - "Updates" is its own entry in the list of Settings, with the version you run. It was a part of About before.

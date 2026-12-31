@@ -77,21 +77,21 @@
   --day-ink: #fff;
   --day-ink-2: rgb(255 255 255 / 88%);
 }
-[data-dark="dusk"] body { background: radial-gradient(90rem 60rem at 105% 108%, var(--sky-warm), transparent 70%), radial-gradient(70rem 50rem at -8% -12%, var(--sky-cool), transparent 70%), var(--bg); background-attachment: fixed; }
-[data-dark="dusk"] .notes-sidebar { background: rgb(255 228 245 / 5%); }
-[data-dark="dusk"] :is(.sidebar, .rail) { background: rgb(16 8 21 / 42%); }
-[data-dark="dusk"] :is(.card, .stat, .column, .tray-panel):not(.dialog) { background: var(--glass); border-color: rgb(255 215 240 / 10%); box-shadow: inset 0 1px 0 rgb(255 235 248 / 7%), 0 0.8571rem 2.1429rem -1rem rgb(8 2 12 / 70%); }
-[data-dark="dusk"] .stat.warn { background: color-mix(in srgb, var(--red) 14%, transparent); }
-[data-dark="dusk"] .column.drop-active, [data-dark="dusk"] .tray-panel.drop-active { background: var(--accent-soft); }
-[data-dark="dusk"] .task-card { background: rgb(20 10 26 / 46%); border-color: rgb(255 215 240 / 9%); }
-[data-dark="dusk"] .task-card.overlay { background: var(--surface); }
-[data-dark="dusk"] .nav-item .active-bg { background: rgb(255 228 245 / 12%); border-color: transparent; }
-[data-dark="dusk"] .btn.primary { background: linear-gradient(100deg, #d63a64, #c9483f); }
-[data-dark="dusk"] .btn.primary:hover { background: linear-gradient(100deg, #c93059, #b93e36); }
-[data-dark="dusk"] .capacity-track { background: rgb(12 5 16 / 55%); }
-[data-dark="dusk"] .goal.root { --tone: #7f9dff; }
-[data-dark="dusk"] .goal.root[data-tone="1"] { --tone: #ff9a5c; } [data-dark="dusk"] .goal.root[data-tone="2"] { --tone: #b98cff; } [data-dark="dusk"] .goal.root[data-tone="3"] { --tone: #ffc95e; }
-[data-dark="dusk"] .goal.root[data-tone="4"] { --tone: #ff6f98; } [data-dark="dusk"] .goal.root[data-tone="5"] { --tone: #5fd6b4; }
-[data-dark="dusk"] .goal-progress .capacity-track { background: rgb(12 5 16 / 55%); overflow: visible; }
-[data-dark="dusk"] .goal-track i { box-shadow: 0 0 0.8571rem -0.1429rem var(--tone); }
-[data-dark="dusk"] .goal-now { box-shadow: 0 0 0 2px #2a1a30; }
+[data-theme="dark"][data-dark="dusk"] body { background: radial-gradient(90rem 60rem at 105% 108%, var(--sky-warm), transparent 70%), radial-gradient(70rem 50rem at -8% -12%, var(--sky-cool), transparent 70%), var(--bg); background-attachment: fixed; }
+[data-theme="dark"][data-dark="dusk"] .notes-sidebar { background: rgb(255 228 245 / 5%); }
+[data-theme="dark"][data-dark="dusk"] :is(.sidebar, .rail) { background: rgb(16 8 21 / 42%); }
+[data-theme="dark"][data-dark="dusk"] :is(.card, .stat, .column, .tray-panel):not(.dialog) { background: var(--glass); border-color: rgb(255 215 240 / 10%); box-shadow: inset 0 1px 0 rgb(255 235 248 / 7%), 0 0.8571rem 2.1429rem -1rem rgb(8 2 12 / 70%); }
+[data-theme="dark"][data-dark="dusk"] .stat.warn { background: color-mix(in srgb, var(--red) 14%, transparent); }
+[data-theme="dark"][data-dark="dusk"] .column.drop-active, [data-theme="dark"][data-dark="dusk"] .tray-panel.drop-active { background: var(--accent-soft); }
+[data-theme="dark"][data-dark="dusk"] .task-card { background: rgb(20 10 26 / 46%); border-color: rgb(255 215 240 / 9%); }
+[data-theme="dark"][data-dark="dusk"] .task-card.overlay { background: var(--surface); }
+[data-theme="dark"][data-dark="dusk"] .nav-item .active-bg { background: rgb(255 228 245 / 12%); border-color: transparent; }
+[data-theme="dark"][data-dark="dusk"] .btn.primary { background: linear-gradient(100deg, #d63a64, #c9483f); }
+[data-theme="dark"][data-dark="dusk"] .btn.primary:hover { background: linear-gradient(100deg, #c93059, #b93e36); }
+[data-theme="dark"][data-dark="dusk"] .capacity-track { background: rgb(12 5 16 / 55%); }
+[data-theme="dark"][data-dark="dusk"] .goal.root { --tone: #7f9dff; }
+[data-theme="dark"][data-dark="dusk"] .goal.root[data-tone="1"] { --tone: #ff9a5c; } [data-theme="dark"][data-dark="dusk"] .goal.root[data-tone="2"] { --tone: #b98cff; } [data-theme="dark"][data-dark="dusk"] .goal.root[data-tone="3"] { --tone: #ffc95e; }
+[data-theme="dark"][data-dark="dusk"] .goal.root[data-tone="4"] { --tone: #ff6f98; } [data-theme="dark"][data-dark="dusk"] .goal.root[data-tone="5"] { --tone: #5fd6b4; }
+[data-theme="dark"][data-dark="dusk"] .goal-progress .capacity-track { background: rgb(12 5 16 / 55%); overflow: visible; }
+[data-theme="dark"][data-dark="dusk"] .goal-track i { box-shadow: 0 0 0.8571rem -0.1429rem var(--tone); }
+[data-theme="dark"][data-dark="dusk"] .goal-now { box-shadow: 0 0 0 2px #2a1a30; }
