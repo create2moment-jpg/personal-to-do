@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-31
+
+- "Updates" is its own entry in the list of Settings, with the version you run. It was a part of About before.
+
 ## [0.2.2] - 2026-12-31
 
 - `ppos debug` (`commands/debug/page.sh`) says why a browser shows an old page and what to do. It only reads.

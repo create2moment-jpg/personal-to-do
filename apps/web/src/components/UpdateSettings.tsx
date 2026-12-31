@@ -2,7 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Check, Circle, LoaderCircle, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../lib/api";
-import { useUpdateStatus } from "../lib/queries";
+import { useHealth, useUpdateStatus } from "../lib/queries";
 import type { UpdateJob, UpdateStatus } from "../lib/types";
 import { resumeUpdate, startUpdate, tookCheck, useUpdateRun } from "../lib/updateRun";
 import { clockTime, getWorkspaceTimeZone } from "../lib/util";
@@ -103,6 +103,8 @@ export function UpdateSettings() {
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const s = status.data;
+  const { data: health } = useHealth();
+  const runningBuild = useRunningVersion(health?.build).replace(/^version /, "build ");
   const running = run.job?.status === "running";
 
   const check = async () => {
@@ -137,9 +139,10 @@ export function UpdateSettings() {
   const problem = error ?? run.problem ?? (status.error instanceof Error ? status.error.message : null);
 
   return (
-    <Group title="Updates" footer={`Checking asks only the place your copy came from${s?.source ? ` (${s.source})` : ""}, and only when you press the button. Updating runs the code from there with your rights: whoever can publish there decides what runs. Afterwards the app runs in the background: stop it with ppos stop.`}>
+    <Group title="New versions" footer={`Checking asks only the place your copy came from${s?.source ? ` (${s.source})` : ""}, and only when you press the button. Updating runs the code from there with your rights: whoever can publish there decides what runs. Afterwards the app runs in the background: stop it with ppos stop.`}>
       <Row id="about-update" help="Get new versions from here." stack>
         <div className="upd">
+          <p className="sx-help">You run {[`version ${health?.version ?? "…"}`, runningBuild].filter(Boolean).join(", ")}.</p>
           {s && (
             <p className={s.problem || s.changed_files.length || (s.check_problem && !s.new_count) ? "upd-bad" : "upd-head"} role="status">
               {headline(s)}

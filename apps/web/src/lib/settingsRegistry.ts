@@ -1,8 +1,8 @@
-import { Bell, LayoutDashboard, DatabaseBackup, Info, Keyboard, LayoutGrid, ListChecks, type LucideIcon, NotebookPen, Palette, PanelLeft, CalendarRange, Clock3, Settings as Gear, ShieldCheck, SquareKanban, Sparkles, Sun } from "lucide-react";
+import { Bell, LayoutDashboard, DatabaseBackup, Info, Keyboard, LayoutGrid, ListChecks, type LucideIcon, NotebookPen, Palette, PanelLeft, RefreshCw, CalendarRange, Clock3, Settings as Gear, ShieldCheck, SquareKanban, Sparkles, Sun } from "lucide-react";
 import { SHORTCUTS, shortcutRowId } from "./shortcuts";
 
 /** Settings, as data: the categories (left list) and every row, with its words. Search and the jump-to-row links read this. */
-export type CategoryId = "general" | "appearance" | "sidebar" | "layouts" | "today" | "week" | "tasks" | "notes" | "boards" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "about";
+export type CategoryId = "general" | "appearance" | "sidebar" | "layouts" | "today" | "week" | "tasks" | "notes" | "boards" | "work" | "notifications" | "gadgets" | "ai" | "privacy" | "backup" | "keyboard" | "updates" | "about";
 
 /** The left list is grouped under small headings, like System Settings. */
 export const GROUPS = ["Personal", "Views", "Work", "System"] as const;
@@ -40,6 +40,7 @@ export const CATEGORIES: Category[] = [
   { id: "privacy", label: "Privacy & Lock", group: "System", blurb: "Everything stays on this machine. Lock notes and boards if you share it.", icon: ShieldCheck, tile: "#2a7f4f", local: false },
   { id: "backup", label: "Backup & Data", group: "System", blurb: "Archives, restores and moving data in from other tools.", icon: DatabaseBackup, tile: "#4b5563", local: false },
   { id: "keyboard", label: "Shortcuts", group: "System", blurb: "Every action is reachable from the keyboard.", icon: Keyboard, tile: "#6b7280", local: false },
+  { id: "updates", label: "Updates", group: "System", blurb: "The version you run, and new ones when you ask.", icon: RefreshCw, tile: "#1f7a8c", local: false },
   { id: "about", label: "About", group: "System", blurb: "Version, data location and documentation.", icon: Info, tile: "#3b6fb6", local: false },
 ];
 
@@ -141,7 +142,7 @@ export const ROWS: RowMeta[] = [
   r("keyboard", "shortcuts", "Keyboard shortcuts", "Every action is reachable from the keyboard.", "dialog list help all shortcuts"),
   ...SHORTCUTS.map(([label, combo]) => r("keyboard", shortcutRowId(label), label, combo, `shortcut key keys keyboard ${combo}`)),
   r("about", "about-version", "Version", "The app and database versions.", "build schema release"),
-  r("about", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
+  r("updates", "about-update", "Software update", "Get new versions from here.", "check for updates upgrade new version newest latest release refresh pull install"),
   r("about", "about-data", "Data location", "Your data folder. It lives apart from the app; an update backs it up first.", "folder path directory where"),
   r("about", "about-docs", "Documentation", "Guides for backups, importing, and how the app is built.", "help docs guide readme"),
 ];

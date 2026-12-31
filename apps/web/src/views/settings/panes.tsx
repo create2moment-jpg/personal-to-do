@@ -965,6 +965,8 @@ export function KeyboardPane() {
   );
 }
 
+export const UpdatesPane = () => <UpdateSettings />;
+
 export function AboutPane() {
   const { data: health } = useHealth();
   const version = useRunningVersion(health?.build);
@@ -981,7 +983,6 @@ export function AboutPane() {
           </div>
         </Row>
       </Group>
-      <UpdateSettings />
       <Group title="Documentation" footer="The guides are in the docs folder of the project.">
         <Row id="about-docs" stack>
           <div className="sx-code">docs/importing.md · docs/data-and-backups.md · docs/design-system.md · docs/architecture.md</div>
@@ -1008,5 +1009,6 @@ export const PANES: Record<CategoryId, () => JSX.Element> = {
   privacy: PrivacyPane,
   backup: BackupPane,
   keyboard: KeyboardPane,
+  updates: UpdatesPane,
   about: AboutPane,
 };

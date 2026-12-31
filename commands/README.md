@@ -9,7 +9,7 @@ They work from any directory and only touch this checkout and your data folder.
 | `refresh.sh` | **Everything in one:** repairs the `ppos` command, gets the latest version, stops the running app, builds, starts again. Prefers port 9876 the first time and remembers it; `--port N` changes it. While another program has that port, the app runs on the next free one. |
 | `install-shell.sh` | Adds a `ppos` command to `~/.zshrc` (or `~/.bashrc`). Run it once. |
 | `voice.sh` | `install`, `status` or `remove` the speech model for speaking instead of typing (the same as `ppos voice`). |
-| `update.sh` | `git pull`, then dependencies, build and database upgrade. **Settings → About → Updates**: **Check for updates** (nothing is looked up before you press it), then **Update now**.
+| `update.sh` | `git pull`, then dependencies, build and database upgrade. **Settings → Updates**: **Check for updates** (nothing is looked up before you press it), then **Update now**.
 
 Updating runs the code from the address `origin` names, with your rights: whoever can push to its `main` decides what runs.
 

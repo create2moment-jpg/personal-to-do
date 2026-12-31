@@ -359,7 +359,7 @@ step for you: `commands/serve.sh` installs what is missing, rebuilds the web app
 changed, upgrades the database (after a backup) and starts the app. Run
 `commands/install-shell.sh --data-dir ~/PersonalProductivityData` once and from then on typing
 `ppos` in a new terminal does all of that; `ppos update` pulls the latest version (stop the app first). You can also do
-it inside the app: **Settings → About → Updates** looks for a new version when you press the button, then
+it inside the app: **Settings → Updates** looks for a new version when you press the button, then
 updates, restarts and reloads ([details](commands/README.md#updating-from-the-app)).
 
 `ppos serve` opens your browser by itself, already signed in through a **one-time pairing

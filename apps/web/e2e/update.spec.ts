@@ -53,13 +53,14 @@ async function fakeServer(page: Page, news = 2): Promise<Fake> {
   return fake;
 }
 
-const section = (page: Page) => page.getByRole("region", { name: "Updates" });
+const section = (page: Page) => page.getByRole("region", { name: "New versions" });
 
 test("looks only when asked, then lists what is new", async ({ page }) => {
   const fake = await fakeServer(page);
-  await page.goto("/#/settings/about");
+  await page.goto("/#/settings/updates");
   await expect(section(page).getByRole("status")).toContainText("until you press Check for updates");
-  await expect(page.locator('[data-row-id="about-version"]')).toContainText("version 1234567 from ");
+  await expect(section(page)).toContainText(/You run version [\d.]+, build 1234567 from /);
+  await expect(page.getByRole("heading", { level: 1, name: "Updates" })).toBeVisible();
   await expect(section(page).getByRole("button", { name: "Update now" })).toHaveCount(0);
   expect(fake.posts).toEqual([]);
 
@@ -104,7 +105,7 @@ test("Ctrl+K finds it and checks; the newest version is said plainly; search fin
 
 test("Update now shows the steps and reloads once it is done", async ({ page }) => {
   const fake = await fakeServer(page);
-  await page.goto("/#/settings/about");
+  await page.goto("/#/settings/updates");
   await section(page).getByRole("button", { name: "Check for updates" }).click();
   await section(page).getByRole("button", { name: "Update now" }).click();
   const steps = section(page).getByRole("list", { name: "Update steps" });
@@ -123,7 +124,7 @@ test("Update now shows the steps and reloads once it is done", async ({ page }) 
 
 test("a failure says what happened and what to type", async ({ page }) => {
   const fake = await fakeServer(page);
-  await page.goto("/#/settings/about");
+  await page.goto("/#/settings/updates");
   await section(page).getByRole("button", { name: "Check for updates" }).click();
   await section(page).getByRole("button", { name: "Update now" }).click();
   fake.job = job("failed", 3, { message: "The new version could not be built. The version you are using keeps running.", command: "bash /home/someone/app/commands/serve.sh" });
@@ -141,7 +142,7 @@ test("a folder ahead of the server offers to finish, and a new address is asked 
     sent = route.request().postDataJSON();
     return route.fulfill({ json: job("running", 1) });
   });
-  await page.goto("/#/settings/about");
+  await page.goto("/#/settings/updates");
   await expect(section(page)).toContainText("Updating runs the code from there with your rights");
   await expect(section(page).getByRole("button", { name: "Finish the update" })).toBeVisible();
   extra = { stale: true, new_source: true };
@@ -161,7 +162,7 @@ test("does not start while text cannot be saved", async ({ page, request }) => {
   await editor.click();
   await page.keyboard.press("End");
   await page.keyboard.type(" not yet stored");
-  await page.evaluate(() => (window.location.hash = "#/settings/about"));
+  await page.evaluate(() => (window.location.hash = "#/settings/updates"));
   await section(page).getByRole("button", { name: "Check for updates" }).click();
   await section(page).getByRole("button", { name: "Update now" }).click();
   await expect(section(page).getByRole("alert")).toContainText("Not started: text in a note or page", { timeout: 15_000 });
