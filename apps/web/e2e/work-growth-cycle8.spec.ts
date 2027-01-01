@@ -109,6 +109,7 @@ test("people: after a failed save the saved toast is fresh, short-lived and has 
   await expect(saved.getByRole("button", { name: "Retry" })).toHaveCount(0);
   await expect(saved).toContainText("Talking points saved");
   await expect(page.locator("[data-sonner-toast]", { hasText: "not saved yet" })).toHaveCount(0);
+  await page.mouse.move(5, 5); // a message stays open while the pointer is on it, and Retry was just pressed there
   await expect(saved).toBeHidden({ timeout: 9000 }); // it closes by itself
 });
 
