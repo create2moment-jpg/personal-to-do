@@ -5,7 +5,7 @@ name: tag versions
 on:
   push:
     branches: [main]
-    paths: ["packages/ppos/__init__.py", ".github/workflows/tag.yml"]
+    paths: ["packages/ppos/__init__.py", ".github/workflows/tag.yml", "scripts/tag_versions.sh"]
 
 permissions:
   contents: write
