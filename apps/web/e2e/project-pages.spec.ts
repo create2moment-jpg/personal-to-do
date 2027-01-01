@@ -388,6 +388,8 @@ test("meetings, their open points and the people met are on the page, and each o
   expect((await page.request.patch(`/api/meetings/${coming.meeting.id}`, { data: {} })).ok()).toBe(true);
   await page.goto("/#/meetings");
   await page.getByRole("tab", { name: "Meetings & calls" }).click();
+  const weekday = (new Date(isoIn(0)).getUTCDay() + 6) % 7; // Monday is 0
+  if (weekday + 3 > 6) await page.getByRole("button", { name: "Next week" }).click(); // the page shows one week at a time
   await page.getByRole("button", { name: `Edit Plan ${s}` }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Project").selectOption(p.id);
