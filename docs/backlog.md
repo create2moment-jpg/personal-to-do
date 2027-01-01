@@ -257,6 +257,14 @@ with a reason).
 | B-175 | A restore no longer loses unsaved text of a locked note or board without a word: said at once, read after the password, kept as a new locked note or board | 2026-12-24 | done |
 | B-173 | Finding code in a note gets slow on a made-up text in which every row of backticks has another length (0.5 s at 50 KB, some seconds at 200 KB): read the rows once, as the minutes do, here and in `noteFormats.ts` | 2026-12-24 | idea, priority 5 | Notes |
 | B-174 | `ppos restore` beside the running app: the app keeps what it holds in memory of the old data (an open lock key, settings, Undo) until it is started again; the command says so. Forget it by itself when the number of restores changes, as the restore in the app does | 2026-12-24 | done | Backup |
+| B-196 | Fold and unfold buttons at the top of both sides; the right side counts for all pages | 2027-01-01 | done 2027-01-01 (`lib/sideFolds.ts`, `lib/gadgets.ts`) | Everywhere |
+| B-197 | Waiting for: tasks with somebody, blocked tasks and "follow up" marks in one list, the ones without a change for some days first; on Today only when something went quiet | 2027-01-01 | idea, priority 1 — brainstorm; extends B-180 step 1 and B-155 | Today, People |
+| B-198 | Status update: pick streams and a period, get a short text for the manager or for the team (done, next, risks, help needed), each line from own records, edited and copied | 2027-01-01 | idea, priority 1 — brainstorm; extends the activity of B-179 | Projects |
+| B-199 | Experiment log for model work: question, what was changed, data and commit, numbers, verdict; a table to compare runs, filed with the project | 2027-01-01 | idea, priority 1 — brainstorm; can stand on note properties and the table of B-068 | Notes, Projects |
+| B-200 | Learning path: papers and topics (lidar, radar) in a queue, three own sentences on each, own questions asked again after days and weeks | 2027-01-01 | idea, priority 2 — brainstorm | Knowledge, Skills |
+| B-201 | Slides from a note: each heading becomes a slide on a board, pictures and bullets placed | 2027-01-01 | idea, priority 2 — brainstorm | Boards, Notes |
+| B-202 | Guiding somebody: what each person wants to learn, the next step and what they took over by themselves, beside the one-to-ones; facts only, no scores | 2027-01-01 | idea, priority 2 — brainstorm | People |
+| B-203 | Interrupted: one key notes what came in between and brings back what was open; the week shows how much was unplanned | 2027-01-01 | idea, priority 3 — brainstorm | Today, Insights |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

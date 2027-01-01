@@ -23,13 +23,14 @@ export const DEFAULT_ORDER: GadgetId[] = ["clock", "agenda", "calendar", "upnext
 /** Opt-in gadgets: hidden until turned on in Settings → Gadgets (also for existing setups). */
 export const DEFAULT_HIDDEN: GadgetId[] = ["habits"];
 
-/** Pages with wide content start with the dock collapsed to a slim strip. */
+/** Pages with wide content start with the dock collapsed to a slim strip, until it is folded or unfolded by hand. */
 const WIDE_VIEWS: ViewId[] = ["notes", "week", "book", "knowledge", "career", "board", "goals", "skills", "reviews", "analytics", "ai", "workflows", "settings", "boards", "people", "scratch", "vault"];
 
 export interface GadgetPrefs {
   order: GadgetId[];
   hidden: GadgetId[];
-  collapsed: Partial<Record<ViewId, boolean>>; // per page; missing = default for that page. Kept per device, not in the layout
+  /** Folded or not. "all" counts for every page once the fold button was used; the older choices per page count until then. Kept per device, not in the layout. */
+  collapsed: Partial<Record<ViewId | "all", boolean>>;
 }
 
 export const GADGETS_KEY = "ppos.gadgets.v1"; // the old per-device key: left in place, no longer the source of truth
@@ -54,7 +55,7 @@ const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.
 
 export function saveGadgetPrefs(next: GadgetPrefs) {
   const cur = loadGadgetPrefs();
-  const folded = Object.fromEntries(Object.entries(next.collapsed).filter(([k, v]) => typeof v === "boolean" && cur.collapsed[k as ViewId] !== v)) as Record<string, boolean>;
+  const folded = Object.fromEntries(Object.entries(next.collapsed).filter(([k, v]) => typeof v === "boolean" && cur.collapsed[k as ViewId | "all"] !== v)) as Record<string, boolean>;
   if (Object.keys(folded).length) setPanelCollapsed(folded);
   if (sameList(next.order, cur.order) && sameList([...next.hidden].sort(), [...cur.hidden].sort())) return; // only folding changed: the layout stays as it is
   updateActive((l) => {
@@ -74,6 +75,6 @@ const subscribe = (l: () => void) => {
 /** The dock's preferences (part of the active layout, folding apart): shared by the dock and Settings. */
 export function useGadgetPrefs() {
   const prefs = useSyncExternalStore(subscribe, loadGadgetPrefs, loadGadgetPrefs);
-  const isCollapsed = (view: ViewId) => prefs.collapsed[view] ?? WIDE_VIEWS.includes(view);
+  const isCollapsed = (view: ViewId) => prefs.collapsed.all ?? prefs.collapsed[view] ?? WIDE_VIEWS.includes(view);
   return { prefs, save: saveGadgetPrefs, isCollapsed };
 }

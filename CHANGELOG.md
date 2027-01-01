@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.6] - 2027-01-01
+
+- Folding or unfolding the gadgets on the right counts for all pages at once, like the sidebar.
+
 ## [0.2.5] - 2027-01-01
 
 - Both sides have the same button at the top to fold and unfold them: the sidebar to icons (key `[`), the gadgets on the right to a slim strip (new key `]`). The button stays at the top when folded; both are in the command menu too.

@@ -44,6 +44,24 @@ test.describe("fold and unfold the two sides", () => {
     await expect(open).toBeVisible();
   });
 
+  test("right: folding counts for every page, and after a reload", async ({ page }) => {
+    const open = page.getByRole("complementary", { name: "Gadgets", exact: true });
+    const slim = page.getByRole("complementary", { name: "Gadgets (collapsed)" });
+    await page.goto("/#/today");
+    await page.getByRole("button", { name: "Collapse gadgets" }).click();
+    for (const to of ["backlog", "week"]) {
+      await page.goto(`/#/${to}`);
+      await expect(slim).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Expand gadgets" }).click();
+    for (const to of ["today", "notes", "backlog"]) {
+      await page.goto(`/#/${to}`);
+      await expect(open).toBeVisible();
+    }
+    await page.reload();
+    await expect(open).toBeVisible();
+  });
+
   test("typing the two keys in a field folds nothing", async ({ page }) => {
     await page.goto("/#/today");
     await page.getByRole("button", { name: /New capture/ }).click();

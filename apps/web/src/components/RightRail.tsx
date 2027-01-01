@@ -86,7 +86,7 @@ export function RightRail({ view }: { view: ViewId }) {
     const t = setInterval(check, 2000);
     return () => clearInterval(t);
   }, []);
-  const setCollapsed = (v: boolean) => (narrow ? setDrawer(!v) : save({ ...prefs, collapsed: { ...prefs.collapsed, [view]: v } }));
+  const setCollapsed = (v: boolean) => (narrow ? setDrawer(!v) : save({ ...prefs, collapsed: { ...prefs.collapsed, all: v } }));
   const visible = prefs.order.filter((g) => !prefs.hidden.includes(g));
   useKeymap(); // the tooltip shows the owner's key
   const fold = useRef(() => {});
