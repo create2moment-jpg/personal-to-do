@@ -1,0 +1,28 @@
+name: tag versions
+
+# Adds the tag v<version> when a new version reaches main (see scripts/tag_versions.sh).
+# A tag added here does not start release.yml: GitHub starts no workflow for what a workflow pushed.
+on:
+  push:
+    branches: [main]
+    paths: ["packages/ppos/__init__.py", ".github/workflows/tag.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-versions
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Add the missing version tags
+        run: |
+          git config user.name jarvic
+          git config user.email jarvic@localhost
+          scripts/tag_versions.sh
