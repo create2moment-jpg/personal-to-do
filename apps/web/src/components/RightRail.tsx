@@ -2,12 +2,14 @@ import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isSubtask } from "../lib/types";
 import { motion } from "framer-motion";
-import { ArrowDown, ArrowUp, ArrowRight, GripVertical, CalendarPlus, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight, Flame, Pause, Phone, Play, Plus, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowRight, GripVertical, CalendarPlus, ChevronLeft, ChevronRight, Flame, PanelRightClose, PanelRightOpen, Pause, Phone, Play, Plus, RotateCcw, Search, Settings2, Sparkles, Square, Star, Timer, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { VoiceButton } from "./voice/VoiceButton";
 import { DEFAULT_HIDDEN, GADGETS, type GadgetId, useGadgetPrefs } from "../lib/gadgets";
+import { keyLabel, useKeymap } from "../lib/keymap";
+import { FOLD_RIGHT } from "../lib/sideFolds";
 import { useEditing } from "../lib/layoutStore";
 import { SortableList, useSortableRow } from "./SortableEdit";
 import { useSettings, useToday } from "../lib/queries";
@@ -86,6 +88,22 @@ export function RightRail({ view }: { view: ViewId }) {
   }, []);
   const setCollapsed = (v: boolean) => (narrow ? setDrawer(!v) : save({ ...prefs, collapsed: { ...prefs.collapsed, [view]: v } }));
   const visible = prefs.order.filter((g) => !prefs.hidden.includes(g));
+  useKeymap(); // the tooltip shows the owner's key
+  const fold = useRef(() => {});
+  fold.current = () => {
+    if (!editing) setCollapsed(!collapsed);
+  };
+  useEffect(() => {
+    const on = () => fold.current();
+    window.addEventListener(FOLD_RIGHT, on);
+    return () => window.removeEventListener(FOLD_RIGHT, on);
+  }, []);
+  // the same place and the same button in both states, and after pressing it the keyboard stays on it
+  const foldButton = (
+    <button key="fold" type="button" className="btn icon sm side-fold" aria-expanded={!collapsed} aria-label={collapsed ? "Expand gadgets" : "Collapse gadgets"} title={[collapsed ? "Unfold the gadgets" : "Fold to a slim strip", keyLabel("app.dock")].filter(Boolean).join(" · ")} onClick={(e) => { const keys = e.detail === 0; setCollapsed(!collapsed); if (keys) requestAnimationFrame(() => document.querySelector<HTMLElement>(".rail .side-fold")?.focus()); }}>
+      {collapsed ? <PanelRightOpen /> : <PanelRightClose />}
+    </button>
+  );
 
   if (editing && !narrow) return <RailEditor />;
   if (editing) {
@@ -104,6 +122,7 @@ export function RightRail({ view }: { view: ViewId }) {
   if (collapsed) {
     return (
       <aside className="rail slim" aria-label="Gadgets (collapsed)">
+        {foldButton}
         <button className="slim-clock" title="Show gadgets" onClick={() => setCollapsed(false)}>
           {clockTime(now)}
         </button>
@@ -116,9 +135,6 @@ export function RightRail({ view }: { view: ViewId }) {
           );
         })}
         <VoiceButton className="rail-mic" />
-        <button className="btn icon ghost slim-btn" aria-label="Expand gadgets" title="Expand gadgets" onClick={() => setCollapsed(false)}>
-          <ChevronsLeft />
-        </button>
       </aside>
     );
   }
@@ -141,12 +157,10 @@ export function RightRail({ view }: { view: ViewId }) {
   return (
     <aside className="rail" aria-label="Gadgets">
       <div className="rail-head">
+        {foldButton}
         <span className="section-label">Gadgets</span>
         <button className="btn icon sm ghost" aria-label="Choose gadgets" title="Choose gadgets" onClick={() => ui.navigate("settings", "gadgets")}>
           <Settings2 />
-        </button>
-        <button className="btn icon sm ghost" aria-label="Collapse gadgets" title="Collapse to a slim strip" onClick={() => setCollapsed(true)}>
-          <ChevronsRight />
         </button>
       </div>
       {visible.map((g) => (

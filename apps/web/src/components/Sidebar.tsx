@@ -1,7 +1,7 @@
 import { keyLabel, useKeymap } from "../lib/keymap";
 import { motion } from "framer-motion";
 import { isSubtask } from "../lib/types";
-import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, GripVertical, Lock as LockIcon, Pin, PinOff, Plus, RefreshCw, Search, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Eye, EyeOff, FlaskConical, GripVertical, Lock as LockIcon, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, RefreshCw, Search, Zap } from "lucide-react";
 import { SETTINGS_ITEM, type NavItem } from "../lib/nav";
 import { moveNavItem, reorderNavItem, resolveNav, toggleNavHidden, useNavPrefs } from "../lib/navPrefs";
 import { useEditing } from "../lib/layoutStore";
@@ -11,6 +11,7 @@ import type { SidebarMode } from "../lib/theme";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
 import { useHealth, useTaskCount, useToday, useUpdateStatus } from "../lib/queries";
+import { toggleLeftSide } from "../lib/sideFolds";
 import { askForCheck } from "../lib/updateRun";
 import { useUi, type ViewId } from "../lib/ui-store";
 import { MOD } from "../lib/platform";
@@ -56,6 +57,8 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
   const updateReady = !!updates.data && !updates.data.problem && (updates.data.new_count > 0 || updates.data.stale);
   const updateLabel = updateReady ? "Update ready" : "Updates";
   const updateTip = updateReady ? "See what is new and update" : "Look for a new version";
+
+  const foldTip = [rail ? "Unfold the sidebar" : "Fold to icons only", keyLabel("app.sidebar")].filter(Boolean).join(" · ");
 
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,
@@ -124,6 +127,11 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
         {hoverMode && (
           <button type="button" className="btn icon sm ghost sb-pin" aria-pressed={pinned} aria-label={pinned ? "Unpin sidebar" : "Pin sidebar open"} title={`${pinned ? "Unpin" : "Pin"} the sidebar · [`} onClick={onTogglePin}>
             {pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
+        {!hoverMode && !editing && (
+          <button type="button" className="btn icon sm side-fold" aria-expanded={!rail} aria-controls="primary-nav" aria-label={rail ? "Unfold the sidebar" : "Fold the sidebar"} title={rail ? undefined : foldTip} onClick={() => (setTip(null), toggleLeftSide())} onMouseEnter={(e) => showTip(foldTip, e.currentTarget)} onFocus={(e) => showTip(foldTip, e.currentTarget)} onMouseLeave={() => setTip(null)} onBlur={() => setTip(null)}>
+            {rail ? <PanelLeftOpen /> : <PanelLeftClose />}
           </button>
         )}
       </div>

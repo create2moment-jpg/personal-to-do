@@ -37,6 +37,7 @@ export const ACTIONS: Action[] = [
     ["app.zoom-reset", "Reset zoom to 100%", "Mod+Alt+Digit0"],
     ["app.week-focus", "Week: focus mode (hide sidebar, gadgets, Topics)", "\\"],
     ["app.sidebar", SIDEBAR, "["],
+    ["app.dock", "Gadgets on the right: fold / unfold", "]"],
     ["app.share", "Share view: only the open board (elsewhere: a new empty board)", "Alt+Shift+KeyV"],
     ["app.small", "Small window: the open note, else the Scratchpad (again: close)", "Alt+Shift+KeyW"],
   ]),

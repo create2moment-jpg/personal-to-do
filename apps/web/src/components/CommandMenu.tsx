@@ -34,6 +34,7 @@ import { IS_APPLE } from "../lib/platform";
 import { allLayouts, useLayoutStore } from "../lib/layoutStore";
 import { scratchPanel } from "../lib/scratchRuntime";
 import { toggleSidebarPinned } from "../lib/sidebarState";
+import { toggleLeftSide, toggleRightSide } from "../lib/sideFolds";
 import { Dialog, Keys, Kbd } from "./primitives";
 import { errorText } from "../lib/errors";
 import { NEEDS_A_WORD, onlyLeftOut, SEARCH_TIP, suggestions } from "../lib/searchSyntax";
@@ -554,8 +555,14 @@ function MenuBody({ onClose }: { onClose: () => void }) {
               <PanelLeft /> {label} <Hint id={`cmd.sidebar-${mode}`} />
             </Command.Item>
           ))}
+          <Command.Item value="sidebar fold unfold collapse expand left side" onSelect={run(toggleLeftSide)}>
+            <PanelLeft /> Sidebar: fold / unfold <Hint id="app.sidebar" />
+          </Command.Item>
+          <Command.Item value="gadgets fold unfold collapse expand right side dock panel" onSelect={run(toggleRightSide)}>
+            <PanelRight /> Gadgets on the right: fold / unfold <Hint id="app.dock" />
+          </Command.Item>
           <Command.Item value="sidebar pin unpin toggle open hover" onSelect={run(toggleSidebarPinned)}>
-            <Pin /> Sidebar: pin / unpin (Show on hover) <Hint id="app.sidebar" />
+            <Pin /> Sidebar: pin / unpin (Show on hover)
           </Command.Item>
           {(
             [

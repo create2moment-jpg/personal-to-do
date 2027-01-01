@@ -61,6 +61,14 @@
 .shell[data-focus] > .edge-hot, .shell[data-focus] > .sb-toggle { display: none !important; }
 .shell[data-focus] { grid-template-columns: minmax(0, 1fr); }
 .sb-pin { margin-left: auto; }
+/* fold / unfold, the same button at the top of both sides, next to the page */
+.side-fold { flex: none; color: var(--text-2); }
+.side-fold:hover { color: var(--text); background: var(--surface-hover); }
+.workspace .side-fold { margin-left: auto; }
+.workspace-text { min-width: 0; }
+.shell[data-sidebar="icons"] .workspace { flex-direction: column; }
+.shell[data-sidebar="icons"] .workspace .side-fold { margin: 0; }
+.rail-head .side-fold + .section-label { margin-left: 0.5714rem; }
 .sb-pin[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
 
 /* Icons only: a 56 px rail, tooltips on hover and focus, counts as badges */

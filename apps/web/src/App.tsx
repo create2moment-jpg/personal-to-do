@@ -56,8 +56,9 @@ import { toggleFocusMode, useFocusMode } from "./lib/weekPrefs";
 import { LeftoverDraftBar } from "./components/LeftoverDraftBar";
 import { adoptServerLayouts, cancelEdit, draftChanged, getLayoutStore, isEditing, useEditing } from "./lib/layoutStore";
 import { LayoutEditBar, LeaveEditDialog } from "./components/LayoutEditBar";
-import { loadAppearance, setAppearance, useAppearance } from "./lib/theme";
+import { useAppearance } from "./lib/theme";
 import { panelHeld, useEdgeReveal } from "./lib/edgeReveal";
+import { toggleLeftSide, toggleRightSide } from "./lib/sideFolds";
 import { toggleSidebarPinned, useSidebarPinned } from "./lib/sidebarState";
 import { useZoomShortcuts } from "./lib/zoom";
 import { layoutForPress, switchToLayout } from "./lib/layoutEdit";
@@ -269,9 +270,12 @@ export function App() {
       if (overlayOpen) return;
       if (pressed(e, "app.sidebar")) {
         e.preventDefault();
-        const mode = loadAppearance().sidebar;
-        if (mode === "hover") toggleSidebarPinned();
-        else setAppearance({ ...loadAppearance(), sidebar: mode === "icons" ? "always" : "icons" });
+        toggleLeftSide();
+        return;
+      }
+      if (pressed(e, "app.dock")) {
+        e.preventDefault();
+        toggleRightSide();
         return;
       }
       // "go to" and commands first, so that the second key of "g c" is not also "c"

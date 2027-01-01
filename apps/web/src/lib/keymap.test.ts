@@ -28,7 +28,7 @@ describe("the one list", () => {
   it("keeps the keys the app has had", () => {
     const had: Record<string, string> = {
       "app.palette": "Ctrl K", "app.search": "/", "app.capture": "C", "app.scratch": "Alt P", "app.scratch2": "Ctrl + key left of 1", "app.help": "?",
-      "app.sidebar": "[", "app.week-focus": "\\", "app.share": "Alt Shift V", "app.small": "Alt Shift W", "app.zoom-in": "Ctrl Alt =",
+      "app.sidebar": "[", "app.dock": "]", "app.week-focus": "\\", "app.share": "Alt Shift V", "app.small": "Alt Shift W", "app.zoom-in": "Ctrl Alt =",
       "go.today": "G T", "go.settings": "G S", "task.done": "X", "board.tool.pen": "P", "board.slides": "Shift F", "vault.new": "Alt N", "note.version": "Ctrl S",
     };
     for (const [id, text] of Object.entries(had)) expect(keyText(bindingOf(id)), id).toBe(text);

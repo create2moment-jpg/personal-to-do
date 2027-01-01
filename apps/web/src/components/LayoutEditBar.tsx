@@ -84,7 +84,7 @@ function useEditKeys(changed: boolean, ask: () => void) {
 
 /** The toolbar of edit mode: layout name, hidden widgets to add, Undo, Redo, Reset, Save, Save as new, Cancel. Nothing is stored until Save. */
 /** Keys that wait until the layout is saved or cancelled. */
-const PAUSED = ["app.palette", "app.scratch2", "app.capture", "app.help", "app.search", "app.week-focus", "app.sidebar"];
+const PAUSED = ["app.palette", "app.scratch2", "app.capture", "app.help", "app.search", "app.week-focus", "app.sidebar", "app.dock"];
 
 export function LayoutEditBar({ page = "today", narrow, fewer }: { page?: string; narrow?: boolean; fewer?: boolean }) {
   const draft = useDraft();

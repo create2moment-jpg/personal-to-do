@@ -6,6 +6,10 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.5] - 2027-01-01
+
+- Both sides have the same button at the top to fold and unfold them: the sidebar to icons (key `[`), the gadgets on the right to a slim strip (new key `]`). The button stays at the top when folded; both are in the command menu too.
+
 ## [0.2.4] - 2026-12-31
 
 - Dusk is the standard look. A browser with another palette moves to it once; what you choose afterwards stays.

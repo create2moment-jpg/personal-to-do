@@ -13,7 +13,7 @@ import { beginLayoutEdit } from "./layoutEdit";
 import { loadMisc } from "./miscPrefs";
 import { openTidy } from "./noteTidy";
 import { scratchPanel } from "./scratchRuntime";
-import { toggleSidebarPinned } from "./sidebarState";
+import { toggleLeftSide, toggleRightSide } from "./sideFolds";
 import { openSmallWindow } from "./smallWindow";
 import { DARK_PALETTES, type DarkPalette, loadAppearance, setAppearance } from "./theme";
 import type { UiActions } from "./ui-store";
@@ -62,7 +62,8 @@ const RUNS: Record<string, (c: CommandContext) => void> = {
   "cmd.theme-light": () => look({ theme: "light" }),
   "cmd.theme-dark": () => look({ theme: "dark" }),
   "cmd.theme-system": () => look({ theme: "system" }),
-  "app.sidebar": () => toggleSidebarPinned(),
+  "app.sidebar": () => toggleLeftSide(),
+  "app.dock": () => toggleRightSide(),
   "app.scratch": () => scratchPanel.open(),
   ...Object.fromEntries((Object.keys(DARK_PALETTES) as DarkPalette[]).map((d) => [`cmd.palette-${d}`, () => look({ theme: "dark", dark: d, season: "off" })])),
 };
