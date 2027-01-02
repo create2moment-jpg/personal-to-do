@@ -1,4 +1,5 @@
 import type { RenewalOut } from "./api.gen";
+import { LOOK } from "./reminders";
 
 /** Renewals (B-204): wording and when to say something. Pure, so it is unit-tested. */
 export type RenewalKind = RenewalOut["kind"];
@@ -49,8 +50,11 @@ const keyOf = (r: RenewalOut): string | null => {
   return s === null ? null : `${r.id}:${r.due_on}:${s}`;
 };
 
+/** The steps that count now. */
+export const renewalKeys = (all: RenewalOut[]): string[] => all.flatMap((r) => keyOf(r) ?? []);
+
 /** One message for everything that reached a new step; each step is said once, also when the app was closed on that day. */
-export function renewalNews(all: RenewalOut[], said: readonly string[]): { title: string; body: string; said: string[] } | null {
+export function renewalNews(all: RenewalOut[], said: readonly string[]): { title: string; body: string; hint: string; said: string[]; fresh: string[] } | null {
   const now = all.flatMap((r) => {
     const key = keyOf(r);
     return key ? [{ r, key }] : [];
@@ -60,6 +64,8 @@ export function renewalNews(all: RenewalOut[], said: readonly string[]): { title
   const line = (r: RenewalOut) => `${r.name} ${r.days_left < 0 ? "ran out" : "runs out"} ${leftLabel(r.days_left)}`;
   const [first] = fresh;
   return {
+    hint: LOOK,
+    fresh: fresh.map((x) => x.key),
     title: fresh.length === 1 ? line(first!.r) : `${fresh.length} renewals need a look`,
     body: fresh.length === 1 ? [KIND_LABEL[first!.r.kind], first!.r.cost].filter(Boolean).join(" · ") : fresh.slice(0, 3).map((x) => line(x.r)).join(", ") + (fresh.length > 3 ? "…" : ""),
     said: [...said.filter((k) => !now.some((x) => x.key === k)), ...now.map((x) => x.key)].slice(-SAID_MAX), // older steps stay: an Undo may bring one back

@@ -1,4 +1,6 @@
 import { useEffect, useMemo } from "react";
+import { api } from "../../lib/api";
+import { randomId } from "../../lib/noteSaver";
 import { sayElsewhere } from "../../lib/shareView";
 import { UiContext, type UiActions } from "../../lib/ui-store";
 import { isTypingTarget } from "../../lib/util";
@@ -40,6 +42,20 @@ export function ShareApp({ board }: { board: string }) {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
+  }, []);
+  useEffect(() => {
+    // no reminders here, and none of the app on the desktop either while this is shown to others
+    const page = randomId();
+    const say = (left = false) => void api.remindersQuiet(page, left).catch(() => undefined);
+    const gone = () => say(true);
+    say();
+    const t = setInterval(() => say(), 30_000);
+    window.addEventListener("pagehide", gone);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("pagehide", gone);
+      gone();
+    };
   }, []);
   return (
     <UiContext.Provider value={ui}>

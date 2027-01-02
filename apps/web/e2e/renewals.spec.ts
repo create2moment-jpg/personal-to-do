@@ -104,4 +104,81 @@ test("messages can be switched off in Settings", async ({ page, request }) => {
   await expect(row(page, "Editor")).toContainText("today");
   await expect(page.getByText("Messages about renewals are switched off.")).toBeVisible();
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
+
+  // another browser, without choices of its own, follows; switched on again there, the message comes
+  const other = await page.context().browser()!.newContext({ baseURL: new URL(page.url()).origin, extraHTTPHeaders: { Authorization: "Bearer e2e-local-token-0123456789abcdefghij" } });
+  const there = await other.newPage();
+  await there.goto("/#/settings/reminders");
+  await expect(there.getByLabel("Messages about renewals")).not.toBeChecked();
+  await there.getByLabel("Messages about renewals").check();
+  await expect(there.getByText("Editor runs out today")).toBeVisible();
+  await other.close();
+});
+
+test("a choice made in one window reaches the other, and is sent once", async ({ page, context }) => {
+  const sent: string[] = [];
+  context.on("request", (r) => r.method() === "PUT" && r.url().endsWith("/api/reminders/prefs") && sent.push(r.postData()!));
+  const second = await context.newPage();
+  for (const p of [page, second]) await p.goto("/#/settings/reminders");
+  const box = (p: Page) => p.getByLabel("Notices while the page is closed");
+  await box(page).uncheck();
+  await expect(box(second)).not.toBeChecked();
+  await expect.poll(() => sent.length).toBeGreaterThan(0);
+  await second.reload();
+  await page.reload();
+  await page.waitForTimeout(1000);
+  await expect(box(page)).not.toBeChecked();
+  await expect(box(second)).not.toBeChecked();
+  expect(sent.every((b) => b.includes('"desktop":false'))).toBe(true);
+  expect(sent.length).toBeLessThanOrEqual(2); // both windows may send the same choice, never the old one
+  await box(page).check();
+  await expect(box(second)).toBeChecked();
+});
+
+test("what was said elsewhere is not said again, and a hidden page leaves it to the desktop", async ({ page, request }) => {
+  const made = (await (await request.post("/api/renewals", { data: { name: "Museum card", kind: "other", due_on: day(0) } })).json()) as { id: string; due_on: string };
+  let can = "";
+  let told: string[] = [];
+  let desktop = true;
+  await page.route("**/api/reminders/here?*", async (r) => {
+    can = new URL(r.request().url()).searchParams.get("can")!;
+    const real = (await (await r.fetch()).json()) as Record<string, unknown>;
+    await r.fulfill({ json: { ...real, told, desktop, problem: "" } });
+  });
+  await page.addInitScript(() => (document.hasFocus = () => false)); // another window is in use
+  await page.goto("/#/notes");
+  await expect.poll(() => can).toBe("no");
+  await expect(page.locator(".nav-item", { hasText: "Renewals" }).locator(".count")).toHaveText("1");
+  await expect(page.getByText("Museum card runs out today")).toHaveCount(0);
+
+  desktop = false; // no desktop to leave it to
+  told = [`${made.id}:${made.due_on}:0`];
+  await page.reload();
+  await expect(page.locator(".nav-item", { hasText: "Renewals" }).locator(".count")).toHaveText("1");
+  await page.waitForTimeout(500);
+  await expect(page.getByText("Museum card runs out today")).toHaveCount(0);
+  told = [];
+  await page.reload();
+  await expect(page.getByText("Museum card runs out today")).toBeVisible();
+});
+
+test("outside the app only a notice without names", async ({ page, request }) => {
+  await request.post("/api/renewals", { data: { name: "Private clinic", kind: "subscription", due_on: day(1) } });
+  await page.addInitScript(() => {
+    const shown: string[] = [];
+    (window as unknown as { shown: string[] }).shown = shown;
+    class Fake {
+      static permission = "granted";
+      onclick = null;
+      constructor(title: string, o: NotificationOptions) {
+        shown.push(`${title}|${o.body}|${o.tag}`);
+      }
+      close() {}
+    }
+    Object.defineProperty(window, "Notification", { value: Fake });
+    document.hasFocus = () => false;
+  });
+  await page.goto("/#/notes");
+  await expect(page.getByText("Private clinic runs out tomorrow")).toBeVisible(); // the details wait in the app
+  expect(await page.evaluate(() => (window as unknown as { shown: string[] }).shown)).toEqual(["Personal OS|Something needs a look. Open the app to see it.|ppos-reminder"]);
 });

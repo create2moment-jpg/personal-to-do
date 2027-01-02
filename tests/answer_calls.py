@@ -45,6 +45,16 @@ def _renewals(c: TestClient) -> Answers:
     yield ("POST", "/api/renewals/{renewal_id}/restore"), c.post(f"{one}/restore")
 
 
+def _reminders(c: TestClient) -> Answers:
+    prefs = {"enabled": True, "meetings": True, "meeting_lead": 5, "timeboxes": True}
+    c.put(
+        "/api/reminders/prefs",
+        json={**prefs, "due_today": True, "renewals": True, "desktop": False},
+    )
+    yield ("GET", "/api/reminders/here"), c.get("/api/reminders/here?page=a&can=yes")
+    yield ("POST", "/api/reminders/test"), c.post("/api/reminders/test")
+
+
 def _people_habits(c: TestClient) -> Answers:
     added = c.post("/api/habits", json={"name": "Walk", "emoji": "x"})
     yield ("POST", "/api/habits"), added
@@ -439,6 +449,10 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/renewals/{renewal_id}/restore"),
         ],
         _renewals,
+    ),
+    "reminders": Area(
+        [("GET", "/api/reminders/here"), ("POST", "/api/reminders/test")],
+        _reminders,
     ),
     "people_habits": Area(
         [

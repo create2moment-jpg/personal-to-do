@@ -42,7 +42,7 @@ from ppos.shared.errors import (
     TooManyAttemptsError,
     ValidationError,
 )
-from ppos_api import ending, picture_reader, security, unused_look
+from ppos_api import desktop_look, ending, picture_reader, security, unused_look
 from ppos_api.deps import WorkspaceDep, current_workspace
 from ppos_api.maintenance import (
     DATA_HEADER,
@@ -83,6 +83,7 @@ from ppos_api.routes import (
     picture_text,
     planning,
     prepare,
+    reminders,
     renewals,
     reviews,
     scratch,
@@ -265,6 +266,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     sweep_leftovers(settings.local_data_dir / "cache" / "ocr")  # of a reading the app died in
     sweep_parts(settings.local_data_dir)  # of an upload the app was killed in
     picture_reader.start(workspace.container.picture_text, workspace.maintenance)
+    desktop_look.start(workspace.container.desktop_reminders, workspace.maintenance)
     unused_look.start(workspace.container.free_space, workspace.maintenance, workspace.auto_backup)
     workspace.container.speech.should_stop = lambda: workspace.maintenance.busy
     workspace.container.speech.write_later = workspace.maintenance.write_later
@@ -503,6 +505,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(renewals.router)
+    app.include_router(reminders.router)
     app.include_router(lock.router)
     app.include_router(note_lines.router)
     app.include_router(markup.router)

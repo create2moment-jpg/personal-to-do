@@ -266,7 +266,7 @@ with a reason).
 | B-202 | Guiding somebody: what each person wants to learn, the next step and what they took over by themselves, beside the one-to-ones; facts only, no scores | 2027-01-01 | idea, priority 2 — brainstorm | People |
 | B-203 | Interrupted: one key notes what came in between and brings back what was open; the week shows how much was unplanned | 2027-01-01 | idea, priority 3 — brainstorm | Today, Insights |
 | B-204 | Renewals: a tab for subscriptions, passwords and papers with the day they run out, told in time | 2027-01-02 | done 2027-01-02 (`domain/renewals.py`, `views/RenewalsView.tsx`) | Plan |
-| B-205 | Something small on the desktop while the app is closed: the next meeting, what is due, renewals | 2027-01-02 | idea — wait for the owner's choice: desktop messages or a small window; B-072 (start at login) stays declined | Everywhere |
+| B-205 | Notices on the desktop while the page is closed, as long as `ppos` runs; no names in them (owner: "enough to point me that the app exists, not to expose personal info"). No floating window; B-072 (start at login) stays declined | 2027-01-02 | done 2027-01-02 (`application/desktop_reminders.py`, `components/Reminders.tsx`). Open: a click on the notice opens the app | Everywhere |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

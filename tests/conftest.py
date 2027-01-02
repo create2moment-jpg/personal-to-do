@@ -17,6 +17,7 @@ from ppos import bootstrap
 from ppos.bootstrap import Container, build_container
 from ppos.infrastructure import kdf, migrations
 from ppos.infrastructure.config import DEFAULT_MIGRATIONS_DIR, Settings
+from ppos.infrastructure.desktop_notify import NotifySend
 from ppos.shared.clock import FixedClock
 from ppos_api import unused_look
 from ppos_api.main import create_app
@@ -165,6 +166,13 @@ def clock() -> FixedClock:
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     return Settings(local_data_dir=tmp_path / "data", web_dist_dir=tmp_path / "no-web")
+
+
+@pytest.fixture(autouse=True)
+def no_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test shows a notification on the desktop of whoever runs it."""
+    monkeypatch.setattr(NotifySend, "problem", lambda self: "no desktop in tests")
+    monkeypatch.setattr(NotifySend, "show", lambda self, title, text: False)
 
 
 @pytest.fixture

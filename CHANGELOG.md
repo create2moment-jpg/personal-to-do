@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.8] - 2027-01-02
+
+- Notices on the Linux desktop while the page is closed, or hidden without the browser's permission: `ppos` shows them
+  itself, as long as it runs. Settings → Reminders has the switch and "Test the desktop notice".
+- Outside the app a reminder never names anything ("Something starts in 5 min"), also the browser's own. The details are
+  in the app.
+- What was said in one place is not said again in another, and nothing comes while a board is shown in the share view.
+
 ## [0.2.7] - 2027-01-02
 
 - New tab **Renewals** (`g` `q`): subscriptions, passwords to change, licences and documents with the day they run out.

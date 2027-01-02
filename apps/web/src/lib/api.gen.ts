@@ -3130,6 +3130,39 @@ export interface RejectedItemOut {
   reason: string;
 }
 
+export interface ReminderPrefsIn {
+  enabled: boolean;
+  meetings: boolean;
+  meeting_lead: 1 | 2 | 5 | 10 | 15;
+  timeboxes: boolean;
+  due_today: boolean;
+  renewals: boolean;
+  desktop: boolean;
+}
+
+export interface ReminderPrefsOut {
+  enabled: boolean;
+  meetings: boolean;
+  meeting_lead: number;
+  timeboxes: boolean;
+  due_today: boolean;
+  renewals: boolean;
+  desktop: boolean;
+}
+
+export interface ReminderTestOut {
+  problem: string;
+}
+
+export interface RemindersHereOut {
+  told: string[];
+  hinted: string[];
+  desktop: boolean;
+  quiet: boolean;
+  problem: string;
+  prefs: ReminderPrefsOut | null;
+}
+
 export interface RemovableMeetingOut {
   id: string;
   title: string;
@@ -4150,6 +4183,10 @@ export interface TodayOut {
   journal: NoteOut | null;
   time: DayTimeOut | null;
   meetings: MeetingOut[];
+}
+
+export interface ToldIn {
+  keys: string[];
 }
 
 export interface TouchedOut {

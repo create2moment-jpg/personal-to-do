@@ -1,11 +1,11 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppWindow, BellRing, CalendarClock, Check, CreditCard, FileBadge, KeyRound, type LucideIcon, Pencil, Plus, ScrollText, Trash2 } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { Dialog, EmptyState } from "../components/primitives";
 import { useReminderPrefs } from "../components/Reminders";
 import { api } from "../lib/api";
-import type { RenewalIn, RenewalOut } from "../lib/api.gen";
+import type { RemindersHereOut, RenewalIn, RenewalOut } from "../lib/api.gen";
 import { useRenewals } from "../lib/queries";
 import { EVERY, everyLabel, KIND_LABEL, leftLabel, type RenewalKind } from "../lib/renewals";
 import { useUi } from "../lib/ui-store";
@@ -276,6 +276,7 @@ function RenewalForm({ draft, onChange, onCancel, onSaved }: { draft: Draft; onC
 function DesktopAlerts() {
   const ui = useUi();
   const [prefs] = useReminderPrefs();
+  const { data: here } = useQuery<RemindersHereOut>({ queryKey: ["reminders-here"], enabled: false });
   const [perm, setPerm] = useState<string>(() => ("Notification" in window ? Notification.permission : "unsupported"));
   if (!prefs.renewals)
     return (
@@ -286,7 +287,7 @@ function DesktopAlerts() {
         </button>
       </p>
     );
-  if (perm !== "default") return null;
+  if (perm !== "default" || !here || (here.desktop && prefs.desktop)) return null; // ppos itself shows a notice then
   return (
     <p className="renew-alerts">
       <BellRing aria-hidden /> Also tell me on the desktop while I work in another window.

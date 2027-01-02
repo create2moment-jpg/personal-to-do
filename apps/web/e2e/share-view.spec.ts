@@ -10,7 +10,9 @@ const PRIVATE = /zqx/i;
 const PASSWORD = "office secret 42"; // the same as lock.spec.ts
 
 /** What the window asks the server for: nothing about tasks, notes, people, meetings, other boards or settings. */
-const ALLOWED = [/^\/api\/pair\/status$/, /^\/api\/health$/, /^\/api\/lock(\/use)?$/, /^\/api\/ai\/status$/, /^\/api\/boards\/BOARD(\/(revision|changes|view|diagram\/\w+))?$/];
+const ALLOWED = [
+  /^\/api\/reminders\/quiet$/, // says "nothing may come over this", and is answered with nothing
+ /^\/api\/pair\/status$/, /^\/api\/health$/, /^\/api\/lock(\/use)?$/, /^\/api\/ai\/status$/, /^\/api\/boards\/BOARD(\/(revision|changes|view|diagram\/\w+))?$/];
 
 let config: object | null = null;
 test.beforeAll(async ({ request }) => {

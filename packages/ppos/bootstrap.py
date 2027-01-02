@@ -24,6 +24,7 @@ from ppos.application.capture import CaptureService
 from ppos.application.career import CareerService
 from ppos.application.checklists import ChecklistService
 from ppos.application.daily import DayService
+from ppos.application.desktop_reminders import DesktopReminders
 from ppos.application.diagram_assist import DiagramAssistService
 from ppos.application.dialogue_period import PeriodService
 from ppos.application.dialogues import DialogueService
@@ -80,6 +81,7 @@ from ppos.infrastructure.age_cipher import AgeCipher
 from ppos.infrastructure.backup import LostDatabaseError, lost_database
 from ppos.infrastructure.config import Settings, ensure_data_dir
 from ppos.infrastructure.db import connect
+from ppos.infrastructure.desktop_notify import NotifySend
 from ppos.infrastructure.document_store import DocumentStore
 from ppos.infrastructure.export_rows import ExportRows
 from ppos.infrastructure.extract import (
@@ -167,6 +169,7 @@ class Container:
     checklists: ChecklistService
     habits: HabitService
     renewals: RenewalService
+    desktop_reminders: DesktopReminders
     locks: LockService
     pictures: LockedPictures
     picture_text: PictureTextService
@@ -402,6 +405,7 @@ def build_container(
     boards.on_retitle = notes.follow_board_rename
 
     goals = GoalService(uow, clock, tasks)
+    renewals = RenewalService(uow, clock)
     days = DayService(
         uow, clock, settings.default_capacity_minutes, day_meetings,
         unestimated_minutes=lambda: workspace.get().default_task_minutes,
@@ -551,7 +555,15 @@ def build_container(
         preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
-        renewals=RenewalService(uow, clock),
+        renewals=renewals,
+        desktop_reminders=DesktopReminders(
+            days,
+            renewals,
+            workspace.get,
+            clock,
+            settings.local_data_dir / "cache" / "reminders.json",
+            NotifySend(settings.web_dist_dir / "icon-192.png"),
+        ),
         workflows=WorkflowService(
             uow,
             clock,

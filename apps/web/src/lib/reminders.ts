@@ -7,14 +7,20 @@ export interface ReminderPrefs {
   meetingLead: number; // minutes before
   timeboxes: boolean;
   renewals: boolean; // on from the start and apart from "enabled": a day somebody wrote down is meant to be told
+  desktop: boolean; // while no page is open: the app itself shows a notice, without names
   dueToday: boolean; // once a day, on the first check after the workday starts (also when the app is opened later)
 }
 
-export const DEFAULT_PREFS: ReminderPrefs = { enabled: false, meetings: true, meetingLead: 5, timeboxes: true, dueToday: true, renewals: true };
+export const DEFAULT_PREFS: ReminderPrefs = { enabled: false, meetings: true, meetingLead: 5, timeboxes: true, dueToday: true, renewals: true, desktop: true };
+
+/** The words outside the app, as the server has them too (`domain/reminders.py`). */
+export const LOOK = "Something needs a look. Open the app to see it.";
+export const startsIn = (minutes: number) => `Something ${minutes > 0 ? `starts in ${minutes} min` : "is starting"}. Open the app to see it.`;
 
 export interface Reminder {
   key: string; // unique per occurrence, so it fires once
   title: string;
+  hint: string; // what may be read outside the app, by anybody: no names
   body: string;
   target: { kind: "task"; id: string } | { kind: "today" } | { kind: "meetings" };
 }
@@ -50,7 +56,7 @@ export function dueReminders(args: {
       const key = `meeting:${m.id}:${m.start_at}`;
       if (t >= at && t <= at + window * 60_000 && t < start + 60_000 && !fired.has(key)) {
         const mins = Math.max(0, Math.round((start - t) / 60_000));
-        out.push({ key, title: mins > 0 ? `${m.title} in ${mins} min` : `${m.title} is starting`, body: m.location ? `Location: ${m.location}` : "Meeting", target: { kind: "meetings" } });
+        out.push({ key, hint: startsIn(mins), title: mins > 0 ? `${m.title} in ${mins} min` : `${m.title} is starting`, body: m.location ? `Location: ${m.location}` : "Meeting", target: { kind: "meetings" } });
       }
     }
   }
@@ -61,7 +67,7 @@ export function dueReminders(args: {
       const at = h * 60 + mi;
       const key = `timebox:${task.id}:${day}:${task.timebox_start}`;
       if (localMinutes >= at && localMinutes <= at + window && !fired.has(key)) {
-        out.push({ key, title: `Time for “${task.title}”`, body: `Timeboxed at ${task.timebox_start}${task.estimate_minutes ? ` · ${task.estimate_minutes} min` : ""}`, target: { kind: "task", id: task.id } });
+        out.push({ key, hint: startsIn(0), title: `Time for “${task.title}”`, body: `Timeboxed at ${task.timebox_start}${task.estimate_minutes ? ` · ${task.estimate_minutes} min` : ""}`, target: { kind: "task", id: task.id } });
       }
     }
   }
@@ -71,7 +77,7 @@ export function dueReminders(args: {
     const unique = [...new Map(due.map((x) => [x.id, x])).values()];
     if (unique.length && localMinutes >= workStart && !fired.has(key)) {
       const names = unique.slice(0, 3).map((x) => x.title).join(", ");
-      out.push({ key, title: `${unique.length} due today`, body: names + (unique.length > 3 ? "…" : ""), target: { kind: "today" } });
+      out.push({ key, hint: LOOK, title: `${unique.length} due today`, body: names + (unique.length > 3 ? "…" : ""), target: { kind: "today" } });
     }
   }
   return out;

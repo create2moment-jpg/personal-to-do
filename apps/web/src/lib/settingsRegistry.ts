@@ -34,7 +34,7 @@ export const CATEGORIES: Category[] = [
   { id: "notes", label: "Notes & Prompt book", group: "Views", blurb: "Editor panes and the book spread, remembered per browser.", icon: NotebookPen, tile: "#b5651d", local: true },
   { id: "boards", label: "Boards", group: "Views", blurb: "How the board canvas starts.", icon: SquareKanban, tile: "#7a5af0", local: true },
   { id: "work", label: "Work & Calendar", group: "Work", blurb: "Time zone, working hours and capacity. Saved to your workspace.", icon: Clock3, tile: "#c8661a", local: false },
-  { id: "notifications", label: "Notifications", group: "Work", blurb: "Reminders while the app is open.", icon: Bell, tile: "#d6336c", local: false },
+  { id: "notifications", label: "Notifications", group: "Work", blurb: "What you are reminded of, and where.", icon: Bell, tile: "#d6336c", local: false },
   { id: "gadgets", label: "Gadgets", group: "Work", blurb: "The dock on the right of every page.", icon: LayoutGrid, tile: "#7c4ddb", local: false },
   { id: "ai", label: "AI", group: "Work", blurb: "A model that runs on this computer, if you want one.", icon: Sparkles, tile: "#5b4fd6", local: false },
   { id: "privacy", label: "Privacy & Lock", group: "System", blurb: "Everything stays on this machine. Lock notes and boards if you share it.", icon: ShieldCheck, tile: "#2a7f4f", local: false },
@@ -125,7 +125,7 @@ export const ROWS: RowMeta[] = [
   r("work", "work-default-task", "Tasks without an estimate count as", "Used for capacity until you set a task’s own time. 0 = don’t count them.", "estimate default duration minutes"),
   r("work", "work-sprint", "Sprint length", "Default for new sprints.", "iteration weeks"),
 
-  r("notifications", "reminders", "Reminders", "Gentle reminders while the app is open: before meetings, when a timebox starts, what is due today, and renewals.", "notify renewal subscription password expiry desktop alerts meeting due timebox permission"),
+  r("notifications", "reminders", "Reminders", "Gentle reminders, in the app and on the desktop: before meetings, when a timebox starts, what is due today, and renewals.", "notify notification ubuntu closed renewal subscription password expiry desktop alerts meeting due timebox permission"),
   r("gadgets", "gadgets", "Gadgets", "Choose which gadgets the dock shows, and in what order.", "dock clock agenda calendar habits focus timer calls assistant"),
   r("ai", "ai", "Local AI", "A model that runs on this computer. Off unless you set it up.", "llm model ollama assistant offline copilot"),
   r("ai", "ask-ai", "Ask and prepare", "The local model looks things up itself and prepares steps to approve.", "ask assistant agent plan week meeting tasks from notes"),
