@@ -16,7 +16,8 @@ _PLACE = re.compile(r"0|[1-8](\.[1-8])?")
 @dataclass
 class Cell:
     text: str = ""
-    task_id: str | None = None
+    task_id: str | None = None  # a task that is there, not one in the bin
+    done: bool = False  # of a step; one that is a task is done when the task is
 
 
 @dataclass

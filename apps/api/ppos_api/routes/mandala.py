@@ -22,7 +22,10 @@ def _out(m: Mandala) -> dict[str, Any]:
         "topic": m.topic,
         "created_at": m.created_at.isoformat(),
         "updated_at": m.updated_at.isoformat(),
-        "cells": {p: {"text": c.text, "task_id": c.task_id} for p, c in sorted(m.cells.items())},
+        "cells": {
+            p: {"text": c.text, "task_id": c.task_id, "done": c.done}
+            for p, c in sorted(m.cells.items())
+        },
     }
 
 
@@ -60,6 +63,15 @@ def write(chart_id: str, place: str, body: MandalaCellIn, c: ContainerDep) -> di
 @router.post("/{chart_id}/cells/{place}/task", responses=declared(MandalaOut))
 def make_task(chart_id: str, place: str, c: ContainerDep) -> dict[str, Any]:
     return _out(c.mandalas.make_task(chart_id, place))
+
+
+class MandalaDoneIn(BaseModel):
+    done: bool
+
+
+@router.put("/{chart_id}/cells/{place}/done", responses=declared(MandalaOut))
+def tick(chart_id: str, place: str, body: MandalaDoneIn, c: ContainerDep) -> dict[str, Any]:
+    return _out(c.mandalas.tick(chart_id, place, body.done))
 
 
 @router.delete("/{chart_id}", status_code=status.HTTP_204_NO_CONTENT)

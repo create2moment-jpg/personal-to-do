@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, Circle, Copy, Grid3x3, LayoutGrid, ListPlus, Maximize2, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronRight, Copy, Grid3x3, LayoutGrid, ListPlus, ListTodo, Maximize2, Plus, Square, Trash2 } from "lucide-react";
 import { type ClipboardEvent, type CSSProperties, type FormEvent, type KeyboardEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { EmptyState } from "../components/primitives";
@@ -7,10 +7,9 @@ import { api, ApiError } from "../lib/api";
 import type { MandalaOut } from "../lib/api.gen";
 import { errorText } from "../lib/errors";
 import { changeKept } from "../lib/keptFields";
-import { AROUND, asList, cellName, filled, MAX_CELL, neighbour, nextSpot, NUMBERS, pastedLines, placeAt, summary } from "../lib/mandala";
+import { AROUND, asList, cellName, doneIn, filled, MAX_CELL, neighbour, nextSpot, nextUp, NUMBERS, pastedLines, placeAt, summary, totals } from "../lib/mandala";
 import { invalidateTasks } from "../lib/queries";
 import { tryUndo } from "../lib/tryUndo";
-import type { TaskRef } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { useKeptField } from "../lib/useKeptField";
 import { cx } from "../lib/util";
@@ -18,7 +17,7 @@ import { cx } from "../lib/util";
 /** A hard topic in the middle, eight parts around it, and each part again in the middle of eight details. */
 export function MandalaView({ arg }: { arg?: string | null }) {
   const [id, box] = (arg ?? "").split("/");
-  return id ? <Chart key={id} id={id} box={box && /^[0-8]$/.test(box) ? Number(box) : null} /> : <Charts />;
+  return id ? <Chart key={id} id={id} box={box === "all" ? null : box && /^[0-8]$/.test(box) ? Number(box) : 0} /> : <Charts />;
 }
 
 const hue = (box: number) => ({ "--h": box ? `var(--h-${box})` : undefined }) as CSSProperties;
@@ -27,16 +26,18 @@ const hue = (box: number) => ({ "--h": box ? `var(--h-${box})` : undefined }) as
 const TURN: Record<number, number> = { 2: 0, 3: 1, 5: 2, 8: 3, 7: 4, 6: 5, 4: 6, 1: 7 };
 const PETAL = "M0 -11C15 -19 13 -37 0 -47C-13 -37 -15 -19 0 -11Z";
 
-/** The chart as a flower: a petal for each part, in its place and colour, longer with every detail. */
+/** The chart as a flower: a petal for each part, in its place and colour, longer with every step, and bright as far as they are done. */
 function Flower({ chart }: { chart: MandalaOut }) {
   return (
     <svg className="man-flower" viewBox="-50 -50 100 100" aria-hidden>
       {NUMBERS.map((n) => {
         const size = chart.cells[String(n)]?.text || filled(chart, n) ? 0.42 + filled(chart, n) * 0.0725 : 0;
+        const done = doneIn(chart, n) ? 0.42 + doneIn(chart, n) * 0.0725 : 0;
         return (
           <g key={n} transform={`rotate(${TURN[n]! * 45})`} style={hue(n)}>
             <path className="ghost" d={PETAL} />
-            {size > 0 && <path d={PETAL} transform={`translate(0 -11) scale(${size}) translate(0 11)`} />}
+            {size > 0 && <path className="written" d={PETAL} transform={`translate(0 -11) scale(${size}) translate(0 11)`} />}
+            {done > 0 && <path d={PETAL} transform={`translate(0 -11) scale(${done}) translate(0 11)`} />}
           </g>
         );
       })}
@@ -44,6 +45,23 @@ function Flower({ chart }: { chart: MandalaOut }) {
     </svg>
   );
 }
+
+/** The whole chart in small: where you are, what is written and what is done. */
+function ChartMap({ chart, box, show }: { chart: MandalaOut; box: number; show: (box: number) => void }) {
+  return (
+    <div className="man-map" role="group" aria-label="Boxes of the chart">
+      {AROUND.map((b) => (
+        <button key={b} style={hue(b)} className={cx(b === box && "on")} aria-current={b === box ? "true" : undefined} aria-label={partName(chart, b)} title={partName(chart, b)} onClick={() => show(b)}>
+          {AROUND.map((spot) => {
+            const c = chart.cells[placeAt(b, spot)];
+            return <i key={spot} style={b === 0 && spot ? hue(spot) : undefined} className={cx(!c?.text ? "blank" : spot === 0 || b === 0 ? "name" : c.done ? "done" : "open", b === 0 && spot === 0 && "topic")} />;
+          })}
+        </button>
+      ))}
+    </div>
+  );
+}
+const partName = (m: MandalaOut, b: number) => (b ? m.cells[String(b)]?.text || `Part ${b}` : "The topic and its parts");
 
 function useRemove() {
   const qc = useQueryClient();
@@ -83,7 +101,7 @@ function Charts() {
       <header className="page-head">
         <div>
           <h1 className="page-title">Mandala</h1>
-          <div className="page-sub">Split a difficult topic into eight parts, and each part into eight small steps.</div>
+          <div className="page-sub">Split a difficult topic into eight parts, and each part into eight small steps. The colour rises as you get them done.</div>
         </div>
       </header>
       <form className="man-new" onSubmit={(e) => void start(e)}>
@@ -140,13 +158,10 @@ function Chart({ id, box }: { id: string; box: number | null }) {
   };
   useEffect(() => void tabs.current?.querySelector(".on")?.scrollIntoView({ block: "nearest", inline: "nearest" }), [id, all.length]);
   const { data: chart, error } = useQuery({ queryKey: ["mandala", id], queryFn: () => api.mandala(id), staleTime: 0, retry: (n, e) => !(e instanceof ApiError && e.status === 404) && n < 3 });
-  const taskIds = useMemo(() => [...new Set(Object.values(chart?.cells ?? {}).flatMap((c) => c.task_id ?? []))].sort(), [chart]);
-  const { data: refs, isPlaceholderData } = useQuery({ queryKey: ["task-refs", "mandala", taskIds], queryFn: () => api.taskRefs(taskIds), enabled: taskIds.length > 0, placeholderData: (old) => old });
-  const tasks = useMemo(() => new Map((refs ?? []).filter((r) => !r.deleted_at).map((r) => [r.id, r])), [refs]);
   /** The part whose two cells are lit: the one being written. */
   const [lit, setLit] = useState<string | null>(null);
 
-  const show = useCallback((b: number | null) => ui.navigate("mandala", b === null ? id : `${id}/${b}`), [ui, id]);
+  const show = useCallback((b: number | null) => ui.navigate("mandala", b === null ? `${id}/all` : b ? `${id}/${b}` : id), [ui, id]);
   const go = useCallback((to: [number, number] | null) => {
     const el = to && root.current?.querySelector<HTMLTextAreaElement>(`[data-go="${to[0]}:${to[1]}"]`);
     if (!el) return false;
@@ -155,13 +170,42 @@ function Chart({ id, box }: { id: string; box: number | null }) {
     return true;
   }, []);
 
-  // opened: on with the writing (a new chart has its topic already)
+  /** The cell to go to once its box is on the page. */
+  const aim = useRef<[number, number] | null>(null);
+  const goTo = useCallback(
+    (to: [number, number]) => {
+      if (go(to)) return;
+      aim.current = to;
+      show(to[0]);
+    },
+    [go, show],
+  );
+
+  // opened: on with the writing, where something is missing
   const ready = !!chart;
-  const blank = !chart?.topic;
   useEffect(() => {
-    if (ready) root.current?.querySelector<HTMLTextAreaElement>(box ? `[data-go="${box}:1"]` : blank ? '[data-go="0:0"]' : '[data-go="0:1"]')?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- "blank" as it is when the chart opens
-  }, [ready, box]);
+    if (!ready) return;
+    const to = aim.current;
+    aim.current = null;
+    if (to && go(to)) return;
+    const at = (sel: string) => root.current?.querySelector<HTMLTextAreaElement>(sel);
+    (at('.topic.blank [data-go="0:0"]') ?? at(box === null ? '.middle .blank textarea' : ".blank:not(.centre) textarea"))?.focus({ preventScroll: true });
+  }, [ready, box, go]);
+
+  const tick = useCallback(
+    async (place: string, done: boolean) => {
+      const put = (c: MandalaOut["cells"][string]) => qc.setQueryData<MandalaOut>(["mandala", id], (now) => now && { ...now, cells: { ...now.cells, [place]: { ...now.cells[place]!, done: c.done } } });
+      await qc.cancelQueries({ queryKey: ["mandala", id] });
+      put({ text: "", task_id: null, done });
+      try {
+        put((await api.tickMandala(id, place, done)).cells[place]!);
+      } catch (e) {
+        toast.error(errorText(e));
+      }
+      invalidateTasks(qc); // the charts too
+    },
+    [id, qc],
+  );
 
   const makeTask = useCallback(
     async (place: string) => {
@@ -208,6 +252,9 @@ function Chart({ id, box }: { id: string; box: number | null }) {
     );
   if (!chart) return <div className="page mandala-page" aria-busy />;
 
+  const sums = totals(chart);
+  const next = nextUp(chart, box ?? 0);
+
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(asList(chart));
@@ -221,7 +268,7 @@ function Chart({ id, box }: { id: string; box: number | null }) {
     <div
       className="page mandala-page man-chart"
       onKeyDown={(e) => {
-        if (e.key === "Escape" && box !== null && !e.nativeEvent.isComposing && !e.defaultPrevented) show(null);
+        if (e.key === "Escape" && box !== 0 && !e.nativeEvent.isComposing && !e.defaultPrevented) show(0);
       }}
     >
       <header className="man-head">
@@ -240,7 +287,14 @@ function Chart({ id, box }: { id: string; box: number | null }) {
         <button className="btn sm" disabled={making} onClick={() => void start()}>
           <Plus /> New mandala
         </button>
-        <span className="man-sum">{summary(chart)}</span>
+        <div className="segmented man-how" role="group" aria-label="Show">
+          <button className={cx(box !== null && "active")} aria-pressed={box !== null} onClick={() => box === null && show(0)}>
+            <Square /> One box
+          </button>
+          <button className={cx(box === null && "active")} aria-pressed={box === null} onClick={() => show(null)}>
+            <Grid3x3 /> Whole chart
+          </button>
+        </div>
         <button className="btn icon ghost" aria-label="Copy as a list" title="Copy as a list" onClick={() => void copy()}>
           <Copy />
         </button>
@@ -248,20 +302,7 @@ function Chart({ id, box }: { id: string; box: number | null }) {
           <Trash2 />
         </button>
       </header>
-      {box !== null && (
-        <nav className="man-nav" aria-label="Boxes of the chart">
-          <button className="btn sm" onClick={() => show(null)}>
-            <Grid3x3 /> Whole chart
-          </button>
-          {[0, ...NUMBERS].map((b) => (
-            <button key={b} style={hue(b)} className={cx("man-pill", !b && "middle", b === box && "on")} aria-current={b === box ? "true" : undefined} onClick={() => show(b)}>
-              <i />
-              <span>{chart.cells[String(b)]?.text || (b ? `Part ${b}` : "Topic")}</span>
-              {b > 0 && filled(chart, b) > 0 && <small>{filled(chart, b)}</small>}
-            </button>
-          ))}
-        </nav>
-      )}
+      <div className={cx(box !== null && "man-focus")}>
       <div className="man-scroll">
         <div ref={root} key={box ?? "all"} className={cx("man-grid", box !== null && "one")}>
           {(box === null ? AROUND : [box]).map((b) => (
@@ -269,6 +310,7 @@ function Chart({ id, box }: { id: string; box: number | null }) {
               {AROUND.map((spot) => {
                 const place = placeAt(b, spot);
                 const cell = chart.cells[place];
+                const [of, done] = spot && b ? [1, cell?.done ? 1 : 0] : b || spot ? [filled(chart, b || spot), doneIn(chart, b || spot)] : [sums.steps, sums.done];
                 return (
                   <CellField
                     key={place}
@@ -276,11 +318,14 @@ function Chart({ id, box }: { id: string; box: number | null }) {
                     box={b}
                     spot={spot}
                     text={cell?.text ?? ""}
-                    task={(cell?.task_id && tasks.get(cell.task_id)) || undefined}
-                    waiting={!!cell?.task_id && (!refs || isPlaceholderData)}
+                    taskId={cell?.task_id ?? null}
+                    of={of}
+                    done={done}
                     lit={lit === place && place !== "0" && !place.includes(".")}
                     large={box !== null}
                     go={go}
+                    goTo={goTo}
+                    tick={tick}
                     show={show}
                     onLit={setLit}
                     makeTask={makeTask}
@@ -293,6 +338,37 @@ function Chart({ id, box }: { id: string; box: number | null }) {
           ))}
         </div>
       </div>
+      {box !== null && (
+        <aside className="man-side" aria-label="How far it is">
+          <ChartMap chart={chart} box={box} show={show} />
+          <div className="man-far">
+            <strong>{sums.done} done</strong>
+            <span>
+              {sums.steps} of 64 steps written{sums.parts < 8 && `, ${sums.parts} of 8 parts named`}
+            </span>
+          </div>
+          {next && (
+            <button className="man-next" style={hue(next.at[0])} onClick={() => goTo(next.at)}>
+              <small>{next.write ? "Write the next step" : sums.done ? "Keep going" : "Begin with"}</small>
+              <span>{next.text}</span>
+            </button>
+          )}
+          <ul className="man-parts">
+            {NUMBERS.filter((n) => chart.cells[String(n)]?.text || filled(chart, n)).map((n) => (
+              <li key={n}>
+                <button style={{ ...hue(n), "--fill": filled(chart, n) ? doneIn(chart, n) / filled(chart, n) : 0 } as CSSProperties} className={cx(n === box && "on")} onClick={() => show(n)}>
+                  <span>{partName(chart, n)}</span>
+                  <small>
+                    {filled(chart, n) ? `${doneIn(chart, n)}/${filled(chart, n)}` : "no steps yet"}
+                  </small>
+                  <i />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      )}
+      </div>
     </div>
   );
 }
@@ -302,12 +378,15 @@ interface CellProps {
   box: number;
   spot: number;
   text: string;
-  task?: TaskRef;
-  /** It has a task, and how that is is not known yet. */
-  waiting: boolean;
+  taskId: string | null;
+  /** Of how many steps how many are done: the colour stands that high. */
+  of: number;
+  done: number;
   lit: boolean;
   large: boolean;
   go: (to: [number, number] | null) => boolean;
+  goTo: (to: [number, number]) => void;
+  tick: (place: string, done: boolean) => Promise<void>;
   show: (box: number | null) => void;
   onLit: (place: string | null) => void;
   makeTask: (place: string) => Promise<void>;
@@ -317,18 +396,30 @@ interface CellProps {
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-const CellField = memo(function CellField({ id, box, spot, text, task, waiting, lit, large, go, show, onLit, makeTask, openTask, fill }: CellProps) {
+const CellField = memo(function CellField({ id, box, spot, text, taskId, of, done, lit, large, go, goTo, tick, show, onLit, makeTask, openTask, fill }: CellProps) {
   const place = placeAt(box, spot);
   const field = useKeptField("mandala.cell", `${id}:${place}`, text, { twin: true });
   const name = cellName(box, spot);
   const part = box === 0 ? spot : spot === 0 ? box : 0; // a part, in either of its two cells
-  const done = task?.status === "done";
+  const step = box > 0 && spot > 0;
+  const written = !!field.value.trim();
+
+  /** The server has the text that is seen. */
+  const saved = async () => {
+    await field.flush();
+    if (!field.unsaved()) return true;
+    toast.error("This is not saved yet. Try again in a moment.");
+    return false;
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") {
       e.preventDefault(); // a cell is one line
-      if (!e.ctrlKey && !e.metaKey && !e.altKey) go(nextSpot(box, spot));
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+        const to = nextSpot(box, spot);
+        if (to) goTo(to); // after the last one of a box: the next box
+      }
       return;
     }
     const way = ARROWS[e.key];
@@ -346,7 +437,10 @@ const CellField = memo(function CellField({ id, box, spot, text, task, waiting, 
   };
 
   return (
-    <div className={cx("man-cell", spot === 0 && "centre", box === 0 && spot === 0 && "topic", part > 0 && "part", !field.value && "blank", lit && "lit", done && "done", field.value.length > 70 && "long")} style={box === 0 && spot ? hue(spot) : undefined}>
+    <div
+      className={cx("man-cell", spot === 0 && "centre", box === 0 && spot === 0 && "topic", part > 0 && "part", !written && "blank", lit && "lit", step && done > 0 && "done", field.value.length > 70 && "long")}
+      style={{ ...(box === 0 && spot ? hue(spot) : {}), "--fill": of && written ? done / of : 0 } as CSSProperties}
+    >
       <label className="man-text" data-value={field.value || (part ? `Part ${part}` : "")}>
         <textarea
           ref={field.ref}
@@ -354,7 +448,8 @@ const CellField = memo(function CellField({ id, box, spot, text, task, waiting, 
           maxLength={MAX_CELL}
           value={field.value}
           aria-label={name}
-          placeholder={box === 0 && spot === 0 ? "Topic" : part ? `Part ${part}` : undefined}
+          placeholder={box === 0 && spot === 0 ? "Topic" : part ? `Part ${part}` : large ? "A small step" : undefined}
+          className={step ? "quiet" : undefined}
           data-go={`${box}:${spot}`}
           data-place={place}
           onChange={(e) => field.change(e.target.value.replace(/\s*\n\s*/g, " "))}
@@ -364,27 +459,28 @@ const CellField = memo(function CellField({ id, box, spot, text, task, waiting, 
           onPaste={onPaste}
         />
       </label>
-      {part > 0 && !(large && box > 0) && (
+      {part > 0 && box === 0 && large && (
+        <button className="man-foot" aria-label={`Open part ${part} large`} title="Open this part" onClick={() => show(part)}>
+          {of > 0 ? `${done}/${of}` : "Steps"} <ChevronRight />
+        </button>
+      )}
+      {part > 0 && !large && (
         <button className="man-tool" aria-label={`Open part ${part} large`} title="Open this part large" onClick={() => show(part)}>
           <Maximize2 />
         </button>
       )}
-      {part === 0 && spot > 0 && task && (
-        <button className="man-tool task" aria-label={`${done ? "Done" : "Open"}: open the task of ${name}`} title={done ? "Done. Open the task" : "Open the task"} onClick={() => openTask(task.task_id)}>
-          {done ? <CheckCircle2 /> : <Circle />}
+      {step && written && (
+        <button className={cx("man-tick", done > 0 && "on")} role="checkbox" aria-checked={done > 0} aria-label={`Done: ${name}`} title={done ? "Done. Open it again" : "Done"} onClick={async () => (await saved()) && tick(place, !done)}>
+          <Check />
         </button>
       )}
-      {part === 0 && spot > 0 && !task && !waiting && field.value.trim() && (
-        <button
-          className="man-tool"
-          aria-label={`Make a task of ${name}`}
-          title="Make it a task"
-          onClick={async () => {
-            await field.flush();
-            if (field.unsaved()) toast.error("The cell is not saved yet, so no task was made");
-            else await makeTask(place);
-          }}
-        >
+      {step && taskId && (
+        <button className="man-tool task" aria-label={`Open the task of ${name}`} title="It is a task. Open it" onClick={() => openTask(taskId)}>
+          <ListTodo />
+        </button>
+      )}
+      {step && written && !taskId && (
+        <button className="man-tool" aria-label={`Make a task of ${name}`} title="Make it a task" onClick={async () => (await saved()) && makeTask(place)}>
           <ListPlus />
         </button>
       )}

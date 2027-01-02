@@ -37,6 +37,8 @@ def _mandalas(c: TestClient) -> Answers:
     yield ("PUT", "/api/mandalas/{chart_id}/cells/{place}"), cell
     made = c.post(f"{one}/cells/3.5/task")
     yield ("POST", "/api/mandalas/{chart_id}/cells/{place}/task"), made
+    ticked = c.put(f"{one}/cells/3.5/done", json={"done": True})
+    yield ("PUT", "/api/mandalas/{chart_id}/cells/{place}/done"), ticked
     yield ("GET", "/api/mandalas"), c.get("/api/mandalas")
     yield ("GET", "/api/mandalas/{chart_id}"), c.get(one)
     c.delete(one)
@@ -460,6 +462,7 @@ AREAS: dict[str, Area] = {
             ("GET", "/api/mandalas/{chart_id}"),
             ("PUT", "/api/mandalas/{chart_id}/cells/{place}"),
             ("POST", "/api/mandalas/{chart_id}/cells/{place}/task"),
+            ("PUT", "/api/mandalas/{chart_id}/cells/{place}/done"),
             ("POST", "/api/mandalas/{chart_id}/restore"),
         ],
         _mandalas,

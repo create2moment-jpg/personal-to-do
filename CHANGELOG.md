@@ -6,6 +6,12 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.10] - 2027-01-02
+
+- Mandala opens one box at a time, in large tiles, with the whole chart in small beside it; the whole chart is one press away.
+- Steps can be ticked. The colour of a part rises with what is done, and the page says what is next. A step that is a task
+  is ticked together with it, from either side.
+
 ## [0.2.9] - 2027-01-02
 
 - Mandala (sidebar, `g z`): split a difficult topic into eight parts and each part into eight details. A part is one cell

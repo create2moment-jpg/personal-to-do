@@ -539,6 +539,7 @@ export const api = {
   addMandala: (topic: string) => request<MandalaOut>("POST", "/api/mandalas", { topic }),
   writeMandalaCell: (id: string, place: string, body: MandalaCellIn, keepalive = false) => request<MandalaOut>("PUT", `/api/mandalas/${id}/cells/${place}`, body, keepalive),
   mandalaTask: (id: string, place: string) => request<MandalaOut>("POST", `/api/mandalas/${id}/cells/${place}/task`),
+  tickMandala: (id: string, place: string, done: boolean) => request<MandalaOut>("PUT", `/api/mandalas/${id}/cells/${place}/done`, { done }),
   removeMandala: (id: string) => request<void>("DELETE", `/api/mandalas/${id}`),
   restoreMandala: (id: string) => request<MandalaOut>("POST", `/api/mandalas/${id}/restore`),
   renewals: () => request<RenewalOut[]>("GET", "/api/renewals"),

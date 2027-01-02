@@ -2006,6 +2006,11 @@ export interface MandalaCellIn {
 export interface MandalaCellOut {
   text: string;
   task_id: string | null;
+  done: boolean;
+}
+
+export interface MandalaDoneIn {
+  done: boolean;
 }
 
 export interface MandalaIn {

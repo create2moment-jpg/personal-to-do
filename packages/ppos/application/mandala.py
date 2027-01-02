@@ -9,6 +9,7 @@ from ppos.application.bases import one_line, refuse_stale
 from ppos.application.ports import UnitOfWork, UnitOfWorkFactory
 from ppos.application.tasks import TaskService
 from ppos.domain.mandala import TOPIC, Cell, Mandala, check_place
+from ppos.domain.tasks import TaskStatus
 from ppos.shared.clock import Clock, new_id
 from ppos.shared.errors import ConflictError, NotFoundError, ValidationError
 
@@ -49,7 +50,7 @@ class MandalaService:
             )
             cell.text = one_line(text)
             if not cell.text:  # what is written next is another step; the task itself stays
-                cell.task_id = None
+                cell.task_id, cell.done = None, False
             self._keep(uow, chart, place, cell)
             return chart
 
@@ -62,8 +63,7 @@ class MandalaService:
             cell = chart.cell(place)
             if not cell.text:
                 raise ValidationError("write something in the cell first")
-            had = uow.tasks.get(cell.task_id) if cell.task_id else None
-            if had is not None and had.deleted_at is None:
+            if cell.task_id:
                 raise ConflictError("this cell has a task already")
             above = " › ".join(reversed(chart.above(place)))
             task = self._tasks.create_in(
@@ -71,7 +71,31 @@ class MandalaService:
             )
             cell.task_id = task.id
             self._keep(uow, chart, place, cell)
+            was_done = cell.done
+        return self.tick(chart_id, place, True) if was_done else chart
+
+    def tick(self, chart_id: str, place: str, done: bool) -> Mandala:
+        """A step is done, or not after all. Its task, if it has one, is ticked instead."""
+        if "." not in check_place(place):
+            raise ValidationError("a part is done when its steps are")
+        with self._uow() as uow:
+            chart = self._require(uow, chart_id)
+            cell = chart.cell(place)
+            if not cell.text:
+                raise ValidationError("write something in the cell first")
+            task = uow.tasks.get(cell.task_id) if cell.task_id else None
+            before = uow.audit.before_done(task.id) if task else None
+            if task is None and cell.done != done:
+                cell.done = done
+                self._keep(uow, chart, place, cell)
+        if task is None or (task.status is TaskStatus.DONE) == done:
             return chart
+        if done:
+            self._tasks.move(task.id, status=TaskStatus.DONE)
+        else:  # back to where it was: one from the backlog got today's date when it was ticked
+            status, day = before or (TaskStatus.PLANNED, task.scheduled_date)
+            self._tasks.move(task.id, status=status, scheduled_date=day, unschedule=day is None)
+        return self.get(chart_id)
 
     def remove(self, chart_id: str) -> None:
         with self._uow() as uow:

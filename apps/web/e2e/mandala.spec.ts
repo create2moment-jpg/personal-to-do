@@ -27,6 +27,8 @@ test("a part written beside the topic stands in the middle of its own box at onc
   await cell(page, "Topic").fill("Radar model is unstable");
   await page.getByRole("button", { name: "Split it up" }).click();
   await expect(cell(page, "Part 1")).toBeFocused();
+  await page.getByRole("button", { name: "Whole chart" }).click();
+  await expect(cell(page, "Part 1")).toBeFocused();
   await page.keyboard.type("Data");
   await expect(cell(page, "Part 1, in its own box")).toHaveValue("Data");
   await page.keyboard.press("Enter");
@@ -34,7 +36,7 @@ test("a part written beside the topic stands in the middle of its own box at onc
   await cell(page, "Part 8, in its own box").fill("Team");
   await expect(cell(page, "Part 8")).toHaveValue("Team");
   await page.keyboard.press("Enter");
-  await expect(cell(page, "Part 8, detail 1")).toBeFocused();
+  await expect(cell(page, "Part 8, step 1")).toBeFocused();
   await page.keyboard.type("Who knows this?");
   await cell(page, "Part 1").focus();
   await cell(page, "Part 1").press("End");
@@ -44,7 +46,7 @@ test("a part written beside the topic stands in the middle of its own box at onc
   await page.reload();
   await expect(cell(page, "Part 1, in its own box")).toHaveValue("Data quality");
   await page.getByRole("button", { name: "All charts" }).click();
-  await expect(page.getByText("2 of 8 parts, 1 detail")).toBeVisible();
+  await expect(page.getByText("2 of 8 parts, 1 step")).toBeVisible();
 });
 
 test("several mandalas: tabs over the chart, a new one starts with its topic", async ({ page, request }) => {
@@ -54,7 +56,7 @@ test("several mandalas: tabs over the chart, a new one starts with its topic", a
   const tabs = page.getByRole("navigation", { name: "Your mandalas" });
   await expect(tabs.getByRole("button")).toHaveText(["First topic", "Second topic"]);
   await tabs.getByRole("button", { name: "First topic" }).click();
-  await expect(cell(page, "Part 1, in its own box")).toHaveValue("Here");
+  await expect(cell(page, "Part 1")).toHaveValue("Here");
   await page.getByRole("button", { name: "New mandala" }).click();
   await expect(cell(page, "Topic")).toBeFocused();
   await page.keyboard.type("Third topic");
@@ -66,52 +68,91 @@ test("several mandalas: tabs over the chart, a new one starts with its topic", a
 
 test("one box large, arrows, and back", async ({ page, request }) => {
   const id = await make(request, { "0": "Topic", "5": "Model", "5.4": "Layers" });
-  await page.goto(`/#/mandala/${id}`);
+  await page.goto(`/#/mandala/${id}%2Fall`);
   await cell(page, "Part 5").focus();
   await page.keyboard.press("End");
   await page.keyboard.press("ArrowRight"); // over the edge of the box
-  await expect(cell(page, "Part 5, detail 4")).toBeFocused();
+  await expect(cell(page, "Part 5, step 4")).toBeFocused();
   await cell(page, "Part 5").hover();
   await page.getByRole("button", { name: "Open part 5 large" }).first().click();
   await expect(page.locator(".man-box")).toHaveCount(1);
-  await expect(cell(page, "Part 5, detail 4")).toHaveValue("Layers");
+  await expect(cell(page, "Part 5, step 4")).toHaveValue("Layers");
   await cell(page, "Part 5, in its own box").fill("The model");
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".man-box")).toHaveCount(9);
+  await page.keyboard.press("Escape"); // one up: the topic and its parts
   await expect(cell(page, "Part 5")).toHaveValue("The model");
+  await page.getByRole("button", { name: "Whole chart" }).click();
+  await expect(page.locator(".man-box")).toHaveCount(9);
   await page.goBack();
   await expect(page.locator(".man-box")).toHaveCount(1);
+  await page.getByRole("button", { name: "Open part 5 large" }).click();
   await page.reload(); // the address names the box
   await expect(page.locator(".man-box")).toHaveCount(1);
-  await expect(cell(page, "Part 5, detail 1")).toBeFocused();
+  await expect(cell(page, "Part 5, step 1")).toBeFocused();
 });
 
-test("a cell becomes a task, and shows when it is done", async ({ page, request }) => {
-  const id = await make(request, { "0": "Topic", "2": "People", "2.3": "Ask the radar team" });
+test("steps are ticked, the colour rises, and the next one is offered", async ({ page, request }) => {
+  const id = await make(request, { "0": "Topic", "1": "Data", "1.1": "Ask for it", "1.2": "Read it", "4": "Team", "4.1": "Meet" });
   await page.goto(`/#/mandala/${id}`);
-  await cell(page, "Part 2, detail 3").hover();
-  await page.getByRole("button", { name: "Make a task of Part 2, detail 3" }).click();
+  await expect(page.locator(".man-box")).toHaveCount(1);
+  const side = page.getByRole("complementary", { name: "How far it is" });
+  await expect(side).toContainText("0 done");
+  await expect(side).toContainText("3 of 64 steps written, 2 of 8 parts named");
+  await side.getByRole("button", { name: "Begin with Ask for it" }).click();
+  await expect(cell(page, "Part 1, step 1")).toBeFocused();
+  await page.getByRole("checkbox", { name: "Done: Part 1, step 1" }).click();
+  await expect(page.getByRole("checkbox", { name: "Done: Part 1, step 1" })).toBeChecked();
+  await expect(side).toContainText("1 done");
+  await expect(side.getByRole("button", { name: "Keep going Read it" })).toBeVisible();
+  await expect(page.locator(".man-cell.centre")).toHaveAttribute("style", /--fill: ?0\.5/);
+  await page.reload();
+  await expect(page.getByRole("checkbox", { name: "Done: Part 1, step 1" })).toBeChecked();
+  await side.getByRole("button", { name: "The topic and its parts" }).click();
+  await expect(page.getByRole("button", { name: "Open part 1 large" })).toHaveText("1/2");
+  await page.getByRole("button", { name: "Open part 1 large" }).click();
+  await page.getByRole("checkbox", { name: "Done: Part 1, step 1" }).click();
+  await expect(side).toContainText("0 done");
+});
+
+test("Enter goes from the last part into the first box, and on to the next", async ({ page, request }) => {
+  const id = await make(request, { "0": "Topic", "8": "Last" });
+  await page.goto(`/#/mandala/${id}`);
+  await cell(page, "Part 8").press("Enter");
+  await expect(cell(page, "Part 1, step 1")).toBeFocused();
+  await cell(page, "Part 1, step 8").fill("The end of it");
+  await page.keyboard.press("Enter");
+  await expect(cell(page, "Part 2, step 1")).toBeFocused();
+  await expect.poll(async () => (await charts(request))[0]!.cells["1.8"]?.text).toBe("The end of it");
+});
+
+test("a step becomes a task, and both are ticked together", async ({ page, request }) => {
+  const id = await make(request, { "0": "Topic", "2": "People", "2.3": "Ask the radar team" });
+  await page.goto(`/#/mandala/${id}%2F2`);
+  await cell(page, "Part 2, step 3").hover();
+  await page.getByRole("button", { name: "Make a task of Part 2, step 3" }).click();
   await expect(page.getByText("Added to the backlog")).toBeVisible();
-  const open = page.getByRole("button", { name: "Open: open the task of Part 2, detail 3" });
+  const open = page.getByRole("button", { name: "Open the task of Part 2, step 3" });
   await expect(open).toBeVisible();
   const made = (await charts(request))[0]!.cells["2.3"]!.task_id!;
-  const task = (await (await request.get(`/api/tasks/${made}`)).json()) as { title: string; description: string };
-  expect(task).toMatchObject({ title: "Ask the radar team", description: "From the mandala chart: Topic › People" });
+  const task = async () => (await (await request.get(`/api/tasks/${made}`)).json()) as { title: string; description: string; status: string };
+  expect(await task()).toMatchObject({ title: "Ask the radar team", description: "From the mandala chart: Topic › People" });
   await open.click();
   await expect(page.getByRole("dialog").getByText("From the mandala chart")).toBeVisible();
-  await request.post(`/api/tasks/${made}/move`, { data: { status: "done" } });
+  await page.keyboard.press("Escape");
+  await page.getByRole("checkbox", { name: "Done: Part 2, step 3" }).click();
+  await expect.poll(async () => (await task()).status).toBe("done");
+  await request.post(`/api/tasks/${made}/move`, { data: { status: "planned" } });
   await page.reload();
-  await expect(page.getByRole("button", { name: "Done: open the task of Part 2, detail 3" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Done: Part 2, step 3" })).not.toBeChecked();
   await request.delete(`/api/tasks/${made}`);
   await page.reload();
-  await expect(cell(page, "Part 2, detail 3")).toHaveValue("Ask the radar team");
-  await cell(page, "Part 2, detail 3").hover();
-  await expect(page.getByRole("button", { name: "Make a task of Part 2, detail 3" })).toBeVisible();
+  await expect(cell(page, "Part 2, step 3")).toHaveValue("Ask the radar team");
+  await cell(page, "Part 2, step 3").hover();
+  await expect(page.getByRole("button", { name: "Make a task of Part 2, step 3" })).toBeVisible();
 });
 
 test("a pasted list fills the empty cells, with undo; a removed chart comes back", async ({ page, request }) => {
   const id = await make(request, { "0": "Topic", "2": "Mine" });
-  await page.goto(`/#/mandala/${id}`);
+  await page.goto(`/#/mandala/${id}%2Fall`);
   const paste = (name: string, text: string) =>
     cell(page, name).evaluate((el, t) => {
       const d = new DataTransfer();
@@ -134,7 +175,8 @@ test("a pasted list fills the empty cells, with undo; a removed chart comes back
 
 test("a space between two words stays while the next word is typed", async ({ page, request }) => {
   const id = await make(request, { "0": "Topic", "1": "foo bar" });
-  await page.goto(`/#/mandala/${id}`);
+  await page.goto(`/#/mandala/${id}%2Fall`);
+  await cell(page, "Part 1").focus();
   await cell(page, "Part 1").evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(3, 3));
   const saved = page.waitForResponse((r) => r.request().method() === "PUT");
   await page.keyboard.type(" ");
@@ -146,7 +188,7 @@ test("a space between two words stays while the next word is typed", async ({ pa
 
 test("the caret stays where it is when the text changes elsewhere", async ({ page, request }) => {
   const id = await make(request, { "0": "Topic", "1": "one two" });
-  await page.goto(`/#/mandala/${id}`);
+  await page.goto(`/#/mandala/${id}%2Fall`);
   for (const name of ["Part 1", "Part 1, in its own box"]) {
     await request.put(`/api/mandalas/${id}/cells/1`, { data: { text: "one two" } });
     await page.reload();
@@ -164,7 +206,7 @@ test("the caret stays where it is when the text changes elsewhere", async ({ pag
 test("two windows: a change in one is not lost in the other", async ({ page, context, request }) => {
   const id = await make(request, { "0": "Topic" });
   const other = await context.newPage();
-  for (const p of [page, other]) await p.goto(`/#/mandala/${id}`);
+  for (const p of [page, other]) await p.goto(`/#/mandala/${id}%2Fall`);
   await cell(page, "Part 1").fill("From here");
   await cell(other, "Part 2").fill("From there");
   await cell(page, "Topic").focus();

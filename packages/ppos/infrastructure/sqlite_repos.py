@@ -1499,6 +1499,19 @@ class SqliteAuditLog:
         ).fetchone()
         return str(r[0]) if r else None
 
+    def before_done(self, task_id: str) -> tuple[TaskStatus, date | None] | None:
+        r = self._c.execute(
+            "SELECT details FROM audit_log WHERE entity_type = 'task' AND entity_id = ?"
+            " AND action = 'move' ORDER BY id DESC LIMIT 1",
+            (task_id,),
+        ).fetchone()
+        move = json.loads(r[0]) if r and r[0] else {}
+        was, now = move.get("from") or {}, move.get("to") or {}
+        if now.get("status") != "done" or was.get("status") in (None, "done"):
+            return None
+        day = was.get("scheduled_date")
+        return TaskStatus(was["status"]), date.fromisoformat(day) if day and day != "None" else None
+
     def made_by(self, request: str) -> tuple[str, str] | None:
         r = self._c.execute(
             "SELECT entity_type, json_extract(details, '$.print') FROM audit_log"

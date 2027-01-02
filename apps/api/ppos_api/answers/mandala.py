@@ -8,6 +8,7 @@ from ppos_api.answers import Answer
 class MandalaCellOut(Answer):
     text: str
     task_id: str | None
+    done: bool
 
 
 class MandalaOut(Answer):

@@ -269,6 +269,7 @@ with a reason).
 | B-205 | Notices on the desktop while the page is closed, as long as `ppos` runs; no names in them (owner: "enough to point me that the app exists, not to expose personal info"). No floating window; B-072 (start at login) stays declined | 2027-01-02 | done 2027-01-02 (`application/desktop_reminders.py`, `components/Reminders.tsx`). Open: a click on the notice opens the app | Everywhere |
 | B-206 | Mandala charts: a topic, eight parts, eight details each; a part is copied into the middle of its box by itself (owner) | 2027-01-02 | done 2027-01-02 (`application/mandala.py`, `views/MandalaView.tsx`) | Think |
 | B-207 | Mandala, later: the local AI offers parts to approve, charts in the search, a chart as a board or picture, print, swap two parts with their details | 2027-01-02 | idea | Think |
+| B-208 | Mandala as good as on the phone (owner): one box at a time, a map beside it, steps to tick, colour that rises, what is next | 2027-01-02 | done 2027-01-02 | Think |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

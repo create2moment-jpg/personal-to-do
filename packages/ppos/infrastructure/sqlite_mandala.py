@@ -7,6 +7,14 @@ from datetime import datetime
 
 from ppos.domain.mandala import Cell, Mandala
 
+_CELLS = (
+    "SELECT c.chart_id, c.place, c.text,"
+    " CASE WHEN t.deleted_at IS NULL THEN t.id END AS task_id,"
+    " CASE WHEN t.id IS NOT NULL AND t.deleted_at IS NULL THEN t.status = 'done'"
+    " ELSE coalesce(c.done, t.status = 'done', 0) END AS done"
+    " FROM mandala_cells c LEFT JOIN tasks t ON t.id = c.task_id"
+)
+
 
 class SqliteMandalaRepository:
     def __init__(self, conn: sqlite3.Connection) -> None:
@@ -18,10 +26,9 @@ class SqliteMandalaRepository:
         )
         charts = {r["id"]: self._row(r) for r in rows}
         for r in self._c.execute(
-            "SELECT c.* FROM mandala_cells c JOIN mandala_charts m ON m.id = c.chart_id"
-            " WHERE m.removed_at IS NULL"
+            _CELLS + " JOIN mandala_charts m ON m.id = c.chart_id WHERE m.removed_at IS NULL"
         ):
-            charts[r["chart_id"]].cells[r["place"]] = Cell(r["text"], r["task_id"])
+            charts[r["chart_id"]].cells[r["place"]] = self._cell(r)
         return list(charts.values())
 
     def get(self, chart_id: str) -> Mandala | None:
@@ -29,9 +36,13 @@ class SqliteMandalaRepository:
         if r is None:
             return None
         chart = self._row(r)
-        for c in self._c.execute("SELECT * FROM mandala_cells WHERE chart_id = ?", (chart_id,)):
-            chart.cells[c["place"]] = Cell(c["text"], c["task_id"])
+        for c in self._c.execute(_CELLS + " WHERE c.chart_id = ?", (chart_id,)):
+            chart.cells[c["place"]] = self._cell(c)
         return chart
+
+    @staticmethod
+    def _cell(r: sqlite3.Row) -> Cell:
+        return Cell(r["text"], r["task_id"], bool(r["done"]))
 
     @staticmethod
     def _row(r: sqlite3.Row) -> Mandala:
@@ -58,8 +69,12 @@ class SqliteMandalaRepository:
 
     def save_cell(self, chart_id: str, place: str, cell: Cell) -> None:
         self._c.execute(
-            "INSERT INTO mandala_cells (chart_id, place, text, task_id) VALUES (?,?,?,?)"
+            "INSERT INTO mandala_cells (chart_id, place, text, task_id, done) VALUES (?,?,?,?,?)"
             " ON CONFLICT (chart_id, place) DO UPDATE SET text = excluded.text,"
-            " task_id = excluded.task_id",
-            (chart_id, place, cell.text, cell.task_id),
+            " done = excluded.done,"
+            # a task in the bin is not seen, but it can come back: its tie stays with the text
+            " task_id = CASE WHEN excluded.text = '' THEN NULL"
+            " ELSE coalesce(excluded.task_id, mandala_cells.task_id) END",
+            # of a task only the task knows
+            (chart_id, place, cell.text, cell.task_id, None if cell.task_id else int(cell.done)),
         )
