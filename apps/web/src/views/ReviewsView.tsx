@@ -19,6 +19,7 @@ import { useUi } from "../lib/ui-store";
 import { cx, formatMinutes, relativeTime } from "../lib/util";
 import { Kpi } from "./WeekView";
 import "../styles/work-growth.css";
+import "../styles/reviews.css";
 import { leftOutLocked } from "../lib/leftOut";
 
 const KIND_LABEL: Record<ReviewKind, string> = { month: "Monthly", bimonth: "Bi-monthly", quarter: "Quarterly", year: "Annual" };
@@ -32,12 +33,13 @@ const SECTIONS: { key: ReviewSection; label: string; placeholder: string }[] = [
 export function ReviewsView({ reviewId }: { reviewId?: string }) {
   const ui = useUi();
   const qc = useQueryClient();
-  const { data: due = [] } = useQuery({ queryKey: ["reviews", "due"], queryFn: api.dueReviews });
+  const { data: due = [], isSuccess: dueLoaded } = useQuery({ queryKey: ["reviews", "due"], queryFn: api.dueReviews });
   const { data: all = [] } = useQuery({ queryKey: ["reviews", "all"], queryFn: api.reviews });
   // "Dialogues" is the second tab: `dialogues`, or one of them as `d-<id>`
   const dialogues = reviewId === "dialogues" || !!reviewId?.startsWith("d-");
   const dialogue = dialogues && reviewId!.startsWith("d-") ? reviewId!.slice(2) : undefined;
-  const selected = dialogues ? undefined : (reviewId ?? all[0]?.id);
+  const selected = dialogues ? undefined : reviewId;
+  const earlier = all.filter((r) => !due.some((d) => d.review_id === r.id));
 
   const open = async (d: DueReview) => {
     if (d.review_id) return ui.navigate("reviews", d.review_id);
@@ -72,23 +74,21 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
               <span className="n-title">{d.label}</span>
               <span className="n-meta">
                 {KIND_LABEL[d.kind]} ·{" "}
-                <span className={cx("chip", d.status === "final" ? "green" : d.status === "draft" ? "accent" : d.in_progress ? "" : "orange")} style={{ height: "1.15rem" }}>
-                  {d.status === "final" ? "Final" : d.status === "draft" ? "Draft" : d.in_progress ? "In progress" : "Due"}
+                <span className={cx("chip", STATUS_CHIP[statusOf(d)])} style={{ height: "1.15rem" }}>
+                  {STATUS_LABEL[statusOf(d)]}
                 </span>
               </span>
             </button>
           ))}
-          {all.filter((r) => !due.some((d) => d.review_id === r.id)).length > 0 && <div className="section-label review-group">Earlier</div>}
-          {all
-            .filter((r) => !due.some((d) => d.review_id === r.id))
-            .map((r) => (
-              <button key={r.id} className={cx("note-item", r.id === selected && "active")} onClick={() => ui.navigate("reviews", r.id)}>
-                <span className="n-title">{r.label}</span>
-                <span className="n-meta">
-                  {KIND_LABEL[r.kind]} · {r.status === "final" ? "Final" : "Draft"}
-                </span>
-              </button>
-            ))}
+          {earlier.length > 0 && <div className="section-label review-group">Earlier</div>}
+          {earlier.map((r) => (
+            <button key={r.id} className={cx("note-item", r.id === selected && "active")} onClick={() => ui.navigate("reviews", r.id)}>
+              <span className="n-title">{r.label}</span>
+              <span className="n-meta">
+                {KIND_LABEL[r.kind]} · {r.status === "final" ? "Final" : "Draft"}
+              </span>
+            </button>
+          ))}
             </>
           )}
         </div>
@@ -110,13 +110,54 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
         ) : selected ? (
           <ReviewDoc key={selected} id={selected} />
         ) : (
-          <div className="page" style={{ maxWidth: "52rem" }}>
-            <EmptyState icon={CalendarRange} title="Look back, then decide what's next">
-              Pick a month, two months, a quarter or the year on the left. The numbers come from your own tasks, meetings, sprints, goals, skills and daily reviews; the words are yours — or a draft from your local AI that has to cite your records.
-            </EmptyState>
-          </div>
+          dueLoaded && <ReviewsLanding due={due} earlier={earlier} open={(d) => void open(d)} openEarlier={(id) => ui.navigate("reviews", id)} />
         )}
       </div>
+    </div>
+  );
+}
+
+type Status = "due" | "progress" | "draft" | "final";
+const STATUS_LABEL: Record<Status, string> = { due: "Due", progress: "In progress", draft: "Draft", final: "Final" };
+const STATUS_CHIP: Record<Status, string> = { due: "orange", progress: "", draft: "accent", final: "green" };
+const statusOf = (d: DueReview): Status => (d.status === "final" ? "final" : d.status === "draft" ? "draft" : d.in_progress ? "progress" : "due");
+
+function ReviewTile({ label, kind, status, onClick }: { label: string; kind: ReviewKind; status: Status; onClick: () => void }) {
+  return (
+    <button type="button" className="review-tile" data-status={status} onClick={onClick}>
+      <strong>{label}</strong>
+      <span>{KIND_LABEL[kind]}</span>
+      <em>
+        {status === "final" && <Lock size={14} />}
+        {STATUS_LABEL[status]}
+      </em>
+    </button>
+  );
+}
+
+/** Nothing opened yet: the periods as tiles, coloured by how far they are. */
+function ReviewsLanding({ due, earlier, open, openEarlier }: { due: DueReview[]; earlier: Review[]; open: (d: DueReview) => void; openEarlier: (id: string) => void }) {
+  const ordered = [...due].sort((a, b) => Number(a.in_progress) - Number(b.in_progress)); // finished periods first
+  const waiting = due.filter((d) => !d.in_progress && d.status !== "final").length;
+  return (
+    <div className="page reviews-landing">
+      <h2 className="reviews-headline">{waiting ? `${waiting} review${waiting === 1 ? "" : "s"} waiting for you` : "Nothing is waiting"}</h2>
+      <p className="reviews-caption">Numbers come from your own records. You write the words, or check a draft from your local AI.</p>
+      <div className="review-tiles">
+        {ordered.map((d) => (
+          <ReviewTile key={`${d.kind}-${d.period}`} label={d.label} kind={d.kind} status={statusOf(d)} onClick={() => open(d)} />
+        ))}
+      </div>
+      {earlier.length > 0 && (
+        <>
+          <h3 className="reviews-earlier">Earlier</h3>
+          <div className="review-tiles small">
+            {earlier.map((r) => (
+              <ReviewTile key={r.id} label={r.label} kind={r.kind} status={r.status === "final" ? "final" : "draft"} onClick={() => openEarlier(r.id)} />
+            ))}
+          </div>
+        </>
+      )}
     </div>
   );
 }

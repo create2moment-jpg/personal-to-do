@@ -1,17 +1,18 @@
 import { SavingFields, useSaving } from "../components/saving";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Info, Target, Link2, ListPlus, Plus, Quote, Search, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
+import { Check, Target, Link2, ListPlus, Plus, Quote, Search, Sparkles, Trash2, TrendingUp, X } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
-import { Dialog, EmptyState } from "../components/primitives";
+import { Dialog, EmptyState, Explain } from "../components/primitives";
 import { api } from "../lib/api";
 import { skippedNote } from "../lib/undoNote";
 import type { CareerLevel, CareerRow, Fact } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx } from "../lib/util";
 import { tryUndo } from "../lib/tryUndo";
+import "../styles/work-growth.css";
 
 const KIND_ONE: Record<string, string> = { achievement: "Achievement", responsibility: "Responsibility", competency: "Competency", strength: "Strength" };
 const EVIDENCE_KINDS = Object.keys(KIND_ONE);
@@ -22,6 +23,7 @@ export function CareerView() {
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState<CareerRow | null>(null);
   const levels = m?.levels ?? [];
+  const nothingCovered = levels.every((l) => l.covered === 0);
 
   return (
     <div className="page career">
@@ -39,30 +41,37 @@ export function CareerView() {
 
       {m && levels.length > 0 && (
         <>
-          <div className="career-note">
-            <Info /> <span>{m.disclaimer}</span>
-          </div>
+          {/* said openly until there is evidence to misread it by; folded after that */}
+          {nothingCovered ? (
+            <p className="career-note">{m.disclaimer}</p>
+          ) : (
+            <div className="career-note">
+              <Explain>{m.disclaimer}</Explain>
+            </div>
+          )}
           <div className="level-overview">
             {levels.map((l) => (
               <LevelCard key={l.level} l={l} />
             ))}
-            <div className="card level-card pool">
-              <div className="section-label">Evidence on file</div>
+            <div className="level-card pool">
+              <div className="level-name">Evidence on file</div>
               <div className="level-num">{m.evidence_pool}</div>
-              <div className="faint">accepted achievements, responsibilities, competencies and strengths</div>
+              <div className="level-sub">accepted achievements, responsibilities, competencies and strengths</div>
             </div>
           </div>
           {levels.map((l) => (
-            <section key={l.level} className="level-section" aria-label={`Level ${l.level}`}>
+            <section key={l.level} id={levelId(l.level)} tabIndex={-1} className="level-section" aria-label={`Level ${l.level}`}>
               <h2 className="level-head">
                 <span className="level-badge">{l.level}</span>
                 <span className="faint">
                   {l.covered} of {l.total} with evidence
                 </span>
               </h2>
-              {l.rows.map((r) => (
-                <ExpectationCard key={r.expectation.id} row={r} onLink={() => setLinking(r)} />
-              ))}
+              <div className="level-rows">
+                {l.rows.map((r) => (
+                  <ExpectationCard key={r.expectation.id} row={r} onLink={() => setLinking(r)} />
+                ))}
+              </div>
             </section>
           ))}
         </>
@@ -83,21 +92,30 @@ export function CareerView() {
   );
 }
 
+const levelId = (level: string) => `career-level-${level}`;
+
+/** The section takes focus too, so the keyboard continues from there. */
+function showLevel(level: string) {
+  const section = document.getElementById(levelId(level));
+  section?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  section?.focus({ preventScroll: true });
+}
+
 function LevelCard({ l }: { l: CareerLevel }) {
   const pct = l.total ? Math.round((l.covered / l.total) * 100) : 0;
   return (
-    <div className="card level-card">
-      <div className="section-label">{l.level}</div>
-      <div className="level-num">
-        {pct}
-        <small>%</small>
-      </div>
-      <div className="capacity-track" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${l.level} evidence coverage`}>
-        <i style={{ width: `${pct}%`, background: "var(--series-1)" }} />
-      </div>
-      <div className="faint">
-        Evidence covers {l.covered} of {l.total} expectation{l.total === 1 ? "" : "s"}
-      </div>
+    <div className="level-card">
+      <div className="level-fill" role="meter" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label={`${l.level} evidence coverage`} style={{ height: `${pct}%` }} />
+      <button type="button" onClick={() => showLevel(l.level)} aria-label={`Show ${l.level}, ${pct}% covered`}>
+        <span className="level-name">{l.level}</span>
+        <span className="level-num">
+          {pct}
+          <small>%</small>
+        </span>
+        <span className="level-sub">
+          Evidence covers {l.covered} of {l.total} expectation{l.total === 1 ? "" : "s"}
+        </span>
+      </button>
     </div>
   );
 }
@@ -152,7 +170,6 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
   return (
     <article className={cx("card expectation", row.evidence.length ? "has-evidence" : "gap")}>
       <div className="exp-top">
-        <span className={cx("exp-dot", row.evidence.length > 0 && "on")} aria-hidden />
         {editing ? (
           <input
             className="input exp-edit"
@@ -176,12 +193,14 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
         )}
         <div className="exp-tags">
           {e.competency && <span className="chip">{e.competency}</span>}
-          <span className="chip" title={e.source_fact_id ? "Accepted from a framework document" : "Added by you"}>
+          <span className="exp-source" title={e.source_fact_id ? "Accepted from a framework document" : "Added by you"}>
             {e.source_fact_id ? "Framework" : "Yours"}
           </span>
-          <button className="btn icon sm ghost danger" aria-label="Remove expectation" onClick={() => setConfirmRemove(true)}>
-            <Trash2 />
-          </button>
+          <span className="quiet-actions">
+            <button className="btn icon sm ghost danger" aria-label="Remove expectation" onClick={() => setConfirmRemove(true)}>
+              <Trash2 />
+            </button>
+          </span>
           <ConfirmDialog open={confirmRemove} title="Remove this expectation?" confirmLabel="Remove" danger onClose={() => setConfirmRemove(false)} onConfirm={remove}>
             {e.source_fact_id ? "Its framework fact is marked rejected so it doesn’t come back. " : ""}You can undo this right after.
           </ConfirmDialog>
@@ -227,7 +246,8 @@ function ExpectationCard({ row, onLink }: { row: CareerRow; onLink: () => void }
           ))}
         </div>
       )}
-      <div className="exp-actions">
+      {/* waiting suggestions are news: those buttons do not step back */}
+      <div className={cx("exp-actions", row.suggestion_count === 0 && "quiet-actions")}>
         {row.evidence.length === 0 && <span className="faint gap-label">No evidence yet</span>}
         <button className="btn sm" onClick={onLink}>
           <Link2 /> Link evidence
