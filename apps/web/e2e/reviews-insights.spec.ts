@@ -106,7 +106,7 @@ test("weekly review: grounded AI draft fills Wins only when you press Use", asyn
   const wins = page.locator(".ai-suggestions", { hasText: "Wins · suggested" });
   await expect(wins).toBeVisible();
   await expect(page.locator(".ai-suggestion", { hasText: "4800 percent" })).toContainText("Number not found in the source");
-  const winsBox = page.getByPlaceholder("What moved the needle?");
+  const winsBox = page.getByRole("textbox", { name: "Wins", exact: true });
   await expect(winsBox).toHaveValue("");
   await wins.getByRole("button", { name: "Use" }).first().click();
   await expect(winsBox).toHaveValue(/^- .+\(from: /);

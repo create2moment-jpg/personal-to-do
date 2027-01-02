@@ -1,7 +1,7 @@
 import { AnimatePresence, motion, useReducedMotionConfig } from "framer-motion";
 import { tryUndo, undoEach } from "../lib/tryUndo";
 import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2, UserRound } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -440,8 +440,17 @@ export function UpcomingView() {
     const listed = new Set(data.tasks.map((t) => t.id));
     return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && t.kind === "task" && !isSubtask(t) && !listed.has(t.id));
   };
+  // a day asked for while the days above it still load is pushed away by them: bring it back as long as the focus is on it
+  const arrived = results.filter((r) => r.data).length;
+  const wanted = useRef<string | null>(null);
+  useEffect(() => {
+    const section = wanted.current ? document.getElementById(`day-${wanted.current}`) : null;
+    if (section && section === document.activeElement) section.scrollIntoView({ block: "start" });
+    if (arrived === days.length) wanted.current = null;
+  }, [arrived, days.length]);
   const show = (d: string) => {
     const section = document.getElementById(`day-${d}`);
+    if (arrived < days.length) wanted.current = d;
     section?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
     section?.focus({ preventScroll: true });
   };

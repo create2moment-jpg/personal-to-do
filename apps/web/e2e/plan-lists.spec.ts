@@ -26,3 +26,20 @@ test("a day tile brings its day into view", async ({ page }) => {
   await expect(last).toBeInViewport();
   await expect(last).toBeFocused();
 });
+
+test("a day asked for while the days above still load is in view at the end", async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 500 });
+  let go = () => {};
+  const held = new Promise<void>((r) => (go = r));
+  await page.route(/\/api\/today\?/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/#/upcoming");
+  const last = page.locator(".upcoming-day").nth(6);
+  await page.getByRole("group", { name: "The next seven days" }).getByRole("button").nth(6).click();
+  await expect(last).toBeFocused();
+  go();
+  await page.waitForLoadState("networkidle");
+  await expect(last).toBeInViewport();
+});
