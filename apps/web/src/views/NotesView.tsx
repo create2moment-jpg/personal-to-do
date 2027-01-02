@@ -1066,14 +1066,15 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               <GitFork />
             </button>
           )}
-          <button className="btn sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} title="Version history">
-            <History /> History
+          <button className="btn icon sm ghost" disabled={held} onClick={() => setHistoryOpen(true)} aria-label="History" title="Version history">
+            <History />
           </button>
-          <button className="btn sm ghost" disabled={held} onClick={() => window.print()} title="Print this note, or save it as PDF">
-            <Printer /> Print
+          <button className="btn icon sm ghost" disabled={held} onClick={() => window.print()} aria-label="Print" title="Print this note, or save it as PDF">
+            <Printer />
           </button>
           <button
-            className="btn sm ghost"
+            className="btn icon sm ghost"
+            aria-label={note.locked ? "Remove lock" : "Lock"}
             disabled={held}
             title={note.locked ? "Store this note unencrypted again" : "Encrypt this note and its pictures with your lock password; it is left out of search, the AI and exports"}
             onClick={async () => {
@@ -1125,7 +1126,7 @@ function NoteEditor({ noteId, ...pane }: { noteId: string } & PaneProps) {
               }
             }}
           >
-            {note.locked ? <LockOpen /> : <Lock />} {note.locked ? "Remove lock" : "Lock"}
+            {note.locked ? <LockOpen /> : <Lock />}
           </button>
           <button className="btn icon sm ghost danger" aria-label="Delete note" disabled={held || resolving !== null} onClick={() => void remove()}>
             <Trash2 />

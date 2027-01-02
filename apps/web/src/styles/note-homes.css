@@ -91,14 +91,30 @@ button.rail-fold:hover { color: var(--text); }
 .notes-head-row .btn.icon[aria-pressed="true"] { color: var(--accent-text); background: var(--accent-soft); }
 .notes-total { margin-right: auto; padding-left: 0.2857rem; font-size: 0.8571rem; font-variant-numeric: tabular-nums; }
 .notes-three .search-input { max-width: none; }
-.notes-three .notes-filter { padding: 0; border: 0; align-items: center; min-height: 1.8571rem; }
-.notes-three .notes-filter.selection { gap: 0.2857rem; font-size: 0.8929rem; color: var(--text-2); }
+.notes-head-row .notes-view-switch { align-self: center; padding: 1px; }
+.notes-head-row .notes-view-switch button { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; }
+.notes-view-switch svg { width: 1rem; height: 1rem; }
+.notes-add { flex: none; margin-left: 0.1429rem; }
+/* in a narrow column the button is its sign; the words stay for who listens */
+.notes-three .notes-sidebar-head { container-type: inline-size; }
+@container (max-width: 19rem) { .notes-add { width: 1.8571rem; padding: 0; justify-content: center; } .notes-add span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+/* the filter and what narrows it, in one row */
+.notes-find { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2857rem; }
+.notes-find > .search-input { flex: 1 1 6rem; min-width: 0; }
+.notes-find .search-input .input { height: 1.7143rem; padding-left: 2rem; font-size: 0.8571rem; }
+.notes-find .search-input svg { left: 0.5714rem; width: 0.9286rem; height: 0.9286rem; }
+.notes-three .notes-filter { padding: 0; border: 0; align-items: center; flex-wrap: nowrap; gap: 0.2857rem; min-width: 0; }
+.notes-three .notes-filter.selection { flex: 1 0 100%; flex-wrap: wrap; gap: 0.2857rem; font-size: 0.8929rem; color: var(--text-2); }
 .notes-filter.selection > span:first-child { margin-right: auto; }
-.notes-three select.filter-chip { max-width: 7rem; padding: 0 0.2857rem; font-family: inherit; }
-@media (max-width: 1500px) and (min-width: 861px) { .notes-three select.filter-chip { max-width: 5.5rem; } }
+.notes-three select.filter-chip { max-width: 5.5rem; padding: 0 0.1429rem; font-family: inherit; }
 .notes-three .filter-chip.on { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
-.notes-sort { margin-left: auto; height: 1.7143rem; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 0.8571rem; cursor: pointer; text-align: right; border-radius: var(--radius-sm); }
-.notes-sort:hover { color: var(--text); background: var(--surface-hover); }
+/* the order is a sign that is a select: the list on it is the browser's own, and its title says which is chosen */
+.notes-sort-box { position: relative; flex: none; display: grid; place-items: center; width: 1.7143rem; height: 1.7143rem; border-radius: var(--radius-sm); color: var(--text-2); }
+.notes-sort-box:hover { color: var(--text); background: var(--surface-hover); }
+.notes-sort-box.on { color: var(--accent-text); background: var(--accent-soft); }
+.notes-sort-box:focus-within { outline: 2px solid var(--accent); }
+.notes-sort-box svg { width: 0.9286rem; height: 0.9286rem; }
+.notes-sort { position: absolute; inset: 0; width: 100%; opacity: 0; font: inherit; font-size: 0.8571rem; cursor: pointer; }
 .notes-sort option, .notes-three select.filter-chip option { background: var(--surface); color: var(--text); }
 .notes-offer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5714rem; padding: 0.5714rem 0.8571rem; font-size: 0.8929rem; color: var(--text-2); border-bottom: 1px solid var(--border); background: var(--surface); }
 .notes-three .notes-items { position: relative; flex: 1; min-height: 0; display: block; padding: 0.4286rem; overflow-anchor: none; }
@@ -109,9 +125,22 @@ button.rail-fold:hover { color: var(--text); }
 .n-preview { flex: none; height: 2.4857rem; line-height: 1.2429rem; font-size: 0.8571rem; color: var(--text-2); overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
 .note-row .note-item .n-meta { flex: none; margin-top: auto; min-width: 0; white-space: nowrap; overflow: hidden; }
 .note-row .n-meta > svg, .note-row .n-meta time { flex: none; }
-.n-meta .n-home, .n-meta .n-tag { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.n-meta .n-home { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+/* one line of tags; one that does not fit whole goes to a second line, which is not drawn */
+.n-tags { display: flex; flex-wrap: wrap; flex: 1 1 0; min-width: 0; height: 1.25em; line-height: 1.25em; overflow: hidden; column-gap: 0.4286rem; }
+.n-tags::before { content: ""; width: 0; height: 100%; margin-right: -0.4286rem; }
 .n-meta .n-home::before { content: "·"; margin-right: 0.4286rem; }
-.n-meta .n-tag { color: var(--accent-text); }
+.n-meta .n-tag { color: var(--text-3); }
+.note-row .note-item.active { background: color-mix(in srgb, var(--text) 9%, transparent); border-color: transparent; box-shadow: none; }
+/* the kind of a note by its colour */
+.note-row .n-meta > svg { color: color-mix(in srgb, var(--kind, var(--text-3)) 65%, var(--text)); }
+.n-meta > .k-journal { --kind: var(--orange); }
+.n-meta > .k-meeting { --kind: var(--blue); }
+.n-meta > .k-technical { --kind: #2fa58a; }
+.n-meta > .k-project { --kind: var(--purple); }
+.n-meta > .k-idea { --kind: var(--yellow); }
+.n-meta > .k-learning { --kind: var(--green); }
+.n-meta > .k-career_evidence { --kind: var(--accent); }
 .note-row.selected .note-item { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
 .note-row .n-check { position: absolute; right: 0.7143rem; top: 0.7143rem; width: 1.0714rem; height: 1.0714rem; margin: 0; accent-color: var(--accent); cursor: pointer; opacity: 0; }
 .note-row:hover .n-check, .note-row:focus-within .n-check, .selecting .n-check { opacity: 1; }
@@ -121,7 +150,6 @@ button.rail-fold:hover { color: var(--text); }
 
 /* ---------- folders: the trail, the buttons, the folders inside, the New folder dialog */
 .notes-new { display: flex; flex-wrap: wrap; gap: 0.4286rem; }
-.notes-new .btn { flex: 1 1 auto; justify-content: center; white-space: nowrap; }
 .folder-trail { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1429rem; font-size: 0.8214rem; color: var(--text-3); margin-bottom: -0.2857rem; }
 .folder-trail button { background: none; border: 0; padding: 0.1429rem 0.2143rem; font: inherit; color: var(--text-2); cursor: pointer; border-radius: var(--radius-sm); max-width: 100%; overflow-wrap: anywhere; text-align: left; }
 .folder-trail button:hover { color: var(--text); background: var(--surface-hover); }

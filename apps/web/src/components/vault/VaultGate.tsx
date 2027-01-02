@@ -1,4 +1,4 @@
-import { ArchiveRestore, KeyRound, Lock, RefreshCw, ShieldAlert } from "lucide-react";
+import { ArchiveRestore, KeyRound, Lock, Pencil, RefreshCw, ShieldAlert } from "lucide-react";
 import { type FormEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { errorText } from "../../lib/errors";
 import { isDirty, useVault, vault, VaultError, VaultLocked, type VaultVersion } from "../../lib/vault";
@@ -6,10 +6,10 @@ import { cx } from "../../lib/util";
 import { SecretInput } from "./fields";
 import { useSecond } from "./VaultClip";
 
-export function Gate({ icon, title, lead, children, wide }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean }) {
+export function Gate({ icon, title, lead, children, wide, make }: { icon: ReactNode; title: string; lead: ReactNode; children: ReactNode; wide?: boolean; make?: boolean }) {
   return (
     <div className="vt-gate" data-no-voice="">
-      <section className={cx("card vt-gate-card", wide && "wide")} aria-label={title}>
+      <section className={cx("card vt-gate-card", wide && "wide", make && "vt-make")} aria-label={title}>
         <span className="vt-gate-icon" aria-hidden>
           {icon}
         </span>
@@ -146,24 +146,28 @@ export function CreateVault({ onOther }: { onOther: () => void }) {
   };
   return (
     <Gate
-      wide
+      make
       icon={<KeyRound />}
       title="Make your vault"
       lead="Passwords, keys and private notes in one encrypted file on this computer. Search, the assistant, exports and logs never see it."
     >
       <form onSubmit={(e) => void submit(e)} className="vt-form" autoComplete="off">
-        <ChoosePassphrase label="Your passphrase" busy={busy} onChoose={setChosen} suggest={() => vault.suggest().then((value) => ({ value }))} />
-        <label className="vt-tick">
-          <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} disabled={busy} />
-          <span>
-            <strong>If I forget this passphrase, everything in the vault is lost.</strong> Nobody can recover it, and there is no reset, unless you set up a way back in afterwards.
-          </span>
-        </label>
-        <ul className="vt-statements">
-          {OTHER_STATEMENTS.map((s) => (
-            <li key={s}>{s}</li>
-          ))}
-        </ul>
+        <div className="vt-columns">
+          <ChoosePassphrase label="Your passphrase" busy={busy} onChoose={setChosen} suggest={() => vault.suggest().then((value) => ({ value }))} />
+          <div className="vt-promises">
+            <label className="vt-tick">
+              <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} disabled={busy} />
+              <span>
+                <strong>If I forget this passphrase, everything in the vault is lost.</strong> Nobody can recover it, and there is no reset, unless you set up a way back in afterwards.
+              </span>
+            </label>
+            <ul className="vt-statements">
+              {OTHER_STATEMENTS.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
         {error && (
           <p className="vt-error" role="alert">
             {error}
@@ -286,7 +290,12 @@ export function UnlockVault({ onForgot }: { onForgot: () => void }) {
       title="The vault is locked"
       lead={status?.state === "unlocked" ? "It is open in another window. Each window asks for the passphrase once." : "Type your passphrase to open it in this window."}
     >
-      {waiting && <p className="vt-note">What you typed and did not save is still here. You see it again after opening the vault.</p>}
+      {waiting && (
+        <p className="vt-note unsaved">
+          <Pencil aria-hidden />
+          <span>What you typed and did not save is still here. You see it again after opening the vault.</span>
+        </p>
+      )}
       {changed && <PassphraseNow />}
       {!changed && (status?.sync?.reason === "unlock" || status?.sync?.reason === "not_checked") && <p className="vt-note">Sync with Git: {status.sync.message}</p>}
       <PassphraseForm label="Passphrase" />

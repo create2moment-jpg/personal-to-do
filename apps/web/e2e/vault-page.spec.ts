@@ -58,6 +58,14 @@ test("create: six random words first, the statements, a box to tick; an own pass
   await page.getByRole("button", { name: "Back to the random words" }).click();
 
   words = (await shownWords.textContent())!;
+  // six tiles, and selected (as for copying) they are still the one phrase, without their numbers
+  const marked = await shownWords.evaluate((e) => {
+    getSelection()!.selectAllChildren(e);
+    const text = String(getSelection());
+    getSelection()!.removeAllRanges();
+    return text;
+  });
+  expect(marked).toBe(words);
   await go.click();
   await expect(page.getByText("Your vault is empty")).toBeVisible(SLOW);
   await expect(lockNow(page)).toBeVisible();
@@ -192,6 +200,7 @@ test("in the background only /status is asked, and the time runs down", async ()
   await page.waitForTimeout(500);
   calls.length = 0;
   const time = page.locator(".vt-bar-left b");
+  await expect(page.locator(".vt-bar-time")).toBeAttached(); // the countdown, also drawn
   const before = await time.textContent();
   await page.waitForTimeout(17_000);
   expect(calls.length).toBeGreaterThan(0);

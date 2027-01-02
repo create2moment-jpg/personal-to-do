@@ -47,25 +47,36 @@ export function FactsPanel({ doc }: { doc: DocumentInfo }) {
     void qc.invalidateQueries({ queryKey: ["facts"] });
   };
 
+  // without a model there is nothing to press: one line says where to set it up
+  const off = !!ai && !ai.enabled;
+  const needs = (
+    <>
+      Facts need your local model. Set it up in{" "}
+      <button className="link-btn" onClick={() => ui.navigate("settings", "ai")}>
+        Settings → Local AI
+      </button>
+    </>
+  );
+  if (off && !run && !facts.length)
+    return (
+      <p className="facts-off">
+        <Sparkles aria-hidden /> <span>{needs}</span>
+      </p>
+    );
+
   return (
     <section className="card facts-panel">
       <div className="facts-head">
         <h3>
           <Sparkles size={16} /> Facts from this document
         </h3>
-        <button className="btn sm primary" disabled={busy || !ai?.enabled || doc.status !== "ready"} onClick={() => void start()} title={ai?.enabled ? "" : "Configure a local model in .env to enable"}>
-          {busy ? <Loader2 className="spin" /> : <Sparkles />} {run ? "Extract again" : "Extract facts with AI"}
-        </button>
-      </div>
-      {!ai?.enabled && (
-        <p className="faint" style={{ fontSize: "0.9rem", margin: "0.3rem 0 0" }}>
-          Needs your local model (llama.cpp, vLLM, Ollama, LM Studio) — turn it on in{" "}
-          <button className="link-btn" onClick={() => ui.navigate("settings", "ai")}>
-            Settings → Local AI
+        {!off && (
+          <button className="btn sm primary" disabled={busy || !ai?.enabled || doc.status !== "ready"} onClick={() => void start()}>
+            {busy ? <Loader2 className="spin" /> : <Sparkles />} {run ? "Extract again" : "Extract facts with AI"}
           </button>
-          . Nothing leaves this machine.
-        </p>
-      )}
+        )}
+      </div>
+      {off && <p className="facts-off">{needs}</p>}
       {run && (
         <div className="facts-run">
           {busy ? (

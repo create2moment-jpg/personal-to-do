@@ -223,14 +223,18 @@ export function NotesList({ filter, sort, homes, showHome, folder, activeId, sel
                 </span>
                 <span className="n-preview">{n.locked ? "Locked. The text is encrypted." : n.preview || "No text yet"}</span>
                 <span className="n-meta">
-                  <M.icon aria-label={M.label} />
+                  <M.icon aria-label={M.label} className={`k-${n.kind}`} />
                   <time dateTime={date}>{date ? relativeTime(date) : ""}</time>
                   {(showHome || (folder && n.area_id !== folder)) && <span className="n-home">{describeHome(n, homes).short}</span>}
-                  {n.tags.slice(0, 3).map((t) => (
-                    <span key={t} className="n-tag">
-                      #{t}
+                  {n.tags.length > 0 && (
+                    <span className="n-tags">
+                      {n.tags.slice(0, 3).map((t) => (
+                        <span key={t} className="n-tag">
+                          #{t}
+                        </span>
+                      ))}
                     </span>
-                  ))}
+                  )}
                 </span>
               </button>
               <input type="checkbox" className="n-check" tabIndex={-1} aria-label={`Select “${n.title}”`} checked={on} onChange={() => undefined} onClick={(e) => selectTo(i, !on, e.shiftKey)} />

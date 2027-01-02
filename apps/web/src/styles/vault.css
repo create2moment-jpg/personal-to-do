@@ -1,9 +1,13 @@
 /* The password vault: a bar, a list and one entry. Below 860px the list and the entry are two steps. Only colour tokens. */
 .vt { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-.vt-bar { display: flex; align-items: center; gap: 0.8571rem; padding: 0.8571rem 1.4286rem; border-bottom: 1px solid var(--border); flex: none; }
-.vt-bar-title { font-size: 1.2857rem; font-weight: 650; letter-spacing: -0.02em; margin: 0; }
+.vt-bar { position: relative; display: flex; align-items: center; gap: 0.8571rem; padding: 0.8571rem 1.4286rem; border-bottom: 1px solid var(--border); flex: none; }
+.vt-bar-title { font-family: var(--display); font-size: 1.7143rem; font-weight: 600; margin: 0; }
 .vt-bar-left { margin-left: auto; color: var(--text-2); font-size: 0.9286rem; white-space: nowrap; }
 .vt-bar-left b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.vt-bar-left.low b { color: var(--orange-text); }
+/* the countdown, drawn: it empties towards the lock */
+.vt-bar-time { position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--green); transform-origin: left; transition: transform 0.5s linear; }
+.vt-bar-time.low { background: var(--orange); }
 .vt-banner { margin: 0; padding: 0.5714rem 1.4286rem; background: color-mix(in srgb, var(--orange) 11%, transparent); color: var(--text); font-size: 0.9286rem; }
 div.vt-banner { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .vt-body { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(18rem, 28%, 30rem) minmax(0, 1fr); }
@@ -15,12 +19,17 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-items { overflow-y: auto; padding: 0 0.5714rem 1.4286rem; display: grid; gap: 2px; align-content: start; min-height: 0; flex: 1; }
 .vt-item { display: flex; align-items: center; gap: 0.7143rem; padding: 0.5714rem; border-radius: var(--radius); cursor: pointer; min-width: 0; }
 .vt-item:hover { background: var(--surface-hover); }
-.vt-item.active { background: var(--surface); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border-strong); }
+.vt-item.active { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.vt-item.unsaved { position: relative; }
+.vt-item.unsaved::before { content: ""; position: absolute; left: 0; top: 0.5rem; bottom: 0.5rem; width: 3px; border-radius: 2px; background: var(--orange); }
 .vt-item-text { display: grid; min-width: 0; flex: 1; }
 .vt-item-title { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vt-item-sub { color: var(--text-3); font-size: 0.8571rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vt-tile { width: 2.2857rem; height: 2.2857rem; border-radius: var(--radius-sm); display: grid; place-items: center; flex: none; color: var(--accent-text); background: var(--accent-soft); }
 .vt-tile svg { width: 1.1429rem; height: 1.1429rem; }
+.vt-tile.kind-login { color: var(--blue-text); background: color-mix(in srgb, var(--blue) 18%, transparent); }
+.vt-tile.kind-key { color: color-mix(in srgb, var(--purple) 70%, var(--text)); background: color-mix(in srgb, var(--purple) 22%, transparent); }
+.vt-tile.kind-note { color: color-mix(in srgb, #2fa58a 60%, var(--text)); background: color-mix(in srgb, #2fa58a 20%, transparent); }
 .vt-tile.lg { width: 3.1429rem; height: 3.1429rem; border-radius: var(--radius); }
 .vt-tile.lg svg { width: 1.5rem; height: 1.5rem; }
 .vt-nothing { margin: 0; padding: 1rem; color: var(--text-3); font-size: 0.9286rem; }
@@ -34,10 +43,11 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-entry-head { display: flex; gap: 1rem; align-items: center; }
 .vt-entry-names { min-width: 0; flex: 1; }
 .vt-entry-names p { margin: 0.1429rem 0 0; font-size: 0.9286rem; }
-.vt-entry-title { margin: 0; font-size: 1.5714rem; font-weight: 650; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.vt-entry-title { margin: 0; font-family: var(--display); font-size: 2rem; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
+.vt-edit { max-width: calc(44rem + 4.5714rem); }
 .vt-entry-tools { display: flex; gap: 0.2857rem; flex: none; }
 .vt-copy { justify-self: start; height: 2.5714rem; padding: 0 1rem; }
-.vt-rows { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.vt-rows { background: var(--glass, var(--surface)); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
 .vt-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; align-items: center; gap: 0.8571rem; padding: 0.5rem 0.5714rem 0.5rem 1.1429rem; min-height: 3.2857rem; }
 .vt-row + .vt-row { border-top: 1px solid var(--border); }
 .vt-row-label { color: var(--text-2); font-size: 0.9286rem; overflow-wrap: anywhere; }
@@ -60,6 +70,14 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-secret-input { position: relative; display: block; flex: 1; min-width: 0; }
 .vt-secret-input .input { padding-right: 2.7143rem; }
 .vt-secret-input .btn { position: absolute; right: 0.2143rem; top: 50%; transform: translateY(-50%); }
+/* "Generate" sits in the right end of the field, the eye left of it */
+.vt-gen { position: relative; display: flex; flex: 1; min-width: 0; }
+.vt-gen .vt-secret-input .input { padding-right: 10.5rem; }
+.vt-gen .vt-secret-input .btn { right: 7.5rem; }
+.vt-gen > .btn { position: absolute; right: 0.2857rem; top: 50%; transform: translateY(-50%); }
+.vt-spin { width: 1rem; height: 1rem; margin-right: 0.4286rem; vertical-align: -0.15rem; color: var(--accent-text); animation: vt-spin 0.9s linear infinite; }
+@keyframes vt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .vt-spin { animation: none; } .vt-bar-time { transition: none; } }
 .vt-masked { -webkit-text-security: disc; }
 .vt-add-field { justify-self: start; }
 .vt-foot { display: flex; gap: 0.5714rem; flex-wrap: wrap; }
@@ -80,16 +98,25 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-gate-card { width: min(28rem, 100%); padding: 2.2857rem; display: grid; gap: 0.7143rem; justify-items: center; }
 .vt-gate-card.wide { width: min(40rem, 100%); }
 .vt-gate-card > * { min-width: 0; }
+/* making the vault: the words on the left, what has to be understood on the right */
+.vt-gate-card.vt-make { width: min(62rem, 100%); }
+.vt-columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(23rem, 100%), 1fr)); gap: 1.7143rem; align-items: start; }
+.vt-promises { display: grid; gap: 1rem; align-content: start; }
+.vt-make .vt-tick strong { display: block; font-family: var(--display); font-size: 1.5714rem; font-weight: 600; line-height: 1.2; margin-bottom: 0.2857rem; }
+.vt-make .vt-statements { color: var(--text); gap: 0.7143rem; }
 .vt-gate-icon { width: 3.4286rem; height: 3.4286rem; border-radius: var(--radius-lg); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
 .vt-gate-icon svg { width: 1.6429rem; height: 1.6429rem; }
-.vt-gate-title { margin: 0.4286rem 0 0; font-size: 1.5714rem; font-weight: 650; letter-spacing: -0.025em; text-align: center; }
+.vt-gate-title { margin: 0.4286rem 0 0; font-family: var(--display); font-size: 2.4286rem; font-weight: 600; line-height: 1.15; text-align: center; }
 .vt-gate-lead { margin: 0 0 0.7143rem; color: var(--text-2); text-align: center; line-height: 1.5; max-width: 32rem; text-wrap: balance; }
 .vt-form { width: 100%; display: grid; gap: 1rem; }
 .vt-block { display: grid; gap: 0.8571rem; padding: 1.1429rem; border-radius: var(--radius-lg); background: var(--bg-sunken); border: 1px solid var(--border); }
 .vt-label { font-size: 0.9286rem; font-weight: 550; color: var(--text-2); }
-.vt-words { font-size: 1.4286rem; font-weight: 600; letter-spacing: -0.01em; line-height: 1.5; }
-.vt-word { white-space: nowrap; display: inline-block; }
+/* six tiles, numbered so they can be counted while writing them down. Inline blocks and a counter: selected and copied, it is still the one phrase */
+.vt-words { font-family: var(--display); font-size: 1.7rem; font-weight: 600; line-height: 1.3; counter-reset: vt-word; margin: -0.2143rem; }
+.vt-word { position: relative; display: inline-block; vertical-align: top; box-sizing: border-box; width: calc(50% - 0.4286rem); margin: 0.2143rem; padding: 0.5rem 0.5714rem 0.5rem 2.1429rem; white-space: nowrap; border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 13%, transparent); counter-increment: vt-word; }
+.vt-word::before { content: counter(vt-word); position: absolute; left: 0.7143rem; top: 50%; transform: translateY(-50%); font-family: var(--font); font-size: 0.8571rem; font-weight: 550; color: var(--text-3); user-select: none; }
 .vt-word i { font-style: normal; color: var(--text-3); }
+.vt-words > .faint { display: block; padding: 0.2143rem; }
 .vt-help { margin: 0; color: var(--text-3); font-size: 0.8571rem; font-weight: 400; line-height: 1.5; }
 .vt-actions { display: flex; gap: 0.5714rem; flex-wrap: wrap; }
 .vt-warn .vt-actions { margin-top: 0.7143rem; }
@@ -97,7 +124,11 @@ div.vt-banner { display: flex; align-items: center; justify-content: space-betwe
 .vt-tick input { margin: 0.25rem 0 0; width: 1.1429rem; height: 1.1429rem; flex: none; accent-color: var(--accent); }
 .vt-statements { margin: 0; padding-left: 1.2857rem; color: var(--text-2); font-size: 0.9286rem; line-height: 1.5; display: grid; gap: 0.3571rem; }
 .vt-go { height: 2.7143rem; justify-content: center; width: 100%; }
+/* off is plainly off: no colour of a button that works (the words before outrank the theme's gradient) */
+.vt-gate .btn.primary.vt-go:disabled { background: color-mix(in srgb, var(--text) 18%, transparent); color: var(--text); box-shadow: none; opacity: 0.45; }
 .vt-note { margin: 0; padding: 0.7143rem 1rem; border-radius: var(--radius); background: var(--accent-soft); font-size: 0.9286rem; width: 100%; line-height: 1.5; }
+.vt-note.unsaved { display: flex; gap: 0.7143rem; align-items: flex-start; background: color-mix(in srgb, var(--orange) 14%, transparent); color: var(--text); }
+.vt-note.unsaved svg { width: 1.1429rem; height: 1.1429rem; flex: none; margin-top: 0.15rem; color: var(--orange-text); }
 .vt-details { width: 100%; color: var(--text-2); font-size: 0.9286rem; line-height: 1.5; }
 .vt-details summary { cursor: pointer; }
 .vt-details p { margin: 0.5714rem 0 0; }

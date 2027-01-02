@@ -50,7 +50,7 @@
 .notes-three.as-table .notes-sidebar-head { flex-direction: row; flex-wrap: wrap; align-items: center; }
 .notes-three.as-table .notes-sidebar-head > :is(.notes-head-row, .folder-trail) { flex: 1 0 100%; }
 .notes-three.as-table .notes-sidebar-head .search-input { flex: 1 1 12rem; max-width: 20rem; }
-.notes-three.as-table .notes-sidebar-head .notes-new > .btn { flex: none; }
+.notes-three.as-table .notes-sidebar-head > .notes-find { flex: 1 1 24rem; }
 .notes-three.as-table .notes-head-row .page-title { flex: 0 1 auto; }
 .notes-three.as-table[data-pane="list"] > .notes-sidebar ~ * { display: none; }
 @media (min-width: 861px) {

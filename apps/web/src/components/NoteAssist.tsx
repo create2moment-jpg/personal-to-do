@@ -139,8 +139,8 @@ export function NoteAssist({ editor, noteId, enabled, saveVersion }: { editor: E
 
   return (
     <div className="note-assist">
-      <button className="btn sm ghost" disabled={!enabled || !!busy} title={enabled ? "Improve the selection, or the whole note" : "Turn on Local AI in Settings"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        {busy ? <Loader2 className="spin" /> : <Wand2 />} Improve
+      <button className="btn icon sm ghost" aria-label="Improve" disabled={!enabled || !!busy} title={enabled ? "Improve the selection, or the whole note" : "Improve: turn on Local AI in Settings"} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        {busy ? <Loader2 className="spin" /> : <Wand2 />}
       </button>
       {open && (
         <div className="note-assist-menu" role="menu" aria-label="Improve with AI">

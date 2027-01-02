@@ -11,6 +11,7 @@ import { openApiFile } from "../lib/bind";
 import type { DocChunk, DocStatus, DocumentInfo } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
+import "../styles/knowledge.css";
 
 const KINDS: [string, string][] = [
   ["other", "Other"],
@@ -54,7 +55,7 @@ export function KnowledgeView({ arg }: { arg?: string }) {
   const hits = search.data ?? [];
   const reading = docs.some((d) => d.status === "queued" || d.status === "processing");
   const fileRef = useRef<HTMLInputElement>(null);
-  const selected = docs.find((d) => d.id === docId) ?? (q ? undefined : docs[0]);
+  const selected = docs.find((d) => d.id === docId);
 
   const upload = async (files: FileList | File[]) => {
     for (const f of Array.from(files)) {
@@ -92,21 +93,19 @@ export function KnowledgeView({ arg }: { arg?: string }) {
       </button>
       <aside className="notes-sidebar">
         <div className="notes-sidebar-head">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <h1 className="page-title" style={{ fontSize: "1.43rem" }}>
-              Knowledge
-            </h1>
-            <button className="btn sm primary" onClick={() => fileRef.current?.click()}>
+          <h1 className="page-title">Knowledge</h1>
+          <div className="kn-add">
+            <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Document type for uploads">
+              {KINDS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  Add as: {l}
+                </option>
+              ))}
+            </select>
+            <button className="btn primary" onClick={() => fileRef.current?.click()}>
               <Upload /> Add
             </button>
           </div>
-          <select className="select" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Document type for uploads">
-            {KINDS.map(([v, l]) => (
-              <option key={v} value={v}>
-                Add as: {l}
-              </option>
-            ))}
-          </select>
           <div className="search-input" style={{ maxWidth: "none" }}>
             <Search />
             <input className="input" placeholder="Search inside documents" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search documents" />
@@ -133,7 +132,27 @@ export function KnowledgeView({ arg }: { arg?: string }) {
       <div className="editor-wrap">
         {selected ? (
           <DocumentReader key={selected.id} doc={selected} chunkId={chunkId} />
-        ) : (
+        ) : docs.length ? (
+          <div className="page kn-shelf">
+            <ul className="kn-tiles" aria-label="All documents, newest first">
+              {[...docs]
+                .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                .map((d) => (
+                  <li key={d.id}>
+                    <button className="kn-tile" data-kind={d.kind} onClick={() => ui.navigate("knowledge", d.id)}>
+                      <strong>{d.title}</strong>
+                      <span>
+                        {KIND_LABEL[d.kind]}
+                        {d.pages ? `, ${d.pages} ${d.pages === 1 ? "page" : "pages"}` : ""}
+                      </span>
+                      {d.status !== "ready" && <span className={`chip ${STATUS[d.status].tone}`}>{STATUS[d.status].label}</span>}
+                    </button>
+                  </li>
+                ))}
+            </ul>
+            <p className="faint">Drop a file anywhere here to add it.</p>
+          </div>
+        ) : isLoading ? null : (
           <div className="page" style={{ maxWidth: "52rem" }}>
             <EmptyState icon={Library} title="Your private library">
               Drop PDFs, text or Markdown files anywhere here — performance reports, level frameworks, feedback, technical docs. Originals are kept untouched in your private data folder; text is extracted per page so every search result cites its page.
@@ -155,14 +174,25 @@ export function KnowledgeView({ arg }: { arg?: string }) {
 function DocRow({ d, active, onOpen }: { d: DocumentInfo; active: boolean; onOpen: () => void }) {
   const s = STATUS[d.status];
   return (
-    <button className={cx("note-item", active && "active")} onClick={onOpen}>
+    <button className={cx("note-item kn-row", active && "active")} data-kind={d.kind} onClick={onOpen}>
+      <span className="kn-sign" aria-hidden>
+        <FileText />
+      </span>
       <span className="n-title">{d.title}</span>
       <span className="n-meta">
-        <span className={`chip ${s.tone}`} style={{ height: "1.15rem" }}>
-          {(d.status === "processing" || d.status === "queued") && <Loader2 className="spin" />}
-          {s.label}
-        </span>
-        {KIND_LABEL[d.kind]} {d.pages ? `· ${d.pages} p.` : ""}
+        {d.status === "ready" ? (
+          <>
+            <i className="kn-ready" title={s.label} aria-hidden />
+            <span className="sr-only">{s.label}</span>
+          </>
+        ) : (
+          <span className={`chip ${s.tone}`}>
+            {(d.status === "processing" || d.status === "queued") && <Loader2 className="spin" />}
+            {s.label}
+          </span>
+        )}
+        {KIND_LABEL[d.kind]}
+        {d.pages ? `, ${d.pages} p.` : ""}
       </span>
     </button>
   );
@@ -230,34 +260,36 @@ function DocumentReader({ doc, chunkId }: { doc: DocumentInfo; chunkId?: string 
           <Trash2 />
         </button>
       </div>
-      <article className="doc">
-        <input
-          className="doc-title"
-          ref={title.ref}
-          value={title.value}
-          aria-label="Document title"
-          onChange={(e) => title.change(e.target.value)}
-          onBlur={() => void title.flush()}
-        />
-        <div className="doc-props">
-          <select className="prop-select" value={doc.kind} aria-label="Document type" onChange={(e) => api.updateDocument(doc.id, { kind: e.target.value }).then(refresh)}>
-            {KINDS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
-          <span className="faint" style={{ fontSize: "0.86rem" }}>
-            {doc.filename} · {fmtSize(doc.size_bytes)}
-            {doc.pages ? ` · ${doc.pages} ${doc.pages === 1 ? "page" : "pages"}` : ""} · added {relativeTime(doc.created_at)}
-          </span>
-        </div>
-        <details className="provenance">
-          <summary>
-            <ShieldCheck size={14} /> Details{doc.processed_at && ` · indexed ${relativeTime(doc.processed_at)}`}
-          </summary>
-          SHA-256 <code>{doc.sha256.slice(0, 12)}…</code> · extractor <code>{doc.extractor_version ?? "—"}</code>
-        </details>
+      <article className="doc kn-doc">
+        <header className="kn-head" data-kind={doc.kind}>
+          <input
+            className="doc-title"
+            ref={title.ref}
+            value={title.value}
+            aria-label="Document title"
+            onChange={(e) => title.change(e.target.value)}
+            onBlur={() => void title.flush()}
+          />
+          <div className="doc-props">
+            <select className="prop-select" value={doc.kind} aria-label="Document type" onChange={(e) => api.updateDocument(doc.id, { kind: e.target.value }).then(refresh)}>
+              {KINDS.map(([v, l]) => (
+                <option key={v} value={v}>
+                  {l}
+                </option>
+              ))}
+            </select>
+            <span className="faint">
+              {doc.filename} · {fmtSize(doc.size_bytes)}
+              {doc.pages ? ` · ${doc.pages} ${doc.pages === 1 ? "page" : "pages"}` : ""} · added {relativeTime(doc.created_at)}
+            </span>
+          </div>
+          <details className="provenance">
+            <summary>
+              <ShieldCheck size={14} /> Details{doc.processed_at && ` · indexed ${relativeTime(doc.processed_at)}`}
+            </summary>
+            SHA-256 <code>{doc.sha256.slice(0, 12)}…</code> · extractor <code>{doc.extractor_version ?? "—"}</code>
+          </details>
+        </header>
         {doc.extractor_version?.includes("+ocr(") && doc.status === "ready" && (
           <div className="ocr-note" role="note">
             <ScanText size={14} />{" "}
