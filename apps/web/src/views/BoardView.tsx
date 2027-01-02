@@ -241,7 +241,7 @@ export function BoardView() {
 function Column({ id, label, active, children }: { id: string; label: string; active: boolean; children: ReactNode }) {
   const { setNodeRef } = useDroppable({ id, data: { container: id } });
   return (
-    <section ref={setNodeRef} className={cx("column", active && "drop-active")} aria-label={label}>
+    <section ref={setNodeRef} className={cx("column", active && "drop-active")} aria-label={label} data-status={id}>
       {children}
     </section>
   );

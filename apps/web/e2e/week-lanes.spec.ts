@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { nextWeeks } from "./weeks";
+import { nextWeeks, openShow, setWeekend } from "./weeks";
 
 // The Lanes layout of the Week view: status rows x day columns, rows aligned across the days, filling the window.
 // Work happens in weeks far in the future (one test, one week) so the shared demo server's own data never changes what is counted.
@@ -188,7 +188,7 @@ test("a row divider resizes the rows and the heights are remembered", async ({ p
 test("Mon–Fri hides the weekend and gives its width to the workdays; 7 days brings it back", async ({ page }) => {
   await page.setViewportSize({ width: 2560, height: 1440 });
   const monday = await weekAhead(page, 8);
-  await page.getByRole("group", { name: "View options" }).getByLabel("Weekend", { exact: true }).selectOption("show");
+  await setWeekend(page, "show");
   const days = page.getByRole("group", { name: "Days shown" });
   await days.getByRole("button", { name: "7 days" }).click();
   const w7 = (await page.locator(`.wkl-dayhead[data-day="${monday}"]`).boundingBox())!.width;
@@ -202,6 +202,7 @@ test("Mon–Fri hides the weekend and gives its width to the workdays; 7 days br
   await page.reload();
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("group", { name: "Days shown" }).getByRole("button", { name: "Mon–Fri" })).toHaveAttribute("aria-pressed", "true");
+  await openShow(page);
   await expect(page.getByLabel("Weekend", { exact: true })).toHaveValue("hide");
 });
 

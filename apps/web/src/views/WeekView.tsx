@@ -10,14 +10,14 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, CalendarCheck2, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, CalendarRange, Minimize2, NotebookPen, Rocket, Sparkles, Target, Printer } from "lucide-react";
+import { AlarmClock, CalendarCheck2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, CalendarRange, Minimize2, NotebookPen, Rocket, Sparkles, Target, Printer } from "lucide-react";
 import { printPage } from "../lib/printPage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DayTimeChart } from "../components/charts";
 import { SortableTaskCard, TaskCard } from "../components/TaskCard";
 import { DayColumn, DRAG_A11Y } from "../components/WeekColumn";
-import { AddMeetingButton, MeetingsLine, ObjectivesRow, StatusStrip, WeekControls } from "../components/WeekParts";
+import { AddMeetingButton, DayLoad, MeetingsLine, ObjectivesRow, StatusStrip, WeekControls } from "../components/WeekParts";
 import { TopicsPanel } from "../components/WeekTopics";
 import { WeekLanes } from "../components/WeekLanes";
 import { WeekTray } from "../components/WeekTray";
@@ -420,7 +420,7 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
         onDragCancel={() => setActive(null)}
       >
         {hiddenDays.length > 0 && hiddenNote && (
-          <button type="button" className="wk-hidden-note" onClick={() => setPeek((p) => [...p, ...hiddenDays.map((d) => d.day)])} title="The weekend is hidden. Click to show it for now; change Weekend in the view options to keep it.">
+          <button type="button" className="wk-hidden-note" onClick={() => setPeek((p) => [...p, ...hiddenDays.map((d) => d.day)])} title="The weekend is hidden. Click to show it for now; change Weekend in the Show menu to keep it.">
             <CalendarRange /> {hiddenNote} · show
           </button>
         )}
@@ -494,9 +494,6 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
                     </SortableContext>
                   </DayColumn>
                 );
-              const meetShare = d.time.work_minutes ? Math.min(1, d.time.meeting_minutes / d.time.work_minutes) : 0;
-              const planShare = d.time.work_minutes ? Math.min(1 - meetShare, d.planned_minutes / d.time.work_minutes) : 0;
-              const over_ = d.planned_minutes > d.capacity_minutes;
               const g = groupDayTasks(d.tasks);
               const doneCollapsed = prefs.collapsedDone.includes(d.day);
               const showDone = !prefs.hideDone && g.done.length > 0;
@@ -523,20 +520,7 @@ function WeekPlan({ week, today, prefs, setPrefs, focusMode, strip, workdays, la
                     <span className="wd-date">{Number(d.day.slice(8))}</span>
                     <AddMeetingButton label={`Add a meeting on ${label}`} onClick={() => addMeeting(d.day)} />
                   </div>
-                  {!off && (
-                    <>
-                      <div className="wd-load" title={`Meetings ${formatMinutes(d.time.meeting_minutes)} · planned ${formatMinutes(d.planned_minutes)} · capacity ${formatMinutes(d.capacity_minutes)}`}>
-                        <i style={{ width: `${meetShare * 100}%`, background: "var(--series-2)" }} />
-                        <i style={{ width: `${planShare * 100}%`, background: over_ ? "var(--red)" : "var(--series-1)", marginLeft: meetShare && planShare ? 2 : 0 }} />
-                      </div>
-                      <div className="wd-stats" title={`Planned work / capacity after meetings and buffer. Meetings: ${formatMinutes(d.time.meeting_minutes)}`}>
-                        <span style={over_ ? { color: "var(--red-text)", fontWeight: 600 } : undefined}>
-                          {formatMinutes(d.planned_minutes)} / {formatMinutes(d.capacity_minutes)}
-                        </span>
-                        {d.meetings.length > 0 && <span> · {d.meetings.length} mtg</span>}
-                      </div>
-                    </>
-                  )}
+                  {!off && <DayLoad d={d}>{d.meetings.length > 0 && <span> · {d.meetings.length} mtg</span>}</DayLoad>}
                   {(d.due ?? []).length > 0 && (
                     <div className="wd-dues" aria-label={`Due on ${friendlyDate(d.day)}`}>
                       {d.due!.map((t) => (
@@ -727,18 +711,34 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
             ))}
           </ul>
           <div className="divider" />
-          <div className="faint" style={{ fontSize: "0.8929rem" }}>
-            <strong style={{ color: "var(--text-2)" }}>Done:</strong> {r.done_titles.slice(0, 6).join(" · ") || "—"}
-          </div>
-          <div className="faint" style={{ fontSize: "0.8929rem", marginTop: 6 }}>
-            <strong style={{ color: "var(--text-2)" }}>Open:</strong> {r.open_titles.slice(0, 6).join(" · ") || "—"}
+          <div className="wk-lists">
+            {(
+              [
+                ["Done", r.done_titles, CheckCircle2, "done"],
+                ["Open", r.open_titles, Circle, "open"],
+              ] as const
+            ).map(([label, titles, Icon, kind]) => (
+              <div key={kind} className={cx("wk-list", kind)}>
+                <h4 id={`wk-list-${kind}`}>{label}</h4>
+                {titles.length === 0 ? (
+                  <p className="faint">—</p>
+                ) : (
+                  <ul aria-labelledby={`wk-list-${kind}`}>
+                    {titles.slice(0, 6).map((t, i) => (
+                      <li key={i}>
+                        <Icon aria-hidden /> <span>{t}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {titles.length > 6 && <p className="faint">and {titles.length - 6} more</p>}
+              </div>
+            ))}
           </div>
         </section>
       </div>
-      <section className="card review-card">
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <h3 style={{ fontSize: "1.2143rem", fontWeight: 650 }}>Reflect</h3>
-        </div>
+      <section className="card review-card wk-reflect">
+        <h3>Reflect</h3>
         <GroundedDraft
           fetchDraft={() => api.draftWeekReview(week.week_start)}
           fields={[
@@ -758,9 +758,10 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
               ["review_next_focus", "Next week's focus", "The one thing that matters most"],
             ] as const
           ).map(([k, label, ph]) => (
-            <label key={k}>
-              {label}
-              <textarea className="textarea" rows={3} placeholder={ph} ref={fields[k].ref} value={fields[k].value} onChange={(e) => fields[k].change(e.target.value)} onBlur={() => void fields[k].flush()} />
+            <label key={k} className="wk-question">
+              <span>{label}</span>
+              <strong id={`wk-q-${k}`}>{ph}</strong>
+              <textarea className="textarea" rows={3} aria-label={label} aria-describedby={`wk-q-${k}`} ref={fields[k].ref} value={fields[k].value} onChange={(e) => fields[k].change(e.target.value)} onBlur={() => void fields[k].flush()} />
             </label>
           ))}
         </div>

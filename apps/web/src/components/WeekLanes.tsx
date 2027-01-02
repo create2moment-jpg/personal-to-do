@@ -4,13 +4,13 @@ import { AlarmClock, ChevronDown, Plus } from "lucide-react";
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from "react";
 import { AddRow } from "../views/TodayView";
 import type { Project, Task, TaskStatus, WeekDay } from "../lib/types";
-import { cx, formatMinutes, friendlyDate } from "../lib/util";
+import { cx, friendlyDate } from "../lib/util";
 import { DayHandle } from "./DayHandle";
 import { cellId, columnTemplate, weekdayIndex, type DayKind, groupLanes, type Lane, LANE_LABEL, LANES, laneTotals, resizeRows, type RowWeights } from "../lib/weekModel";
 import type { WeekPrefs } from "../lib/weekPrefs";
 import { SortableTaskCard } from "./TaskCard";
 import { dayName } from "./WeekColumn";
-import { AddMeetingButton, MeetingsLine } from "./WeekParts";
+import { AddMeetingButton, DayLoad, MeetingsLine } from "./WeekParts";
 import { StateGlyph } from "./WeekCard";
 
 export interface LaneCol {
@@ -98,9 +98,6 @@ function DayHead({ col, at, today, now, p, adding, setAdding }: { col: LaneCol; 
   const { d, kind } = col;
   const off = d.time.work_minutes === 0;
   const label = dayName(d.day);
-  const meetShare = d.time.work_minutes ? Math.min(1, d.time.meeting_minutes / d.time.work_minutes) : 0;
-  const planShare = d.time.work_minutes ? Math.min(1 - meetShare, d.planned_minutes / d.time.work_minutes) : 0;
-  const overCap = d.planned_minutes > d.capacity_minutes;
   const dues = d.due ?? [];
   return (
     <div className={cx("wkl-dayhead", kind, d.day === today && "today", off && "off")} data-day={d.day} role="group" aria-label={`${label}: header`} style={{ gridColumn: at, gridRow: 1 }}>
@@ -115,17 +112,7 @@ function DayHead({ col, at, today, now, p, adding, setAdding }: { col: LaneCol; 
           <AddMeetingButton label={`Add a meeting on ${label}`} onClick={() => p.addMeeting(d.day)} />
         </span>
       </div>
-      {!off && (
-        <div className="wkl-load" title={`Meetings ${formatMinutes(d.time.meeting_minutes)} · planned ${formatMinutes(d.planned_minutes)} · capacity ${formatMinutes(d.capacity_minutes)}`}>
-          <span className="wkl-bar" aria-hidden>
-            <i style={{ width: `${meetShare * 100}%`, background: "var(--series-2)" }} />
-            <i style={{ width: `${planShare * 100}%`, background: overCap ? "var(--red)" : "var(--series-1)" }} />
-          </span>
-          <span className="wkl-stats" style={overCap ? { color: "var(--red-text)", fontWeight: 600 } : undefined}>
-            {formatMinutes(d.planned_minutes)} / {formatMinutes(d.capacity_minutes)}
-          </span>
-        </div>
-      )}
+      {!off && <DayLoad d={d} />}
       <MeetingsLine meetings={d.meetings} expandedByDefault={false} now={now} onAdd={() => p.addMeeting(d.day)} />
       {dues.length > 0 && (
         <div className="wkl-dues" aria-label={`Due on ${friendlyDate(d.day)}`}>

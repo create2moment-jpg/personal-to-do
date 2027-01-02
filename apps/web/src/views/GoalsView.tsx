@@ -16,6 +16,7 @@ import { invalidateTasks, useProjects } from "../lib/queries";
 import type { CareerMatrix, Goal, GoalHorizon, GoalMode, GoalNode, GoalPace } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, friendlyDate, isoDay } from "../lib/util";
+import "../styles/planning.css";
 import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
 import { tryUndo } from "../lib/tryUndo";

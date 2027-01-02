@@ -7,7 +7,7 @@ export type ColId = "status" | "progress" | "count" | "estimate" | "dates" | "pr
 
 export const COLUMNS: { id: ColId; label: string; defaultRem: number; minRem: number }[] = [
   { id: "status", label: "Status", defaultRem: 8.5, minRem: 8 },
-  { id: "progress", label: "Progress", defaultRem: 13.5, minRem: 8 },
+  { id: "progress", label: "Progress", defaultRem: 13, minRem: 13 },
   { id: "count", label: "Done", defaultRem: 6, minRem: 3.8 },
   { id: "estimate", label: "Estimate", defaultRem: 6.5, minRem: 4.4 },
   { id: "dates", label: "Dates", defaultRem: 14, minRem: 8.8 },

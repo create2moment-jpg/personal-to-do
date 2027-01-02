@@ -175,3 +175,65 @@
 /* Projects: the view switch and the buttons go under the title where there is no room beside it */
 .projects-head { flex-wrap: wrap; }
 @media (max-width: 640px) { .page-head.projects-head { flex-direction: column; align-items: flex-start; } }
+
+/* ---------- sprint: one band says where it stands ---------- */
+.sp-band { --pace: var(--text-3); padding: 1.1429rem 1.4286rem 1.2857rem; margin-bottom: 1rem; border-radius: var(--radius-xl); container-type: inline-size; }
+.sp-band.behind { --pace: var(--orange); }
+.sp-band.ahead { --pace: var(--green); }
+:root[data-theme] .card.sp-band:is(.behind, .ahead) { background: color-mix(in srgb, var(--pace) 13%, var(--surface)); border-color: color-mix(in srgb, var(--pace) 45%, transparent); }
+.sp-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; color: var(--text-2); }
+.sp-dates { color: var(--text-2); }
+.sp-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; margin-left: auto; }
+.sp-actions .select { width: auto; }
+.sp-band .objective-input.sp-goal { width: 100%; margin: 0.4286rem 0 0.7143rem; font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.15; letter-spacing: 0; color: var(--text); text-overflow: ellipsis; }
+.sp-numbers { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 1rem 2.5rem; }
+.sp-done { display: flex; align-items: center; gap: 1.1429rem; flex: 1 1 22rem; min-width: 0; }
+.sp-done strong { font-family: var(--display); font-weight: 600; font-size: 4rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.sp-done > div { flex: 1; min-width: 0; max-width: 34rem; font-size: 0.9286rem; color: var(--text-2); }
+.sp-track { height: 0.7143rem; margin-top: 0.5714rem; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--pace) 24%, var(--bg-sunken)); }
+.sp-track i { display: block; height: 100%; border-radius: 1rem; background: var(--green); }
+.sp-facts { display: flex; flex-wrap: wrap; gap: 0.7143rem 2rem; margin: 0; }
+.sp-facts dt { font-size: 0.8571rem; color: var(--text-2); }
+.sp-facts dd { margin: 0; font-family: var(--display); font-weight: 600; font-size: 2rem; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.sp-facts .sp-sub { font-family: var(--font); font-weight: 400; font-size: 0.8214rem; color: var(--text-2); }
+.sp-facts .warn dd:not(.sp-sub) { color: var(--red-text); }
+
+.sp-split { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; margin-bottom: 0.8571rem; }
+.sp-split > section { display: flex; flex-direction: column; min-width: 0; }
+.sp-split .textarea { flex: 1; min-height: 9rem; }
+@media (max-width: 1100px) { .sp-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* the cards take the whole lane; what can be done with one lies over its corner while the row is in use */
+.sp-lanes .list-row { position: relative; grid-template-columns: minmax(0, 1fr); }
+@media (hover: hover) {
+  .sp-lanes .list-row .row-actions { position: absolute; top: 0.4286rem; right: 0.4286rem; padding: 0.1429rem; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); pointer-events: none; }
+  .sp-lanes .list-row:is(:hover, :focus-within) .row-actions { pointer-events: auto; }
+}
+
+.sp-start { max-width: 44rem; margin: 6vh auto; padding: 2.2857rem; border-radius: var(--radius-xl); background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.sp-start > svg { width: 2.2857rem; height: 2.2857rem; color: var(--accent-text); }
+.sp-start h2 { margin: 0.5714rem 0 0.4286rem; font-family: var(--display); font-weight: 600; font-size: 2.4rem; }
+.sp-start p { margin: 0 0 1.2857rem; color: var(--text-2); }
+.sp-start form { display: flex; flex-wrap: wrap; gap: 0.5714rem; }
+.sp-start form .input { flex: 1 1 16rem; min-width: 0; }
+
+/* ---------- task board: the state of a column is seen before it is read ---------- */
+.board-page .column-head { font-size: 1rem; }
+.board-page .column-head .count { font-family: var(--display); font-weight: 600; font-size: 1.5714rem; line-height: 1; color: var(--text); }
+.board-page .column-head .mins { font-size: 0.8571rem; color: var(--text-2); }
+:root .page.board-page .column:is([data-status="in_progress"], [data-status="blocked"]) { border-top: 3px solid var(--blue); }
+:root .page.board-page .column[data-status="in_progress"] { border-top-color: var(--accent); }
+:root .page.board-page .column[data-status="blocked"] { border-top-color: var(--orange); }
+/* finished work steps back: the column and its cards thin out, their words stay readable */
+:root .page.board-page .column[data-status="done"]:not(:hover, :focus-within, .drop-active) { background: transparent; box-shadow: none; }
+:root .page.board-page .column[data-status="done"]:not(:hover, :focus-within) .task-card { background: transparent; box-shadow: none; }
+
+/* a goal tile with nothing to count steps back */
+:root .page.goals-page .stat[data-zero] { background: transparent; box-shadow: none; }
+
+/* today's meetings and timeline; folded, each is one line with its buttons */
+.today-card.card { padding: 0.7143rem 0.8571rem; margin-bottom: 1.1429rem; }
+.today-card > .tray-head { padding: 0 0.1429rem 0.4286rem; flex-wrap: wrap; gap: 0.2857rem 0.5714rem; }
+.today-card.folded.card { padding-block: 0.3571rem; margin-bottom: 0.5714rem; }
+.today-card.folded > .tray-head { padding-bottom: 0; }
+@container (max-width: 40rem) { .sp-band .objective-input.sp-goal { font-size: 1.7143rem; } .sp-done strong { font-size: 3rem; } }

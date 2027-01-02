@@ -309,13 +309,15 @@ export function ReviewCard({ day, review, tasks }: { day: string; review: DailyR
   );
 }
 
-export function TodayMeetings({ day, isToday, meetings, minutes }: { day: string; isToday: boolean; meetings: Meeting[]; minutes: number }) {
+export function TodayMeetings({ day, isToday, meetings, minutes, dayOff }: { day: string; isToday: boolean; meetings: Meeting[]; minutes: number; dayOff: boolean }) {
   const ui = useUi();
-  const [open, setOpen] = useState(true);
+  // a day off with nothing on it is one line, until it is opened
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  const open = chosen ?? (!dayOff || meetings.length > 0);
   return (
-    <section className="card" style={{ padding: "10px 12px", marginBottom: 16 }}>
-      <div className="tray-head" style={{ padding: "0 2px 6px" }}>
-        <button className="btn sm ghost" style={{ paddingLeft: 2 }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+    <section className={cx("card today-card", !open && "folded")}>
+      <div className="tray-head">
+        <button className="btn sm ghost" style={{ paddingLeft: 2 }} onClick={() => setChosen(!open)} aria-expanded={open}>
           <CalendarClock /> <strong>{isToday ? "Meetings today" : `Meetings · ${prettyDay(day)}`}</strong>
           <span className="faint">
             {meetings.length} · {formatMinutes(minutes)}

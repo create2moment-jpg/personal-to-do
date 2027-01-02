@@ -17,3 +17,16 @@ export async function nextWeeks(page: Page, weeks: number): Promise<void> {
   }, weeks - 1);
   await next.click();
 }
+
+/** Density, Hide done and Weekend live in the Week view's "Show" menu. */
+export async function openShow(page: Page) {
+  const show = page.getByRole("group", { name: "View options" }).getByRole("button", { name: "Show", exact: true });
+  if ((await show.getAttribute("aria-expanded")) !== "true") await show.click();
+}
+
+/** Choose in the Weekend list, then close the menu so that it covers no day. */
+export async function setWeekend(page: Page, value: "auto" | "show" | "fold" | "hide") {
+  await openShow(page);
+  await page.getByLabel("Weekend", { exact: true }).selectOption(value);
+  await page.keyboard.press("Escape");
+}
