@@ -1,13 +1,15 @@
 import { BellRing } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-import { useSettings, useToday } from "../lib/queries";
+import { useRenewals, useSettings, useToday } from "../lib/queries";
 import { DEFAULT_PREFS, dueReminders, type Reminder, type ReminderPrefs } from "../lib/reminders";
+import { renewalNews } from "../lib/renewals";
 import { useUi } from "../lib/ui-store";
 import { clockTime, isoDay } from "../lib/util";
 
 const PREFS_KEY = "ppos.reminders.v1";
 const FIRED_KEY = "ppos.reminders.fired";
+const RENEWALS_KEY = "ppos.renewals.said"; // the steps already told, in this browser
 const EVENT = "ppos-reminders-changed";
 
 function loadPrefs(): ReminderPrefs {
@@ -43,6 +45,15 @@ function loadFired(day: string): Set<string> {
     return new Set(raw.day === day ? raw.keys : []);
   } catch {
     return new Set();
+  }
+}
+
+function loadSaid(): string[] {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(RENEWALS_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
   }
 }
 
@@ -93,11 +104,26 @@ export function ReminderRunner() {
       /* may repeat after a reload */
     }
   }, [tick, today, prefs, settings, day, ui]);
+  const { data: renewals } = useRenewals();
+  useEffect(() => {
+    if (!prefs.renewals || !renewals) return;
+    if (document.querySelector(".board-shell.presenting")) return; // not over somebody's slides: the next look comes in half a minute
+    const news = renewalNews(renewals, loadSaid());
+    if (!news) return;
+    try {
+      localStorage.setItem(RENEWALS_KEY, JSON.stringify(news.said));
+    } catch {
+      return; // said again and again would be worse than the count in the sidebar
+    }
+    if (!window.location.hash.startsWith("#/renewals")) notify(news, () => ui.navigate("renewals"), true); // the page itself shows it already
+  }, [tick, renewals, prefs.renewals, ui]);
   return null;
 }
 
-export function notify(r: Pick<Reminder, "title" | "body">, onClick?: () => void) {
-  if ("Notification" in window && Notification.permission === "granted" && document.visibilityState !== "visible") {
+export function notify(r: Pick<Reminder, "title" | "body">, onClick?: () => void, stay = false) {
+  // "stay": said only once, so it waits to be closed, and goes to the desktop also when this window is only beside the one in use
+  const away = document.visibilityState !== "visible" || (stay && !document.hasFocus());
+  if ("Notification" in window && Notification.permission === "granted" && away) {
     try {
       const n = new Notification(r.title, { body: r.body, tag: r.title });
       n.onclick = () => {
@@ -110,7 +136,7 @@ export function notify(r: Pick<Reminder, "title" | "body">, onClick?: () => void
       /* fall back to an in-app message */
     }
   }
-  toast(r.title, { description: r.body, icon: <BellRing size={16} />, duration: 15_000, action: onClick ? { label: "Open", onClick } : undefined });
+  toast(r.title, { description: r.body, icon: <BellRing size={16} />, duration: stay ? Infinity : 15_000, closeButton: stay, action: onClick ? { label: "Open", onClick } : undefined });
 }
 
 /** Settings → Reminders. */
@@ -149,6 +175,13 @@ export function ReminderSettings() {
           <input type="checkbox" checked={prefs.dueToday} onChange={(e) => set({ dueToday: e.target.checked })} /> What is due today, at the start of my workday
         </label>
       </fieldset>
+      <label className="setting-row">
+        <div>
+          <div className="s-label">Renewals</div>
+          <div className="s-help">When something on the Renewals page comes up, a week before, the day before and on the day.</div>
+        </div>
+        <input type="checkbox" className="check" checked={prefs.renewals} onChange={(e) => set({ renewals: e.target.checked })} aria-label="Messages about renewals" />
+      </label>
       <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
         {perm !== "granted" && perm !== "unsupported" && (
           <button className="btn sm" onClick={async () => setPerm(await Notification.requestPermission())}>

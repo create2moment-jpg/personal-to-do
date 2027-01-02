@@ -10,7 +10,8 @@ import { CATALOG } from "../lib/layoutCatalog";
 import type { SidebarMode } from "../lib/theme";
 import { useState } from "react";
 import { type DropTarget, dropProps } from "../lib/drop";
-import { useHealth, useTaskCount, useToday, useUpdateStatus } from "../lib/queries";
+import { useHealth, useRenewals, useTaskCount, useToday, useUpdateStatus } from "../lib/queries";
+import { dueNow } from "../lib/renewals";
 import { toggleLeftSide } from "../lib/sideFolds";
 import { askForCheck } from "../lib/updateRun";
 import { useUi, type ViewId } from "../lib/ui-store";
@@ -60,9 +61,11 @@ export function Sidebar({ view, mode, hoverMode, pinned, onTogglePin, counts: sh
 
   const foldTip = [rail ? "Unfold the sidebar" : "Fold to icons only", keyLabel("app.sidebar")].filter(Boolean).join(" · ");
 
+  const renewals = useRenewals();
   const counts: Partial<Record<ViewId, number>> = {
     today: today.data?.tasks.filter((t) => !isSubtask(t) && t.status !== "done").length,
     backlog: backlog.data,
+    renewals: dueNow(renewals.data ?? []).length,
   };
 
   /** Edit layout: every tab, hidden ones dimmed, draggable; the arrows (shown on hover and focus) are the keyboard's way to move it. */

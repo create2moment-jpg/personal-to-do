@@ -6,6 +6,16 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.7] - 2027-01-02
+
+- New tab **Renewals** (`g` `q`): subscriptions, passwords to change, licences and documents with the day they run out.
+  "Renewed" moves the day on, with Undo. What comes up shows on Today and as a number in the sidebar, and a message comes
+  at your own reminder time, a week before, the day before and on the day. Only names and days are kept here; a password
+  itself belongs in the Vault.
+- Today: when there is little width (for example at weekends, with "Day off" shown), the numbers get a row of their own;
+  the progress ring no longer covers the "Edit layout" button.
+- Dialogues: Enter pressed twice quickly no longer adds your own line twice.
+
 ## [0.2.6] - 2027-01-01
 
 - Folding or unfolding the gadgets on the right counts for all pages at once, like the sidebar.

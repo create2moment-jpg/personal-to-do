@@ -25,6 +25,7 @@ export type ViewId =
   | "people"
   | "analytics"
   | "vault"
+  | "renewals"
   | "settings";
 
 /** App-wide UI actions, provided once by the shell. */

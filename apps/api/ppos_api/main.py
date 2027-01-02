@@ -83,6 +83,7 @@ from ppos_api.routes import (
     picture_text,
     planning,
     prepare,
+    renewals,
     reviews,
     scratch,
     secrets_vault,
@@ -501,6 +502,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(speech.router)
     app.include_router(checklists.router)
     app.include_router(habits.router)
+    app.include_router(renewals.router)
     app.include_router(lock.router)
     app.include_router(note_lines.router)
     app.include_router(markup.router)

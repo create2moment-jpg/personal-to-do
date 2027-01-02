@@ -39,6 +39,7 @@ import { RecoveryNotice } from "./components/RecoveryNotice";
 import { LockCover, UnlockDialog } from "./components/Lock";
 import { BoardAt } from "./components/boardAt";
 import { PeopleView } from "./views/PeopleView";
+import { RenewalsView } from "./views/RenewalsView";
 import { VaultView } from "./views/VaultView";
 import { VaultClip } from "./components/vault/VaultClip";
 import { runVault } from "./lib/vault";
@@ -348,6 +349,7 @@ export function App() {
   else if (view === "boards") page = <BoardAt arg={arg} />;
   else if (view === "people") page = <PeopleView personId={arg} />;
   else if (view === "vault") page = <VaultView />;
+  else if (view === "renewals") page = <RenewalsView />;
   else if (view === "backlog") page = <BacklogView />;
   else if (view === "projects") page = arg && arg !== "side-by-side" ? <ProjectPage key={arg} id={arg} /> : <ProjectsView side={arg === "side-by-side"} />;
   else if (view === "notes") page = <NotesView noteId={arg} />;

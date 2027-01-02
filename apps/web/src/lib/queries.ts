@@ -6,6 +6,7 @@ import { errorText } from "./errors";
 import { onLockSignal } from "./lockSignal";
 import type { AiStatus, Note, NoteKind, Project, Task, TaskStatus, Today } from "./types";
 import { snapshot, undoMoves } from "./bulk";
+import { isoDay } from "./util";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
@@ -94,6 +95,8 @@ export const useTopics = () => useQuery({ queryKey: ["topics"], queryFn: api.top
 
 /** `keep`: while another day loads, keep showing the one on screen (the page stays mounted, so nothing typed is lost). */
 export const useToday = (day: string, keep = false) => useQuery({ queryKey: keys.today(day), queryFn: () => api.today(day), ...(keep ? { placeholderData: keepPreviousData } : {}) });
+/** The day is part of the key: "in 3 days" is worked out again after midnight. */
+export const useRenewals = () => useQuery({ queryKey: ["renewals", isoDay()], queryFn: api.renewals, staleTime: 60_000 });
 export const useHealth = () => useQuery({ queryKey: keys.health, queryFn: api.health, staleTime: 60_000 });
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: api.projects });
 /** Active and archived projects (tasks keep their project when it is archived). */

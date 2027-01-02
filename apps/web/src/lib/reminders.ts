@@ -6,10 +6,11 @@ export interface ReminderPrefs {
   meetings: boolean;
   meetingLead: number; // minutes before
   timeboxes: boolean;
+  renewals: boolean; // on from the start and apart from "enabled": a day somebody wrote down is meant to be told
   dueToday: boolean; // once a day, on the first check after the workday starts (also when the app is opened later)
 }
 
-export const DEFAULT_PREFS: ReminderPrefs = { enabled: false, meetings: true, meetingLead: 5, timeboxes: true, dueToday: true };
+export const DEFAULT_PREFS: ReminderPrefs = { enabled: false, meetings: true, meetingLead: 5, timeboxes: true, dueToday: true, renewals: true };
 
 export interface Reminder {
   key: string; // unique per occurrence, so it fires once

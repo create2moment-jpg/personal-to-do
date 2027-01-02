@@ -196,7 +196,7 @@ function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => 
   const qc = useQueryClient();
   const keep = !dialogue.sealed && dialogue.note.state !== "locked";
   const [text, setText] = useState(() => heldLine(dialogue.id));
-  const sending = useRef<{ text: string; id: string } | null>(null);
+  const sending = useRef<{ text: string; id: string; added?: boolean } | null>(null);
   // lines typed in windows that are closed now: the first fills an empty box, the others are offered
   const [left, setLeft] = useState<{ at: string; text: string }[]>([]);
   const offered = useRef(new Map<string, string>()); // a key -> the id its line is added under
@@ -230,17 +230,20 @@ function OwnLine({ dialogue, refresh }: { dialogue: DialogueOut; refresh: () => 
     }
   };
   const change = (v: string) => {
+    sending.current = null; // typed again: a new line, also with the same words
     setText(v);
     holdLine(dialogue.id, v, keep);
   };
   const add = async () => {
     const said = text.trim();
     if (!said) return;
-    // the same words again while the first answer is out: the same line
+    // the same words again while the first answer is out: the same line; right after it, the box is only not empty yet
+    if (sending.current?.text === said && sending.current.added) return;
     if (sending.current?.text !== said) sending.current = { text: said, id: randomId() };
+    const mine = sending.current!;
     try {
-      await api.addDialogueItem(dialogue.id, { id: sending.current.id, kind: "own", text: said });
-      sending.current = null;
+      await api.addDialogueItem(dialogue.id, { id: mine.id, kind: "own", text: said });
+      mine.added = true;
       setText((now) => (now.trim() === said ? "" : now));
       if (heldLine(dialogue.id).trim() === said) holdLine(dialogue.id, "", keep);
       await refresh();

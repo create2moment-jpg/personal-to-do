@@ -29,6 +29,22 @@ class Area:
     run: Callable[[TestClient], Answers]
 
 
+def _renewals(c: TestClient) -> Answers:
+    added = c.post(
+        "/api/renewals", json={"name": "Cloud", "due_on": "2026-12-31", "every_months": 12}
+    )
+    yield ("POST", "/api/renewals"), added
+    one = f"/api/renewals/{added.json()['id']}"
+    yield ("GET", "/api/renewals"), c.get("/api/renewals")
+    yield ("PATCH", "/api/renewals/{renewal_id}"), c.patch(one, json={"cost": "20"})
+    done = c.post(f"{one}/renew", json={"seen_due": "2026-12-31"})
+    yield ("POST", "/api/renewals/{renewal_id}/renew"), done
+    back = {"seen_due": done.json()["due_on"], "due_on": "2026-12-31", "month_day": 31}
+    yield ("POST", "/api/renewals/{renewal_id}/unrenew"), c.post(f"{one}/unrenew", json=back)
+    c.delete(one)
+    yield ("POST", "/api/renewals/{renewal_id}/restore"), c.post(f"{one}/restore")
+
+
 def _people_habits(c: TestClient) -> Answers:
     added = c.post("/api/habits", json={"name": "Walk", "emoji": "x"})
     yield ("POST", "/api/habits"), added
@@ -412,6 +428,17 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/dialogues/{ident}/page"),
         ],
         _dialogues,
+    ),
+    "renewals": Area(
+        [
+            ("GET", "/api/renewals"),
+            ("POST", "/api/renewals"),
+            ("PATCH", "/api/renewals/{renewal_id}"),
+            ("POST", "/api/renewals/{renewal_id}/renew"),
+            ("POST", "/api/renewals/{renewal_id}/unrenew"),
+            ("POST", "/api/renewals/{renewal_id}/restore"),
+        ],
+        _renewals,
     ),
     "people_habits": Area(
         [

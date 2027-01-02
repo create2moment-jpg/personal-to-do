@@ -125,7 +125,7 @@ export const ROWS: RowMeta[] = [
   r("work", "work-default-task", "Tasks without an estimate count as", "Used for capacity until you set a task’s own time. 0 = don’t count them.", "estimate default duration minutes"),
   r("work", "work-sprint", "Sprint length", "Default for new sprints.", "iteration weeks"),
 
-  r("notifications", "reminders", "Reminders", "Gentle reminders while the app is open: before meetings, when a timebox starts, and what is due today.", "notify desktop alerts meeting due timebox permission"),
+  r("notifications", "reminders", "Reminders", "Gentle reminders while the app is open: before meetings, when a timebox starts, what is due today, and renewals.", "notify renewal subscription password expiry desktop alerts meeting due timebox permission"),
   r("gadgets", "gadgets", "Gadgets", "Choose which gadgets the dock shows, and in what order.", "dock clock agenda calendar habits focus timer calls assistant"),
   r("ai", "ai", "Local AI", "A model that runs on this computer. Off unless you set it up.", "llm model ollama assistant offline copilot"),
   r("ai", "ask-ai", "Ask and prepare", "The local model looks things up itself and prepares steps to approve.", "ask assistant agent plan week meeting tasks from notes"),

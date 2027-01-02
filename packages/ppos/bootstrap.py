@@ -57,6 +57,7 @@ from ppos.application.ports import SearchHit, SearchWords
 from ppos.application.preparation import PreparationService
 from ppos.application.project_page import ProjectPageService
 from ppos.application.prompt_run import PromptRunService
+from ppos.application.renewals import RenewalService
 from ppos.application.reviews import ReviewService
 from ppos.application.scratch import ScratchService
 from ppos.application.search import KINDS, Found, find_in, kept_places
@@ -165,6 +166,7 @@ class Container:
     periods: PeriodService
     checklists: ChecklistService
     habits: HabitService
+    renewals: RenewalService
     locks: LockService
     pictures: LockedPictures
     picture_text: PictureTextService
@@ -549,6 +551,7 @@ def build_container(
         preparation=PreparationService(uow, clock, workspace.tz, notes, meeting_notes),
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
+        renewals=RenewalService(uow, clock),
         workflows=WorkflowService(
             uow,
             clock,

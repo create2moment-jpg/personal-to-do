@@ -3151,6 +3151,45 @@ export interface RemovedOut {
   kept: StorageKeptOut[];
 }
 
+export interface RenewIn {
+  seen_due: string;
+}
+
+export interface RenewalIn {
+  name: string;
+  kind?: "subscription" | "password" | "licence" | "document" | "other";
+  due_on: string;
+  every_months?: number;
+  remind_days?: number;
+  cost?: string;
+  note?: string;
+}
+
+export interface RenewalOut {
+  id: string;
+  name: string;
+  kind: "subscription" | "password" | "licence" | "document" | "other";
+  due_on: string;
+  month_day: number;
+  every_months: number;
+  remind_days: number;
+  cost: string;
+  note: string;
+  renewed_on: string | null;
+  days_left: number;
+  state: "over" | "soon" | "later";
+}
+
+export interface RenewalPatch {
+  name?: string | null;
+  kind?: "subscription" | "password" | "licence" | "document" | "other" | null;
+  due_on?: string | null;
+  every_months?: number | null;
+  remind_days?: number | null;
+  cost?: string | null;
+  note?: string | null;
+}
+
 export interface ResetIn {
   code: string;
   answers: string[];
@@ -4166,6 +4205,13 @@ export interface UndoRecordOut {
 
 export interface UndoTokenOut {
   undo: string;
+}
+
+export interface UnrenewIn {
+  seen_due: string;
+  due_on: string;
+  month_day: number;
+  renewed_on?: string | null;
 }
 
 export interface UnusedOut {

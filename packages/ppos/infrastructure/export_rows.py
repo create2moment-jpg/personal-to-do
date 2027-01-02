@@ -134,6 +134,12 @@ _TABLES: list[tuple[str, str, str]] = [
         " WHERE c.habit_id = h.id) FROM habits h ORDER BY h.position",
     ),
     (
+        "renewals",
+        "Name,Kind,Runs out,Every months#,Remind days before#,Cost,Note,Last renewed",
+        "SELECT name, kind, due_on, every_months, remind_days, cost, note, renewed_on"
+        " FROM renewals WHERE removed_at IS NULL ORDER BY due_on",
+    ),
+    (
         "checklists",
         "Name,Lines#",
         "SELECT name, lines FROM checklists ORDER BY name COLLATE NOCASE",

@@ -14,7 +14,7 @@ import {
   CircleCheckBig,
   Gauge,
   Inbox,
-  MoonStar, CalendarRange } from "lucide-react";
+  MoonStar, CalendarClock, CalendarRange } from "lucide-react";
 import { toast } from "sonner";
 import { DayTimeline } from "../../components/DayTimeline";
 import {  ProgressRing, StatusDot } from "../../components/primitives";
@@ -22,7 +22,8 @@ import { api } from "../../lib/api";
 import { comingSoon, dialogueArg } from "../../lib/dialogues";
 import {  bulkMove } from "../../lib/bulk";
 import { plural, undoRollOver } from "../../lib/rollover";
-import { invalidateTasks } from "../../lib/queries";
+import { invalidateTasks, useRenewals } from "../../lib/queries";
+import { dueNow, leftLabel } from "../../lib/renewals";
 import { useUi } from "../../lib/ui-store";
 import { useFirstThen } from "../../lib/useFirstThen";
 import { addDays, cx, dateFromIso, formatMinutes, friendlyDate, greeting,    prettyDay } from "../../lib/util";
@@ -48,6 +49,22 @@ function DialoguesSoon() {
           <CalendarRange aria-hidden /> {d.title} · {friendlyDate(d.day)} · prepare
         </button>
       ))}
+    </div>
+  );
+}
+
+/** What ran out or is about to (Renewals): one chip, the first by name and the rest as a number, so the day keeps its room. */
+function RenewalsSoon() {
+  const ui = useUi();
+  const due = dueNow(useRenewals().data ?? []);
+  const [first] = due;
+  if (!first) return null;
+  return (
+    <div className="hero-dialogues">
+      <button type="button" className={cx("chip", first.state === "over" ? "red" : "orange")} onClick={() => ui.navigate("renewals")}>
+        <CalendarClock aria-hidden /> {first.name} {first.days_left < 0 ? "ran out" : "runs out"} {leftLabel(first.days_left)}
+        {due.length > 1 && ` · ${due.length - 1} more`}
+      </button>
     </div>
   );
 }
@@ -90,6 +107,7 @@ export function HeroWidget() {
           </div>
           <ObjectiveInput key={day} day={day} value={plan.objective} />
           {isToday && <DialoguesSoon />}
+          {isToday && <RenewalsSoon />}
         </div>
         <div className="hero-stats">
           <ProgressRing value={progress} size={104} stroke={10} label={`${doneCount} of ${topLevel.length} tasks done`} />

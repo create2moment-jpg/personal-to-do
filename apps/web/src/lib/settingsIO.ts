@@ -87,7 +87,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 function sanitizeReminders(v: unknown): Record<string, unknown> | undefined {
   if (!isObj(v)) return undefined;
   const lead = [1, 2, 5, 10, 15].includes(v.meetingLead as number) ? (v.meetingLead as number) : 5;
-  return { enabled: v.enabled === true, meetings: v.meetings !== false, meetingLead: lead, timeboxes: v.timeboxes !== false, dueToday: v.dueToday !== false };
+  return { enabled: v.enabled === true, meetings: v.meetings !== false, meetingLead: lead, timeboxes: v.timeboxes !== false, dueToday: v.dueToday !== false, renewals: v.renewals !== false };
 }
 
 /** Parses and validates a settings file. Returns what to write per storage key, or an error message. Nothing is written here. */

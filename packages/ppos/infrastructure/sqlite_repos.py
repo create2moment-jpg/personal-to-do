@@ -85,6 +85,7 @@ from ppos.infrastructure.sqlite_planning import (
 from ppos.infrastructure.sqlite_project_activity import SqliteProjectActivity
 from ppos.infrastructure.sqlite_project_pages import SqliteProjectPages
 from ppos.infrastructure.sqlite_references import SqliteReferences
+from ppos.infrastructure.sqlite_renewals import SqliteRenewalRepository
 from ppos.infrastructure.sqlite_reviews import SqliteReviewRepository
 from ppos.infrastructure.sqlite_scratch import SqliteScratchRepository
 from ppos.infrastructure.sqlite_skills import SqliteSkillRepository
@@ -1569,6 +1570,7 @@ class SqliteUnitOfWork:
         self.board_versions = SqliteBoardVersionRepository(conn, self.pictures.opened)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
+        self.renewals = SqliteRenewalRepository(conn)
         self.scratch = SqliteScratchRepository(conn)
         self.lock_keys = SqliteLockKeyRepository(conn)
 

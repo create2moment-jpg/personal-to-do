@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { type APIRequestContext, expect, type Locator, type Page, test } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -29,6 +29,13 @@ async function today(page: Page, w = 1920, h = 1080) {
   await page.locator(".lw-grid").waitFor();
   await page.locator('.lw[data-widget="board"]').waitFor();
   await page.waitForLoadState("networkidle");
+}
+/** The example data has no meetings at the weekend: one is added then. */
+async function meetingToday(request: APIRequestContext) {
+  const now = new Date();
+  if (![0, 6].includes(now.getDay())) return;
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  expect((await request.post("/api/meetings/schedule", { data: { title: "Weekend planning sync", day, start_time: "10:00", minutes: 30 } })).ok()).toBeTruthy();
 }
 const edit = async (page: Page) => {
   await page.getByRole("button", { name: "Edit layout" }).first().click();
@@ -400,7 +407,8 @@ test("sidebar tabs and gadgets can be dragged into a new order; the arrows stay 
   await expect(rail.getByRole("button", { name: /^Move .* up$/ }).nth(1)).toBeVisible();
 });
 
-test("the Meetings widget stays readable when it is narrow", async ({ page }) => {
+test("the Meetings widget stays readable when it is narrow", async ({ page, request }) => {
+  await meetingToday(request);
   await page.addInitScript(() => {
     if (sessionStorage.getItem("narrow")) return;
     sessionStorage.setItem("narrow", "1");
@@ -846,7 +854,8 @@ test("a save the server refuses says one thing", async ({ page }) => {
   await expect(toasts.filter({ hasText: "Saved as your own layout" })).toHaveCount(0);
 });
 
-test("in a narrow Meetings widget the edit button does not sit on a row of its own", async ({ page }) => {
+test("in a narrow Meetings widget the edit button does not sit on a row of its own", async ({ page, request }) => {
+  await meetingToday(request);
   await today(page, 390, 844);
   const row = page.locator(".meeting-row").first();
   const pencil = (await row.getByRole("button", { name: /^Edit / }).boundingBox())!;

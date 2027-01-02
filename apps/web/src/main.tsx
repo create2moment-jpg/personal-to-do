@@ -29,6 +29,7 @@ import "./styles/layout.css";
 import "./styles/look.css";
 import "./styles/scratch.css";
 import "./styles/vault.css";
+import "./styles/renewals.css";
 import "./styles/blanks.css";
 
 // the workspace zone of the last visit: "today" is right from the first render (settings confirm it a moment later)

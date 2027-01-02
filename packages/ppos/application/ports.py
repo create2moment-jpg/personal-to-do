@@ -36,6 +36,7 @@ from ppos.domain.pictures import Picture
 from ppos.domain.planning import ScopeEvent, Sprint, WeeklyPlan
 from ppos.domain.project_activity import Met, PageMeeting, Week
 from ppos.domain.projects import ColumnTask, PageItem, Project, Touched
+from ppos.domain.renewals import Renewal
 from ppos.domain.reviews import Review
 from ppos.domain.scratch import ScratchPad
 from ppos.domain.skills import Rating, Skill
@@ -685,6 +686,12 @@ class HabitRepository(Protocol):
     def done_days(self, since: date) -> dict[str, set[date]]: ...
 
 
+class RenewalRepository(Protocol):
+    def all(self) -> list[Renewal]: ...  # without the removed ones
+    def get(self, renewal_id: str) -> Renewal | None: ...  # also a removed one
+    def save(self, r: Renewal) -> None: ...
+
+
 class ScratchRepository(Protocol):
     def get(self, pad_id: str) -> ScratchPad | None: ...  # also a deleted pad (deleted_at set)
     def open_pads(self) -> list[ScratchPad]: ...
@@ -1021,6 +1028,8 @@ class UnitOfWork(Protocol):
     def checklists(self) -> ChecklistRepository: ...
     @property
     def habits(self) -> HabitRepository: ...
+    @property
+    def renewals(self) -> RenewalRepository: ...
     @property
     def scratch(self) -> ScratchRepository: ...
     @property

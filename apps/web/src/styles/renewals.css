@@ -1,0 +1,30 @@
+/* Renewals: one calm list, the days left are what the eye finds first. */
+.renew-filter { margin-bottom: 1rem; flex-wrap: wrap; }
+.renew-group { margin-bottom: 1.4286rem; }
+.renew-group h2 { margin: 0 0 0.4286rem; }
+.renew-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
+.renew-row { display: flex; align-items: center; gap: 1rem; padding: 0.7857rem 1rem; }
+.renew-row + .renew-row { border-top: 1px solid var(--border); }
+.renew-icon { width: 1.2857rem; height: 1.2857rem; flex: none; color: var(--text-2); }
+.renew-what { flex: 1; min-width: 0; }
+.renew-name { font-weight: 600; overflow-wrap: anywhere; }
+.renew-sub { font-size: 0.8571rem; color: var(--text-2); overflow-wrap: anywhere; }
+.renew-when { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-size: 0.8571rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.renew-when strong { font-size: 1rem; color: var(--text); }
+.renew-row.soon .renew-when strong { color: var(--orange-text); }
+.renew-row.over .renew-when strong { color: var(--red-text); }
+.renew-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.2857rem; min-width: 15rem; }
+.renew-alerts { display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; margin: 0 0 1rem; font-size: 0.8929rem; color: var(--text-2); }
+.renew-alerts svg { width: 1rem; height: 1rem; }
+.renew-form { display: flex; flex-direction: column; gap: 0.8571rem; padding: 1.2857rem; }
+.renew-form h3 { margin: 0; }
+.renew-form label { display: flex; flex-direction: column; gap: 0.2857rem; flex: 1; min-width: 0; font-size: 0.8571rem; color: var(--text-2); }
+.renew-form .segmented { flex-wrap: wrap; align-self: flex-start; }
+.renew-hint { margin: 0; font-size: 0.8571rem; color: var(--text-2); }
+.renew-pair { display: flex; gap: 0.8571rem; }
+.renew-foot { display: flex; justify-content: flex-end; gap: 0.5714rem; }
+@media (max-width: 760px) {
+  .renew-row { flex-wrap: wrap; }
+  .renew-actions { min-width: 0; width: 100%; }
+  .renew-pair { flex-direction: column; }
+}

@@ -37,7 +37,9 @@
 .hero-aim .objective-input { display: block; resize: none; field-sizing: content; max-height: 6.4rem; font: inherit; font-size: 1.3571rem; line-height: 1.3; font-weight: 550; color: var(--text); }
 .hero-stats .ring .ring-label { font-size: 2rem; }
 .hero-stats .stat { align-self: stretch; display: flex; flex-direction: column; justify-content: center; border-radius: var(--radius-xl); }
-@container (max-width: 62rem) { .hero { grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); } .hero-stats { grid-column: 1 / -1; } }
+/* wide enough for the widest numbers ("Day off" beside them), else they get a row of their own and never cover the words */
+.lw[data-widget="hero"] .lw-inner { container-type: inline-size; }
+@container (max-width: 72rem) { .hero { grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); } .hero-stats { grid-column: 1 / -1; } }
 @media (max-width: 1280px) { .hero { grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); } .hero-stats { grid-column: 1 / -1; } }
 @media (max-width: 640px) { .hero { grid-template-columns: minmax(0, 1fr); } .hero-stats { flex-wrap: wrap; } }
 
