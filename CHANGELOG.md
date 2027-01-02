@@ -6,6 +6,23 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [1.0.0] - 2027-01-02
+
+The first full version: planning (Today, Week, Sprint, Roadmap, Projects), thinking (Notes, Boards, Mandala, Knowledge),
+people and growth, renewals, and a vault, on one computer, in one look.
+
+- The rest of the pages have the new look: Vault, Notes, Knowledge, Task board, Week and its review, Sprint, Meetings & time,
+  Insights, Settings, the project page and Today. Ten of the pages from 0.2.11 got corrections.
+- Week: one toolbar row. Comfortable/Compact, Hide done and Weekend are in "Show". Each working day has a bar for how full it is.
+- Sprint: the goal, what is done and what is left in one band, in the colour of the pace.
+- Insights: one leading chart; what a chart counts is behind its "i".
+- Vault: the six words of a new passphrase stand large and numbered, a line shows the time until it locks, what is not
+  saved has an orange edge. How secrets are kept has not changed.
+- Notes: two rows of controls above the list instead of five; the editor's toolbar has no box, and Improve, History, Print and
+  Lock are icons with their names as a tip.
+- Knowledge opens with a shelf of documents instead of the first one.
+- Charts use softer colours in the dark look. With "more contrast" set in the system, fields and buttons have a strong outline.
+
 ## [0.2.11] - 2027-01-02
 
 - Thirteen pages have a new look: Workflows, Assistant, Reviews, Backlog, Upcoming, Renewals, People, Skills, Scratchpad,
