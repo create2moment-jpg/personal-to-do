@@ -16,9 +16,11 @@
 
 /* ---------- large type ---------- */
 .page-title, .man-new input, .man-open strong, .man-cell.topic .man-text, .man-grid.one .man-cell.centre .man-text, .hero-title, .stat-value, .ring .ring-label, .clock-time, .goal-name, .goal-pct,
-.wkl-daytop .wd-date, .week-v2 .wk-day .wd-date, .wkl-rowtotal { font-family: var(--display); font-weight: 600; letter-spacing: 0; }
+.group-head h3, .panel h3, .skill-group h2, .empty h4, .wkl-daytop .wd-date, .week-v2 .wk-day .wd-date, .wkl-rowtotal { font-family: var(--display); font-weight: 600; letter-spacing: 0; }
 .page-title { font-size: 2.4286rem; line-height: 1.1; }
-.stat-value { font-size: 1.9286rem; line-height: 1.15; }
+.stat-value { font-size: 2.4286rem; line-height: 1.05; }
+.group-head h3, .panel h3, .skill-group h2 { font-size: 1.4286rem; line-height: 1.2; }
+.panel h3 svg { width: 1.1429rem; height: 1.1429rem; color: var(--text-3); }
 .stat-value small { font-family: var(--font); letter-spacing: -0.006em; }
 .clock-time { font-size: 3.2857rem; }
 .wkl-daytop .wd-date { font-size: 1.8571rem; }
@@ -43,7 +45,26 @@
 @media (max-width: 1280px) { .hero { grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); } .hero-stats { grid-column: 1 / -1; } }
 @media (max-width: 640px) { .hero { grid-template-columns: minmax(0, 1fr); } .hero-stats { flex-wrap: wrap; } }
 
-.goals-page .kpis { grid-template-columns: repeat(auto-fit, minmax(10.7143rem, 1fr)); }
+.kpis { grid-template-columns: repeat(auto-fit, minmax(10.7143rem, 1fr)); }
+
+/* ---------- what an empty page says, and what is there only for who looks for it ---------- */
+.empty { gap: 0.7143rem; }
+.empty h4 { font-size: 1.8571rem; line-height: 1.15; }
+.empty p { max-width: 30rem; font-size: 1rem; color: var(--text-2); }
+.empty .empty-icon { width: 3.7143rem; height: 3.7143rem; border: 0; border-radius: 1.1429rem; background: var(--accent-soft); color: var(--accent-text); box-shadow: none; }
+.empty > .btn { margin-top: 0.5714rem; }
+.explain { margin-bottom: 1.1429rem; max-width: 60rem; color: var(--text-2); font-size: 0.9286rem; }
+.explain summary { width: fit-content; cursor: pointer; color: var(--text-3); }
+.explain summary:hover { color: var(--text); }
+.explain > div { margin-top: 0.4286rem; line-height: 1.5; }
+
+/* the buttons of a row step back until the row is looked at; they stay where they are, also for the keyboard */
+.quiet-actions > * { opacity: 0.5; transition: opacity 0.15s; }
+:is(li, tr, .card, .quiet-row):is(:hover, :focus-within) .quiet-actions > *, .quiet-actions:is(:hover, :focus-within) > * { opacity: 1; }
+@media (hover: none) { .quiet-actions > * { opacity: 1; } }
+
+/* a task card: only what is urgent has colour */
+.task-card .t-meta .t-tag { color: var(--text-3); }
 
 /* ---------- goals: a card for each top goal, everything under it inside, one colour for all of it ---------- */
 .goal.root { --tone: #5b8def; padding: 0.5714rem 1.4286rem; margin-bottom: 1.1429rem; border-radius: var(--radius-xl); }
@@ -97,3 +118,8 @@
 [data-theme="dark"][data-dark="dusk"] .goal-progress .capacity-track { background: rgb(12 5 16 / 55%); overflow: visible; }
 [data-theme="dark"][data-dark="dusk"] .goal-track i { box-shadow: 0 0 0.8571rem -0.1429rem var(--tone); }
 [data-theme="dark"][data-dark="dusk"] .goal-now { box-shadow: 0 0 0 2px #2a1a30; }
+[data-theme="dark"][data-dark="dusk"] .chip:not(.accent, .red, .green, .orange, .warn) { background: rgb(255 228 245 / 9%); border-color: transparent; }
+[data-theme="dark"][data-dark="dusk"] .btn:not(.primary, .ghost, .danger-solid) { background: rgb(255 228 245 / 8%); border-color: rgb(255 215 240 / 12%); box-shadow: none; }
+[data-theme="dark"][data-dark="dusk"] .btn:not(.primary, .ghost, .danger-solid):hover { background: rgb(255 228 245 / 15%); }
+[data-theme="dark"][data-dark="dusk"] .segmented { background: rgb(12 5 16 / 38%); border-color: transparent; }
+[data-theme="dark"][data-dark="dusk"] .segmented button[aria-pressed="true"] { background: rgb(255 228 245 / 15%); box-shadow: none; }

@@ -4,7 +4,7 @@
    - Dark palettes:    :root[data-theme="dark"][data-dark="harbor|ember"]
    - Seasonal themes:  :root[data-season="winter-festive|winter|spring|summer|autumn"] + data-theme
      (lib/theme.ts sets data-light/data-dark to "season" then, so no palette rule competes)
-   - --control-border: a 3:1 outline for buttons and fields; every theme here sets it and
+   - --control-border: a 3:1 outline for fields; every theme here sets it and
      scripts/check_contrast.py checks it, together with text (4.5:1) and the accent.
    ========================================================================== */
 
@@ -124,11 +124,10 @@ html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
   --accent: #bb4c20; --accent-2: #a1411a;
 }
 
-/* buttons and fields get a 3:1 outline (WCAG non-text contrast) in every theme of this file;
-   the quieter --border still draws dividers and cards. */
-:root[data-themed] :is(.btn:not(.ghost):not(.primary), .input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus), .segmented) {
-  border-color: var(--control-border);
-}
+/* fields get a 3:1 outline (WCAG non-text contrast) in every theme of this file: nothing else shows where they are.
+   A button has its words or its picture, so its outline may be quiet. The quieter --border still draws dividers and cards. */
+:root[data-themed] :is(.input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus)) { border-color: var(--control-border); }
+:root[data-themed] :is(.btn:not(.ghost):not(.primary), .segmented) { border-color: color-mix(in srgb, var(--control-border) 30%, transparent); }
 
 /* ---------- theme picker and zoom setting (Settings → Appearance) ---------- */
 .theme-picker { display: flex; flex-direction: column; gap: 1.1429rem; width: 100%; }

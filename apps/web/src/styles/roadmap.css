@@ -43,7 +43,7 @@
 /* ---------- the outline ---------- */
 .rm-grid { --rm-indent: 1.7143rem; overflow: clip; padding: 0; }
 .rm-header, .rm-row { display: grid; grid-template-columns: var(--rm-cols); align-items: center; column-gap: 0; }
-.rm-header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--surface-2) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--border-strong); font-size: 0.75rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-3); }
+.rm-header { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb, var(--surface-2) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--border-strong); font-size: 0.75rem; font-weight: 600; color: var(--text-3); }
 .rm-hcell { position: relative; height: 2.2857rem; display: flex; align-items: center; padding: 0 0.7143rem; min-width: 0; white-space: nowrap; overflow: hidden; }
 .rm-hcell:first-child { padding-left: 1rem; }
 .rm-keys { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 0.5rem; overflow: hidden; text-overflow: ellipsis; }

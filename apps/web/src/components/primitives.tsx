@@ -227,7 +227,8 @@ function useEscape(active: boolean, onClose: () => void, modal: RefObject<HTMLEl
   }, [active, onClose, modal]);
 }
 
-export function EmptyState({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
+/** action: what to do about it, a button. */
+export function EmptyState({ icon: Icon, title, action, children }: { icon: LucideIcon; title: string; action?: ReactNode; children?: ReactNode }) {
   return (
     <div className="empty">
       <div className="empty-icon">
@@ -235,7 +236,18 @@ export function EmptyState({ icon: Icon, title, children }: { icon: LucideIcon; 
       </div>
       <h4>{title}</h4>
       {children && <p>{children}</p>}
+      {action}
     </div>
+  );
+}
+
+/** How something is counted or meant: there for who wants to know, folded for everybody else. */
+export function Explain({ title = "How this is counted", children }: { title?: string; children: ReactNode }) {
+  return (
+    <details className="explain">
+      <summary>{title}</summary>
+      <div>{children}</div>
+    </details>
   );
 }
 

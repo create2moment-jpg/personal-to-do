@@ -86,13 +86,13 @@
 .wd-meet-empty:hover { background: var(--accent-soft); }
 .week-v2 .wd-meeting { font-size: 0.8214rem; color: var(--text-2); }
 .week-v2 .wd-meeting.live { border-left-color: var(--accent); background: var(--accent-soft); color: var(--text); }
-.wd-now { font-weight: 700; font-size: 0.7143rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent-text); }
+.wd-now { font-weight: 700; font-size: 0.7143rem; color: var(--accent-text); }
 
 /* a weekend day folded into a rail */
 .week-v2 .wk-day.folded { min-height: 12rem; padding: 0.4286rem 0.1429rem; align-items: center; background: var(--bg-sunken); }
 .wk-rail { display: flex; flex-direction: column; align-items: center; gap: 0.3571rem; width: 100%; padding: 0.2857rem 0; border: 0; background: none; color: var(--text-2); cursor: pointer; border-radius: var(--radius); }
 .wk-rail:hover .wd-date { color: var(--accent-text); }
-.wk-rail .wd-name { font-size: 0.7857rem; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
+.wk-rail .wd-name { font-size: 0.7857rem; font-weight: 600; }
 .wk-rail .wd-date { font-size: 1.1429rem; font-weight: 650; color: var(--text); }
 .wk-badge { min-width: 1.4286rem; height: 1.4286rem; padding: 0 0.3571rem; border-radius: 71.3571rem; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-size: 0.8214rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 .wk-badge.zero { background: transparent; color: var(--text-3); font-weight: 500; }
@@ -113,7 +113,7 @@
 .wk-prio.p1 { color: var(--p1); background: color-mix(in srgb, var(--red) 12%, transparent); }
 .wk-prio.p2 { color: var(--p2); background: color-mix(in srgb, var(--orange) 13%, transparent); }
 .wk-prio.p3 { color: var(--p3); background: color-mix(in srgb, var(--blue) 12%, transparent); }
-.wk-state { font-weight: 650; font-size: 0.7857rem; line-height: 1.3; letter-spacing: 0.02em; text-transform: uppercase; padding: 0 0.4286rem; border-radius: 0.2857rem; }
+.wk-state { font-weight: 650; font-size: 0.7857rem; line-height: 1.3; padding: 0 0.4286rem; border-radius: 0.2857rem; }
 .wk-state.st-in_progress { color: var(--accent-text); background: var(--accent-soft); }
 .wk-state.st-blocked { color: var(--orange-text); background: color-mix(in srgb, var(--orange) 14%, transparent); }
 .week-v2 .wk-card .wk-overdue { color: var(--red-text); font-weight: 600; }
@@ -144,7 +144,7 @@
 .week-v2 .task-card.wk-card.wk-line .check, .week-v2 .task-card.wk-card.wk-line .wk-glyph { width: 1rem; height: 1rem; margin-top: 0; }
 .week-v2 .task-card.wk-card.wk-line .t-title { font-size: 0.8571rem; font-weight: 400; -webkit-line-clamp: 1; color: var(--text-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--text-3) 55%, transparent); }
 .week-v2 .wk-done-group { display: flex; flex-direction: column; gap: 0.0714rem; margin-top: 0.2857rem; }
-.wk-done-head { display: flex; align-items: center; gap: 0.2857rem; width: 100%; border: 0; border-top: 1px solid var(--border); background: none; padding: 0.4286rem 0.1429rem 0.2143rem; font-size: 0.7857rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); cursor: pointer; }
+.wk-done-head { display: flex; align-items: center; gap: 0.2857rem; width: 100%; border: 0; border-top: 1px solid var(--border); background: none; padding: 0.4286rem 0.1429rem 0.2143rem; font-size: 0.7857rem; font-weight: 650; color: var(--text-3); cursor: pointer; }
 .wk-done-head svg { width: 0.9286rem; height: 0.9286rem; transition: transform 0.12s; }
 .wk-done-head svg.closed { transform: rotate(-90deg); }
 
@@ -209,14 +209,14 @@
 .topics-find .search-input { flex: 1; min-width: 0; }
 .topics-find .search-input .input { height: 1.9286rem; padding-left: 2rem; }
 .topics-hint { font-size: 0.8214rem; padding: 0 0.2857rem; }
-.topics-day-head { font-size: 0.7857rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); padding: 0.4286rem 0.1429rem 0.1429rem; }
+.topics-day-head { font-size: 0.7857rem; font-weight: 650; color: var(--text-3); padding: 0.4286rem 0.1429rem 0.1429rem; }
 .topics-day { display: flex; flex-direction: column; gap: 0.1429rem; }
 .week-v2 .week-day.lane.slim { padding: 0.5714rem; }
 .slim-lane { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8929rem; flex-wrap: wrap; }
 .slim-lane > span { flex: 1; min-width: 0; }
 .topics-rail { display: flex; flex-direction: column; align-items: center; gap: 0.5714rem; width: 100%; padding: 0.7143rem 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-2); color: var(--text-2); cursor: pointer; font-size: 0.8571rem; font-weight: 600; }
 .topics-rail:hover { border-color: var(--border-strong); color: var(--text); }
-.topics-rail-label { writing-mode: vertical-rl; letter-spacing: 0.06em; text-transform: uppercase; }
+.topics-rail-label { writing-mode: vertical-rl; }
 .topics-rail .count { background: var(--accent-soft); color: var(--accent-text); border-radius: 71.3571rem; min-width: 1.4286rem; height: 1.4286rem; display: grid; place-items: center; }
 
 /* side panel (>= 1600px): sticky, its list scrolls */
@@ -310,9 +310,9 @@
 .wkl-dayhead.past { background: color-mix(in srgb, var(--bg-sunken) 60%, var(--surface-2)); }
 .wkl-dayhead.past .wd-name, .wkl-dayhead.past .wd-date { color: var(--text-3); }
 .wkl-daytop { display: flex; align-items: baseline; gap: 0.4286rem; min-width: 0; }
-.wkl-daytop .wd-name { font-size: 0.8214rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-2); }
+.wkl-daytop .wd-name { font-size: 0.8214rem; font-weight: 650; color: var(--text-2); }
 .wkl-daytop .wd-date { font-size: 1.4286rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
-.wkl-today-pill { font-size: 0.7143rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-text); background: var(--accent-soft); border-radius: 71.3571rem; padding: 0.0714rem 0.5rem; align-self: center; }
+.wkl-today-pill { font-size: 0.7143rem; font-weight: 650; color: var(--accent-text); background: var(--accent-soft); border-radius: 71.3571rem; padding: 0.0714rem 0.5rem; align-self: center; }
 .wkl-day-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0.1429rem; align-self: center; }
 .wkl-add { width: 1.6429rem; height: 1.6429rem; }
 .wkl-load { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8214rem; color: var(--text-2); min-width: 0; }
@@ -333,7 +333,7 @@
 .wkl-add-row .add-row { margin: 0.1429rem 0 0; }
 .wkl-rail { grid-row: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.1429rem; margin-bottom: 0.2857rem; border: 1px solid var(--border); border-radius: 0.7857rem; background: var(--bg-sunken); color: var(--text-2); cursor: pointer; padding: 0.3571rem 0; }
 .wkl-rail:hover { border-color: var(--border-strong); color: var(--text); }
-.wkl-rail .wd-name { font-size: 0.7857rem; font-weight: 650; letter-spacing: 0.05em; text-transform: uppercase; }
+.wkl-rail .wd-name { font-size: 0.7857rem; font-weight: 650; }
 .wkl-rail .wd-date { font-size: 1.1429rem; font-weight: 700; color: var(--text); }
 .wkl-rail.today { border-color: var(--accent); }
 

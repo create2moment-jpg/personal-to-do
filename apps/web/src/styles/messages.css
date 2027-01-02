@@ -39,3 +39,8 @@
   :root:not([data-motion="full"]) [data-sonner-toaster], :root:not([data-motion="full"]) [data-sonner-toaster] * { transition: none !important; animation: none !important; }
 }
 :root[data-motion="reduced"] [data-sonner-toaster], :root[data-motion="reduced"] [data-sonner-toaster] * { transition: none !important; animation: none !important; }
+
+/* in the colours of the page */
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] { padding: 1rem 1.1429rem; border-radius: var(--radius-lg); background: var(--surface-2); border: 1px solid var(--border-strong); color: var(--text); box-shadow: 0 1.1429rem 2.8571rem -0.8571rem rgb(0 0 0 / 45%); }
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-description] { color: var(--text-2); }
+:root [data-sonner-toaster] [data-sonner-toast][data-styled="true"] [data-button]:not([data-cancel]) { height: 2rem; padding: 0 0.8571rem; border-radius: var(--radius-sm); background: var(--accent); color: #fff; font-weight: 600; }

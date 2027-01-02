@@ -173,7 +173,7 @@ export function TaskCard(props: TaskCardProps) {
             </span>
           )}
           {task.tags.slice(0, 3).map((t) => (
-            <span key={t} style={{ color: "var(--accent-text)" }}>
+            <span key={t} className="t-tag">
               #{t}
             </span>
           ))}

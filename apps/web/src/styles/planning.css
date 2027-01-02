@@ -64,7 +64,7 @@
 .wd-due-label { font-weight: 650; flex: none; }
 .wd-due-title { min-width: 0; overflow-wrap: break-word; hyphens: auto; }
 .upcoming-due { display: flex; align-items: center; gap: 0.5714rem; }
-.upcoming-due .due-flag { flex: none; font-size: 0.7857rem; font-weight: 650; text-transform: uppercase; letter-spacing: 0.04em; color: var(--orange-text); display: inline-flex; align-items: center; gap: 0.2857rem; }
+.upcoming-due .due-flag { flex: none; font-size: 0.7857rem; font-weight: 650; color: var(--orange-text); display: inline-flex; align-items: center; gap: 0.2857rem; }
 .upcoming-due .due-flag svg { width: 0.9286rem; height: 0.9286rem; }
 .upcoming-due .task-card { flex: 1; min-width: 0; }
 .missed-deadlines h3 { display: flex; align-items: center; gap: 0.4286rem; }

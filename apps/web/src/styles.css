@@ -675,7 +675,7 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .week-day.off { background: var(--bg-sunken); }
 .week-day.drop-active { background: var(--accent-soft); border-color: var(--accent); }
 .wd-head { display: flex; align-items: baseline; justify-content: space-between; padding: 2px 0.2857rem; }
-.wd-head .wd-name { font-size: 0.8571rem; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: 0.04em; }
+.wd-head .wd-name { font-size: 0.8571rem; font-weight: 600; color: var(--text-2); }
 .wd-head .wd-date { font-size: 1.2857rem; font-weight: 650; letter-spacing: -0.02em; }
 .week-day.today .wd-date { color: var(--accent-text); }
 .wd-load { height: 0.2857rem; background: var(--bg-sunken); border-radius: 0.2857rem; overflow: hidden; display: flex; }
