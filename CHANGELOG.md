@@ -6,6 +6,11 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [1.0.1] - 2027-01-02
+
+- Fixed: the side menu stayed away in the Weekly review when Week had been left in Focus. The review always has the menu now,
+  and in Focus a "Show menu" button stands at the top left, where the menu was.
+
 ## [1.0.0] - 2027-01-02
 
 The first full version: planning (Today, Week, Sprint, Roadmap, Projects), thinking (Notes, Boards, Mandala, Knowledge),

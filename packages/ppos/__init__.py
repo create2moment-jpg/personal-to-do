@@ -9,4 +9,4 @@ Layering (dependencies point inward only):
     ai (Phase 5+) is a dedicated layer that only *proposes*; application owns state.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

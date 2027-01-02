@@ -400,7 +400,7 @@ test("a click on the empty part of a meetings line opens the dialog on that day;
   await request.delete(`/api/meeting-series/${encodeURIComponent(series.find((s) => s.title === title)!.series_key)}`);
 });
 
-test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle and the floating button leave it", async ({ page }) => {
+test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle and the button at the top left leave it", async ({ page }) => {
   await weekAhead(page, 1);
   const sidebar = page.locator("nav.sidebar");
   await expect(sidebar).toBeVisible();
@@ -424,10 +424,10 @@ test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle 
   await expect(sidebar).toBeHidden(); // that Escape closed the menu, not the mode
   await page.keyboard.press("Escape");
   await expect(sidebar).toBeVisible();
-  // the backslash shortcut, and the floating button
+  // the backslash shortcut, and the button where the menu was
   await page.keyboard.press("\\");
   await expect(sidebar).toBeHidden();
-  await page.getByRole("button", { name: /Exit focus/ }).click();
+  await page.getByRole("button", { name: "Show menu" }).click();
   await expect(sidebar).toBeVisible();
   // g t still goes to Today from focus mode
   await page.keyboard.press("\\");
@@ -441,6 +441,23 @@ test("focus mode hides the sidebar, the gadget dock and Topics; Esc, the toggle 
   await page.goto("/#/week");
   await expect(sidebar).toBeHidden(); // Week is open again, still in focus mode: only now does the key belong to it
   await page.keyboard.press("\\");
+  await expect(sidebar).toBeVisible();
+});
+
+test("the weekly review always has the side menu, also when Week was left in focus mode", async ({ page }) => {
+  await weekAhead(page, 1);
+  const sidebar = page.locator("nav.sidebar");
+  await page.getByRole("button", { name: "Focus", exact: true }).click();
+  await expect(sidebar).toBeHidden();
+  const back = (await page.getByRole("button", { name: "Show menu" }).boundingBox())!;
+  expect(back.x).toBeLessThan(120);
+  expect(back.y).toBeLessThan(120);
+  await page.getByRole("tab", { name: "Weekly review" }).click();
+  await expect(sidebar).toBeVisible();
+  await page.keyboard.press("\\");
+  await expect(page.getByRole("heading", { name: "Reflect" })).toBeVisible();
+  await expect(sidebar).toBeVisible();
+  await page.getByRole("tab", { name: "Plan", exact: true }).click();
   await expect(sidebar).toBeVisible();
 });
 

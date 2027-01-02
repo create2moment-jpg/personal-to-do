@@ -10,7 +10,7 @@ import {
 } from "@dnd-kit/core";
 import { horizontalListSortingStrategy, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { useQuery } from "@tanstack/react-query";
-import { AlarmClock, CalendarCheck2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, CalendarRange, Minimize2, NotebookPen, Rocket, Sparkles, Target, Printer } from "lucide-react";
+import { AlarmClock, CalendarCheck2, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Circle, ClipboardCheck, CalendarRange, PanelLeftOpen, NotebookPen, Rocket, Sparkles, Target, Printer } from "lucide-react";
 import { printPage } from "../lib/printPage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -85,6 +85,11 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
   const counts = useMemo(() => statusCounts(week?.days ?? [], clockDay, backlogTotal), [week, clockDay, backlogTotal]);
   useEffect(() => setStrip(null), [monday, tab]);
 
+  // Focus gives the days more room. The review has no days and no Focus button, so the side menu is back there
+  useEffect(() => {
+    if (tab === "review" && focusMode) setFocusMode(false);
+  }, [tab, focusMode]);
+
   // Esc clears the strip focus, then leaves Focus mode (a dialog, a menu or a drag in progress keeps its own Escape)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -106,6 +111,11 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
     <div className={cx("page wide week-v2", prefs.density === "compact" && "wk-compact", focusMode && "wk-focus", (lanesOn || cardsFill) && "wk-lanes-page", cardsFill && "wk-cards-fill")}>
       <header className="wk-head">
         <div className="wk-title-row">
+          {focusMode && (
+            <button type="button" className="btn sm wk-exit-focus" title="Leave Focus: the side menu and the gadgets come back (Esc)" onClick={() => setFocusMode(false)}>
+              <PanelLeftOpen /> Show menu
+            </button>
+          )}
           <button className="btn icon sm ghost" aria-label="Previous week" onClick={() => setAnchor(addDays(monday, -7))}>
             <ChevronLeft />
           </button>
@@ -156,11 +166,6 @@ export function WeekView({ initialTab = "plan" }: { initialTab?: Tab }) {
           )}
         </div>
       </header>
-      {focusMode && (
-        <button type="button" className="btn wk-exit-focus" onClick={() => setFocusMode(false)}>
-          <Minimize2 /> Exit focus <kbd className="kbd">Esc</kbd>
-        </button>
-      )}
       {!week ? (
         <div className="faint">Loading…</div>
       ) : tab === "plan" ? (

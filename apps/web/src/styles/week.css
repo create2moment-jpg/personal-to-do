@@ -16,8 +16,8 @@
 .week-v2 .wk-sub-row { display: flex; align-items: flex-end; justify-content: space-between; gap: 0.5714rem 1rem; flex-wrap: wrap; border-bottom: 1px solid var(--border); }
 .week-v2 .wk-sub-row .tabs { border-bottom: 0; margin-bottom: 0; }
 .week-v2 .wk-sub-row .tabs button { padding: 0.5rem 0.9rem; }
-.week-v2 .wk-exit-focus { position: fixed; bottom: 1rem; right: 1.2857rem; z-index: 45; box-shadow: var(--shadow); }
-.week-v2 .wk-exit-focus kbd { margin-left: 0.2857rem; }
+/* where the side menu was: the way back to it */
+.week-v2 .wk-exit-focus.btn { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
 
 /* status strip */
 .wk-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3571rem; padding-bottom: 0.4286rem; }
