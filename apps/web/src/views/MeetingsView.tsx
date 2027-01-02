@@ -11,11 +11,13 @@ import { MeetingRow, Stars } from "../components/meetings";
 import { ProjectOptions } from "../components/ProjectOptions";
 import { EmptyState, Kpi } from "../components/primitives";
 import { api } from "../lib/api";
-import { invalidateTime, useInsights, useMeetings, useNotes, useSeries } from "../lib/queries";
-import type { Meeting, MeetingSeries } from "../lib/types";
+import { invalidateTime, useInsights, useMeetings, useNotes, usePeople, useSeries } from "../lib/queries";
+import type { Meeting, MeetingSeries, Ranked } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf, relativeDay, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
+import "../styles/people.css";
+import { initials, tone } from "./PeopleView";
 
 type Tab = "insights" | "recurring" | "log";
 
@@ -100,11 +102,11 @@ function Insights() {
         </EmptyState>
       ) : (
         <>
-          <div className="kpis">
+          <div className="kpis meet-kpis">
+            <Kpi lead label="Average value" value={r.avg_rating ? <>{r.avg_rating.toFixed(1)} <span className="value-star">★</span></> : "—"} sub={r.rated_minutes ? `${formatMinutes(r.rated_minutes)} rated` : "rate meetings after they end"} />
             <Kpi label="In meetings" value={formatMinutes(r.meeting_minutes)} sub={`${share}% of working hours`} warn={share > 50} />
             <Kpi label="Free for focus" value={formatMinutes(r.available_minutes)} sub={`of ${formatMinutes(r.work_minutes)} working`} />
             <Kpi label="Meetings / calls" value={`${r.meetings_count} / ${r.calls_count}`} />
-            <Kpi label="Average value" value={r.avg_rating ? `${r.avg_rating.toFixed(1)} ★` : "—"} sub={r.rated_minutes ? `${formatMinutes(r.rated_minutes)} rated` : "rate meetings after they end"} />
           </div>
           <section className="card panel" style={{ marginBottom: 14 }}>
             <h3>Meetings vs. focus per day</h3>
@@ -113,7 +115,7 @@ function Insights() {
           <div className="grid-2">
             <section className="card panel">
               <h3>Time with people</h3>
-              <RankBars items={r.by_person} empty="Log calls with people to see who you spend time with." />
+              <PersonBars items={r.by_person} />
             </section>
             <section className="card panel">
               <h3>Time by topic</h3>
@@ -150,6 +152,47 @@ function Insights() {
         </>
       )}
     </div>
+  );
+}
+
+/** Who the time went to: a row opens that person. The same bars as the other lists. */
+function PersonBars({ items }: { items: Ranked[] }) {
+  const ui = useUi();
+  const { data: people = [] } = usePeople();
+  if (!items.length) return <RankBars items={items} empty="Log calls with people to see who you spend time with." />;
+  const max = Math.max(...items.slice(0, 8).map((i) => i.minutes), 1);
+  return (
+    <ul className="rank-bars person-rank">
+      {items.slice(0, 8).map((i) => {
+        const id = people.find((p) => p.name === i.name)?.id;
+        const row = (
+          <>
+            <span className="rb-who">
+              <span className="avatar" data-tone={tone(i.name)} aria-hidden>
+                {initials(i.name)}
+              </span>
+              <span className="rb-name">{i.name}</span>
+            </span>
+            <span className="rb-track">
+              <i style={{ width: `${(i.minutes / max) * 100}%` }} />
+            </span>
+            <span className="rb-value">{formatMinutes(i.minutes)}</span>
+          </>
+        );
+        return (
+          <li key={i.name} title={`${i.name}: ${formatMinutes(i.minutes)} across ${i.count} meeting(s)`}>
+            {id ? (
+              <button type="button" onClick={() => ui.navigate("people", id)}>
+                {row}
+              </button>
+            ) : (
+              <span className="rb-row">{row}</span>
+            )}
+          </li>
+        );
+      })}
+      {items.length > 8 && <li className="faint">+{items.length - 8} more</li>}
+    </ul>
   );
 }
 

@@ -241,10 +241,9 @@ function niceCount(v: number): number {
 }
 
 /** Single-series weekly bars (no legend; the title names it). */
-export function WeekBars({ weeks, values, format, tip, label }: { weeks: string[]; values: number[]; format: (v: number) => string; tip: (i: number) => React.ReactNode; label: string }) {
+export function WeekBars({ weeks, values, format, tip, label, height: H = 190 }: { height?: number; weeks: string[]; values: number[]; format: (v: number) => string; tip: (i: number) => React.ReactNode; label: string }) {
   const [ref, W] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const H = 190;
   const pad = { l: 36, r: 8, t: 14, b: 24 };
   const max = niceCount(Math.max(...values, 0));
   const n = weeks.length;
@@ -265,7 +264,8 @@ export function WeekBars({ weeks, values, format, tip, label }: { weeks: string[
         ))}
         {values.map((v, i) => (
           <g key={weeks[i]} onMouseEnter={() => setHover(i)} className={hover === i ? "bar-hover" : undefined}>
-            <rect x={cx(i) - bw / 2 - 6} y={pad.t} width={bw + 12} height={H - pad.t - pad.b} fill="transparent" />
+            {/* the whole column answers the pointer: a wide chart has room between its bars */}
+            <rect x={cx(i) - (W - pad.l - pad.r) / n / 2} y={pad.t} width={(W - pad.l - pad.r) / n} height={H - pad.t - pad.b} fill="transparent" />
             {v > 0 && <path d={roundedTop(cx(i) - bw / 2, y(v), bw, y(0) - y(v), 4)} fill="var(--series-1)" />}
             {i === last && v > 0 && (
               <text x={cx(i)} y={y(v) - 5} textAnchor="middle" className="value-label">
@@ -290,10 +290,9 @@ export function WeekBars({ weeks, values, format, tip, label }: { weeks: string[
 }
 
 /** Meetings (bottom) and time free for focus (top) per week, in hours. */
-export function WeekTimeChart({ weeks, meetings, focus }: { weeks: string[]; meetings: number[]; focus: number[] }) {
+export function WeekTimeChart({ weeks, meetings, focus, height: H = 200 }: { height?: number; weeks: string[]; meetings: number[]; focus: number[] }) {
   const [ref, W] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const H = 200;
   const pad = { l: 40, r: 8, t: 10, b: 24 };
   const n = weeks.length;
   const max = niceMax(Math.max(...weeks.map((_, i) => meetings[i]! + focus[i]!), 0));
@@ -349,10 +348,9 @@ export function WeekTimeChart({ weeks, meetings, focus }: { weeks: string[]; mee
 }
 
 /** Single-series weekly line of a ratio (shown as %), gaps where there is no data; optional dashed reference. */
-export function WeekLine({ weeks, values, label, reference, tip }: { weeks: string[]; values: (number | null)[]; label: string; reference?: { value: number; label: string }; tip: (i: number) => React.ReactNode }) {
+export function WeekLine({ weeks, values, label, reference, tip, height: H = 190 }: { height?: number; weeks: string[]; values: (number | null)[]; label: string; reference?: { value: number; label: string }; tip: (i: number) => React.ReactNode }) {
   const [ref, W] = useWidth();
   const [hover, setHover] = useState<number | null>(null);
-  const H = 190;
   const pad = { l: 40, r: reference ? 64 : 12, t: 14, b: 24 };
   const n = weeks.length;
   const known = values.filter((v): v is number => v !== null);

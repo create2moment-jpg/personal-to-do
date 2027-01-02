@@ -1,8 +1,7 @@
 /* Projects: a tile in the project's own colour, filled from the bottom with the share that is done. Both
    mixes are mostly surface, so the text colour keeps 4.5:1 on any colour, light or dark. */
-.pj-areas { display: flex; flex-wrap: wrap; column-gap: 0.8571rem; }
-.pj-areas > section { flex: var(--n) 1 calc(var(--n) * 18rem); max-width: calc(var(--n) * 30rem); min-width: 0; }
-.projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: 0.8571rem; }
+/* every area uses the same columns, so every tile is the same width */
+.projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 0.8571rem; }
 .project-card { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start; min-height: 13rem; width: 100%; padding: 1.2857rem; border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--c) 14%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: box-shadow 0.15s, transform 0.15s; }
 .project-card:hover { box-shadow: var(--shadow); transform: translateY(-2px); }
 .project-fill { position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; background: color-mix(in srgb, var(--c) 32%, var(--surface)); }

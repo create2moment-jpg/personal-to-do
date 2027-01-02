@@ -48,7 +48,7 @@ export function ReviewsView({ reviewId }: { reviewId?: string }) {
   };
 
   return (
-    <div className="knowledge-layout reviews-layout" data-pane={dialogues ? (dialogue ? "detail" : "list") : undefined}>
+    <div className="knowledge-layout reviews-layout" data-landing={(!dialogues && !selected) || undefined} data-pane={dialogues ? (dialogue ? "detail" : "list") : undefined}>
       <aside className="notes-sidebar">
         <div className="notes-sidebar-head">
           <h1 className="page-title" style={{ fontSize: "1.43rem" }}>

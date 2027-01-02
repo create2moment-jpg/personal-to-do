@@ -1,0 +1,24 @@
+/* Insights: one chart leads, the other five stand under it; what a chart counts waits behind its info button. */
+.insights-page { container-type: inline-size; }
+.insights-page .insights-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.insights-page .insights-grid > * { grid-column: span 2; min-width: 0; min-height: 14rem; }
+.insights-page .insights-grid > .lead { grid-column: 1 / -1; min-height: 20rem; }
+.insights-page .insights-grid > :nth-child(n + 5) { grid-column: span 3; }
+@container (max-width: 66rem) { .insights-page .insights-grid > :not(.lead) { grid-column: span 3; } .insights-page .insights-grid > :nth-child(6) { grid-column: 1 / -1; } }
+@container (max-width: 44rem) { .insights-page .insights-grid > :nth-child(n):nth-child(n) { grid-column: 1 / -1; } }
+
+.ins-chart header { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5714rem; margin-bottom: 0.7143rem; }
+.insights-page .insights-grid .ins-chart h3 { margin: 0; font-size: 1.43rem; font-weight: 600; line-height: 1.2; }
+.ins-about { position: relative; flex: none; }
+.ins-about button { display: grid; place-items: center; width: 1.7143rem; height: 1.7143rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-3); cursor: pointer; }
+.ins-about button:hover, .ins-about button:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+.ins-about svg { width: 1.0714rem; height: 1.0714rem; }
+.ins-about [role="tooltip"] { position: absolute; top: 100%; right: 0; z-index: 6; width: max-content; max-width: 17rem; padding: 0.5714rem 0.7143rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow); color: var(--text); font-size: 0.8571rem; line-height: 1.45; visibility: hidden; }
+.ins-about:hover [role="tooltip"], .ins-about:focus-within [role="tooltip"] { visibility: visible; }
+
+.ins-accuracy { display: contents; }
+:root .insights-page .ins-accuracy[data-accuracy="over"] > .stat { background: color-mix(in srgb, var(--orange) 16%, var(--surface)); }
+:root .insights-page .ins-accuracy[data-accuracy="close"] > .stat { background: color-mix(in srgb, var(--green) 16%, var(--surface)); }
+:root .insights-page .ins-accuracy[data-accuracy] .stat :is(.stat-label, .stat-sub) { color: var(--text-2); }
+.ins-accuracy[data-accuracy="over"] .stat-value { color: var(--orange-text); }
+.ins-accuracy[data-accuracy="close"] .stat-value { color: var(--green-text); }

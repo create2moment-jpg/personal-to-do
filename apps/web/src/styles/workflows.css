@@ -10,7 +10,8 @@
 .wf-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; margin-bottom: 1.6rem; }
 .wf-card { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; min-height: 22rem; padding: 1.4rem 1.5rem 1.2rem; border-radius: var(--radius-xl); color: var(--text); background: linear-gradient(165deg, color-mix(in srgb, var(--tone) 34%, var(--surface)), color-mix(in srgb, var(--tone) 12%, var(--surface))); }
 .wf-when { display: flex; align-items: center; gap: 0.5rem; font-size: 0.93rem; font-weight: 550; }
-.wf-card h3 { margin: 0.4rem 0 0; font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.05; }
+/* two lines for every title, so the words and buttons of the three tiles stand level */
+.wf-card h3 { min-height: 2.1em; margin: 0.4rem 0 0; font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.05; }
 .wf-lead { margin: 0; font-size: 1.07rem; line-height: 1.45; }
 .wf-more { font-size: 0.9rem; }
 .wf-more summary { width: fit-content; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
@@ -25,7 +26,9 @@
 .wf-schedule { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; font-size: 0.88rem; }
 .wf-schedule label { display: inline-flex; gap: 0.4rem; align-items: center; }
 .wf-schedule .select, .wf-schedule .input { height: 2rem; width: auto; font-size: 0.86rem; }
-@container (max-width: 58rem) { .wf-cards { grid-template-columns: minmax(0, 1fr); } .wf-card { min-height: 15rem; } }
+/* on the toned tile a field is a shade of the tile, without an outline until it is in use */
+@media not all and (prefers-contrast: more) { :root[data-theme] .wf-card .wf-opts :is(.select, .input):not(:focus) { border-color: transparent; background-color: color-mix(in srgb, var(--text) 11%, transparent); } }
+@container (max-width: 58rem) { .wf-cards { grid-template-columns: minmax(0, 1fr); } .wf-card { min-height: 15rem; } .wf-card h3 { min-height: 0; } }
 
 .wf-run { padding: 1.2rem; margin-bottom: 1.4rem; }
 .wf-run-head { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; margin-bottom: 8px; }

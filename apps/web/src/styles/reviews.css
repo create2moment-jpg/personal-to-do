@@ -1,4 +1,10 @@
-/* Reviews with nothing opened: a tile for each period, coloured by how far it is. */
+/* Reviews with nothing opened: a tile for each period, coloured by how far it is. The tiles are the list, so the
+   column beside them is only its heading and switch, above them. */
+.knowledge-layout.reviews-layout[data-landing] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.knowledge-layout.reviews-layout[data-landing] > .notes-sidebar { border: 0; background: none; }
+.reviews-layout[data-landing] .notes-sidebar-head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 1.4286rem; padding: 1.4286rem 2rem 0; }
+.reviews-layout[data-landing] .notes-sidebar-head .page-title { font-size: 2.4286rem !important; }
+.reviews-layout[data-landing] .notes-items { display: none; }
 .reviews-landing { container-type: inline-size; max-width: none; }
 .reviews-headline { margin: 0; font-family: var(--display); font-weight: 600; font-size: 3rem; line-height: 1.05; }
 .reviews-caption { margin: 0.4rem 0 1.6rem; color: var(--text-2); }

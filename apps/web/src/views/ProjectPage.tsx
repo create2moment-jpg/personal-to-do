@@ -90,7 +90,9 @@ function Loaded({ page, allNext, setAllNext }: { page: Page; allNext: boolean; s
   return (
     <section className="page pp-page" aria-label={`Project ${project.name}`} style={{ "--project": color } as React.CSSProperties}>
       <ProjectRow current={project} />
-      <header className="pp-head">
+      <header className={`pp-head${project.status === "archived" ? " archived" : ""}`}>
+        {/* the tile of the Projects page: its colour, filled from the bottom with the share that is done */}
+        {project.status !== "archived" && <i className="pp-fill" aria-hidden style={{ height: `${total ? (page.done / total) * 100 : 0}%` }} />}
         <ProjectIcon project={project} className="pp-icon" />
         <div className="pp-title">
           <h1 className="page-title">{project.name}</h1>

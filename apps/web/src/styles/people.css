@@ -13,21 +13,22 @@
 .person-pane { overflow-y: auto; min-width: 0; container-type: inline-size; }
 
 /* a colour of one's own, from the name */
-.people-layout [data-tone] { --tone: #5b8def; }
-.people-layout [data-tone="1"] { --tone: #e07b39; }
-.people-layout [data-tone="2"] { --tone: #a06ee8; }
-.people-layout [data-tone="3"] { --tone: #d9a520; }
-.people-layout [data-tone="4"] { --tone: #dc4f7d; }
-.people-layout [data-tone="5"] { --tone: #2fa58a; }
+.avatar[data-tone] { --tone: #5b8def; }
+.avatar[data-tone="1"] { --tone: #e07b39; }
+.avatar[data-tone="2"] { --tone: #a06ee8; }
+.avatar[data-tone="3"] { --tone: #d9a520; }
+.avatar[data-tone="4"] { --tone: #dc4f7d; }
+.avatar[data-tone="5"] { --tone: #2fa58a; }
 .avatar { width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--tone) 32%, var(--surface)); color: var(--text); font-size: 0.78rem; font-weight: 700; flex: none; }
 .avatar.lg { width: 5.4rem; height: 5.4rem; font-family: var(--display); font-size: 2.2rem; font-weight: 600; }
 
 /* nobody chosen yet: everyone */
 .people-tiles { list-style: none; margin: 0; padding: 2rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(14rem, 100%), 1fr)); gap: 0.8571rem; max-width: 78rem; }
-.person-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2857rem; width: 100%; height: 100%; min-height: 12rem; padding: 1.2857rem; border: 1px solid color-mix(in srgb, var(--tone) 40%, transparent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--tone) 14%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; }
+.person-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 0.2857rem; width: 100%; height: 100%; min-height: 12rem; padding: 1.2857rem; border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--text) 6%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; transition: transform 0.15s, box-shadow 0.15s; }
 .person-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .person-tile .avatar { width: 3.4rem; height: 3.4rem; font-size: 1.1rem; margin-bottom: 0.5714rem; }
 .person-tile strong { font-family: var(--display); font-weight: 600; font-size: 1.9rem; line-height: 1.1; overflow-wrap: anywhere; }
+.person-tile[data-recent] { border-color: color-mix(in srgb, var(--orange) 55%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--orange) 24%, var(--surface)), color-mix(in srgb, var(--accent) 18%, var(--surface))); }
 .person-tile .chip { margin-top: auto; }
 
 .person-page { padding: 1.6rem 2rem 4rem; max-width: 82rem; }
@@ -48,6 +49,13 @@
 .person-card { padding: 1rem 1.1429rem; }
 .person-card h3 { margin: 0 0 0.7143rem; font-family: var(--display); font-weight: 600; font-size: 1.4286rem; line-height: 1.2; display: flex; gap: 0.4286rem; align-items: center; }
 .person-points { min-height: 9rem; resize: vertical; font-family: var(--font); font-size: 1rem; line-height: 1.55; padding: 0.6429rem 0.7143rem; height: auto; }
+/* a card with nothing in it is its heading and what it says, on one line */
+.person-card:has(> p.faint, > .with-how) { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.2857rem 1rem; padding-block: 0.7143rem; }
+.person-card:has(> p.faint, > .with-how) > :is(h3, p) { margin: 0; }
+.with-how { color: var(--text-2); }
+.with-how summary { cursor: pointer; }
+.with-how p { margin: 0.4286rem 0 0; }
+.with-how[open], .person-card > .with-how ~ .with-done { flex-basis: 100%; }
 .person-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 0.9rem; }
 
 /* meetings and calls as a line through time: what is ahead above "Now", what has been below */

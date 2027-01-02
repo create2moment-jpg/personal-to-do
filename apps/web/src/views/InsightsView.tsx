@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Table2 } from "lucide-react";
-import { useState } from "react";
+import { BarChart3, Info, Table2 } from "lucide-react";
+import { type ReactNode, useId, useState } from "react";
 import { RankBars, WeekBars, WeekLine, WeekTimeChart, weekLabel } from "../components/charts";
 import { EmptyState, Kpi } from "../components/primitives";
 import { api } from "../lib/api";
 import type { WeekStat } from "../lib/types";
 import { formatMinutes } from "../lib/util";
+import "../styles/insights.css";
 
 const RANGES = [8, 12, 26];
 
@@ -62,57 +63,47 @@ export function InsightsView() {
             />
             <Kpi label="Time in meetings" value={work ? `${Math.round((meet / work) * 100)}%` : "—"} sub={`${formatMinutes(meet)} of ${formatMinutes(work)} working time`} warn={work > 0 && meet / work > 0.4} />
             <Kpi label="Planned work done" value={planned ? `${Math.round((plannedDone / planned) * 100)}%` : "—"} sub={`${plannedDone} of ${planned} tasks planned for a day`} />
-            <Kpi label="Estimate accuracy" value={pct(accuracy)} sub={withAcc.length ? "time logged ÷ estimate (100% = spot on)" : "log time on tasks to see this"} warn={accuracy !== null && accuracy > 1.3} />
+            <div className="ins-accuracy" data-accuracy={accuracy === null ? undefined : accuracy > 1.15 ? "over" : accuracy >= 0.9 && accuracy <= 1.1 ? "close" : undefined}>
+              <Kpi label="Estimate accuracy" value={pct(accuracy)} sub={withAcc.length ? "time logged ÷ estimate (100% = spot on)" : "log time on tasks to see this"} />
+            </div>
           </div>
 
           <div className="insights-grid">
-            <section className="card panel">
-              <h3>Tasks completed per week</h3>
-              <div className="chart-sub">Top-level tasks marked done</div>
-              <WeekBars
+            <Chart title="Tasks completed per week" about="Top-level tasks marked done" lead>
+              <WeekBars height={260}
                 weeks={labels}
                 values={ws.map((w) => w.tasks_done)}
                 format={(v) => String(Math.round(v))}
                 label="Tasks completed per week"
                 tip={(i) => <Tip w={ws[i]!} lines={[`${ws[i]!.tasks_done} tasks done`, `${formatMinutes(ws[i]!.actual_minutes)} logged · ${formatMinutes(ws[i]!.done_estimate)} estimated`]} />}
               />
-            </section>
-            <section className="card panel">
-              <h3>Meetings vs time free for focus</h3>
-              <div className="chart-sub">Working hours minus meetings, per week</div>
-              <WeekTimeChart weeks={labels} meetings={ws.map((w) => w.meeting_minutes)} focus={ws.map((w) => w.available_minutes)} />
-            </section>
-            <section className="card panel">
-              <h3>Planned work done</h3>
-              <div className="chart-sub">Share of tasks scheduled for a day in that week that got done</div>
-              <WeekLine
+            </Chart>
+            <Chart title="Meetings vs time free for focus" about="Working hours minus meetings, per week">
+              <WeekTimeChart height={150} weeks={labels} meetings={ws.map((w) => w.meeting_minutes)} focus={ws.map((w) => w.available_minutes)} />
+            </Chart>
+            <Chart title="Planned work done" about="Share of tasks scheduled for a day in that week that got done">
+              <WeekLine height={150}
                 weeks={labels}
                 values={ws.map((w) => w.reliability)}
                 label="Share of planned tasks done per week"
                 tip={(i) => <Tip w={ws[i]!} lines={ws[i]!.planned ? [`${ws[i]!.planned_done} of ${ws[i]!.planned} planned tasks done`, pct(ws[i]!.reliability)] : ["Nothing planned"]} />}
               />
-            </section>
-            <section className="card panel">
-              <h3>Estimate accuracy</h3>
-              <div className="chart-sub">Time logged ÷ estimate, on tasks with both. Above 100% = took longer.</div>
-              <WeekLine
+            </Chart>
+            <Chart title="Estimate accuracy" about="Time logged ÷ estimate, on tasks with both. Above 100% = took longer.">
+              <WeekLine height={150}
                 weeks={labels}
                 values={ws.map((w) => w.accuracy)}
                 label="Estimate accuracy per week"
                 reference={{ value: 1, label: "estimate" }}
                 tip={(i) => <Tip w={ws[i]!} lines={ws[i]!.accuracy === null ? ["No tasks with both an estimate and logged time"] : [pct(ws[i]!.accuracy)]} />}
               />
-            </section>
-            <section className="card panel">
-              <h3>Work by project</h3>
-              <div className="chart-sub">Completed tasks, time logged (or estimated)</div>
+            </Chart>
+            <Chart title="Work by project" about="Completed tasks, time logged (or estimated)">
               <RankBars items={data.by_project.map(([name, minutes, count]) => ({ name, minutes, count }))} empty="No completed tasks in this range." />
-            </section>
-            <section className="card panel">
-              <h3>Meeting time by topic</h3>
-              <div className="chart-sub">Set topics on meetings and calls to see where time goes</div>
+            </Chart>
+            <Chart title="Meeting time by topic" about="Set topics on meetings and calls to see where time goes">
               <RankBars items={data.by_topic.map(([name, minutes, count]) => ({ name, minutes, count }))} empty="No meeting topics yet." />
-            </section>
+            </Chart>
           </div>
 
           <details className="card panel">
@@ -154,6 +145,27 @@ export function InsightsView() {
         </>
       )}
     </div>
+  );
+}
+
+/** A chart's tile; what it counts is a tooltip on the button beside the title (pointer and keyboard). */
+function Chart({ title, about, lead, children }: { title: string; about: string; lead?: boolean; children: ReactNode }) {
+  const id = useId();
+  return (
+    <section className={lead ? "card panel ins-chart lead" : "card panel ins-chart"}>
+      <header>
+        <h3>{title}</h3>
+        <span className="ins-about">
+          <button type="button" aria-label={`What “${title}” shows`} aria-describedby={id} onClick={(e) => e.currentTarget.focus()} onKeyDown={(e) => e.key === "Escape" && e.currentTarget.blur()}>
+            <Info aria-hidden />
+          </button>
+          <span role="tooltip" id={id}>
+            {about}
+          </span>
+        </span>
+      </header>
+      {children}
+    </section>
   );
 }
 

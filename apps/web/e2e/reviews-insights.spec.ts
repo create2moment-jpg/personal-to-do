@@ -20,7 +20,7 @@ test("reviews: open this month, numbers from records, grounded AI draft, use a s
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await open(page, "reviews");
   const month = new Date().toLocaleString("en-US", { month: "long" });
-  await page.locator(".note-item", { hasText: `${month} ${new Date().getFullYear()}` }).first().click();
+  await page.locator(".review-tile", { hasText: `${month} ${new Date().getFullYear()}` }).first().click();
   await expect(page.locator(".review-doc .page-title")).toContainText(month);
   await expect(page.locator(".stat", { hasText: "Tasks completed" })).toBeVisible();
 

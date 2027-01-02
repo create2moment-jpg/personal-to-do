@@ -119,7 +119,7 @@ export function ProjectsView({ side = false }: { side?: boolean }) {
             {areas.map((a) => {
               const inArea = projects.filter((p) => (p.area ?? "Unsorted") === a);
               return (
-                <section key={a} style={{ "--n": Math.min(inArea.length, 3) } as React.CSSProperties}>
+                <section key={a}>
                   <div className="group-head">
                     <h3>{a}</h3>
                   </div>

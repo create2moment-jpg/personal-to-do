@@ -106,7 +106,7 @@ export function PeopleView({ personId }: { personId?: string }) {
   );
 }
 
-const initials = (n: string) =>
+export const initials = (n: string) =>
   n
     .split(/\s+/)
     .slice(0, 2)
@@ -114,9 +114,11 @@ const initials = (n: string) =>
     .join("");
 
 // the same person keeps the same colour everywhere on this page
-const tone = (n: string) => [...n].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
+export const tone = (n: string) => [...n].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
 
-/** Nobody chosen yet: everyone as a tile, the one met most recently first. */
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+
+/** Nobody chosen yet: everyone as a tile, the one met most recently first; those met in the last week are warm. */
 function PeopleTiles({ people }: { people: PersonRow[] }) {
   const ui = useUi();
   const sorted = [...people].sort((a, b) => (b.last_met ?? "").localeCompare(a.last_met ?? ""));
@@ -124,13 +126,14 @@ function PeopleTiles({ people }: { people: PersonRow[] }) {
     <ul className="people-tiles" aria-label="Everyone">
       {sorted.map((p) => (
         <li key={p.id}>
-          <button className="person-tile" data-tone={tone(p.name)} onClick={() => ui.navigate("people", p.id)}>
+          <button className="person-tile" data-recent={(!!p.last_met && Date.now() - Date.parse(p.last_met) < WEEK) || undefined} onClick={() => ui.navigate("people", p.id)}>
             <span className="avatar" data-tone={tone(p.name)} aria-hidden>
               {initials(p.name)}
             </span>
             <strong>{p.name}</strong>
             {p.role && <span>{p.role}</span>}
-            <span className="tile-met">{p.last_met ? `met ${relativeTime(p.last_met)}` : p.next_meeting ? "meeting soon" : "no meetings yet"}</span>
+            <span className="tile-met">{p.last_met ? `met ${relativeTime(p.last_met)}` : p.next_meeting ? "not met yet" : "no meetings yet"}</span>
+            {p.next_meeting && <span>next {relativeDay(isoDay(new Date(p.next_meeting)))}</span>}
             {p.follow_ups > 0 && (
               <span className="chip orange">
                 {p.follow_ups} follow-up{p.follow_ups === 1 ? "" : "s"}
@@ -414,7 +417,10 @@ function HandedOver({ person: p }: { person: PersonDetail }) {
         <UserRound size={15} /> With {first}
       </h3>
       {p.handed.length === 0 ? (
-        <p className="faint">Nothing is with {first}. Hand a task over with “With…” on its card, or with:{p.name.replace(/\s+/g, "_")} in quick capture.</p>
+        <details className="with-how">
+          <summary>Nothing is with {first}</summary>
+          <p className="faint">Hand a task over with “With…” on its card, or with:{p.name.replace(/\s+/g, "_")} in quick capture.</p>
+        </details>
       ) : (
         <ul className="person-list">{p.handed.map(row)}</ul>
       )}

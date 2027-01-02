@@ -10,18 +10,28 @@
 .pp-switch .dot { width: 0.5714rem; height: 0.5714rem; border-radius: 50%; }
 .pp-switch a > span:last-child { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; }
 
-.pp-head { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.1429rem; flex-wrap: wrap; }
+/* The same tile as on the Projects page. Both mixes are mostly surface and every word on it is in the text colour
+   (chips and buttons on a solid surface of their own), so it reads on any colour that can be picked, light or dark. */
+.pp-head { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 1rem; margin-bottom: 1.1429rem; flex-wrap: wrap; padding: 1.2857rem; border: 1px solid color-mix(in srgb, var(--project) 45%, transparent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--project) 14%, var(--surface)); color: var(--text); }
+.pp-head.archived { border-style: dashed; background: var(--surface); }
+.pp-fill { position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; background: color-mix(in srgb, var(--project) 32%, var(--surface)); }
+:root .pp-head .pp-meta .chip.chip { background: var(--surface); color: var(--text); }
+:root .pp-head .btn.btn { background: var(--surface); }
+:root .pp-head .btn.btn:hover { background: var(--surface-hover); }
 .project-icon.pp-icon { width: 3.4286rem; height: 3.4286rem; border-radius: 0.9286rem; font-size: 1.5rem; flex: none; }
 .project-icon.pp-icon.emoji { font-size: 1.8571rem; }
 .pp-title { flex: 1 1 16rem; min-width: 0; }
-.pp-title .page-title { margin: 0; overflow-wrap: anywhere; }
-.pp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3571rem 0.8571rem; margin-top: 0.2857rem; color: var(--text-2); font-size: 0.9286rem; }
+.pp-title .page-title { margin: 0; overflow-wrap: anywhere; font-size: 3rem; }
+.pp-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3571rem 0.8571rem; margin-top: 0.2857rem; color: var(--text); font-size: 0.9286rem; }
 .pp-progress { display: inline-flex; align-items: center; gap: 0.5714rem; font-variant-numeric: tabular-nums; }
-.pp-progress .project-bar { display: inline-block; width: 8rem; margin: 0; height: 0.4286rem; }
+.pp-progress .project-bar { display: inline-block; width: 8rem; margin: 0; height: 0.5714rem; background: var(--surface); }
 .pp-actions { display: flex; gap: 0.5714rem; flex-wrap: wrap; }
 
 .pp-next { display: flex; align-items: baseline; gap: 1.1429rem; padding: 0.8571rem 1.2857rem; margin-bottom: 1.1429rem; border-left: 4px solid var(--project); }
 .pp-next:focus-within { border-color: var(--accent); border-left-color: var(--project); box-shadow: 0 0 0 0.2143rem var(--accent-soft); }
+/* nothing written yet: only as tall as its one line */
+.pp-next:has(textarea:placeholder-shown:not(:focus)) { padding-block: 0.4286rem; }
+.pp-next textarea:placeholder-shown { white-space: nowrap; text-overflow: ellipsis; }
 .pp-next label { flex: none; font-size: 0.8571rem; font-weight: 650; color: var(--text-3); }
 .pp-next textarea { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; resize: none; overflow: hidden; color: var(--text); font: inherit; font-size: 1.2857rem; font-weight: 500; line-height: 1.45; padding: 0; }
 .pp-next textarea::placeholder { color: var(--text-3); font-weight: 400; }
@@ -133,7 +143,7 @@
 .pp-bar { display: flex; flex-direction: column; align-items: center; gap: 0.1429rem; min-width: 0; border-radius: var(--radius-sm); cursor: pointer; }
 .pp-bar.on { background: var(--bg-sunken); }
 .pp-bar-room { display: flex; align-items: flex-end; width: min(60%, 1.7143rem); height: 2rem; border-bottom: 1px solid var(--border); }
-.pp-bar-room i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: var(--series-1); }
+.pp-bar-room i { display: block; width: 100%; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--project) 78%, var(--text)); }
 .pp-bar-value { font-size: 0.6875rem; letter-spacing: -0.01em; color: var(--text); white-space: nowrap; }
 .pp-bar.none .pp-bar-value { color: var(--text-3); }
 @container (min-width: 720px) {

@@ -59,7 +59,7 @@ function ResetGroup({ reset }: { reset: () => () => void }) {
         <div className="sx-control">
           <button
             type="button"
-            className="sx-btn danger"
+            className="sx-btn danger reset-section"
             onClick={() => {
               const undo = reset();
               toast("Section reset to defaults", { action: { label: "Undo", onClick: undo } });

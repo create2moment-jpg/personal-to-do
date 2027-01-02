@@ -188,7 +188,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
           {trend > 0 ? <ArrowUpRight /> : trend < 0 ? <ArrowDownRight /> : null}
           {trend > 0 ? `+${trend}` : trend < 0 ? trend : row.history.length > 1 ? "steady" : row.history.length === 1 ? "1 rating" : "—"}
         </span>
-        <button className={cx("btn sm", row.evidence.length ? "" : "ghost")} onClick={onLink} aria-label={`Evidence for ${s.name}`}>
+        <button className="btn sm ghost" onClick={onLink} aria-label={`Evidence for ${s.name}`}>
           <Link2 /> {row.evidence.length}
           {row.suggestion_count > 0 && (
             <span className="chip accent" style={{ height: "1.1rem" }}>
