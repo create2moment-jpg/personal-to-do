@@ -47,6 +47,10 @@
 
 .kpis { grid-template-columns: repeat(auto-fit, minmax(10.7143rem, 1fr)); }
 
+.stat-sub { margin-top: 2px; font-size: 0.8571rem; color: var(--text-3); }
+.stat.lead { grid-column: span 2; }
+.stat[data-zero] .stat-value { color: var(--text-3); }
+
 /* ---------- what an empty page says, and what is there only for who looks for it ---------- */
 .empty { gap: 0.7143rem; }
 .empty h4 { font-size: 1.8571rem; line-height: 1.15; }
@@ -65,6 +69,9 @@
 
 /* a task card: only what is urgent has colour */
 .task-card .t-meta .t-tag { color: var(--text-3); }
+/* in a narrow card the goal is its sign only; the words are in its title and for who listens */
+.task-card .t-main { container-type: inline-size; }
+@container (max-width: 15rem) { .task-card .t-meta .trail-chip { padding: 0 0.2857rem; } .task-card .t-meta .trail-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* ---------- goals: a card for each top goal, everything under it inside, one colour for all of it ---------- */
 .goal.root { --tone: #5b8def; padding: 0.5714rem 1.4286rem; margin-bottom: 1.1429rem; border-radius: var(--radius-xl); }
@@ -94,6 +101,8 @@
    ========================================================================== */
 :root[data-theme="dark"][data-dark="dusk"] {
   --glass: linear-gradient(160deg, rgb(255 228 245 / 11%), rgb(255 228 245 / 5%));
+  --series-1: #7f9dff;
+  --series-2: #ff9a5c;
   --glow-1: #ff9a5c;
   --glow-2: #ee4d7c;
   --day-tile: linear-gradient(140deg, #d43867, #a92c61 62%, #7c2a63);
@@ -123,3 +132,4 @@
 [data-theme="dark"][data-dark="dusk"] .btn:not(.primary, .ghost, .danger-solid):hover { background: rgb(255 228 245 / 15%); }
 [data-theme="dark"][data-dark="dusk"] .segmented { background: rgb(12 5 16 / 38%); border-color: transparent; }
 [data-theme="dark"][data-dark="dusk"] .segmented button[aria-pressed="true"] { background: rgb(255 228 245 / 15%); box-shadow: none; }
+[data-theme="dark"][data-dark="dusk"] :is(.input:not(.bare), .select, .textarea) { background-color: rgb(12 5 16 / 38%); }

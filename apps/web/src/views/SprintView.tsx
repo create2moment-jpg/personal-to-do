@@ -4,7 +4,7 @@ import { CheckCircle2, Flag, History, Play, Plus, Rocket, Search, X } from "luci
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BurndownChart } from "../components/charts";
-import { Dialog, EmptyState } from "../components/primitives";
+import { Dialog, EmptyState, Kpi } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { api } from "../lib/api";
@@ -15,7 +15,6 @@ import type { Sprint, Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { formatMinutes } from "../lib/util";
 import "../styles/planning.css";
-import { Kpi } from "./WeekView";
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
 

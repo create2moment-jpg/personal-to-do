@@ -9,13 +9,12 @@ import { askToRemoveMissing, CalendarRemovalsHost } from "../components/Calendar
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MeetingRow, Stars } from "../components/meetings";
 import { ProjectOptions } from "../components/ProjectOptions";
-import { EmptyState } from "../components/primitives";
+import { EmptyState, Kpi } from "../components/primitives";
 import { api } from "../lib/api";
 import { invalidateTime, useInsights, useMeetings, useNotes, useSeries } from "../lib/queries";
 import type { Meeting, MeetingSeries } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { addDays, clockTime, cx, formatMinutes, isoDay, mondayOf, relativeDay, relativeTime } from "../lib/util";
-import { Kpi } from "./WeekView";
 import "../styles/work-growth.css";
 
 type Tab = "insights" | "recurring" | "log";

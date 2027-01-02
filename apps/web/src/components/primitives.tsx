@@ -1,4 +1,5 @@
 import { AnimatePresence, motion } from "framer-motion";
+import { cx } from "../lib/util";
 import type { LucideIcon } from "lucide-react";
 import { type ReactNode, type RefObject, useCallback, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
@@ -237,6 +238,17 @@ export function EmptyState({ icon: Icon, title, action, children }: { icon: Luci
       <h4>{title}</h4>
       {children && <p>{children}</p>}
       {action}
+    </div>
+  );
+}
+
+/** A number that stands for itself. lead: the one of the page that judges, twice as wide. Nothing counted yet steps back. */
+export function Kpi({ label, value, sub, warn, lead }: { label: string; value: ReactNode; sub?: string; warn?: boolean; lead?: boolean }) {
+  return (
+    <div className={cx("stat", warn && "warn", lead && "lead")} data-zero={value === "0" || undefined}>
+      <div className="stat-label">{label}</div>
+      <div className="stat-value">{value}</div>
+      {sub && <div className="stat-sub">{sub}</div>}
     </div>
   );
 }

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import { PlanSteps } from "../components/PlanSteps";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { TaskCard } from "../components/TaskCard";
-import { Dialog, EmptyState } from "../components/primitives";
+import { Dialog, EmptyState, Kpi } from "../components/primitives";
 import { api } from "../lib/api";
 import { skippedNote } from "../lib/undoNote";
 import { celebrate } from "../lib/celebrate";
@@ -18,7 +18,6 @@ import { useUi } from "../lib/ui-store";
 import { cx, friendlyDate, isoDay } from "../lib/util";
 import "../styles/work-growth.css";
 import { AddRow } from "./TodayView";
-import { Kpi } from "./WeekView";
 import { tryUndo } from "../lib/tryUndo";
 
 const HORIZON_LABEL: Record<GoalHorizon, string> = { year: "Year", quarter: "Quarter", month: "Month" };

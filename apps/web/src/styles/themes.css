@@ -124,10 +124,14 @@ html { font-size: calc(var(--base-size) * var(--app-zoom, 1)); }
   --accent: #bb4c20; --accent-2: #a1411a;
 }
 
-/* fields get a 3:1 outline (WCAG non-text contrast) in every theme of this file: nothing else shows where they are.
-   A button has its words or its picture, so its outline may be quiet. The quieter --border still draws dividers and cards. */
-:root[data-themed] :is(.input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus)) { border-color: var(--control-border); }
+/* fields have a fill of their own and a clear outline; a button has its words or its picture, so its outline may be quiet.
+   Who asks the system for more contrast gets the full 3:1 outline (WCAG non-text contrast) around both. */
+:root[data-themed] :is(.input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus)) { border-color: color-mix(in srgb, var(--control-border) 48%, transparent); }
 :root[data-themed] :is(.btn:not(.ghost):not(.primary), .segmented) { border-color: color-mix(in srgb, var(--control-border) 30%, transparent); }
+
+@media (prefers-contrast: more) {
+  :root[data-themed] :is(.input:not(.bare):not(:focus), .select:not(:focus), .textarea:not(:focus), .btn:not(.ghost):not(.primary), .segmented) { border-color: var(--control-border); }
+}
 
 /* ---------- theme picker and zoom setting (Settings → Appearance) ---------- */
 .theme-picker { display: flex; flex-direction: column; gap: 1.1429rem; width: 100%; }

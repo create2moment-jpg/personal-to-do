@@ -139,7 +139,7 @@ export function DayTimeChart({ days }: { days: DayTime[] }) {
   const H = 200;
   const pad = { l: 40, r: 8, t: 10, b: 26 };
   const max = niceMax(Math.max(...days.map((d) => Math.max(d.work_minutes, d.meeting_minutes_total))));
-  const bw = Math.min(36, ((W - pad.l - pad.r) / days.length) * 0.55);
+  const bw = Math.min(56, ((W - pad.l - pad.r) / days.length) * 0.6);
   const cx = (i: number) => pad.l + ((i + 0.5) * (W - pad.l - pad.r)) / days.length;
   const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
   const base = y(0);
@@ -248,7 +248,7 @@ export function WeekBars({ weeks, values, format, tip, label }: { weeks: string[
   const pad = { l: 36, r: 8, t: 14, b: 24 };
   const max = niceCount(Math.max(...values, 0));
   const n = weeks.length;
-  const bw = Math.min(30, ((W - pad.l - pad.r) / n) * 0.55);
+  const bw = Math.min(56, ((W - pad.l - pad.r) / n) * 0.6);
   const cx = (i: number) => pad.l + ((i + 0.5) * (W - pad.l - pad.r)) / n;
   const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
   const last = values.length - 1;
@@ -297,7 +297,7 @@ export function WeekTimeChart({ weeks, meetings, focus }: { weeks: string[]; mee
   const pad = { l: 40, r: 8, t: 10, b: 24 };
   const n = weeks.length;
   const max = niceMax(Math.max(...weeks.map((_, i) => meetings[i]! + focus[i]!), 0));
-  const bw = Math.min(30, ((W - pad.l - pad.r) / n) * 0.55);
+  const bw = Math.min(56, ((W - pad.l - pad.r) / n) * 0.6);
   const cx = (i: number) => pad.l + ((i + 0.5) * (W - pad.l - pad.r)) / n;
   const y = (v: number) => pad.t + (1 - v / max) * (H - pad.t - pad.b);
   const base = y(0);

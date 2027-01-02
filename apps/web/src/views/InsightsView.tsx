@@ -2,11 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Table2 } from "lucide-react";
 import { useState } from "react";
 import { RankBars, WeekBars, WeekLine, WeekTimeChart, weekLabel } from "../components/charts";
-import { EmptyState } from "../components/primitives";
+import { EmptyState, Kpi } from "../components/primitives";
 import { api } from "../lib/api";
 import type { WeekStat } from "../lib/types";
 import { formatMinutes } from "../lib/util";
-import { Kpi } from "./WeekView";
 
 const RANGES = [8, 12, 26];
 

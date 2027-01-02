@@ -1,3 +1,4 @@
+import { Kpi } from "../components/primitives";
 import {
   DndContext,
   type DragEndEvent,
@@ -811,16 +812,6 @@ function WeekReviewPanel({ week, onPlanNext }: { week: Week; onPlanNext: () => v
           {week.plan.review_completed_at && <span className="chip green">Reviewed</span>}
         </div>
       </section>
-    </div>
-  );
-}
-
-export function Kpi({ label, value, sub, warn }: { label: string; value: string; sub?: string; warn?: boolean }) {
-  return (
-    <div className={cx("stat", warn && "warn")}>
-      <div className="stat-label">{label}</div>
-      <div className="stat-value">{value}</div>
-      {sub && <div className="faint" style={{ fontSize: "0.8571rem", marginTop: 2 }}>{sub}</div>}
     </div>
   );
 }
