@@ -37,6 +37,9 @@
 .scratch-text.nowrap { white-space: pre; overflow-wrap: normal; overflow-x: auto; }
 .scratch-text:focus { border-color: color-mix(in srgb, var(--accent) 60%, transparent); box-shadow: 0 0 0 0.2143rem var(--accent-soft); }
 .scratch-text::placeholder { color: var(--text-3); }
+/* the page: a sheet of glass to write on; a soft ring says where the typing goes, not a hard frame */
+.scratch.is-page .scratch-text { padding: 1.2857rem 1.5714rem; font-size: 1rem; border-radius: var(--radius-xl); background: color-mix(in srgb, var(--surface) 55%, transparent); box-shadow: var(--shadow-sm); }
+.scratch.is-page .scratch-text:focus { border-color: var(--border-strong); box-shadow: 0 0 0 0.2857rem color-mix(in srgb, var(--accent) 16%, transparent); }
 .scratch-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2857rem 1rem; font-size: 0.8036rem; }
 .scratch-count { margin-left: auto; }
 .scratch-state { display: inline-flex; align-items: center; gap: 0.4286rem; font-weight: 550; color: var(--text-2); min-width: 4.5rem; justify-content: flex-end; }

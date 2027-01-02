@@ -14,6 +14,7 @@ import { openProject, PROJECT_COLORS, PROJECT_KINDS } from "../lib/projects";
 import { keys } from "../lib/queries";
 import type { ProjectKind } from "../lib/types";
 import "../styles/planning.css";
+import "../styles/projects.css";
 
 export function ProjectsView({ side = false }: { side?: boolean }) {
   const qc = useQueryClient();
@@ -114,43 +115,47 @@ export function ProjectsView({ side = false }: { side?: boolean }) {
             Projects group related tasks and notes. Create one, then use <code>+project-name</code> in quick capture.
           </EmptyState>
         ) : (
-          areas.map((a) => (
-            <section key={a}>
-              <div className="group-head">
-                <h3>{a}</h3>
-              </div>
-              <div className="projects-grid">
-                {projects
-                  .filter((p) => (p.area ?? "Unsorted") === a)
-                  .map((p) => {
-                    const s = stats[p.id] ?? { open: 0, done: 0 };
-                    const total = s.open + s.done;
-                    const color = p.color ?? "#64748b";
-                    return (
-                      <button
-                        key={p.id}
-                        className={`card project-card ${overProject === p.id ? "drop-over-zone" : ""} ${p.status === "archived" ? "archived" : ""}`}
-                        onClick={() => openProject(p.id)}
-                        {...dropProps(`project:${p.id}`, (o) => setOverProject(o ? p.id : null))}
-                        title="Drop a task here to move it into this project"
-                      >
-                        <ProjectIcon project={p} />
-                        <h4>
-                          {p.name}
-                          {p.status === "archived" && <span className="chip">Archived</span>}
-                        </h4>
-                        <div className="faint" style={{ fontSize: "0.8929rem" }}>
-                          {s.open} open · {s.done} done
-                        </div>
-                        <div className="project-bar">
-                          <motion.i initial={{ width: 0 }} animate={{ width: `${total ? (s.done / total) * 100 : 0}%` }} style={{ background: color }} />
-                        </div>
-                      </button>
-                    );
-                  })}
-              </div>
-            </section>
-          ))
+          <div className="pj-areas">
+            {areas.map((a) => {
+              const inArea = projects.filter((p) => (p.area ?? "Unsorted") === a);
+              return (
+                <section key={a} style={{ "--n": Math.min(inArea.length, 3) } as React.CSSProperties}>
+                  <div className="group-head">
+                    <h3>{a}</h3>
+                  </div>
+                  <div className="projects-grid">
+                    {inArea.map((p) => {
+                      const s = stats[p.id] ?? { open: 0, done: 0 };
+                      const total = s.open + s.done;
+                      return (
+                        <button
+                          key={p.id}
+                          className={`project-card ${overProject === p.id ? "drop-over-zone" : ""} ${p.status === "archived" ? "archived" : ""}`}
+                          style={{ "--c": p.color ?? "#64748b" } as React.CSSProperties}
+                          onClick={() => openProject(p.id)}
+                          {...dropProps(`project:${p.id}`, (o) => setOverProject(o ? p.id : null))}
+                          title="Drop a task here to move it into this project"
+                        >
+                          <i className="project-fill" aria-hidden style={{ height: `${total ? (s.done / total) * 100 : 0}%` }} />
+                          <ProjectIcon project={p} />
+                          <h4>
+                            {p.name}
+                            {p.status === "archived" && <span className="chip">Archived</span>}
+                          </h4>
+                          <span className="project-counts">
+                            <span>
+                              <strong>{s.open}</strong> open
+                            </span>
+                            <span>{s.done} done</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+          </div>
         )}
     </div>
   );

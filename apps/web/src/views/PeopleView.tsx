@@ -6,7 +6,7 @@ import { ConfirmDialog, TextPromptDialog } from "../components/ConfirmDialog";
 import { EditMeetingDialog } from "../components/MeetingDialogs";
 import { OpenPoints } from "../components/notes/OpenPoints";
 import { EmptyState } from "../components/primitives";
-import { api, type PersonDetail } from "../lib/api";
+import { api, type PersonDetail, type PersonRow } from "../lib/api";
 import { useUi } from "../lib/ui-store";
 import { useKeptField } from "../lib/useKeptField";
 import { useFieldSaver } from "../lib/useFieldSaver";
@@ -16,6 +16,7 @@ import "../styles/prepare.css";
 import { openPrepare } from "../lib/prepareStore";
 import { cx, formatMinutes, friendlyDate, isoDay, relativeDay, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
+import "../styles/people.css";
 import { tryUndo } from "../lib/tryUndo";
 
 /** People: a page per person — time together, meetings and calls, follow-ups, notes, 1:1 prep. */
@@ -26,7 +27,6 @@ export function PeopleView({ personId }: { personId?: string }) {
   const [q, setQ] = useState("");
   const [adding, setAdding] = useState(false);
   const shown = people.filter((p) => !q || `${p.name} ${p.role}`.toLowerCase().includes(q.toLowerCase()));
-  const selected = personId ?? shown[0]?.id;
   return (
     <div className="people-layout">
       <aside className="people-list">
@@ -60,8 +60,8 @@ export function PeopleView({ personId }: { personId?: string }) {
         </div>
         <div className="people-items">
           {shown.map((p) => (
-            <button key={p.id} className={cx("person-item", p.id === selected && "active")} onClick={() => ui.navigate("people", p.id)}>
-              <span className="avatar" aria-hidden>
+            <button key={p.id} className={cx("person-item", p.id === personId && "active")} onClick={() => ui.navigate("people", p.id)}>
+              <span className="avatar" data-tone={tone(p.name)} aria-hidden>
                 {initials(p.name)}
               </span>
               <span className="pi-main">
@@ -81,7 +81,27 @@ export function PeopleView({ personId }: { personId?: string }) {
           {shown.length === 0 && <div className="faint" style={{ padding: 14, fontSize: "0.9rem" }}>People appear here when you log a call or meeting with them — or add someone.</div>}
         </div>
       </aside>
-      <section className="person-pane">{selected ? <PersonPage key={selected} id={selected} /> : <EmptyState icon={Users} title="No one yet">Log a call with someone, or add a person.</EmptyState>}</section>
+      <section className="person-pane">
+        {personId ? (
+          <PersonPage key={personId} id={personId} />
+        ) : shown.length > 0 ? (
+          <PeopleTiles people={shown} />
+        ) : q ? (
+          <EmptyState icon={Users} title="No one by that name">Change the search to see everyone.</EmptyState>
+        ) : (
+          <EmptyState
+            icon={Users}
+            title="No one yet"
+            action={
+              <button className="btn primary" onClick={() => setAdding(true)}>
+                <Plus /> Add a person
+              </button>
+            }
+          >
+            Log a call with someone, or add a person.
+          </EmptyState>
+        )}
+      </section>
     </div>
   );
 }
@@ -92,6 +112,36 @@ const initials = (n: string) =>
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? "")
     .join("");
+
+// the same person keeps the same colour everywhere on this page
+const tone = (n: string) => [...n].reduce((sum, c) => sum + c.charCodeAt(0), 0) % 6;
+
+/** Nobody chosen yet: everyone as a tile, the one met most recently first. */
+function PeopleTiles({ people }: { people: PersonRow[] }) {
+  const ui = useUi();
+  const sorted = [...people].sort((a, b) => (b.last_met ?? "").localeCompare(a.last_met ?? ""));
+  return (
+    <ul className="people-tiles" aria-label="Everyone">
+      {sorted.map((p) => (
+        <li key={p.id}>
+          <button className="person-tile" data-tone={tone(p.name)} onClick={() => ui.navigate("people", p.id)}>
+            <span className="avatar" data-tone={tone(p.name)} aria-hidden>
+              {initials(p.name)}
+            </span>
+            <strong>{p.name}</strong>
+            {p.role && <span>{p.role}</span>}
+            <span className="tile-met">{p.last_met ? `met ${relativeTime(p.last_met)}` : p.next_meeting ? "meeting soon" : "no meetings yet"}</span>
+            {p.follow_ups > 0 && (
+              <span className="chip orange">
+                {p.follow_ups} follow-up{p.follow_ups === 1 ? "" : "s"}
+              </span>
+            )}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 // People deleted in this session: an old link shows "not found" at once, even while the cached page is still alive.
 const deletedPeople = new Set<string>();
@@ -130,13 +180,15 @@ function PersonPage({ id }: { id: string }) {
       </div>
     );
   if (!p) return <div className="faint" style={{ padding: 24 }}>Loading…</div>;
+  // meetings come newest first: the line between what is ahead and what has been goes above the first past one
+  const firstPast = p.meetings.findIndex((m) => !m.upcoming);
   return (
     <div className="person-page">
       <header className="person-top">
-        <span className="avatar lg" aria-hidden>
+        <span className="avatar lg" data-tone={tone(p.name)} aria-hidden>
           {initials(p.name)}
         </span>
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ flex: "1 1 12rem", minWidth: 0 }}>
           <h2>{p.name}</h2>
           <input className="person-role" maxLength={120} value={role.value} placeholder="Role (e.g. Staff engineer, my manager)" aria-label="Role" ref={role.ref} onChange={(e) => role.change(e.target.value)} onBlur={() => void role.flush()} />
         </div>
@@ -144,12 +196,14 @@ function PersonPage({ id }: { id: string }) {
           <button className="btn sm" onClick={() => ui.openLogCall({ people: [p.name] })}>
             <Phone /> Log call
           </button>
-          <button className="btn sm ghost" onClick={() => setRenaming(true)} aria-label={`Rename ${p.name}`}>
-            <Pencil /> Rename
-          </button>
-          <button className="btn sm ghost danger" onClick={() => setDeleting(true)} aria-label={`Delete ${p.name}`}>
-            <Trash2 /> Delete
-          </button>
+          <span className="quiet-actions">
+            <button className="btn sm ghost" onClick={() => setRenaming(true)} aria-label={`Rename ${p.name}`}>
+              <Pencil /> Rename
+            </button>
+            <button className="btn sm ghost danger" onClick={() => setDeleting(true)} aria-label={`Delete ${p.name}`}>
+              <Trash2 /> Delete
+            </button>
+          </span>
           <button
             className="btn sm primary"
             onClick={async () => {
@@ -231,12 +285,13 @@ function PersonPage({ id }: { id: string }) {
       {editMeeting && <EditMeetingDialog id={editMeeting} open onClose={() => setEditMeeting(null)} />}
       <div className="person-stats">
         <Stat label="Last 30 days" value={formatMinutes(p.minutes_30d)} />
-        <Stat label="Last 90 days" value={`${formatMinutes(p.minutes_90d)} · ${p.meetings_90d}×`} />
+        <Stat label="Last 90 days" value={formatMinutes(p.minutes_90d)} note={`${p.meetings_90d} time${p.meetings_90d === 1 ? "" : "s"}`} />
         <Stat label="Last met" value={p.last_met ? relativeTime(p.last_met) : "—"} />
         <Stat label="Next" value={p.next_meeting ? new Date(p.next_meeting).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" }) : "—"} />
-        {p.avg_rating !== null && <Stat label="Value" value={`${p.avg_rating} / 5`} icon={<Star size={12} />} />}
+        {p.avg_rating !== null && <Stat label="Value" value={`${p.avg_rating} / 5`} icon={<Star size={16} />} />}
       </div>
       <div className="person-grid">
+        <div className="person-col">
         <section className="card person-card">
           <h3>Talking points for next time</h3>
           <textarea
@@ -267,39 +322,13 @@ function PersonPage({ id }: { id: string }) {
             </ul>
           )}
         </section>
-        <section className="card person-card wide">
-          <h3>
-            <CalendarClock size={15} /> Meetings and calls
-          </h3>
-          {p.meetings.length === 0 ? (
-            <p className="faint">Nothing logged with {p.name.split(" ")[0]} in the last year.</p>
-          ) : (
-            <ul className="person-meetings">
-              {p.meetings.map((m) => (
-                <li key={m.id} className={cx(m.upcoming && "upcoming", m.skipped && "skipped")}>
-                  <span className="mono">{m.day}</span>
-                  <span>
-                    {m.kind === "call" ? <Phone size={12} /> : <CalendarClock size={12} />} {m.title}
-                    {m.upcoming && <span className="chip accent">upcoming</span>}
-                    {m.skipped && <span className="chip">skipped</span>}
-                  </span>
-                  <span className="faint">{formatMinutes(m.minutes)}</span>
-                  {m.note && <span className="pm-note">{m.note}</span>}
-                  <button className="btn icon sm ghost wg-edit" aria-label={`Edit ${m.title}`} title="Edit this meeting: notes, people, time" onClick={() => setEditMeeting(m.id)}>
-                    <Pencil />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-        <section className="card person-card wide">
+        <section className="card person-card">
           <h3>
             <ListTodo size={15} /> Open points
           </h3>
           <OpenPoints person={p.id} />
         </section>
-        <section className="card person-card wide">
+        <section className="card person-card">
           <h3>
             <NotebookPen size={15} /> Notes that mention {p.name.split(" ")[0]}
           </h3>
@@ -321,6 +350,35 @@ function PersonPage({ id }: { id: string }) {
             </ul>
           )}
         </section>
+        </div>
+        <div className="person-col">
+        <section className="card person-card">
+          <h3>
+            <CalendarClock size={15} /> Meetings and calls
+          </h3>
+          {p.meetings.length === 0 ? (
+            <p className="faint">Nothing logged with {p.name.split(" ")[0]} in the last year.</p>
+          ) : (
+            <ul className="person-meetings">
+              {p.meetings.map((m, i) => (
+                <li key={m.id} className={cx(m.upcoming && "upcoming", m.skipped && "skipped", i === firstPast && i > 0 && "after-now")}>
+                  <span className="pm-day">{friendlyDate(m.day)}</span>
+                  <span>
+                    {m.kind === "call" ? <Phone size={12} /> : <CalendarClock size={12} />} {m.title}
+                    {m.upcoming && <span className="chip accent">upcoming</span>}
+                    {m.skipped && <span className="chip">skipped</span>}
+                  </span>
+                  <span className="faint">{formatMinutes(m.minutes)}</span>
+                  {m.note && <span className="pm-note">{m.note}</span>}
+                  <button className="btn icon sm ghost wg-edit" aria-label={`Edit ${m.title}`} title="Edit this meeting: notes, people, time" onClick={() => setEditMeeting(m.id)}>
+                    <Pencil />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        </div>
       </div>
     </div>
   );
@@ -351,7 +409,7 @@ function HandedOver({ person: p }: { person: PersonDetail }) {
     </li>
   );
   return (
-    <section className="card person-card wide" aria-label={`With ${first}`}>
+    <section className="card person-card" aria-label={`With ${first}`}>
       <h3>
         <UserRound size={15} /> With {first}
       </h3>
@@ -381,12 +439,12 @@ function plainSnippet(s: string): string {
     .trim();
 }
 
-function Stat({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+function Stat({ label, value, note, icon }: { label: string; value: string; note?: string; icon?: React.ReactNode }) {
   return (
     <div className="person-stat">
       <span className="faint">{label}</span>
       <strong>
-        {icon} {value}
+        {icon} {value} {note && <small>{note}</small>}
       </strong>
     </div>
   );

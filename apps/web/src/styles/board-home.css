@@ -1,8 +1,10 @@
 /* The boards home: pictures of the boards, calm and roomy. */
 .boards-home .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .boards-home h2.section-label { margin: 0; }
-.board-templates { display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 172px; gap: 12px; overflow-x: auto; padding: 10px 2px 12px; margin-bottom: 18px; scroll-snap-type: x proximity; }
-.board-templates > * { scroll-snap-align: start; }
+.board-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11rem, 100%), 1fr)); gap: 12px; padding: 10px 2px 12px; margin-bottom: 18px; }
+.boards-home h2.section-label { font-family: var(--display); font-size: 1.4286rem; color: var(--text); }
+.boards-none { margin: 0 0 24px; color: var(--text-2); }
+.boards-none strong { color: var(--text); margin-right: 0.5714rem; }
 .boards-home .board-template, .boards-home .board-tile { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 4px; width: 100%; height: 100%; padding: 8px 8px 10px; text-align: left; cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease; }
 .boards-home .board-template:hover, .boards-home .board-tile:hover { transform: translateY(-2px); border-color: var(--border-strong); box-shadow: 0 8px 22px rgb(0 0 0 / 0.09); }
 .board-name { padding: 2px 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

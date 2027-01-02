@@ -128,6 +128,9 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
     return askStore.subscribe(fromMenu);
   }, [known, lookups]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // nothing asked yet: the box waits in the middle of the page with what can be asked
+  const resting = !results && answers.length === 0 && !day && !(lookups && (kept.plan || kept.looked.length || looking.busy));
+
   const planMyDay = async () => {
     setPlanning(true);
     try {
@@ -139,36 +142,18 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
     }
   };
 
+  const planButton = (className: string) => (
+    <button className={className} disabled={!ai || planning} title={ai ? "Up to three top priorities from today’s tasks; nothing changes until you approve" : "Turn on Local AI in Settings"} onClick={() => void planMyDay()}>
+      {planning && <Loader2 size={13} className="spin" />} Plan my day
+    </button>
+  );
+
   return (
-    <div className="page assistant-page">
+    <div className={cx("page assistant-page", resting && "resting")}>
       <header className="page-head">
         <div>
           <h1 className="page-title">Assistant</h1>
-          <div className="page-sub">Answers from your own notes, documents, boards, tasks, meetings, people, goals and prompts — the model is asked to cite its sources, and you check them. Runs on your local model only.</div>
-        </div>
-        <div className="assistant-status">
-          <span className={cx("chip", ai && !unreachable ? "green" : unreachable ? "orange" : "")} title={unreachable ? "The model server isn't answering — start it, or check Settings → Local AI" : undefined}>
-            {!ai ? "Local AI off" : unreachable ? "Local AI unreachable" : "Local AI on"}
-          </span>
-          {st && (
-            <span className={cx("chip", st.model ? "accent" : "")} title={st.model ? `Embedding model: ${st.model}` : "Set an embedding model in Settings → Local AI"}>
-              {st.model ? `Search by meaning · ${st.indexed}/${st.total}` : "Keyword search"}
-              {st.running && <Loader2 className="spin" />}
-            </span>
-          )}
-          {st?.model && (
-            <button
-              className="btn icon sm ghost"
-              aria-label="Update the search index"
-              title="Update the search index"
-              onClick={async () => {
-                await api.assistantIndex();
-                void qc.invalidateQueries({ queryKey: ["assistant-status"] });
-              }}
-            >
-              <RefreshCw />
-            </button>
-          )}
+          <div className="page-sub">Answers from your own records, with sources.</div>
         </div>
       </header>
       {st?.error && (
@@ -201,9 +186,34 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
             }}
           />
           <div className="ask-actions">
-            <span className="faint">
+            <span className="faint" title="The model is asked to cite its sources, and you check them. Runs on your local model only.">
               <ShieldCheck size={13} /> Uses only your records on this machine
             </span>
+            <div className="assistant-status">
+              <span className={cx("chip", ai && !unreachable ? "green" : unreachable ? "orange" : "")} title={unreachable ? "The model server isn't answering — start it, or check Settings → Local AI" : undefined}>
+                {!ai ? "Local AI off" : unreachable ? "Local AI unreachable" : "Local AI on"}
+              </span>
+              {st && (
+                <span className={cx("chip", st.model ? "accent" : "")} title={st.model ? `Embedding model: ${st.model}` : "Set an embedding model in Settings → Local AI"}>
+                  {st.model ? `Search by meaning · ${st.indexed}/${st.total}` : "Keyword search"}
+                  {st.running && <Loader2 className="spin" />}
+                </span>
+              )}
+              {st?.model && (
+                <button
+                  type="button"
+                  className="btn icon sm ghost"
+                  aria-label="Update the search index"
+                  title="Update the search index"
+                  onClick={async () => {
+                    await api.assistantIndex();
+                    void qc.invalidateQueries({ queryKey: ["assistant-status"] });
+                  }}
+                >
+                  <RefreshCw />
+                </button>
+              )}
+            </div>
             <button type="button" className="btn sm ghost" disabled={busy || looking.busy || q.trim().length < 3} onClick={() => void submit("search")}>
               <Search /> Search
             </button>
@@ -223,15 +233,14 @@ export function AssistantView({ initialQuestion }: { initialQuestion?: string } 
         {askStatus.data?.why && <p className="ask-why">{askStatus.data.why}</p>}
         <div className="ask-jobs">
           {lookups && <JobChips job={job} setJob={setJob} busy={looking.busy} prepare={looking.prepare} />}
-          <button className="filter-chip" disabled={!ai || planning} title={ai ? "Up to three top priorities from today’s tasks; nothing changes until you approve" : "Turn on Local AI in Settings"} onClick={() => void planMyDay()}>
-            {planning && <Loader2 size={13} className="spin" />} Plan my day
-          </button>
+          {!resting && planButton("filter-chip")}
         </div>
         {lookups && job && <Pick job={job} busy={looking.busy} start={(body) => (setJob(""), looking.prepare(body))} />}
-        {!results && answers.length === 0 && !day && !(lookups && (kept.plan || kept.looked.length || looking.busy)) && (
+        {resting && (
           <div className="assistant-hints">
+            {planButton("hint plan")}
             {hints.map((h) => (
-              <button key={h} className="filter-chip" onClick={() => setQ(h)}>
+              <button key={h} className="hint" onClick={() => setQ(h)}>
                 {h}
               </button>
             ))}

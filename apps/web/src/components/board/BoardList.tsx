@@ -10,7 +10,7 @@ import { useUi } from "../../lib/ui-store";
 import { useFirstThen } from "../../lib/useFirstThen";
 import { cx, relativeTime } from "../../lib/util";
 import { DeletedBoards } from "../boardTrash";
-import { Dialog, EmptyState } from "../primitives";
+import { Dialog } from "../primitives";
 import { BarMenu } from "./BarMenu";
 import { BoardSketch } from "./BoardSketch";
 import { deleteBoardWithUndo } from "./BoardTopBar";
@@ -260,9 +260,10 @@ export function BoardList() {
 
       {shown.length === 0 ? (
         boardsData && (
-          <EmptyState icon={LayoutDashboard} title={boards.length === 0 ? "No boards yet" : "No board here"}>
+          <p className="boards-none">
+            <strong>{boards.length === 0 ? "No boards yet" : "No board here"}</strong>
             {boards.length === 0 ? "Pick a template above. Everything stays on this machine." : "Change the search or the folder to see more."}
-          </EmptyState>
+          </p>
         )
       ) : (
         <ul className="board-grid">

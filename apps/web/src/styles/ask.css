@@ -1,3 +1,25 @@
+/* The Assistant page: one column in the middle; before the first question it waits lower, with what can be asked */
+.page.assistant-page { max-width: 56rem; }
+.page.assistant-page.resting { padding-top: 14vh; }
+.assistant-page .page-head > div { width: 100%; }
+.assistant-page .page-title { font-size: 3.6rem; }
+.assistant-page .page-sub { font-size: 1.0714rem; }
+.assistant-column { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.assistant-column > * { margin: 0; }
+.assistant-column .ask-jobs:empty { display: none; }
+.ask-box { padding: 1.1429rem 1.2857rem 0.8571rem; border-radius: var(--radius-xl); }
+.ask-box:focus-within { box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--accent) 18%, transparent); }
+.ask-input { width: 100%; border: 0; background: transparent; resize: none; font: inherit; font-size: 1.3rem; color: var(--text); outline: none; line-height: 1.45; }
+.ask-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; justify-content: flex-end; }
+.ask-actions > .faint { font-size: 0.8rem; display: inline-flex; gap: 5px; align-items: center; }
+.assistant-status { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; margin-right: auto; }
+.assistant-status .chip svg { margin-left: 3px; }
+.assistant-page .assistant-hints { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 0.5rem; margin-top: 0.75rem; }
+.assistant-hints .hint { display: flex; align-items: center; gap: 0.4rem; min-height: 3.4rem; padding: 0.6rem 1rem; border: 1px solid transparent; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.assistant-hints .hint:hover:not(:disabled) { border-color: var(--border-strong); }
+.assistant-hints .hint.plan { background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.assistant-hints .hint:disabled { opacity: 0.65; cursor: default; }
+
 /* Ask and prepare (B-140) */
 .ask-row { display: flex; gap: 0.45rem; align-items: center; flex-wrap: wrap; min-width: 0; }
 .ask-row > .input:not([type="date"]), .ask-row > .select[aria-label^="Meeting"], .ask-row > .select[aria-label^="Note"] { flex: 1 1 12rem; min-width: 0; max-width: 100%; }
