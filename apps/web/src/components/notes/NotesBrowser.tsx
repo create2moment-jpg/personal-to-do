@@ -1,6 +1,6 @@
 import { openTidy } from "../../lib/noteTidy";
 import { useQueryClient } from "@tanstack/react-query";
-import { Archive, CheckSquare, ChevronLeft, FolderInput, FolderPlus, PanelLeft, Plus, Search, Star, X, Inbox } from "lucide-react";
+import { Archive, ArrowUpDown, CheckSquare, ChevronLeft, FolderInput, FolderPlus, PanelLeft, Plus, Search, Star, X, Inbox, List, Table2 } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { errorText } from "../../lib/errors";
@@ -181,6 +181,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   const [newFolder, setNewFolder] = useState<{ parent: string | null } | null>(null);
   const noRoom = !!openFolder && levelsLeft(homes?.areas ?? [], openFolder.id) <= 0;
   const askFolder = () => setNewFolder({ parent: openFolder?.id ?? null });
+  const newFolderHint = noRoom ? DEEPEST : openFolder ? `New folder in “${openFolder.name}”` : "New folder";
   const newNoteIn = (areaId: string) => {
     setPlace(`area:${areaId}`);
     return onCreate({ home: "area", area_id: areaId, kind: "general" });
@@ -193,12 +194,13 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   const quick = !!kind || starred || !!tag || !!text;
   const busyFilter = [settled.trim() && `with “${settled.trim()}”`, tag && `tagged #${tag}`, starred && "with a star", kind && `of the kind ${KIND_META[kind].label}`].filter(Boolean).join(", ");
 
-  const newButtons = (main: boolean) => (
+  // under the words of an empty folder
+  const newButtons = (
     <div className="notes-new">
-      <button className={cx("btn sm", main && "primary")} onClick={() => void create()}>
+      <button className="btn sm" onClick={() => void create()}>
         <Plus /> New note
       </button>
-      <button className="btn sm" disabled={noRoom} title={noRoom ? DEEPEST : openFolder ? `New folder in “${openFolder.name}”` : "New folder"} onClick={askFolder}>
+      <button className="btn sm" disabled={noRoom} title={newFolderHint} onClick={askFolder}>
         <FolderPlus /> New folder
       </button>
     </div>
@@ -233,7 +235,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
   ) : openFolder ? (
     <>
       {subFolders.length ? "No notes here yet." : "This folder is empty."} Write a note here, make a folder inside, or drag notes onto it.
-      {newButtons(false)}
+      {newButtons}
     </>
   ) : place === "home:area" && !homes?.areas.length ? (
     <>
@@ -277,35 +279,46 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
               {total ?? ""}
               <span className="sr-only"> notes</span>
             </span>
+            <div className="notes-view-switch" role="group" aria-label="Show as">
+              {(["list", "table"] as const).map((mode) => {
+                const [name, Icon] = mode === "list" ? (["List", List] as const) : (["Table", Table2] as const);
+                return (
+                  <button key={mode} type="button" aria-label={name} title={name} aria-pressed={table.mode === mode} onClick={() => {
+                      if (mode === table.mode) return;
+                      changeTable({ mode });
+                      if (mode === "table" && activeId) ui.navigate("notes"); // the table, not the note that was open
+                    }}
+                  >
+                    <Icon />
+                  </button>
+                );
+              })}
+            </div>
             {!asTable && (
             <button className="btn icon sm ghost" aria-label={selecting || selected.size ? "Stop selecting" : "Select several notes"} title={selecting || selected.size ? "Stop selecting (Esc)" : "Select several notes (or press X on a note)"} aria-pressed={selecting || selected.size > 0} onClick={() => (selecting || selected.size ? clear() : setSelecting(true))}>
               <CheckSquare />
             </button>
             )}
-          </div>
-          {newButtons(true)}
-          <div className="notes-view-switch" role="group" aria-label="Show as">
-            {(["list", "table"] as const).map((mode) => (
-              <button key={mode} type="button" aria-pressed={table.mode === mode} onClick={() => {
-                  if (mode === table.mode) return;
-                  changeTable({ mode });
-                  if (mode === "table" && activeId) ui.navigate("notes"); // the table, not the note that was open
-                }}
-              >
-                {mode === "list" ? "List" : "Table"}
+            {/* with the places on screen, new folders are made there */}
+            {!shown && (
+              <button className="btn icon sm ghost" aria-label="New folder" disabled={noRoom} title={newFolderHint} onClick={askFolder}>
+                <FolderPlus />
               </button>
-            ))}
+            )}
+            <button className="btn sm primary notes-add" title="New note" onClick={() => void create()}>
+              <Plus /> <span>New note</span>
+            </button>
           </div>
           {place === "home:inbox" && (
             <button className="btn sm tidy-open" onClick={openTidy}>
               <Inbox /> Tidy the Inbox
             </button>
           )}
+          <div className="notes-find">
           <div className="search-input">
             <Search />
             <input className="input" aria-label="Filter notes" placeholder="Filter notes" value={text} onChange={(e) => setText(e.target.value)} />
           </div>
-          <FilterSuggestions text={text} onTake={(t) => (setText(t), document.querySelector<HTMLInputElement>('input[aria-label="Filter notes"]')?.focus())} />
           {selecting || selected.size > 0 ? (
             <div className="notes-filter selection" role="group" aria-label="Selected notes">
               <span aria-live="polite">{selected.size} selected</span>
@@ -321,9 +334,10 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             </div>
           ) : (
             <div className="notes-filter" role="group" aria-label="Filter by kind">
+              {quick && (
               <button
                 className="filter-chip"
-                aria-pressed={!quick}
+                aria-pressed={false}
                 onClick={() => {
                   setKind(undefined);
                   setStarred(false);
@@ -333,6 +347,7 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
               >
                 All
               </button>
+              )}
               <button className="filter-chip" aria-pressed={starred} aria-label="Starred" title="Only starred notes" onClick={() => setStarred(!starred)}>
                 <Star />
               </button>
@@ -350,16 +365,21 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
                 </button>
               )}
               {!asTable && (
-                <select className="notes-sort" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
-                  {SORTS.map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
+                <span className={cx("notes-sort-box", sort !== SORTS[0]![0] && "on")} title={`Sort: ${SORTS.find(([id]) => id === sort)?.[1] ?? ""}`}>
+                  <ArrowUpDown aria-hidden />
+                  <select className="notes-sort" aria-label="Sort notes" value={sort} onChange={(e) => setSort(e.target.value)}>
+                    {SORTS.map(([id, label]) => (
+                      <option key={id} value={id}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </span>
               )}
             </div>
           )}
+          </div>
+          <FilterSuggestions text={text} onTake={(t) => (setText(t), document.querySelector<HTMLInputElement>('input[aria-label="Filter notes"]')?.focus())} />
         </div>
         {ownView && gone && (
           <div className="notes-offer" role="status">

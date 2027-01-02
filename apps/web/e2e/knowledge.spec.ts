@@ -88,3 +88,9 @@ test("extract facts with local AI: grounded only, accept, jump to source", async
   await fact.locator(".fact-quote").click();
   await expect(page.locator(".doc-chunk.hit")).toBeVisible();
 });
+
+test("with no document open the shelf shows them all, and a tile opens one", async ({ page }) => {
+  await open(page, "knowledge");
+  await page.getByRole("list", { name: "All documents, newest first" }).getByRole("button", { name: /^Mid-year review/ }).click();
+  await expect(page.getByRole("textbox", { name: "Document title" })).toHaveValue("Mid-year review");
+});

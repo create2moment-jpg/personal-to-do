@@ -1,5 +1,5 @@
 import { keyLabel } from "../../lib/keymap";
-import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
+import { Copy, ExternalLink, Eye, EyeOff, Globe, KeyRound, LifeBuoy, Loader2, type LucideIcon, NotebookText, Pencil, Plus, Printer, Trash2, WandSparkles, X } from "lucide-react";
 import { tryUndo } from "../../lib/tryUndo";
 import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -148,7 +148,7 @@ function EmptyVault({ onWayBack }: { onWayBack: () => void }) {
       <EmptyState icon={KeyRound} title="Your vault is empty">
         Add a login, a key or a private note with “New”. Before that, put the passphrase on paper.
       </EmptyState>
-      <button type="button" className="btn" onClick={() => setSheet(true)}>
+      <button type="button" className="btn primary" onClick={() => setSheet(true)}>
         <Printer /> Print the recovery sheet
       </button>
       {status && !status.recovery && (
@@ -175,7 +175,7 @@ function EntryView({ entry: e, fields, detail }: { entry: EntrySummary; fields: 
   return (
     <article className="vt-entry" aria-label={e.title}>
       <header className="vt-entry-head">
-        <span className="vt-tile lg" aria-hidden>
+        <span className={`vt-tile lg kind-${e.kind}`} aria-hidden>
           <kind.icon />
         </span>
         <div className="vt-entry-names">
@@ -246,12 +246,13 @@ function EntryForm({ draft: d }: { draft: Draft }) {
   return (
     <form className="vt-entry vt-edit" aria-label={d.isNew ? `New ${kind.label.toLowerCase()}` : "Edit entry"} onSubmit={save} onKeyDown={onKey} autoComplete="off">
       <header className="vt-entry-head">
-        <span className="vt-tile lg" aria-hidden>
+        <span className={`vt-tile lg kind-${d.kind}`} aria-hidden>
           <kind.icon />
         </span>
         <div className="vt-entry-names">
           <h2 className="vt-entry-title">{d.isNew ? `New ${kind.label.toLowerCase()}` : "Edit"}</h2>
           <p className="faint" role="status">
+            {saving && <Loader2 className="vt-spin" aria-hidden />}
             {saving ? "Saving… You can go on in the meantime." : d.state === "failed" ? "Not saved" : isDirty(d) ? "Not saved yet" : " "}
           </p>
         </div>
@@ -281,10 +282,12 @@ function EntryForm({ draft: d }: { draft: Draft }) {
               <Kept has={!!stored?.has_secret} what={kind.secret.toLowerCase()} onChange={() => set({ secret: "" })} />
             ) : (
               <span className="vt-line">
-                <SecretInput ref={secretField} what={kind.secret.toLowerCase()} aria-labelledby="vt-secret" value={v.secret} onChange={(e) => set({ secret: e.target.value })} />
-                <button type="button" className="btn sm" aria-expanded={making} onClick={() => setMaking(!making)}>
-                  <WandSparkles /> Generate
-                </button>
+                <span className="vt-gen">
+                  <SecretInput ref={secretField} what={kind.secret.toLowerCase()} aria-labelledby="vt-secret" value={v.secret} onChange={(e) => set({ secret: e.target.value })} />
+                  <button type="button" className="btn sm" aria-expanded={making} onClick={() => setMaking(!making)}>
+                    <WandSparkles /> Generate
+                  </button>
+                </span>
                 {!d.isNew && (
                   <button type="button" className="btn sm ghost" onClick={() => set({ secret: null })}>
                     Keep the old one

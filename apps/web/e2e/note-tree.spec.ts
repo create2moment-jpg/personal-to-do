@@ -18,7 +18,11 @@ const noFolders = async (request: APIRequestContext) => {
 test("from no folders to a note in GT › V5 release › Data quality check", async ({ page, request }) => {
   await noFolders(request);
   await page.goto("/#/notes");
+  // with the places on screen new folders are made there; with them closed the list has the button
+  await expect(column(page).getByRole("button", { name: "New folder", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Hide places" }).click();
   await expect(column(page).getByRole("button", { name: "New folder", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Show places" }).click();
   await expect(rail(page).getByText("Folders keep notes in levels")).toBeVisible();
   await rail(page).getByRole("button", { name: "New folder", exact: true }).click();
 
@@ -55,7 +59,7 @@ test("from no folders to a note in GT › V5 release › Data quality check", as
   await expect(column(page).getByRole("list", { name: "Folders in here" }).getByRole("button", { name: /^GT/ })).toBeVisible();
 
   // a level that is there is used, not made twice
-  await column(page).getByRole("button", { name: "New folder", exact: true }).click();
+  await rail(page).getByRole("button", { name: "New folder", exact: true }).click();
   await name.fill(" gt / v5 RELEASE / Topics");
   await expect(dialog(page).getByRole("group", { name: "Preview" }).getByRole("listitem")).toHaveText(["GTalready there, used", "V5 releasealready there, used", "Topicsnew"]);
   await page.keyboard.press("Enter");
@@ -86,7 +90,9 @@ test("the + on a folder row, the deepest level, and Undo of a new folder", async
   await expect(inside).toContainText("Folders can be 4 levels deep");
   await page.keyboard.press("Escape");
   await rail(page).getByRole("button", { name: "Deepest", exact: true }).click();
-  await expect(column(page).locator(".notes-head-row + .notes-new").getByRole("button", { name: "New folder" })).toBeDisabled();
+  await page.getByRole("button", { name: "Hide places" }).click();
+  await expect(column(page).locator(".notes-head-row").getByRole("button", { name: "New folder" })).toBeDisabled();
+  await page.getByRole("button", { name: "Show places" }).click();
 
   await rail(page).getByRole("button", { name: "New in GT" }).focus();
   await page.keyboard.press("Enter");
@@ -101,7 +107,9 @@ test("the + on a folder row, the deepest level, and Undo of a new folder", async
   await expect(page.getByRole("heading", { name: "GT", exact: true })).toBeVisible();
 
   // with a note in it, the folder is not empty: it stays
-  await column(page).getByRole("button", { name: "New folder", exact: true }).click();
+  await rail(page).getByRole("button", { name: "New in GT" }).focus();
+  await page.keyboard.press("Enter");
+  await page.getByRole("menuitem", { name: /New folder inside/ }).click();
   await dialog(page).getByRole("textbox", { name: "Name" }).fill("Kept");
   await dialog(page).getByRole("checkbox", { name: "Start a note in it" }).check();
   await dialog(page).getByRole("button", { name: "Create" }).click();
@@ -120,7 +128,7 @@ test("when a level can't be made, it says what was and what was not", async ({ p
   let calls = 0;
   await page.route("**/api/notes/areas", (route) => (route.request().method() === "POST" && ++calls === 2 ? route.fulfill({ status: 500, contentType: "application/json", body: '{"detail":"No room."}' }) : route.continue()));
   await page.goto("/#/notes");
-  await column(page).getByRole("button", { name: "New folder", exact: true }).click();
+  await rail(page).getByRole("button", { name: "New folder", exact: true }).click();
   await dialog(page).getByRole("textbox", { name: "Name" }).fill("One / Two / Three");
   await page.keyboard.press("Enter");
   await expect(dialog(page).getByRole("alert")).toContainText("Made: “One”. Not made: “Two”, “Three”.");

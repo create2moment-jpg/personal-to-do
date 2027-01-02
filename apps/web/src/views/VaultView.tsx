@@ -213,12 +213,15 @@ function OpenVault() {
             Saving…
           </span>
         )}
-        <span className="vt-bar-left" title="Using the vault starts the time again">
+        <span className={cx("vt-bar-left", deadline - now < 60_000 && "low")} title="Using the vault starts the time again">
           Locks in <b>{minutesLeft(deadline - now)}</b>
         </span>
         <button type="button" className="btn" onClick={() => void vault.lock().catch(failed)} title={`Lock in every window${keyHint("vault.lock")}`}>
           <Lock /> Lock now
         </button>
+        {!!status?.idle_minutes && (
+          <i className={cx("vt-bar-time", deadline - now < 60_000 && "low")} aria-hidden style={{ transform: `scaleX(${Math.min(1, Math.max(0, (deadline - now) / (status.idle_minutes * 60_000)))})` }} />
+        )}
       </header>
       {status?.weak && <p className="vt-banner">Saved with less protection than usual, because the computer was busy. The next save tries again.</p>}
       {place !== "settings" && syncNeedsMe(status?.sync) && (
@@ -307,8 +310,8 @@ const subline = (e: EntrySummary) => e.username || e.url.replace(/^https?:\/\/(w
 function Item({ id, kind, title, sub, unsaved, active, onPick }: { id: string; kind: EntryKind; title: string; sub: string; unsaved: boolean; active: boolean; onPick: (id: string) => void }) {
   const Icon = KINDS[kind].icon;
   return (
-    <div id={`vault-${id}`} role="option" aria-selected={active} className={cx("vt-item", active && "active")} onClick={() => onPick(id)}>
-      <span className="vt-tile" aria-hidden>
+    <div id={`vault-${id}`} role="option" aria-selected={active} className={cx("vt-item", active && "active", unsaved && "unsaved")} onClick={() => onPick(id)}>
+      <span className={`vt-tile kind-${kind}`} aria-hidden>
         <Icon />
       </span>
       <span className="vt-item-text" translate="no">
