@@ -1,0 +1,46 @@
+/* Backlog: one list; the colour of a project runs from the estimate bar down the left edge of its tasks. */
+.backlog-head { flex-wrap: wrap; gap: 1.1429rem 2.2857rem; }
+.backlog-page .toolbar .search-input { min-width: 13rem; }
+.backlog-load { display: flex; align-items: flex-start; gap: 1.4286rem; flex: 1 1 100%; min-width: 0; }
+.backlog-total { display: flex; flex-direction: column; flex: none; }
+.backlog-total strong { font-family: var(--display); font-weight: 600; font-size: 3rem; line-height: 1; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.backlog-total span { color: var(--text-2); font-size: 0.8571rem; }
+.backlog-split { display: flex; flex-wrap: wrap; gap: 0.5714rem 0.2143rem; flex: 1; min-width: 0; padding-top: 0.2857rem; }
+.backlog-split > * { flex: 1 1 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 0.1429rem; min-width: 6rem; padding: 0.2857rem 0; border: 0; background: none; font: inherit; font-size: 0.8214rem; text-align: left; color: var(--text); }
+.backlog-split > button { cursor: pointer; border-radius: var(--radius-xs); }
+.backlog-split i { height: 0.7143rem; margin-bottom: 0.2143rem; border-radius: 0.2143rem; background: var(--pc); }
+.backlog-split span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.backlog-split small { color: var(--text-2); font-size: 0.7857rem; }
+.backlog-split > button:hover i, .backlog-split > button[aria-pressed="true"] i { box-shadow: 0 0 0 2px var(--text); }
+
+.backlog-card { gap: 0; padding: 0.4286rem 0; overflow: clip; }
+.backlog-card > .add-row { margin: 0 0.5714rem; }
+.backlog-group { margin: 0; padding: 1.1429rem 1.1429rem 0.4286rem; border-top: 1px solid var(--border); font-family: var(--display); font-weight: 600; font-size: 1.4286rem; line-height: 1.2; }
+.backlog-group.p1 { color: var(--red-text); }
+.backlog-group.p2 { color: var(--orange-text); }
+.backlog-group.p3 { color: var(--blue-text); }
+.backlog-card .list-row { position: relative; padding-right: 0.7143rem; border-top: 1px solid var(--border); }
+.backlog-card .list-row::before { content: ""; position: absolute; left: 0; top: -1px; bottom: 0; width: 0.2857rem; background: var(--pc); }
+.backlog-card .list-row:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+/* the row is the card: the task inside it has none of its own */
+.page .backlog-card .list-row > .task-card:not(.overlay) { background: transparent; border-color: transparent; border-radius: 0; box-shadow: none; padding-left: 1.1429rem; }
+.page .backlog-card .list-row > .task-card:focus-visible { outline-offset: -2px; }
+.page .backlog-card .list-row.selecting.picked > .task-card { box-shadow: inset 0 0 0 2px var(--accent); }
+.backlog-card .list-row .row-actions { opacity: 1; }
+/* quiet, and still readable */
+.backlog-card .quiet-actions > * { opacity: 0.75; }
+.backlog-card .list-row:is(:hover, :focus-within) .quiet-actions > * { opacity: 1; }
+/* the card is hovered all the time: only the row under the pointer lights its buttons */
+.backlog-card:is(:hover, :focus-within) .list-row:not(:hover, :focus-within) .quiet-actions > * { opacity: 0.75; }
+@media (hover: none) { .backlog-card:is(:hover, :focus-within) .list-row:not(:hover, :focus-within) .quiet-actions > * { opacity: 1; } }
+.backlog-card .list-row.selecting { padding-left: 0.7143rem; }
+.backlog-page .show-more { display: flex; margin-inline: auto; }
+
+@media (max-width: 760px) {
+  .backlog-load { flex-wrap: wrap; gap: 0.5714rem; }
+  .backlog-split { display: grid; grid-template-columns: 1fr 1fr; flex-basis: 100%; }
+  .backlog-split > * { min-width: 0; }
+  .backlog-card .list-row { grid-template-columns: minmax(0, 1fr); padding-right: 0; }
+  .backlog-card .list-row .row-actions { padding: 0 0.7143rem 0.5714rem 1.1429rem; }
+  .backlog-card .list-row.selecting { grid-template-columns: auto minmax(0, 1fr); }
+}

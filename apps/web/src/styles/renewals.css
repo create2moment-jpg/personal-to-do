@@ -1,19 +1,50 @@
-/* Renewals: one calm list, the days left are what the eye finds first. */
+/* Renewals: the nearest one large, the year beside it, then a list led by the days left. */
 .renew-filter { margin-bottom: 1rem; flex-wrap: wrap; }
 .renew-group { margin-bottom: 1.4286rem; }
 .renew-group h2 { margin: 0 0 0.4286rem; }
-.renew-list { list-style: none; margin: 0; padding: 0; overflow: hidden; }
-.renew-row { display: flex; align-items: center; gap: 1rem; padding: 0.7857rem 1rem; }
+.renew-list, .renew-hero { list-style: none; margin: 0; padding: 0; overflow: clip; }
+.renew-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; align-items: center; gap: 1.1429rem; padding: 0.7143rem 1.1429rem; }
 .renew-row + .renew-row { border-top: 1px solid var(--border); }
-.renew-icon { width: 1.2857rem; height: 1.2857rem; flex: none; color: var(--text-2); }
-.renew-what { flex: 1; min-width: 0; }
-.renew-name { font-weight: 600; overflow-wrap: anywhere; }
-.renew-sub { font-size: 0.8571rem; color: var(--text-2); overflow-wrap: anywhere; }
-.renew-when { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-size: 0.8571rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
-.renew-when strong { font-size: 1rem; color: var(--text); }
+.renew-when { display: flex; flex-direction: column; font-size: 0.8571rem; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.renew-when strong { font-size: 1rem; color: var(--text); white-space: nowrap; }
+.renew-when b { font-family: var(--display); font-weight: 600; font-size: 2.2857rem; line-height: 1; }
 .renew-row.soon .renew-when strong { color: var(--orange-text); }
 .renew-row.over .renew-when strong { color: var(--red-text); }
-.renew-actions { display: flex; align-items: center; justify-content: flex-end; gap: 0.2857rem; min-width: 15rem; }
+.renew-what { min-width: 0; }
+.renew-name { font-weight: 600; font-size: 1.0714rem; overflow-wrap: anywhere; }
+.renew-sub { font-size: 0.8571rem; color: var(--text-2); overflow-wrap: anywhere; }
+.renew-icon { width: 1rem; height: 1rem; margin-right: 0.4286rem; vertical-align: -0.15em; }
+.renew-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.2857rem; }
+
+/* the list is a card and is hovered all the time: only the row under the pointer lights its buttons */
+.renew-list:is(:hover, :focus-within) .renew-row:not(:hover, :focus-within) .quiet-actions > * { opacity: 0.75; }
+@media (hover: none) { .renew-list:is(:hover, :focus-within) .renew-row:not(:hover, :focus-within) .quiet-actions > * { opacity: 1; } }
+
+.renew-list .quiet-actions > * { opacity: 0.75; }
+.renew-list .renew-row:is(:hover, :focus-within) .quiet-actions > * { opacity: 1; }
+
+.renew-top { display: grid; grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr); gap: 0.8571rem; margin-bottom: 0.8571rem; }
+/* beaten only by a rule as strong as the theme's glass */
+.page .renew-hero.card { display: flex; border-radius: var(--radius-xl); }
+.page .renew-hero.card.soon { background: color-mix(in srgb, var(--orange) 16%, var(--surface)); border-color: color-mix(in srgb, var(--orange) 40%, transparent); }
+.page .renew-hero.card.over { background: color-mix(in srgb, var(--red) 16%, var(--surface)); border-color: color-mix(in srgb, var(--red) 40%, transparent); }
+.renew-hero .renew-row { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0.8571rem; padding: 1.4286rem 1.7143rem; }
+.renew-hero .renew-when { font-size: 1rem; }
+.renew-hero .renew-when strong { font-size: 1.4286rem; }
+.renew-hero .renew-when b { font-size: 4.4rem; }
+.renew-hero .renew-name { font-family: var(--display); font-size: 2rem; line-height: 1.15; }
+.renew-hero .renew-sub { font-size: 0.9286rem; }
+.renew-hero .renew-actions { justify-content: flex-start; }
+
+.renew-year { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-content: end; padding: 1.1429rem 0.8571rem 0.8571rem; min-width: 0; }
+.renew-month { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 0.2857rem; min-width: 0; min-height: 9rem; }
+.renew-month:first-child { border-radius: var(--radius); background: color-mix(in srgb, var(--text) 6%, transparent); }
+.renew-month > span { align-self: stretch; margin-top: 0.2857rem; padding-top: 0.4286rem; border-top: 2px solid var(--border-strong); font-size: 0.8214rem; color: var(--text-2); text-align: center; overflow: hidden; }
+.renew-dot { width: 2rem; max-width: 100%; aspect-ratio: 1; flex: none; padding: 0; border: 2px solid var(--text-3); border-radius: 50%; background: color-mix(in srgb, var(--text-3) 22%, var(--surface)); color: var(--text); font: inherit; font-size: 0.8214rem; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; }
+.renew-dot.soon { border-color: var(--orange); background: color-mix(in srgb, var(--orange) 24%, var(--surface)); }
+.renew-dot.over { border-color: var(--red); background: color-mix(in srgb, var(--red) 24%, var(--surface)); }
+.renew-dot:hover { filter: brightness(1.2); }
+.renew-year p { grid-column: 1 / -1; margin: 0.5714rem 0 0; font-size: 0.8214rem; color: var(--text-2); text-align: right; }
 .renew-alerts { display: flex; align-items: center; gap: 0.5714rem; flex-wrap: wrap; margin: 0 0 1rem; font-size: 0.8929rem; color: var(--text-2); }
 .renew-alerts svg { width: 1rem; height: 1rem; }
 .renew-form { display: flex; flex-direction: column; gap: 0.8571rem; padding: 1.2857rem; }
@@ -23,8 +54,16 @@
 .renew-hint { margin: 0; font-size: 0.8571rem; color: var(--text-2); }
 .renew-pair { display: flex; gap: 0.8571rem; }
 .renew-foot { display: flex; justify-content: flex-end; gap: 0.5714rem; }
-@media (max-width: 760px) {
-  .renew-row { flex-wrap: wrap; }
-  .renew-actions { min-width: 0; width: 100%; }
+.renewals-page { container-type: inline-size; }
+@container (max-width: 52rem) {
+  .renew-top { grid-template-columns: minmax(0, 1fr); }
+  .renew-month { min-height: 5rem; }
+}
+@container (max-width: 40rem) {
+  .renew-list .renew-row { grid-template-columns: 8rem minmax(0, 1fr); }
+  .renew-list .renew-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+@media (max-width: 480px) {
+  .renew-year { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 0.7143rem; }
   .renew-pair { flex-direction: column; }
 }

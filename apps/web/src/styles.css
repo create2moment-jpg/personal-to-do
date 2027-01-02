@@ -394,7 +394,6 @@ h1, h2, h3, h4 { margin: 0; letter-spacing: -0.02em; }
 .group-head { display: flex; align-items: baseline; gap: 0.7143rem; margin: 1.5714rem 0 0.5714rem; }
 .group-head h3 { font-size: 1.0714rem; font-weight: 620; }
 .group-head .faint { font-size: 0.8929rem; }
-.upcoming-day { padding-bottom: 0.4286rem; border-bottom: 1px solid var(--border); margin-bottom: 0.2857rem; }
 
 .projects-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18.5714rem, 1fr)); gap: 0.8571rem; }
 .project-card { padding: 1.1429rem; cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s, transform 0.15s; text-align: left; width: 100%; font: inherit; color: inherit; }

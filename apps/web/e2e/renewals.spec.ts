@@ -95,6 +95,16 @@ test("a form closed and opened again shows the row as it is now, with what was t
   await expect(page.getByRole("region", { name: "Later" })).toContainText("three seats"); // still renewed
 });
 
+test("the nearest one leads, and a dot in the year opens it", async ({ page, request }) => {
+  await request.post("/api/renewals", { data: { name: "Editor", kind: "licence", due_on: day(40), every_months: 12 } });
+  await request.post("/api/renewals", { data: { name: "Passport", kind: "document", due_on: day(2) } });
+  await page.goto("/#/renewals");
+  await expect(page.locator(".renew-hero")).toContainText("Passport");
+  await expect(page.locator(".renew-hero")).not.toContainText("Editor");
+  await page.getByRole("group", { name: "The next twelve months" }).getByRole("button", { name: /^Editor:/ }).click();
+  await expect(page.getByRole("dialog", { name: "Edit renewal" }).getByLabel("Name")).toHaveValue("Editor");
+});
+
 test("messages can be switched off in Settings", async ({ page, request }) => {
   await page.goto("/#/settings/reminders");
   await page.getByLabel("Messages about renewals").uncheck();
