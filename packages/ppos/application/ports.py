@@ -21,6 +21,7 @@ from ppos.domain.facts import Fact, FactRun
 from ppos.domain.goals import Goal
 from ppos.domain.habits import Habit
 from ppos.domain.locks import LockKeys
+from ppos.domain.mandala import Cell, Mandala
 from ppos.domain.meetings import Meeting, MeetingSeries, Person, PrepareDraft, Topic
 from ppos.domain.note_homes import (
     HomeCounts,
@@ -686,6 +687,13 @@ class HabitRepository(Protocol):
     def done_days(self, since: date) -> dict[str, set[date]]: ...
 
 
+class MandalaRepository(Protocol):
+    def all(self) -> list[Mandala]: ...  # without the removed ones, last changed first
+    def get(self, chart_id: str) -> Mandala | None: ...  # also a removed one
+    def save(self, chart: Mandala) -> None: ...  # without its cells
+    def save_cell(self, chart_id: str, place: str, cell: Cell) -> None: ...
+
+
 class RenewalRepository(Protocol):
     def all(self) -> list[Renewal]: ...  # without the removed ones
     def get(self, renewal_id: str) -> Renewal | None: ...  # also a removed one
@@ -1030,6 +1038,8 @@ class UnitOfWork(Protocol):
     def habits(self) -> HabitRepository: ...
     @property
     def renewals(self) -> RenewalRepository: ...
+    @property
+    def mandalas(self) -> MandalaRepository: ...
     @property
     def scratch(self) -> ScratchRepository: ...
     @property

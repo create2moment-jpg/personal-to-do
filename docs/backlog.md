@@ -267,6 +267,8 @@ with a reason).
 | B-203 | Interrupted: one key notes what came in between and brings back what was open; the week shows how much was unplanned | 2027-01-01 | idea, priority 3 — brainstorm | Today, Insights |
 | B-204 | Renewals: a tab for subscriptions, passwords and papers with the day they run out, told in time | 2027-01-02 | done 2027-01-02 (`domain/renewals.py`, `views/RenewalsView.tsx`) | Plan |
 | B-205 | Notices on the desktop while the page is closed, as long as `ppos` runs; no names in them (owner: "enough to point me that the app exists, not to expose personal info"). No floating window; B-072 (start at login) stays declined | 2027-01-02 | done 2027-01-02 (`application/desktop_reminders.py`, `components/Reminders.tsx`). Open: a click on the notice opens the app | Everywhere |
+| B-206 | Mandala charts: a topic, eight parts, eight details each; a part is copied into the middle of its box by itself (owner) | 2027-01-02 | done 2027-01-02 (`application/mandala.py`, `views/MandalaView.tsx`) | Think |
+| B-207 | Mandala, later: the local AI offers parts to approve, charts in the search, a chart as a board or picture, print, swap two parts with their details | 2027-01-02 | idea | Think |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

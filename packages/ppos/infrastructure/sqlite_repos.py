@@ -64,6 +64,7 @@ from ppos.infrastructure.sqlite_facts import SqliteFactRepository
 from ppos.infrastructure.sqlite_goals import SqliteGoalRepository
 from ppos.infrastructure.sqlite_habits import SqliteHabitRepository
 from ppos.infrastructure.sqlite_locks import SqliteLockKeyRepository
+from ppos.infrastructure.sqlite_mandala import SqliteMandalaRepository
 from ppos.infrastructure.sqlite_note_homes import (
     SqliteNoteHomeRepository,
     note_order,
@@ -1570,6 +1571,7 @@ class SqliteUnitOfWork:
         self.board_versions = SqliteBoardVersionRepository(conn, self.pictures.opened)
         self.checklists = SqliteChecklistRepository(conn)
         self.habits = SqliteHabitRepository(conn)
+        self.mandalas = SqliteMandalaRepository(conn)
         self.renewals = SqliteRenewalRepository(conn)
         self.scratch = SqliteScratchRepository(conn)
         self.lock_keys = SqliteLockKeyRepository(conn)

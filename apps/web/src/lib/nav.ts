@@ -25,6 +25,7 @@ import {
   SquarePen,
   KeyRound,
   CalendarClock,
+  Grid3x3,
 } from "lucide-react";
 import type { ViewId } from "./ui-store";
 
@@ -60,6 +61,7 @@ export const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: "knowledge", label: "Knowledge", icon: Library },
       { id: "ai", label: "Assistant", icon: Sparkles },
       { id: "boards", label: "Boards", icon: LayoutDashboard },
+      { id: "mandala", label: "Mandala", icon: Grid3x3 },
       { id: "scratch", label: "Scratchpad", icon: SquarePen },
       { id: "workflows", label: "Workflows", icon: Workflow },
       { id: "vault", label: "Vault", icon: KeyRound },
@@ -107,6 +109,7 @@ export const GOTO_KEYS: Record<string, ViewId> = {
   e: "people",
   y: "vault",
   q: "renewals",
+  z: "mandala",
   s: "settings",
 };
 

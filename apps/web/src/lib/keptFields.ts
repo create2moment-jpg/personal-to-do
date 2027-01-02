@@ -22,7 +22,7 @@ import { afterComposition, quiet } from "./takeover";
 import { OWN_TEXT } from "./ownLines";
 import { UNDONE } from "./fieldMerge";
 import { invalidateTasks, invalidateTime, keys, queryClient } from "./queries";
-import type { DialogueFieldIn } from "./api.gen";
+import type { DialogueFieldIn, MandalaOut } from "./api.gen";
 import type { Project, ProjectPage, Task, WeeklyObjective } from "./types";
 import { askBeforeLosing, NOT_KEPT, registerFlush, registerUnsaved } from "./unsaved";
 
@@ -276,6 +276,25 @@ export const KINDS = {
       again("dialogue", id);
     },
   },
+  // a cell of a mandala chart: "chart:place"; a part is one cell that is shown twice
+  "mandala.cell": {
+    label: "Cell of a mandala chart",
+    oneLine: true,
+    same: (v) => v.split(/\s+/).filter(Boolean).join(" "), // a space typed between two words stays while the word comes
+    read: async (at) => {
+      const [id, place] = at.split(":") as [string, string];
+      return (await api.mandala(id)).cells[place]?.text ?? "";
+    },
+    write: async (at, v, base, keepalive, keep) => {
+      const [id, place] = at.split(":") as [string, string];
+      const saved = await api.writeMandalaCell(id, place, { text: v, base: { text: base }, ...keep }, keepalive);
+      await queryClient.cancelQueries({ queryKey: ["mandala", id] }); // an answer from before this save
+      // only this cell: answers to cells saved at the same time may come in another order
+      queryClient.setQueryData<MandalaOut>(["mandala", id], (now) => now && { ...now, topic: place === "0" ? saved.topic : now.topic, cells: { ...now.cells, [place]: saved.cells[place]! } });
+      if (!queryClient.getQueryData(["mandala", id])) again("mandala", id); // its first reading was cancelled
+      again("mandalas");
+    },
+  },
   "prepare.lines": {
     label: "Your lines for the meeting",
     lines: true,
@@ -471,8 +490,9 @@ export class Kept {
     const s = this.saver;
     if (s.dirty || this.same(server) === this.same(s.base)) return;
     if (this.replaced && Date.now() < this.replaced.until && this.same(server) === this.replaced.text) return;
+    const old = s.value;
     s.adopt(server);
-    this.listeners.forEach((l) => l(server));
+    this.listeners.forEach((l) => l(server, old));
   }
 }
 

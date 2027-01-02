@@ -72,6 +72,7 @@ from ppos_api.routes import (
     goals,
     habits,
     lock,
+    mandala,
     markup,
     minutes,
     note_homes,
@@ -505,6 +506,7 @@ def create_app(settings: Settings | None = None, clock: Clock | None = None) -> 
     app.include_router(checklists.router)
     app.include_router(habits.router)
     app.include_router(renewals.router)
+    app.include_router(mandala.router)
     app.include_router(reminders.router)
     app.include_router(lock.router)
     app.include_router(note_lines.router)

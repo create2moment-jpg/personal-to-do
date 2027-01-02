@@ -29,6 +29,20 @@ class Area:
     run: Callable[[TestClient], Answers]
 
 
+def _mandalas(c: TestClient) -> Answers:
+    added = c.post("/api/mandalas", json={"topic": "Calibration"})
+    yield ("POST", "/api/mandalas"), added
+    one = f"/api/mandalas/{added.json()['id']}"
+    cell = c.put(f"{one}/cells/3.5", json={"text": "Ask for the data", "base": {"text": ""}})
+    yield ("PUT", "/api/mandalas/{chart_id}/cells/{place}"), cell
+    made = c.post(f"{one}/cells/3.5/task")
+    yield ("POST", "/api/mandalas/{chart_id}/cells/{place}/task"), made
+    yield ("GET", "/api/mandalas"), c.get("/api/mandalas")
+    yield ("GET", "/api/mandalas/{chart_id}"), c.get(one)
+    c.delete(one)
+    yield ("POST", "/api/mandalas/{chart_id}/restore"), c.post(f"{one}/restore")
+
+
 def _renewals(c: TestClient) -> Answers:
     added = c.post(
         "/api/renewals", json={"name": "Cloud", "due_on": "2026-12-31", "every_months": 12}
@@ -438,6 +452,17 @@ AREAS: dict[str, Area] = {
             ("POST", "/api/dialogues/{ident}/page"),
         ],
         _dialogues,
+    ),
+    "mandalas": Area(
+        [
+            ("GET", "/api/mandalas"),
+            ("POST", "/api/mandalas"),
+            ("GET", "/api/mandalas/{chart_id}"),
+            ("PUT", "/api/mandalas/{chart_id}/cells/{place}"),
+            ("POST", "/api/mandalas/{chart_id}/cells/{place}/task"),
+            ("POST", "/api/mandalas/{chart_id}/restore"),
+        ],
+        _mandalas,
     ),
     "renewals": Area(
         [

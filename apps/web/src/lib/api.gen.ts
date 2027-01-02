@@ -1996,6 +1996,30 @@ export interface MadeTask {
   title: string;
 }
 
+export interface MandalaCellIn {
+  base?: Record<string, unknown> | null;
+  save_key?: string | null;
+  earlier_keys?: string[];
+  text: string;
+}
+
+export interface MandalaCellOut {
+  text: string;
+  task_id: string | null;
+}
+
+export interface MandalaIn {
+  topic?: string;
+}
+
+export interface MandalaOut {
+  id: string;
+  topic: string;
+  created_at: string;
+  updated_at: string;
+  cells: Record<string, MandalaCellOut>;
+}
+
 export interface MarkDone {
   note_id: string;
   position: number;

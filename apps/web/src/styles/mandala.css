@@ -1,0 +1,96 @@
+/* Mandala. The eight parts run once around the colour wheel, in the order they lie around the topic. No lines: what is
+   written stands on a tile of its part's colour, what is empty all but disappears. */
+.mandala-page {
+  --h-1: 262; --h-2: 300; --h-3: 342; --h-5: 18; --h-8: 50; --h-7: 140; --h-6: 178; --h-4: 225; /* not the yellows: they turn to olive in the dark */
+}
+/* made where --h is set, for all that is inside */
+.mandala-page [style*="--h"] { --tile: oklch(0.925 0.046 var(--h)); --tile-ink: oklch(0.31 0.055 var(--h)); --solid: oklch(0.845 0.092 var(--h)); --solid-ink: oklch(0.27 0.075 var(--h)); --vivid: oklch(0.66 0.165 var(--h)); --bed: oklch(0.7 0.12 var(--h) / 0.1); --hole: color-mix(in oklab, var(--surface) 62%, transparent); }
+:root[data-theme="dark"] .mandala-page [style*="--h"] { --tile: oklch(0.345 0.052 var(--h)); --tile-ink: oklch(0.94 0.022 var(--h)); --solid: oklch(0.5 0.118 var(--h)); --solid-ink: oklch(0.985 0.01 var(--h)); --vivid: oklch(0.73 0.15 var(--h)); --bed: oklch(0.75 0.1 var(--h) / 0.055); --hole: oklch(0.8 0.08 var(--h) / 0.05); }
+
+.man-flower { display: block; overflow: visible; }
+.man-flower path { fill: var(--vivid); }
+.man-flower path.ghost { opacity: 0.16; }
+.man-flower circle { fill: var(--accent); }
+
+/* all charts */
+.man-new { display: flex; align-items: center; gap: 1rem; max-width: 60rem; margin: 0.5714rem 0 2.2857rem; padding-bottom: 0.7143rem; border-bottom: 2px solid var(--border); transition: border-color 0.2s; }
+.man-new:focus-within { border-color: var(--accent); }
+.man-new input { flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font-size: 1.7143rem; line-height: 1.3; }
+.man-new input::placeholder { color: var(--text-2); opacity: 0.75; }
+.man-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); gap: 1.1429rem; }
+.man-list li { position: relative; }
+.man-open { width: 100%; height: 100%; display: flex; flex-direction: column; gap: 1.1429rem; padding: 1.7143rem 1.4286rem 1.2857rem; border: 0; border-radius: 1.4286rem; background: var(--surface); box-shadow: var(--shadow-sm); color: inherit; text-align: left; font: inherit; cursor: pointer; transition: transform 0.25s var(--ease), box-shadow 0.25s var(--ease); }
+.man-open:hover { transform: translateY(-3px); box-shadow: var(--shadow-md, 0 12px 32px rgb(0 0 0 / 0.16)); }
+.man-open .man-flower { width: 10.5rem; height: 10.5rem; margin: 0 auto; transition: rotate 0.6s var(--ease); }
+.man-open:hover .man-flower { rotate: 22.5deg; }
+.man-open > span { display: flex; flex-direction: column; gap: 0.2857rem; }
+.man-open strong { font-size: 1.2857rem; line-height: 1.2; font-weight: 650; overflow-wrap: anywhere; }
+.man-open small { color: var(--text-2); font-size: 0.8571rem; }
+.man-list li > .btn { position: absolute; top: 0.7143rem; right: 0.7143rem; opacity: 0; transition: opacity 0.15s; }
+.man-list li:hover > .btn, .man-list li:focus-within > .btn { opacity: 1; }
+
+/* one chart: every mandala is a tab */
+.page.man-chart { max-width: none; padding-top: 1.1429rem; padding-bottom: 1.1429rem; }
+.man-head { display: flex; align-items: center; gap: 0.4286rem; margin-bottom: 0.8571rem; }
+.man-tabs { display: flex; gap: 0.2857rem; min-width: 0; overflow-x: auto; scrollbar-width: none; padding: 2px; }
+.man-tabs button { display: flex; align-items: center; gap: 0.5rem; flex: 0 0 auto; max-width: 17rem; padding: 0.3571rem 0.8571rem 0.3571rem 0.4286rem; border: 0; border-radius: 99px; background: none; color: var(--text-2); font: inherit; font-size: 0.9286rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.man-tabs button:hover { color: var(--text); background: var(--surface-hover); }
+.man-tabs button.on { color: var(--text); font-weight: 600; background: var(--surface); box-shadow: var(--shadow-sm), inset 0 0 0 1px var(--border); }
+.man-tabs .man-flower { width: 1.7143rem; height: 1.7143rem; flex: none; }
+.man-tabs span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.man-head .btn { flex: none; }
+.man-sum { margin-left: auto; padding-left: 0.8571rem; color: var(--text-2); font-size: 0.8571rem; white-space: nowrap; }
+.man-nav { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.4286rem; margin-bottom: 1rem; }
+.man-nav > .btn { margin-right: 0.5714rem; }
+.man-pill { display: flex; align-items: center; gap: 0.4286rem; max-width: 13rem; padding: 0.3571rem 0.7857rem; border: 0; border-radius: 99px; background: var(--hole); color: var(--text); font: inherit; font-size: 0.8571rem; cursor: pointer; }
+.man-pill span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.man-pill i { width: 0.5714rem; height: 0.5714rem; flex: none; border-radius: 50%; background: var(--vivid); }
+.man-pill.middle { background: var(--surface-hover); }
+.man-pill.middle i { background: var(--accent); }
+.man-pill small { color: inherit; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.man-pill.on { background: var(--solid); color: var(--solid-ink); font-weight: 600; }
+.man-pill.middle.on { background: var(--accent); color: #fff; }
+
+.man-scroll { overflow: auto; padding: 4px; margin: -4px; }
+.man-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1.16fr) minmax(0, 1fr); gap: 0.8571rem; min-width: 64rem; height: max(calc(100vh - 6.2rem), 46rem); }
+.man-grid.one { grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; max-width: 76rem; margin: 0 auto; height: max(calc(100vh - 10.5rem), 30rem); animation: man-open 0.32s var(--ease); }
+@keyframes man-open { from { opacity: 0; transform: scale(0.94); } }
+.man-box { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 0.3571rem; padding: 0.4286rem; border-radius: 1.4286rem; background: var(--bed); transition: background 0.2s; }
+.man-box.middle { background: var(--surface); box-shadow: 0 18px 50px -18px color-mix(in oklab, var(--accent) 45%, transparent), var(--shadow-sm); }
+.one .man-box { gap: 0.7143rem; padding: 0.8571rem; border-radius: 1.8571rem; }
+.man-cell { position: relative; display: flex; overflow: auto; scrollbar-width: none; cursor: text; border-radius: 0.8571rem; background: var(--tile); color: var(--tile-ink); transition: background 0.18s, box-shadow 0.18s; }
+.one .man-cell { border-radius: 1.2857rem; }
+.man-cell.blank { background: var(--hole); }
+.man-cell.blank:hover { background: color-mix(in oklab, var(--tile) 70%, transparent); }
+.man-cell.part { background: var(--solid); color: var(--solid-ink); font-weight: 600; }
+.man-cell.part.blank { background: color-mix(in oklab, var(--solid) 26%, transparent); color: var(--text); }
+.man-cell.topic { background: linear-gradient(150deg, color-mix(in oklab, var(--accent), white 8%), color-mix(in oklab, var(--accent), black 16%)); color: #fff; }
+.man-cell:focus-within, .man-cell.lit { box-shadow: 0 0 0 2px var(--vivid); z-index: 1; }
+.man-cell.topic:focus-within { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
+.man-cell.done .man-text { opacity: 0.6; text-decoration: line-through; }
+
+/* the text makes the field as high as it needs to be, so it can stand in the middle */
+.man-text { flex: 1; min-width: 0; margin: auto 0; display: grid; cursor: text; font-size: 0.8571rem; line-height: 1.32; text-align: center; text-wrap: balance; }
+.man-text::after { content: attr(data-value) " "; visibility: hidden; white-space: pre-wrap; }
+.man-text::after, .man-text textarea { grid-area: 1 / 1; min-width: 0; padding: 0.3571rem 0.5714rem; font: inherit; letter-spacing: inherit; overflow-wrap: anywhere; text-align: center; text-wrap: inherit; }
+.man-text textarea { width: 100%; resize: none; overflow: hidden; border: 0; outline: 0; background: none; color: inherit; }
+.man-text textarea::placeholder { color: inherit; font-weight: 450; opacity: 0.72; }
+.man-cell.part .man-text { font-size: 0.9643rem; }
+.man-cell.topic .man-text { font-size: 1.2143rem; line-height: 1.18; font-weight: 650; }
+.man-cell.long .man-text { font-size: 0.7857rem; }
+.man-cell.topic.long .man-text { font-size: 0.9286rem; }
+.one .man-text { font-size: 1.2143rem; }
+.one .man-cell.part .man-text { font-size: 1.3571rem; }
+.one .man-cell.centre .man-text { font-size: 2rem; line-height: 1.15; }
+.one .man-cell.long .man-text { font-size: 1.0714rem; }
+
+.man-tool { position: absolute; top: 0.2143rem; right: 0.2143rem; display: grid; place-items: center; width: 1.6429rem; height: 1.6429rem; padding: 0; border: 0; border-radius: 50%; cursor: pointer; opacity: 0; color: inherit; background: none; transition: opacity 0.15s, background 0.15s; }
+.man-tool svg { width: 0.9286rem; height: 0.9286rem; }
+.man-tool.task { opacity: 1; color: var(--vivid); }
+.man-cell:hover .man-tool, .man-cell:focus-within .man-tool, .man-tool:focus-visible { opacity: 1; }
+.man-tool:hover { background: color-mix(in oklab, currentColor 18%, transparent); }
+.one .man-tool { width: 2.2857rem; height: 2.2857rem; top: 0.5rem; right: 0.5rem; }
+.one .man-tool svg { width: 1.1429rem; height: 1.1429rem; }
+@media (hover: none) { .man-tool, .man-list li > .btn { opacity: 0.8; } }
+@media (max-width: 1100px) { .man-sum { display: none; } .man-head .btn.icon:not(:first-of-type) { margin-left: auto; } .man-head .btn.icon ~ .btn.icon ~ .btn.icon { margin-left: 0; } }
+@media (prefers-reduced-motion: reduce) { .man-grid.one { animation: none; } .man-open, .man-open .man-flower { transition: none; } .man-open:hover { transform: none; } .man-open:hover .man-flower { rotate: none; } }

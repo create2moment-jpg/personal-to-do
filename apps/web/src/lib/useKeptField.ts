@@ -6,8 +6,9 @@ import { afterComposition, replaceFocusedText } from "./takeover";
  * An inline field that saves itself and never loses what was typed (see keptFields.ts). `server` is the text the
  * server has. A `required` field is never saved empty: emptied, it shows the old text again when you leave it.
  * A `hold` field is sent only when it is left (where saving moves the field about), and kept as you type.
+ * A `twin` field is on the page more than once: the others follow letter by letter.
  */
-export function useKeptField(kind: KindName, id: string, server: string, opts: { required?: boolean; hold?: boolean; secret?: boolean; onSaved?: (value: string) => void } = {}) {
+export function useKeptField(kind: KindName, id: string, server: string, opts: { required?: boolean; hold?: boolean; secret?: boolean; twin?: boolean; onSaved?: (value: string) => void } = {}) {
   const ref = useRef<Kept | null>(null);
   if (!ref.current || ref.current.id !== id || ref.current.kind !== kind) ref.current = keptField(kind, id, server);
   const kept = ref.current;
@@ -53,7 +54,11 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
     value,
     change: (v: string) => {
       setValue(v);
-      if (!opts.required) return kept.saver.change(v, opts.hold);
+      if (!opts.required) {
+        kept.saver.change(v, opts.hold);
+        if (opts.twin) kept.listeners.forEach((l) => l(v));
+        return;
+      }
       start.current ??= kept.saver.value;
       // emptied: nothing of this typing is to be saved, not even a letter that was left of it
       if (v.trim()) kept.saver.change(v, opts.hold);
@@ -61,6 +66,8 @@ export function useKeptField(kind: KindName, id: string, server: string, opts: {
     },
     /** The last save did not arrive. */
     failing: () => kept.saver.failing || kept.saver.atRisk,
+    /** Typed, and the server does not have it: also while a question about it is open. */
+    unsaved: () => kept.saver.dirty,
     flush: () => {
       if (opts.required && !value.trim()) setValue(kept.saver.value);
       start.current = null;

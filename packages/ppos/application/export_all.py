@@ -68,6 +68,8 @@ EXPORTED = frozenset(
         "person_profiles",
         "prepare_drafts",
         "projects",
+        "mandala_cells",
+        "mandala_charts",
         "renewals",
         "reviews",
         "scratch_pads",

@@ -134,6 +134,16 @@ _TABLES: list[tuple[str, str, str]] = [
         " WHERE c.habit_id = h.id) FROM habits h ORDER BY h.position",
     ),
     (
+        "mandala-charts",
+        "Topic,Part,Detail,Changed@",
+        "SELECT t.text, CASE WHEN d.place LIKE '_._' THEN p.text ELSE d.text END,"
+        " CASE WHEN d.place LIKE '_._' THEN d.text END, m.updated_at FROM mandala_charts m"
+        " LEFT JOIN mandala_cells t ON t.chart_id = m.id AND t.place = '0'"
+        " LEFT JOIN mandala_cells d ON d.chart_id = m.id AND d.place <> '0' AND d.text <> ''"
+        " LEFT JOIN mandala_cells p ON p.chart_id = m.id AND p.place = substr(d.place, 1, 1)"
+        " WHERE m.removed_at IS NULL ORDER BY t.text, m.id, d.place",
+    ),
+    (
         "renewals",
         "Name,Kind,Runs out,Every months#,Remind days before#,Cost,Note,Last renewed",
         "SELECT name, kind, due_on, every_months, remind_days, cost, note, renewed_on"

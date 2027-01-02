@@ -15,7 +15,7 @@
 :root:is([data-font="system"], [data-font="serif"], [data-font="mono"]) { --display: var(--font); }
 
 /* ---------- large type ---------- */
-.page-title, .hero-title, .stat-value, .ring .ring-label, .clock-time, .goal-name, .goal-pct,
+.page-title, .man-new input, .man-open strong, .man-cell.topic .man-text, .man-grid.one .man-cell.centre .man-text, .hero-title, .stat-value, .ring .ring-label, .clock-time, .goal-name, .goal-pct,
 .wkl-daytop .wd-date, .week-v2 .wk-day .wd-date, .wkl-rowtotal { font-family: var(--display); font-weight: 600; letter-spacing: 0; }
 .page-title { font-size: 2.4286rem; line-height: 1.1; }
 .stat-value { font-size: 1.9286rem; line-height: 1.15; }

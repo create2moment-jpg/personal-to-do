@@ -37,6 +37,7 @@ from ppos.application.goals import GoalService
 from ppos.application.habits import HabitService
 from ppos.application.insights import InsightsService
 from ppos.application.locking import LockService
+from ppos.application.mandala import MandalaService
 from ppos.application.meaning import MeaningMatcher
 from ppos.application.meeting_notes import MeetingNoteService
 from ppos.application.meetings import MeetingService
@@ -169,6 +170,7 @@ class Container:
     checklists: ChecklistService
     habits: HabitService
     renewals: RenewalService
+    mandalas: MandalaService
     desktop_reminders: DesktopReminders
     locks: LockService
     pictures: LockedPictures
@@ -556,6 +558,7 @@ def build_container(
         checklists=ChecklistService(uow, clock, tasks),
         habits=HabitService(uow, clock),
         renewals=renewals,
+        mandalas=MandalaService(uow, clock, tasks),
         desktop_reminders=DesktopReminders(
             days,
             renewals,

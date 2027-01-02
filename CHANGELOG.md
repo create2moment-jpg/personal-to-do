@@ -6,6 +6,14 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.9] - 2027-01-02
+
+- Mandala (sidebar, `g z`): split a difficult topic into eight parts and each part into eight details. A part is one cell
+  shown twice, beside the topic and in the middle of its own box, so both are always the same.
+- As many charts as you like: they are tabs over the open one, and cards with a flower whose petals grow with the details.
+- Enter goes to the next cell, the arrows to the neighbour; a pasted list fills the empty cells; one box can be opened
+  large; a detail can become a task and shows when it is done; the chart can be copied as a list.
+
 ## [0.2.8] - 2027-01-02
 
 - Notices on the Linux desktop while the page is closed, or hidden without the browser's permission: `ppos` shows them
