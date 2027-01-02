@@ -51,10 +51,11 @@ export function FactsPanel({ doc }: { doc: DocumentInfo }) {
   const off = !!ai && !ai.enabled;
   const needs = (
     <>
-      Facts need your local model. Set it up in{" "}
+      Facts need your local model (llama.cpp, vLLM, Ollama, LM Studio). Set it up in{" "}
       <button className="link-btn" onClick={() => ui.navigate("settings", "ai")}>
         Settings → Local AI
       </button>
+      . Nothing leaves this machine.
     </>
   );
   if (off && !run && !facts.length)

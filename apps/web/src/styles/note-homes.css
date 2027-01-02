@@ -103,7 +103,11 @@ button.rail-fold:hover { color: var(--text); }
 .notes-find > .search-input { flex: 1 1 6rem; min-width: 0; }
 .notes-find .search-input .input { height: 1.7143rem; padding-left: 2rem; font-size: 0.8571rem; }
 .notes-find .search-input svg { left: 0.5714rem; width: 0.9286rem; height: 0.9286rem; }
-.notes-three .notes-filter { padding: 0; border: 0; align-items: center; flex-wrap: nowrap; gap: 0.2857rem; min-width: 0; }
+.notes-three .notes-filter { padding: 0; border: 0; align-items: center; flex-wrap: wrap; gap: 0.2857rem; min-width: 0; max-width: 100%; }
+.notes-by-tag { min-width: 0; max-width: 11rem; }
+.notes-by-tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* in a narrow column the field has a row of its own, so nothing moves while typing */
+@container (max-width: 19rem) { .notes-find > .search-input { flex-basis: 100%; } }
 .notes-three .notes-filter.selection { flex: 1 0 100%; flex-wrap: wrap; gap: 0.2857rem; font-size: 0.8929rem; color: var(--text-2); }
 .notes-filter.selection > span:first-child { margin-right: auto; }
 .notes-three select.filter-chip { max-width: 5.5rem; padding: 0 0.1429rem; font-family: inherit; }

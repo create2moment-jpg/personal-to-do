@@ -336,16 +336,19 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
             <div className="notes-filter" role="group" aria-label="Filter by kind">
               {quick && (
               <button
-                className="filter-chip"
-                aria-pressed={false}
-                onClick={() => {
+                className="filter-chip notes-all"
+                aria-label="All"
+                title="Show all: clear the filter"
+                onClick={(e) => {
+                  // the button goes with the filter: the focus stays in the row
+                  e.currentTarget.closest(".notes-find")?.querySelector<HTMLInputElement>(".search-input input")?.focus();
                   setKind(undefined);
                   setStarred(false);
                   setTag(undefined);
                   setText("");
                 }}
               >
-                All
+                <X />
               </button>
               )}
               <button className="filter-chip" aria-pressed={starred} aria-label="Starred" title="Only starred notes" onClick={() => setStarred(!starred)}>
@@ -360,8 +363,8 @@ export function NotesBrowser({ activeId, split, onOpen, onCreate, tools, childre
                 ))}
               </select>
               {tag && (
-                <button className="filter-chip on" aria-label={`Stop filtering by #${tag}`} onClick={() => setTag(undefined)}>
-                  #{tag} <X />
+                <button className="filter-chip on notes-by-tag" aria-label={`Stop filtering by #${tag}`} title={`#${tag}`} onClick={() => setTag(undefined)}>
+                  <span>#{tag}</span> <X />
                 </button>
               )}
               {!asTable && (

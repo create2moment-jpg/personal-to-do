@@ -49,3 +49,22 @@ test("notes: add tags, browse by tag (nested too), star notes to the top", async
   await page.getByRole("button", { name: "Unstar note" }).click();
   await expect(list).not.toContainText(`Roadmap ${s}`);
 });
+
+test("notes: a long tag as filter keeps the row in its column, and clearing it keeps the focus there", async ({ page, request }) => {
+  const tag = `retrieval-architecture-decisions-${Date.now()}`;
+  const note = await (await request.post("/api/notes", { data: { title: `Long tag ${Date.now()}`, body: "Words", tags: [tag] } })).json();
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.goto(`/#/notes/${note.id}`);
+  await page.locator(".note-tag", { hasText: tag }).getByRole("button", { name: `#${tag}`, exact: true }).click();
+  const stop = page.getByRole("button", { name: `Stop filtering by #${tag}` });
+  await expect(stop).toBeVisible();
+  const column = (await page.locator(".notes-find").boundingBox())!;
+  for (const part of [stop, page.getByLabel("Sort notes"), page.getByLabel("Filter notes")]) {
+    const box = (await part.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(column.x + column.width + 1);
+    expect(box.height).toBeLessThan(40);
+  }
+  await page.getByRole("group", { name: "Filter by kind" }).getByRole("button", { name: "All" }).press("Enter");
+  await expect(stop).toHaveCount(0);
+  await expect(page.getByLabel("Filter notes")).toBeFocused();
+});

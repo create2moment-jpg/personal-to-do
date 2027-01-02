@@ -81,6 +81,10 @@ test("set up: what it cannot do, the rules while typing, the code in a mail of o
   await page.getByLabel("The passphrase of now").fill(words);
   await button("Make the code").click();
   await expect(page.getByRole("group", { name: "Your recovery code" })).toBeVisible(SLOW);
+  // the code is typed back from paper: nothing may stand beside its parts that looks like one more character
+  const beside = await page.getByRole("group", { name: "Your recovery code" }).locator(".vt-word").evaluateAll((parts) => parts.map((el) => getComputedStyle(el, "::before").content));
+  expect(beside.length).toBeGreaterThan(1);
+  expect(beside.every((c) => c === "none")).toBe(true);
   code = await shownCode();
   expect(code).toMatch(/^([0-9A-Z]{5}-){5}[0-9A-Z]{5}$/);
 
