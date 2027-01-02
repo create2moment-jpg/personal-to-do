@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { nextWeeks } from "./weeks";
+import { nextWeeks, openShow, setWeekend } from "./weeks";
 
 test.setTimeout(90_000); // most tests walk weeks ahead, one click at a time
 
@@ -128,6 +128,7 @@ test("done work is one small line at the bottom of the day; Hide done hides it, 
   await col.getByRole("button", { name: /Done · 1/ }).click();
   await expect(card(page, done.id)).toBeVisible();
   // Hide done
+  await openShow(page);
   const hide = page.getByRole("button", { name: "Hide done" });
   await hide.click();
   await expect(hide).toHaveAttribute("aria-pressed", "true");
@@ -195,10 +196,9 @@ test("the weekend folds to a rail, unfolds on open work, and a folded day still 
   const monW = (await page.getByRole("region", { name: dayLabel(monday) }).boundingBox())!.width;
   expect(monW).toBeGreaterThan(165); // 12rem minimum
   // view option: show, then fold again
-  const select = page.getByLabel("Weekend", { exact: true });
-  await select.selectOption("show");
+  await setWeekend(page, "show");
   await expect(satCol).not.toHaveClass(/folded/);
-  await select.selectOption("auto");
+  await setWeekend(page, "auto");
   await expect(satCol).toHaveClass(/folded/);
   // a click on the rail opens it
   await satCol.getByRole("button", { name: /^Show Saturday/ }).click();
@@ -223,10 +223,10 @@ test("the weekend folds to a rail, unfolds on open work, and a folded day still 
   await expect(sunCol).not.toHaveClass(/folded/); // it holds open work now
   await expect(card(page, mon.id)).toBeVisible();
   // fold forces it, the badge counts
-  await select.selectOption("fold");
+  await setWeekend(page, "fold");
   await expect(sunCol).toHaveClass(/folded/);
   await expect(sunCol.locator(".wk-badge")).toHaveText("1");
-  await select.selectOption("auto");
+  await setWeekend(page, "auto");
 });
 
 test("hiding the weekend leaves Mon-Fri, and says when a hidden day holds work", async ({ page }) => {
@@ -236,7 +236,7 @@ test("hiding the weekend leaves Mon-Fri, and says when a hidden day holds work",
   await reloadAt(page, 7);
   const days = page.locator(".week-grid > .week-day");
   await expect(days).toHaveCount(7);
-  await page.getByLabel("Weekend", { exact: true }).selectOption("hide");
+  await setWeekend(page, "hide");
   await expect(days).toHaveCount(5);
   await expect(page.getByRole("region", { name: dayLabel(sat) })).toHaveCount(0);
   const note = page.getByRole("button", { name: /Weekend: [1-9]\d* tasks?/ });
@@ -245,10 +245,11 @@ test("hiding the weekend leaves Mon-Fri, and says when a hidden day holds work",
   expect(Math.min(...widths)).toBeGreaterThan(150);
   await note.click(); // shows it for now; the setting stays
   await expect(days).toHaveCount(7);
+  await openShow(page);
   await expect(page.getByLabel("Weekend", { exact: true })).toHaveValue("hide");
   await reloadAt(page, 7); // hidden again
   await expect(days).toHaveCount(5);
-  await page.getByLabel("Weekend", { exact: true }).selectOption("auto");
+  await setWeekend(page, "auto");
   await expect(days).toHaveCount(7);
   await expect(page.getByRole("button", { name: /Weekend: / })).toHaveCount(0);
 });
@@ -321,12 +322,14 @@ test("density: Compact makes cards shorter, one line titles, and is remembered",
   const comfy = await height(c);
   const titleLines = async () => c.locator(".t-title").evaluate((e) => Math.round(e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight)));
   expect(await titleLines()).toBeLessThanOrEqual(2); // never 3 or 4 lines
+  await openShow(page);
   const compact = page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" });
   await compact.click();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
   expect(await height(c)).toBeLessThan(comfy);
   expect(await titleLines()).toBe(1);
   await reloadAt(page, 9);
+  await openShow(page);
   await expect(page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" })).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Comfortable" }).click();
   expect(Math.abs((await height(card(page, t.id))) - comfy)).toBeLessThan(2);

@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { openShow } from "./weeks";
 
 // Settings (System Settings layout) and the sidebar behaviour setting. Each test starts with empty browser storage.
 test.use({ serviceWorkers: "block" });
@@ -150,7 +151,9 @@ test.describe("layout and navigation", () => {
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem("ppos.week.prefs.v1")!))).toMatchObject({ density: "compact", weekend: "hide" });
     await page.goto("/#/week");
     await page.waitForLoadState("networkidle");
+    await openShow(page);
     await expect(page.getByRole("group", { name: "Density" }).getByRole("button", { name: "Compact" })).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
     await page.keyboard.press("\\");
     await expect(shell(page)).toHaveAttribute("data-focus", "true");
     await page.keyboard.press("\\");

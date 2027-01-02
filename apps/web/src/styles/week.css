@@ -65,14 +65,12 @@
 /* a day */
 .week-v2 .wk-day { min-height: 20rem; padding: 0.5rem; gap: 0.3571rem; container-type: inline-size; }
 .week-v2 .wk-day.today { background: color-mix(in srgb, var(--accent) 4%, var(--surface-2)); }
-.week-v2 .wk-day.past .wd-name, .week-v2 .wk-day.past .wd-date { color: var(--text-3); }
 .week-v2 .wk-day .wd-head { display: flex; align-items: center; gap: 0.4286rem; padding: 0 0.1429rem; }
 .week-v2 .wk-day .wd-name { font-size: 0.8571rem; }
 .week-v2 .wk-day .wd-date { font-size: 1.2143rem; }
 .week-v2 .wd-add-meeting { width: auto; min-width: 1.6429rem; opacity: 1; justify-content: center; margin-left: auto; height: 1.6429rem; padding: 0 0.5rem; gap: 0.2143rem; font-size: 0.8214rem; color: var(--text-2); }
 .week-v2 .wd-add-meeting svg { width: 0.9286rem; height: 0.9286rem; }
 @container (max-width: 12.5rem) { .wd-add-meeting span { display: none; } }
-.week-v2 .wd-stats { flex-direction: row; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.8214rem; color: var(--text-2); }
 .week-v2 .wd-due { font-size: 0.8214rem; }
 
 /* meetings: one line that opens */
@@ -307,23 +305,17 @@
 /* day header */
 .wkl-dayhead { display: flex; flex-direction: column; gap: 0.2143rem; min-width: 0; padding: 0.4286rem 0.6429rem 0.5rem; margin-bottom: 0.2857rem; border: 1px solid var(--border); border-radius: 0.7857rem; background: var(--surface-2); container-type: inline-size; }
 .wkl-dayhead.today { background: color-mix(in srgb, var(--accent) 9%, var(--surface-2)); border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
-.wkl-dayhead.past { background: color-mix(in srgb, var(--bg-sunken) 60%, var(--surface-2)); }
-.wkl-dayhead.past .wd-name, .wkl-dayhead.past .wd-date { color: var(--text-3); }
 .wkl-daytop { display: flex; align-items: baseline; gap: 0.4286rem; min-width: 0; }
 .wkl-daytop .wd-name { font-size: 0.8214rem; font-weight: 650; color: var(--text-2); }
 .wkl-daytop .wd-date { font-size: 1.4286rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
 .wkl-today-pill { font-size: 0.7143rem; font-weight: 650; color: var(--accent-text); background: var(--accent-soft); border-radius: 71.3571rem; padding: 0.0714rem 0.5rem; align-self: center; }
 .wkl-day-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 0.1429rem; align-self: center; }
 .wkl-add { width: 1.6429rem; height: 1.6429rem; }
-.wkl-load { display: flex; align-items: center; gap: 0.5714rem; font-size: 0.8214rem; color: var(--text-2); min-width: 0; }
-.wkl-bar { flex: 1; min-width: 2rem; height: 0.3571rem; border-radius: 71.3571rem; background: var(--bg-sunken); display: flex; gap: 2px; overflow: hidden; }
-.wkl-bar i { display: block; height: 100%; }
-.wkl-stats { white-space: nowrap; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .wkl-dayhead .wd-meetings, .wkl-dayhead .wd-meet-line { min-width: 0; overflow: hidden; }
 .wkl-dayhead .wd-meet-toggle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 /* today's column holds the pill too: its "+ Meeting" keeps only the sign earlier */
 @container (max-width: 17rem) { .wkl-dayhead.today .wd-add-meeting span { display: none; } }
-@container (max-width: 11rem) { .wkl-bar { display: none; } .wkl-today-pill { display: none; } }
+@container (max-width: 11rem) { .wkl-today-pill { display: none; } }
 .wkl-dayhead .wd-meetings { margin: 0; }
 .wkl-dayhead .wd-meet-line { min-height: 0; }
 .wkl-dues { display: flex; align-items: center; gap: 0.3571rem; min-width: 0; font-size: 0.8214rem; color: var(--text-2); overflow: hidden; }
@@ -501,3 +493,37 @@
 .est-btn:hover, .est-btn:focus-visible { border-color: var(--accent); color: var(--accent-text); }
 @media (pointer: coarse) { .est-btn { width: 1.7857rem; height: 1.7857rem; } }
 @media (prefers-reduced-motion: reduce) { .est-steps { transition: none; } }
+
+/* ---------- the load of a day: numbers, and a thin bar under them ---------- */
+.wk-load { --load: var(--green); display: flex; flex-direction: column; gap: 0.2857rem; min-width: 0; font-size: 0.8214rem; color: var(--text-2); }
+.wk-load.high { --load: var(--orange); }
+.wk-load.over { --load: var(--red); }
+.wk-load-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.wk-load-text b { font-weight: 550; }
+.wk-load.over .wk-load-text b { color: var(--red-text); font-weight: 650; }
+.wk-load-bar { height: 0.2143rem; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--load) 24%, transparent); }
+.wk-load-bar i { display: block; height: 100%; background: var(--load); }
+
+/* days gone by step back: the tile thins out, the words keep their contrast */
+.week-v2 :is(.wkl-dayhead, .wkl-cell, .wk-day).past:not(.today, .drop-active) { background: transparent; border-color: color-mix(in srgb, var(--border) 55%, transparent); box-shadow: none; }
+.week-v2 .past .wd-name, .week-v2 .past .wd-date { color: var(--text-2); }
+.week-v2 .past .wk-load-bar { opacity: 0.6; }
+
+/* density, done work and the weekend, inside the Show menu */
+.wk-show-pop { max-height: calc(100vh - 7rem); overflow-y: auto; }
+.wk-show-view { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5714rem; margin-top: 0.4286rem; padding: 0.5714rem 0.4286rem 0.1429rem; border-top: 1px solid var(--border); }
+
+/* ---------- weekly review ---------- */
+.wk-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.8571rem 1.4286rem; }
+.wk-list h4 { margin: 0 0 0.4286rem; font-size: 0.9286rem; font-weight: 650; }
+.wk-list ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3571rem; }
+.wk-list li { display: flex; gap: 0.5rem; font-size: 0.9286rem; line-height: 1.35; color: var(--text-2); min-width: 0; overflow-wrap: anywhere; }
+.wk-list li svg { width: 1rem; height: 1rem; flex: none; margin-top: 0.1429rem; color: var(--text-3); }
+.wk-list.done li svg { color: var(--green-text); }
+.wk-list p { margin: 0.3571rem 0 0; font-size: 0.8929rem; }
+.wk-reflect > h3 { margin: 0 0 0.7143rem; font-family: var(--display); font-weight: 600; font-size: 1.4286rem; }
+.wk-reflect .review-grid { grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.review-grid label.wk-question { gap: 0.2857rem; padding: 0.8571rem 1rem 1rem; border-radius: var(--radius-lg); background: color-mix(in srgb, var(--accent) 7%, var(--surface-2)); }
+.wk-question > span { font-size: 0.8571rem; color: var(--text-2); }
+.wk-question > strong { font-family: var(--display); font-weight: 600; font-size: 1.2857rem; line-height: 1.2; color: var(--text); }
+.wk-question .textarea { margin-top: auto; }

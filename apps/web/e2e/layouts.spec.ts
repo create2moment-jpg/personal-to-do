@@ -126,15 +126,15 @@ test("the note about a narrow window shows only when the widgets really cannot b
 
 test("edit mode: hide, add, resize, move, undo, cancel; nothing is stored until Save", async ({ page }) => {
   await today(page);
-  const start = await boxes(page);
   await edit(page);
   const before = JSON.stringify(await boxes(page));
 
   // hide the timeline: it leaves and sits in the tray; the widgets below move up
+  const editingY = (await boxes(page)).board!.y; // (on a day off the timeline is one line: compare within edit mode)
   await page.getByRole("button", { name: "Hide Day timeline" }).click();
   await expect(widget(page, "timeline")).toHaveCount(0);
   await expect(bar(page).getByRole("button", { name: "Add Day timeline back to the page" })).toBeVisible();
-  await expect.poll(async () => (await boxes(page)).board!.y).toBeLessThan(start.board!.y + 40); // (the edit bar adds about 80 px, the timeline took about 190; widgets slide for a moment)
+  await expect.poll(async () => (await boxes(page)).board!.y).toBeLessThan(editingY - 40); // widgets slide for a moment
   await bar(page).getByRole("button", { name: "Undo", exact: true }).click();
   await expect(widget(page, "timeline")).toHaveCount(1);
   await bar(page).getByRole("button", { name: "Redo" }).click();

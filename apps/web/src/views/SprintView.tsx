@@ -4,7 +4,7 @@ import { CheckCircle2, Flag, History, Play, Plus, Rocket, Search, X } from "luci
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { BurndownChart } from "../components/charts";
-import { Dialog, EmptyState, Kpi } from "../components/primitives";
+import { Dialog, EmptyState } from "../components/primitives";
 import { TaskCard } from "../components/TaskCard";
 import { appendBullets, GroundedDraft } from "../components/GroundedDraft";
 import { api } from "../lib/api";
@@ -13,7 +13,7 @@ import { celebrate } from "../lib/celebrate";
 import { invalidateTasks, useDebounced, useProjectLookup, useSettings, useSprints, useSprintSummary, useTaskCount, useTasks, useToggleDone } from "../lib/queries";
 import type { Sprint, Task, TaskStatus } from "../lib/types";
 import { useUi } from "../lib/ui-store";
-import { formatMinutes } from "../lib/util";
+import { cx, formatMinutes } from "../lib/util";
 import "../styles/planning.css";
 
 const fmt = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
@@ -41,17 +41,13 @@ function NoSprint() {
   const [goal, setGoal] = useState("");
   const { saving, run } = useSaving();
   return (
-    <div style={{ maxWidth: 640, margin: "6vh auto" }}>
-      <div className="soon-hero">
-        <div className="project-icon" style={{ background: "var(--accent)", width: 36, height: 36, borderRadius: 10 }}>
-          <Rocket size={18} />
-        </div>
-        <h2>Plan your first sprint</h2>
+    <section className="card sp-start">
+        <Rocket aria-hidden />
+        <h2>Start a sprint</h2>
         <p>
           A {settings?.sprint_length_days ?? 14}-day container for the work you commit to. Set one goal, pull committed and stretch work from the backlog, and review honestly at the end.
         </p>
         <form
-          style={{ display: "flex", gap: 8, marginTop: 18 }}
           onSubmit={(e) => {
             e.preventDefault();
             void run(async () => {
@@ -68,8 +64,7 @@ function NoSprint() {
             </button>
           </SavingFields>
         </form>
-      </div>
-    </div>
+    </section>
   );
 }
 
@@ -95,10 +90,12 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
   const committed = s.tasks.filter((t) => t.commitment !== "stretch");
   const stretch = s.tasks.filter((t) => t.commitment === "stretch");
   const sortTasks = (ts: Task[]) => [...ts].sort((a, b) => Number(a.status === "done") - Number(b.status === "done") || a.priority - b.priority);
-  const onTrack = (() => {
+  // where the work stands against the straight line from all of it to none
+  const pace = (() => {
     const today = s.burndown.filter((p) => p.remaining_minutes >= 0).at(-1);
     if (!today || sprint.status !== "active") return null;
-    return today.remaining_minutes <= today.ideal_minutes * 1.1;
+    if (today.remaining_minutes > today.ideal_minutes * 1.1) return "behind";
+    return today.remaining_minutes < today.ideal_minutes * 0.9 ? "ahead" : "on";
   })();
   const others = sprints.filter((x) => x.id !== sprint.id);
 
@@ -135,32 +132,18 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
   return (
     <>
       <h1 className="sr-only">Sprint</h1>
-      <header className="sprint-head" style={{ marginBottom: 18 }}>
-        <div style={{ flex: 1 }}>
-          <div className="hero-greeting">
-            <Rocket size={14} />
-            <SprintName sprint={sprint} onSaved={refresh} />
-            <span className={sprint.status === "active" ? "chip accent" : sprint.status === "completed" ? "chip green" : "chip"}>{sprint.status}</span>
-            <span className="faint">
-              {fmt(sprint.start_date)} – {fmt(sprint.end_date)}
-            </span>
-            {onTrack !== null && <span className={onTrack ? "chip green" : "chip orange"}>{onTrack ? "On track" : "Behind ideal"}</span>}
-          </div>
-          <input
-            className="objective-input"
-            style={{ fontSize: "1.7143rem", fontWeight: 680, color: "var(--text)", letterSpacing: "-0.03em", marginTop: 4 }}
-            ref={goal.ref}
-            value={goal.value}
-            placeholder="Set a sprint goal…"
-            aria-label="Sprint goal"
-            onChange={(e) => goal.change(e.target.value)}
-            onBlur={() => void goal.flush()}
-            onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
-          />
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <header className={cx("card sp-band", pace)}>
+        <div className="sp-top">
+          <Rocket size={14} aria-hidden />
+          <SprintName sprint={sprint} onSaved={refresh} />
+          <span className={sprint.status === "active" ? "chip accent" : sprint.status === "completed" ? "chip green" : "chip"}>{sprint.status}</span>
+          <span className="sp-dates">
+            {fmt(sprint.start_date)} – {fmt(sprint.end_date)}
+          </span>
+          {pace && <span className={pace === "behind" ? "chip orange" : "chip green"}>{pace === "behind" ? "Behind ideal" : pace === "ahead" ? "Ahead" : "On track"}</span>}
+          <div className="sp-actions">
           {others.length > 0 && (
-            <select className="select" style={{ width: "auto" }} value={sprint.id} aria-label="Switch sprint" onChange={(e) => onSelect(e.target.value)}>
+            <select className="select" value={sprint.id} aria-label="Switch sprint" onChange={(e) => onSelect(e.target.value)}>
               {sprints.map((x) => (
                 <option key={x.id} value={x.id}>
                   {x.name} ({x.status})
@@ -197,18 +180,57 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
               <Plus /> Next sprint
             </button>
           )}
+          </div>
+        </div>
+        <input
+          className="objective-input sp-goal"
+          ref={goal.ref}
+          value={goal.value}
+          placeholder="Set a sprint goal…"
+          aria-label="Sprint goal"
+          onChange={(e) => goal.change(e.target.value)}
+          onBlur={() => void goal.flush()}
+          onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+        />
+        <div className="sp-numbers">
+          <div className="sp-done">
+            <strong>
+              {s.committed_done}/{s.committed_total}
+            </strong>
+            <div>
+              <span>
+                Committed done, {Math.round(s.completion_rate * 100)}% complete. Stretch done {s.stretch_done}/{s.stretch_total}.
+              </span>
+              <div className="sp-track" aria-hidden>
+                <i style={{ width: `${Math.round(s.completion_rate * 100)}%` }} />
+              </div>
+            </div>
+          </div>
+          <dl className="sp-facts">
+            <div>
+              <dt>Work remaining</dt>
+              <dd>{formatMinutes(s.remaining_minutes)}</dd>
+              <dd className="sp-sub">{formatMinutes(s.committed_minutes)} committed in all</dd>
+            </div>
+            <div>
+              <dt>{sprint.status === "completed" ? "Length" : "Days left"}</dt>
+              <dd>{sprint.status === "completed" ? `${s.days_total}d` : daysLeft}</dd>
+              <dd className="sp-sub">
+                day {Math.min(s.days_elapsed, s.days_total)} of {s.days_total}
+              </dd>
+            </div>
+            <div className={s.added_after_start.length > 2 ? "warn" : undefined}>
+              <dt>Scope changes</dt>
+              <dd>
+                +{s.added_after_start.length} / −{s.removed_after_start.length}
+              </dd>
+              <dd className="sp-sub">added / removed after start</dd>
+            </div>
+          </dl>
         </div>
       </header>
 
-      <div className="kpis">
-        <Kpi label="Committed done" value={`${s.committed_done}/${s.committed_total}`} sub={`${Math.round(s.completion_rate * 100)}% complete`} />
-        <Kpi label="Stretch done" value={`${s.stretch_done}/${s.stretch_total}`} />
-        <Kpi label="Work remaining" value={formatMinutes(s.remaining_minutes)} sub={`committed + stretch · ${formatMinutes(s.committed_minutes)} committed`} />
-        <Kpi label={sprint.status === "completed" ? "Length" : "Days left"} value={sprint.status === "completed" ? `${s.days_total}d` : String(daysLeft)} sub={`day ${Math.min(s.days_elapsed, s.days_total)} of ${s.days_total}`} />
-        <Kpi label="Scope changes" value={`+${s.added_after_start.length} / −${s.removed_after_start.length}`} sub="added / removed after start" warn={s.added_after_start.length > 2} />
-      </div>
-
-      <div className="grid-2" style={{ marginBottom: 14 }}>
+      <div className="sp-split">
         <section className="card panel">
           <h3>Burndown</h3>
           <BurndownChart points={s.burndown} />
@@ -243,7 +265,7 @@ function SprintDetail({ sprint, sprints, onSelect }: { sprint: Sprint; sprints: 
           </button>
         )}
       </div>
-      <div className="lanes">
+      <div className="lanes sp-lanes">
         {lane("Committed", committed, "committed")}
         {lane("Stretch", stretch, "stretch")}
       </div>

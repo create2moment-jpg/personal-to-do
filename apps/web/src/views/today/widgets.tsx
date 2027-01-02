@@ -178,7 +178,7 @@ export function HeroWidget() {
 export function MeetingsWidget() {
   const { day, isToday, data } = useTodayCtx();
   if (!(data.meetings.length > 0 || isToday)) return null;
-  return <TodayMeetings day={day} isToday={isToday} meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} />;
+  return <TodayMeetings day={day} isToday={isToday} meetings={data.meetings} minutes={data.time?.meeting_minutes_total ?? 0} dayOff={data.time?.work_minutes === 0} />;
 }
 
 export function TimelineWidget() {

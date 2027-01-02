@@ -10,9 +10,9 @@
 .day-number { font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.05; margin-bottom: 0.4286rem; font-variant-numeric: tabular-nums; }
 .day-facts { display: flex; flex-wrap: wrap; column-gap: 0.4286rem; max-width: 100%; font-size: 0.8214rem; color: var(--text-2); }
 .day-facts b { color: var(--orange-text); font-weight: 650; }
-.day-load { align-self: stretch; height: 0.5714rem; margin-top: auto; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--tone) 18%, var(--bg-sunken)); }
+.day-load { align-self: stretch; height: 0.5714rem; margin-top: auto; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--tone) 22%, transparent); }
 .day-facts + .day-load { margin-top: 0.5714rem; }
-.day-load i { display: block; height: 100%; background: var(--tone); }
+.day-load i { display: block; height: 100%; background: color-mix(in srgb, var(--tone) 75%, var(--text)); }
 .day-tile.off .day-load { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-3) 55%, transparent) 0 2px, transparent 2px 6px); }
 .day-tile.off .day-load i { background: color-mix(in srgb, var(--text-2) 60%, transparent); }
 
@@ -27,10 +27,11 @@
 .day-due { color: var(--orange-text); font-weight: 600; }
 .day-main { display: flex; flex-direction: column; gap: 0.2857rem; min-width: 0; }
 .day-tasks { padding: 0.2857rem 0; overflow: clip; }
-.day-tasks > * + * { border-top: 1px solid var(--border); }
 .page .day-tasks .task-card:not(.overlay) { background: transparent; border-color: transparent; border-radius: 0; box-shadow: none; }
 .page .day-tasks > .task-card:hover, .page .day-tasks > .upcoming-due:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .day-tasks .upcoming-due { padding-left: 0.8571rem; }
+/* after the rules above, which take the cards' own borders away */
+.page .day-tasks > * + *, .page .day-tasks > * + .task-card:not(.overlay) { border-top: 1px solid color-mix(in srgb, var(--text) 14%, transparent); }
 
 @container (max-width: 46rem) {
   .week-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -2,7 +2,7 @@ import { objectivesText } from "../lib/keptFields";
 import { useKeptField } from "../lib/useKeptField";
 import { ChevronDown, ChevronRight, Columns3, LayoutGrid, Maximize2, Minimize2, NotebookPen, Pencil, Plus, RotateCcw, SlidersHorizontal, Target } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import type { Meeting, WeeklyObjective, Week } from "../lib/types";
+import type { Meeting, WeeklyObjective, Week, WeekDay } from "../lib/types";
 import { clockTime, cx, formatMinutes } from "../lib/util";
 import { DEFAULT_DAY_WEIGHTS, DEFAULT_ROWS, meetingsSummary, type StatusCounts, type StripKey, TRAY_REM } from "../lib/weekModel";
 import { SEGMENTS, type Segment, type WeekPrefs } from "../lib/weekPrefs";
@@ -75,28 +75,7 @@ export function WeekControls({ prefs, set, focusMode, onFocus, anyOff }: { prefs
           <LayoutGrid /> Cards
         </button>
       </div>
-      <ShowMenu prefs={prefs} set={set} />
-      <div className="segmented mini" role="group" aria-label="Density">
-        {(["comfortable", "compact"] as const).map((d) => (
-          <button key={d} type="button" aria-pressed={prefs.density === d} onClick={() => set({ density: d })}>
-            {d === "comfortable" ? "Comfortable" : "Compact"}
-          </button>
-        ))}
-      </div>
-      <button type="button" className="btn sm" aria-pressed={prefs.hideDone} onClick={() => set({ hideDone: !prefs.hideDone })} title="Hide finished tasks from the days (the Done chip keeps counting)">
-        Hide done
-      </button>
-      {anyOff && (
-        <label className="wk-weekend">
-          <span>Weekend</span>
-          <select className="select" aria-label="Weekend" value={prefs.weekend} onChange={(e) => set({ weekend: e.target.value as WeekPrefs["weekend"] })}>
-            <option value="auto">auto</option>
-            <option value="show">show</option>
-            <option value="fold">fold</option>
-            <option value="hide">hide</option>
-          </select>
-        </label>
-      )}
+      <ShowMenu prefs={prefs} set={set} anyOff={anyOff} />
       <button type="button" className="btn sm" aria-pressed={focusMode} onClick={onFocus} title="Hide the sidebar, the gadgets and the Topics panel for the widest week (shortcut: \)">
         {focusMode ? <Minimize2 /> : <Maximize2 />} Focus
       </button>
@@ -107,8 +86,8 @@ export function WeekControls({ prefs, set, focusMode, onFocus, anyOff }: { prefs
 /** The sizes the user can drag: back to the automatic ones. */
 export const LAYOUT_RESET: Partial<WeekPrefs> = { laneRows: DEFAULT_ROWS, trayRem: TRAY_REM.def, dayWeights: [...DEFAULT_DAY_WEIGHTS], gridRem: null, doneRowFolded: false };
 
-/** "Show": what is on screen. The Topics panel (or tray) and each of its segments, the optional columns mode, and Reset layout. */
-function ShowMenu({ prefs, set }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs>) => void }) {
+/** "Show": what is on screen. The Topics panel (or tray) and each of its segments, the optional columns mode, density, done work, the weekend and Reset layout. */
+function ShowMenu({ prefs, set, anyOff }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs>) => void; anyOff: boolean }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -136,7 +115,7 @@ function ShowMenu({ prefs, set }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs
   };
   return (
     <div className="wk-show" ref={root}>
-      <button type="button" className="btn sm" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="Choose what is shown: the Topics panel and its segments">
+      <button type="button" className="btn sm" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen(!open)} title="Choose what is shown: the Topics panel, done tasks, the weekend and how dense the cards are">
         <SlidersHorizontal /> Show <ChevronDown className="wk-show-caret" />
       </button>
       {open && (
@@ -154,6 +133,29 @@ function ShowMenu({ prefs, set }: { prefs: WeekPrefs; set: (p: Partial<WeekPrefs
           <label className="wk-show-row wk-show-ultra" title="On a very wide screen (3000 px and more) the Topics segments sit side by side instead of as tabs">
             <input type="checkbox" checked={prefs.segmentColumns} disabled={prefs.panelHidden || prefs.layout === "lanes"} onChange={(e) => set({ segmentColumns: e.target.checked })} /> Segments as columns <span className="faint">(Cards, 3000 px+)</span>
           </label>
+          <div className="wk-show-view">
+            <div className="segmented mini" role="group" aria-label="Density">
+              {(["comfortable", "compact"] as const).map((d) => (
+                <button key={d} type="button" aria-pressed={prefs.density === d} onClick={() => set({ density: d })}>
+                  {d === "comfortable" ? "Comfortable" : "Compact"}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="btn sm" aria-pressed={prefs.hideDone} onClick={() => set({ hideDone: !prefs.hideDone })} title="Hide finished tasks from the days (the Done chip keeps counting)">
+              Hide done
+            </button>
+            {anyOff && (
+              <label className="wk-weekend">
+                <span>Weekend</span>
+                <select className="select" aria-label="Weekend" value={prefs.weekend} onChange={(e) => set({ weekend: e.target.value as WeekPrefs["weekend"] })}>
+                  <option value="auto">auto</option>
+                  <option value="show">show</option>
+                  <option value="fold">fold</option>
+                  <option value="hide">hide</option>
+                </select>
+              </label>
+            )}
+          </div>
           <div className="wk-show-foot">
             <button type="button" className="btn sm" onClick={() => set(LAYOUT_RESET)} title="Row heights, day widths, the tray and the day height go back to automatic">
               <RotateCcw /> Reset layout
@@ -313,6 +315,25 @@ export function MeetingsLine({ meetings, expandedByDefault, now, onAdd }: { meet
         <span className="wd-meet-empty" onClick={onAdd} title="Add a meeting on this day" aria-hidden />
       </div>
       {expanded ? meetings.map((m) => row(m, isLive(m))) : live.map((m) => row(m, true))}
+    </div>
+  );
+}
+
+/** What is planned on a day against what it can hold: the numbers, and a thin bar that turns orange near full and red over it. */
+export function DayLoad({ d, children }: { d: WeekDay; children?: React.ReactNode }) {
+  const over = d.planned_minutes > d.capacity_minutes;
+  const share = d.capacity_minutes > 0 ? Math.min(1, d.planned_minutes / d.capacity_minutes) : d.planned_minutes > 0 ? 1 : 0;
+  return (
+    <div className={cx("wk-load", over ? "over" : share >= 0.8 && "high")} title={`Meetings ${formatMinutes(d.time.meeting_minutes)} · planned ${formatMinutes(d.planned_minutes)} · capacity ${formatMinutes(d.capacity_minutes)}`}>
+      <span className="wk-load-text">
+        <b>
+          {formatMinutes(d.planned_minutes)} / {formatMinutes(d.capacity_minutes)}
+        </b>
+        {children}
+      </span>
+      <span className="wk-load-bar" aria-hidden>
+        <i style={{ width: `${share * 100}%` }} />
+      </span>
     </div>
   );
 }

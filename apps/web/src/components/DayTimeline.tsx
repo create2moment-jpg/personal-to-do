@@ -26,7 +26,7 @@ export function DayTimeline({ day }: { day: string }) {
   const ui = useUi();
   const qc = useQueryClient();
   const { data: tl } = useQuery({ queryKey: ["timeline", day], queryFn: () => api.timeline(day) });
-  const [open, setOpen] = useState(true);
+  const [chosen, setOpen] = useState<boolean | null>(null);
   const [proposal, setProposal] = useState<TimeboxProposal | null>(null);
   const [slotMenu, setSlotMenu] = useState<TimeSpan | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
@@ -45,6 +45,9 @@ export function DayTimeline({ day }: { day: string }) {
   }, [tl, proposal]);
 
   if (!tl) return null;
+  // a day off with nothing on the strip is one line, until it is opened
+  const quiet = !tl.window && tl.meetings.length === 0 && tl.boxes.length === 0 && !proposal;
+  const open = chosen ?? !quiet;
   const span = range.end - range.start || 60;
   const pos = (s: { start: string; end: string }) => ({
     left: `${((toMin(s.start) - range.start) / span) * 100}%`,
@@ -70,6 +73,7 @@ export function DayTimeline({ day }: { day: string }) {
     void qc.invalidateQueries({ queryKey: ["timeline", day] });
   };
   const place = async (taskId: string, start: string | null) => {
+    setOpen(true); // working on it: it must not fold under your hands
     try {
       await api.timebox(taskId, day, start);
       refresh();
@@ -104,16 +108,16 @@ export function DayTimeline({ day }: { day: string }) {
   };
 
   return (
-    <section className="card timeline-card" aria-label="Day timeline">
-      <div className="tray-head" style={{ padding: "0 2px 6px" }}>
-        <button className="btn sm ghost" style={{ paddingLeft: 2 }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+    <section className={cx("card timeline-card today-card", !open && "folded")} aria-label="Day timeline">
+      <div className="tray-head">
+        <button className="btn sm ghost" style={{ paddingLeft: 2 }} onClick={() => setOpen(!open)} aria-expanded={open}>
           <CalendarRange /> <strong>Timeline</strong>
           <span className="faint">
             {tl.window ? `${tl.window.start}–${tl.window.end} · ${formatMinutes(tl.free_minutes)} free` : "not a working day"}
             {tl.boxes.length > 0 && ` · ${tl.boxes.length} timeboxed`}
           </span>
         </button>
-        {open && !proposal && (
+        {(open || quiet) && !proposal && (
           <button className="btn sm" disabled={tl.unboxed.length === 0 || tl.free.length === 0} onClick={() => void propose()} title="Proposes start times for this day's open tasks — most important first. Nothing changes until you apply.">
             <Wand2 /> Fill my free time
           </button>

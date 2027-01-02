@@ -84,7 +84,7 @@ export function RoadmapView() {
   const widthOf = (id: ColId) => prefs.widths[id] ?? COLUMNS.find((c) => c.id === id)!.defaultRem;
   // a column nobody has sized gives way before the item names do; a dragged width is kept as it is
   const track = (c: ColId) => (prefs.widths[c] === undefined ? `minmax(${COLUMNS.find((x) => x.id === c)!.minRem}rem, ${widthOf(c)}rem)` : `${widthOf(c)}rem`);
-  const template = `minmax(min(28rem, 85cqw), 1fr) ${cols.map(track).join(" ")}`;
+  const template = `minmax(min(22rem, 85cqw), 1fr) ${cols.map(track).join(" ")}`;
 
   // ---- composer ----------------------------------------------------------------------------
   const open = (id: string, on = true) => setPrefs({ toggled: { ...prefs.toggled, [id]: on } });

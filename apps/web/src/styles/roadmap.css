@@ -45,7 +45,7 @@
 .rm-grid { --rm-indent: 1.7143rem; overflow: clip; padding: 0; }
 /* narrower than the columns can shrink: the table scrolls sideways and nothing is cut off */
 .roadmap-page { container-type: inline-size; }
-@container (max-width: 68rem) {
+@container (max-width: 74rem) {
   .rm-grid { overflow-x: auto; }
   .rm-header, .rm-row { min-width: min-content; }
 }
@@ -79,7 +79,7 @@
 
 .rm-cell { min-width: 0; padding: 0.3571rem 0.5714rem; font-size: 0.8929rem; color: var(--text-2); display: flex; align-items: center; gap: 0.4286rem; overflow: hidden; }
 .rm-cell.rm-title { gap: 0.5rem; padding-right: 0.8571rem; color: var(--text); font-size: 0.9643rem; }
-.rm-name { flex: 0 1 auto; min-width: 5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.rm-name { flex: 0 1 auto; min-width: 5rem; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; line-height: 1.25; cursor: pointer; }
 .rm-rename { flex: 1; min-width: 8rem; height: 1.9286rem; padding: 0 0.5714rem; border-radius: var(--radius-xs); border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent); background: var(--surface); box-shadow: 0 0 0 0.2143rem var(--accent-soft); outline: none; font-size: 0.9643rem; }
 .rm-grip { display: grid; place-items: center; width: 1.1429rem; height: 1.7143rem; flex: none; color: var(--text-3); opacity: 0; cursor: grab; touch-action: none; margin-left: -0.2143rem; }
 .rm-grip svg { width: 1rem; height: 1rem; }
@@ -109,7 +109,7 @@
 .rm-toggle { cursor: pointer; }
 .rm-toggle:hover { background: var(--bg-sunken); }
 .rm-progress { gap: 0.6429rem; }
-.rm-bar { flex: 1; max-width: 10rem; display: flex; height: 0.5714rem; border-radius: 71.3571rem; overflow: hidden; background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--border); min-width: 2rem; }
+.rm-bar { flex: 1; max-width: 8rem; display: flex; height: 0.5714rem; border-radius: 71.3571rem; overflow: hidden; background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--border); min-width: 2rem; }
 .rm-bar i { display: block; height: 100%; transition: width 0.3s var(--ease); }
 .rm-bar .done { background: var(--green); }
 .rm-bar .prog { background: var(--accent); }
@@ -160,3 +160,6 @@
 .rm-prio .prio-flag { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.8214rem; font-weight: 600; }
 .rm-prio .prio-flag svg { width: 0.9286rem; height: 0.9286rem; }
 @media (max-width: 1700px) { .rm-keys { display: none; } }
+/* where the names have little room, the button over their end is its sign only (its name and tip stay) */
+.rm-row:not(.rm-composer) > .rm-title { container-type: inline-size; }
+@container (max-width: 30rem) { .rm-add { font-size: 0; gap: 0; padding: 0 0.3571rem; } }
