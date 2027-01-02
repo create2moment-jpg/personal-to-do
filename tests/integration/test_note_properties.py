@@ -480,7 +480,9 @@ def test_a_note_comes_out_of_the_trash_after_a_downgrade_and_upgrade(
         _post(client, f"/api/notes/{note}/lock")
     client.delete(f"/api/notes/{note}").raise_for_status()
     with closing(connect(settings.db_path)) as conn:
-        migrations.downgrade(conn, migrations.discover(DEFAULT_MIGRATIONS_DIR))
+        found = migrations.discover(DEFAULT_MIGRATIONS_DIR)
+        since = sum(m.version >= 56 for m in found)  # 56 made the properties
+        migrations.downgrade(conn, found, since)
         migrations.prepare_database(conn, DEFAULT_MIGRATIONS_DIR, True)
     _post(client, f"/api/notes/trash/{note}/restore")
     assert client.get(f"/api/notes/{note}").status_code == 200

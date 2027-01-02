@@ -188,6 +188,8 @@ QUERY = {  # endpoints with required query parameters -> the query to send
     "/api/meetings": "start=2026-11-23&end=2026-11-30",
     "/api/book-trash": "book_id={book_id}",
     "/api/prepare": "person={person_id}",
+    "/api/reminders/here": "page=page-for-read-test&can=no",
+    "/api/reminders/quiet": "page=page-for-read-test",
     "/api/prepare/lines": "key=person:{person_id}",
     "/api/dialogues/{ident}/holds/all": "goal=x",
     "/api/dialogues/{ident}/field": "name=ask",
@@ -208,6 +210,7 @@ def _values(client: TestClient, settings: Settings, container: Container) -> dic
             out[param] = str(row[0])
     conn.close()
     out["board_id"] = container.boards.create("Bench board").id
+    out["chart_id"] = container.mandalas.add("Topic").id
     # one thing on the board, so that there is a version to ask for
     item = {"id": "s1", "kind": "sticky", "x": 0, "y": 0, "w": 160, "h": 100}
     client.post(f"/api/boards/{out['board_id']}/changes", json={"upserts": [item]})

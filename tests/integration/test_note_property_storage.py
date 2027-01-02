@@ -19,7 +19,9 @@ def test_the_migration_goes_down_and_up(settings: Settings) -> None:
     try:
         migrations.prepare_database(conn, DEFAULT_MIGRATIONS_DIR, True)
         for _ in range(2):
-            migrations.downgrade(conn, migrations.discover(DEFAULT_MIGRATIONS_DIR))
+            found = migrations.discover(DEFAULT_MIGRATIONS_DIR)
+            since = sum(m.version >= 56 for m in found)  # 56 made the properties
+            migrations.downgrade(conn, found, since)
             assert not conn.execute(
                 "SELECT 1 FROM sqlite_master WHERE name LIKE 'note_propert%'"
             ).fetchone()
