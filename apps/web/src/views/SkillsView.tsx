@@ -214,7 +214,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
             </button>
           ) : (
             <span className="faint" style={{ fontSize: "0.8rem" }}>
-              {s.target_level ? "at target" : "no target"}
+              {!s.target_level ? "no target" : row.level !== null && "at target"}
             </span>
           )}
         </div>

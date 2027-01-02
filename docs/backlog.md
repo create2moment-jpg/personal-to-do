@@ -270,6 +270,7 @@ with a reason).
 | B-206 | Mandala charts: a topic, eight parts, eight details each; a part is copied into the middle of its box by itself (owner) | 2027-01-02 | done 2027-01-02 (`application/mandala.py`, `views/MandalaView.tsx`) | Think |
 | B-207 | Mandala, later: the local AI offers parts to approve, charts in the search, a chart as a board or picture, print, swap two parts with their details | 2027-01-02 | idea | Think |
 | B-208 | Mandala as good as on the phone (owner): one box at a time, a map beside it, steps to tick, colour that rises, what is next | 2027-01-02 | done 2027-01-02 | Think |
+| B-209 | A premium look for every weaker page (owner): all pages judged against Mandala, thirteen below the line redesigned, the shared look first | 2027-01-02 | done 2027-01-02 | Look |
 
 ## Next up (order of 2026-12-23, by value for the owner; see the [comparison](feature-comparison.md))
 

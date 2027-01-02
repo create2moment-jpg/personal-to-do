@@ -358,7 +358,7 @@ test("Scratchpad is in every standard layout and in an older own layout, and can
   await nav(page).locator(".nav-edit", { hasText: "Scratchpad" }).hover();
   await nav(page).getByRole("button", { name: "Move Scratchpad up" }).click();
   const names = await tabNames(page);
-  expect(names.indexOf("Scratchpad")).toBeLessThan(names.indexOf("Boards"));
+  expect(names.indexOf("Scratchpad")).toBe(names.indexOf("Mandala") - 1);
   // its panel (opened before, since shortcuts are paused while editing) stays above edit mode
   const panel = page.getByRole("complementary", { name: "Scratchpad" });
   await expect(panel).toBeVisible();

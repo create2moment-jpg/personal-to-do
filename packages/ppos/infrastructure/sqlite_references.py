@@ -80,13 +80,18 @@ class SqliteReferences:
         for i, key in names.items():
             if key:
                 by_key.setdefault(key, []).append(i)
+        keyed = {r["name"] for r in self._c.execute("PRAGMA main.table_list") if r["wr"]}
         for table in scanned_tables(self._c):
-            cols = [r["name"] for r in self._c.execute(f'PRAGMA table_info("{table}")')]
-            row_id = (
-                "board_id || '/' || id"
-                if table == "board_items"
-                else "id" if "id" in cols else "rowid"
-            )  # fmt: skip
+            info = self._c.execute(f'PRAGMA table_info("{table}")').fetchall()
+            cols = [r["name"] for r in info]
+            if table == "board_items":
+                row_id = "board_id || '/' || id"
+            elif "id" in cols:
+                row_id = "id"
+            elif table in keyed:  # made WITHOUT ROWID: its key, like "chart/place"
+                row_id = " || '/' || ".join(f'"{r["name"]}"' for r in info if r["pk"])
+            else:
+                row_id = "rowid"
             for col in cols:
                 if (table, col) in OWN_COLUMNS:
                     continue

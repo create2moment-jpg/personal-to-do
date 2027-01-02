@@ -6,6 +6,17 @@ migrations (`ppos migrate up`); a backup is taken first.
 
 ## [Unreleased]
 
+## [0.2.11] - 2027-01-02
+
+- Thirteen pages have a new look: Workflows, Assistant, Reviews, Backlog, Upcoming, Renewals, People, Skills, Scratchpad,
+  Roadmap, Career, Projects and Boards. What matters stands large, and colour says something: a project, a state, how full
+  a day is, how far a level is covered.
+- New to press: the colour bar over the backlog filters by project, a day tile in Upcoming goes to that day, a renewal in the
+  twelve-month line opens it, a level tile in Career goes to its expectations.
+- People and Reviews open with an overview instead of the first person or the latest review.
+- Everywhere: larger numbers and headings, quieter buttons, no capital-letter labels, messages in the colours of the page.
+- Fixed: Undo after making tasks, a note or a mind map from board stickies failed since 0.2.9.
+
 ## [0.2.10] - 2027-01-02
 
 - Mandala opens one box at a time, in large tiles, with the whole chart in small beside it; the whole chart is one press away.

@@ -1129,6 +1129,7 @@ _USES = {
     "weekly_plans": "it is in a week's plan",
     "sprint_scope_events": "it was in a sprint",
     "links": "other work is linked to it",
+    "mandala_cells": "a mandala chart uses it",
 }
 
 

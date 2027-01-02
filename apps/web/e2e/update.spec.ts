@@ -233,6 +233,6 @@ test("in the share view the bar says only to reload, saves first, and asks the s
   await expect.poll(async () => JSON.stringify(await (await request.get(`/api/boards/${board.id}`)).json())).toContain("Typed before the reload");
 
   // the same list as in share-view.spec.ts
-  const allowed = [/^\/api\/pair\/status$/, /^\/api\/health$/, /^\/api\/lock(\/use)?$/, /^\/api\/ai\/status$/, /^\/api\/boards\/BOARD(\/(revision|changes|view|diagram\/\w+))?$/];
+  const allowed = [/^\/api\/pair\/status$/, /^\/api\/health$/, /^\/api\/lock(\/use)?$/, /^\/api\/ai\/status$/, /^\/api\/reminders\/quiet$/, /^\/api\/boards\/BOARD(\/(revision|changes|view|diagram\/\w+))?$/];
   expect([...new Set(asked)].filter((p) => !allowed.some((a) => a.test(p)))).toEqual([]);
 });
