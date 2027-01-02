@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotionConfig } from "framer-motion";
 import { tryUndo, undoEach } from "../lib/tryUndo";
 import { AlarmClock, ArrowRight, CalendarDays, CheckCheck, CheckSquare, Inbox, RotateCcw, Search, SunMedium, Trash2, UserRound } from "lucide-react";
 import { useRef, useState } from "react";
@@ -24,6 +24,7 @@ import { errorText } from "../lib/errors";
 const notBack = (n: number) => `${n} ${n === 1 ? "task" : "tasks"} could not be put back`;
 
 type Sort = "priority" | "due" | "newest";
+const PRIORITY_GROUP: Record<number, string> = { 1: "P1 Urgent", 2: "P2 High", 3: "P3 Medium", 4: "No priority" };
 const PAGE = 200;
 
 export function BacklogView() {
@@ -103,6 +104,13 @@ export function BacklogView() {
     });
   };
 
+  // the estimate split by project, largest first; "" stands for tasks in no project
+  const split = [...tasks.reduce((m, t) => {
+    const s = m.get(t.project_id ?? "") ?? { minutes: 0, count: 0 };
+    return m.set(t.project_id ?? "", { minutes: s.minutes + (t.estimate_minutes ?? 0), count: s.count + 1 });
+  }, new Map<string, { minutes: number; count: number }>())].sort((a, b) => b[1].minutes - a[1].minutes);
+  const clear = !isLoading && tasks.length === 0;
+
   const remove = async (t: Task) => {
     try {
       await api.deleteTask(t.id);
@@ -127,17 +135,54 @@ export function BacklogView() {
   };
 
   return (
-    <div className="page">
-      <header className="page-head">
+    <div className="page backlog-page">
+      <header className="page-head backlog-head">
         <div>
           <h1 className="page-title">Backlog</h1>
           <div className="page-sub">
             {total} uncommitted {total === 1 ? "task" : "tasks"}
             {needle || project || somebody ? " match" : ""}
-            {tasks.length < total && ` · showing ${tasks.length}`}
-            {totalMins > 0 && ` · ${formatMinutes(totalMins)} estimated`} — commit work to a day when you’re ready to do it.
+            {tasks.length < total && `, showing ${tasks.length}`}. Commit work to a day when you’re ready to do it.
           </div>
         </div>
+        {totalMins > 0 && (
+          <div className="backlog-load">
+            <div className="backlog-total">
+              <strong>{formatMinutes(totalMins)}</strong>
+              <span>estimated{tasks.length < total ? " in those shown" : ""}</span>
+            </div>
+            <div className="backlog-split" role="group" aria-label="Estimate by project">
+              {split.map(([id, part]) => {
+                const p = projectById.get(id);
+                const style = { flexGrow: Math.max(part.minutes, 1), "--pc": p?.color ?? "var(--text-3)" } as React.CSSProperties;
+                const words = (
+                  <>
+                    <i aria-hidden />
+                    <span>{p?.name ?? "No project"}</span>
+                    <small>{part.minutes ? formatMinutes(part.minutes) : "no estimate"}</small>
+                  </>
+                );
+                const count = `${part.count} ${part.count === 1 ? "task" : "tasks"}`;
+                return p ? (
+                  <button
+                    key={id}
+                    style={style}
+                    aria-pressed={project === id}
+                    aria-label={project === id ? `Show all projects again, not only ${p.name}` : `Show ${p.name}, ${count}`}
+                    title={`${p.name}: ${count}, ${formatMinutes(part.minutes)}`}
+                    onClick={() => (setProject(project === id ? "" : id), setLimit(PAGE))}
+                  >
+                    {words}
+                  </button>
+                ) : (
+                  <div key={id} style={style} title={`No project: ${count}, ${formatMinutes(part.minutes)}`}>
+                    {words}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </header>
 
       <div className="toolbar">
@@ -162,10 +207,6 @@ export function BacklogView() {
             </button>
           ))}
         </div>
-      </div>
-
-      <div style={{ marginBottom: 10 }}>
-        <AddRow placeholder="Add to backlog — press Enter" defaults={{ project_id: project || null }} />
       </div>
 
       {selecting && (
@@ -211,17 +252,20 @@ export function BacklogView() {
         </div>
       )}
 
-      {!isLoading && tasks.length === 0 ? (
-        <EmptyState icon={Inbox} title={needle || somebody ? "No matches" : "Inbox zero"}>
-          {needle || somebody ? "Try a different filter." : "Nothing waiting. Capture something with C."}
-        </EmptyState>
-      ) : (
-        <div className="list">
-          <AnimatePresence initial={false}>
-            {tasks.map((t) => (
+      <div className="card list backlog-card">
+        <AddRow placeholder="Add to backlog — press Enter" defaults={{ project_id: project || null }} />
+        {/* one list of headings and rows side by side, so that a row that leaves can still fade */}
+        <AnimatePresence initial={false}>
+          {tasks.flatMap((t, i) => [
+            sort === "priority" && tasks[i - 1]?.priority !== t.priority && (
+              <h2 key={`p${t.priority}`} className={`backlog-group p${t.priority}`}>
+                {PRIORITY_GROUP[t.priority]}
+              </h2>
+            ),
               <motion.div
                 key={t.id}
                 className={cx("list-row", selecting && "selecting", selecting && picked.has(t.id) && "picked")}
+                style={{ "--pc": (t.project_id && projectById.get(t.project_id)?.color) || "transparent" } as object}
                 layout
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -244,7 +288,7 @@ export function BacklogView() {
                 )}
                 <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={selecting ? (id) => pick(id) : ui.openTask} onToggleDone={selecting ? undefined : toggleDone} onPlan={selecting ? undefined : planTaskFor} />
                 {selecting ? null : (
-                <div className="row-actions">
+                <div className="row-actions quiet-actions">
                   <button className="btn sm" onClick={() => move.mutate({ id: t.id, scheduled_date: isoDay() })}>
                     <SunMedium /> Today
                   </button>
@@ -256,15 +300,29 @@ export function BacklogView() {
                   </button>
                 </div>
                 )}
-              </motion.div>
-            ))}
-          </AnimatePresence>
-          {tasks.length < total && (
-            <button className="btn show-more" onClick={() => setLimit((l) => l + PAGE)}>
-              Show {Math.min(PAGE, total - tasks.length)} more · {tasks.length} of {total}
-            </button>
-          )}
-        </div>
+              </motion.div>,
+          ])}
+        </AnimatePresence>
+      </div>
+      {clear && (
+        <EmptyState
+          icon={Inbox}
+          title={needle || somebody ? "No matches" : "Backlog is clear"}
+          action={
+            needle || somebody ? undefined : (
+              <button className="btn" onClick={() => document.querySelector<HTMLInputElement>(".backlog-card .add-row input")?.focus()}>
+                Add a task
+              </button>
+            )
+          }
+        >
+          {needle || somebody ? "Try a different filter." : "Nothing waiting. Capture something with C."}
+        </EmptyState>
+      )}
+      {tasks.length < total && (
+        <button className="btn show-more" onClick={() => setLimit((l) => l + PAGE)}>
+          Show {Math.min(PAGE, total - tasks.length)} more ({tasks.length} of {total})
+        </button>
       )}
       <RecentlyDeleted />
     </div>
@@ -375,70 +433,121 @@ export function UpcomingView() {
   const results = useQueries({ queries: days.map((d) => ({ queryKey: keys.today(d), queryFn: () => api.today(d) })) });
   const projectById = useProjectLookup();
   const toggleDone = useToggleDone();
+  const still = useReducedMotionConfig();
   /** Top-level tasks due on `day` that are not already listed under it (planned elsewhere, or not planned). */
   const dueOnly = (day: string, data: Today | undefined): Task[] => {
     if (!data) return [];
     const listed = new Set(data.tasks.map((t) => t.id));
     return [...data.due_today_unscheduled, ...(data.due_elsewhere ?? [])].filter((t) => t.due_date === day && t.kind === "task" && !isSubtask(t) && !listed.has(t.id));
   };
+  const show = (d: string) => {
+    const section = document.getElementById(`day-${d}`);
+    section?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "start" });
+    section?.focus({ preventScroll: true });
+  };
+  const week = days.map((d, i) => {
+    const data = results[i]?.data;
+    const tasks: Task[] = (data?.tasks ?? []).filter((t) => !isSubtask(t));
+    const dueHere = dueOnly(d, data);
+    const at = new Date(`${d}T12:00:00Z`);
+    const part = (o: Intl.DateTimeFormatOptions) => at.toLocaleDateString(undefined, { ...o, timeZone: "UTC" });
+    const dayOff = !!data?.time && data.time.work_minutes === 0;
+    const planned = data?.capacity.planned_minutes ?? 0;
+    const capacity = data?.capacity.capacity_minutes ?? 0;
+    const over = !dayOff && !!data?.capacity.overcommitted;
+    return {
+      d,
+      tasks,
+      dueHere,
+      dayOff,
+      planned,
+      over,
+      weekday: d === addDays(today, 1) ? "Tomorrow" : part({ weekday: "long" }),
+      short: part({ weekday: "short" }),
+      number: part({ day: "numeric" }),
+      date: part({ month: "short", day: "numeric" }),
+      due: tasks.filter((t) => t.due_date === d && t.status !== "done").length + dueHere.length,
+      meetings: data?.meetings.length ?? 0,
+      capacity,
+      load: capacity > 0 ? Math.min(1, planned / capacity) : planned > 0 ? 1 : 0,
+      tone: dayOff ? "off" : over ? "over" : capacity > 0 && planned / capacity >= 0.8 ? "high" : "fine",
+    };
+  });
   const allEmpty = results.every((r, i) => r.data && r.data.tasks.length === 0 && dueOnly(days[i]!, r.data).length === 0);
 
   return (
-    <div className="page">
+    <div className="page upcoming-page">
       <header className="page-head">
         <div>
           <h1 className="page-title">Upcoming</h1>
           <div className="page-sub">The next seven days at a glance. Add directly to any day.</div>
         </div>
       </header>
+      <div className="week-strip" role="group" aria-label="The next seven days">
+        {week.map((w) => {
+          const meetings = w.meetings > 0 ? `${w.meetings} ${w.meetings === 1 ? "meeting" : "meetings"}` : "";
+          const planned = w.planned > 0 ? `${formatMinutes(w.planned)} planned` : "";
+          const said = [w.dayOff ? "day off" : "", planned, meetings, w.due > 0 ? `${w.due} due` : ""].filter(Boolean).join(", ");
+          return (
+            <button key={w.d} className={cx("day-tile", w.tone)} aria-label={`${w.weekday} ${w.date}: ${said || "nothing yet"}`} onClick={() => show(w.d)}>
+              <span className="day-short">{w.short}</span>
+              <span className="day-number">{w.number}</span>
+              <span className="day-facts">{meetings || (w.dayOff ? "Day off" : "No meetings")}</span>
+              <span className="day-facts">
+                {w.planned > 0 ? formatMinutes(w.planned) : "Free"}
+                {w.due > 0 && <b>{w.due} due</b>}
+              </span>
+              <span className="day-load">
+                <i style={{ width: `${Math.round(w.load * 100)}%` }} />
+              </span>
+            </button>
+          );
+        })}
+      </div>
       {allEmpty && (
         <EmptyState icon={CalendarDays} title="A clear week ahead">
-          Schedule work with <code>@tomorrow</code> or <code>@fri</code> in quick capture — or add it to a day below.
+          Schedule work with <code>@tomorrow</code> or <code>@fri</code> in quick capture, or add it to a day below.
         </EmptyState>
       )}
-      {days.map((d, i) => {
-        const data = results[i]?.data;
-        const tasks: Task[] = (data?.tasks ?? []).filter((t) => !isSubtask(t));
-        const dueHere = dueOnly(d, data);
-        const dueCount = tasks.filter((t) => t.due_date === d && t.status !== "done").length + dueHere.length;
-        const mins = data?.capacity.planned_minutes ?? 0;
-        const meetings = data?.meetings.length ?? 0;
-        const dayOff = !!data?.time && data.time.work_minutes === 0;
-        const weekday = d === addDays(today, 1) ? "Tomorrow" : new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "long", timeZone: "UTC" });
-        return (
-          <DayDrop key={d} day={d}>
-            <div className="group-head">
-              <h3>{weekday}</h3>
-              <span className="faint">{new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })}</span>
-              <span className="day-chips">
-                {dueCount > 0 && <span className="chip orange">{dueCount} due</span>}
-                {meetings > 0 && <span className="chip">{meetings} {meetings === 1 ? "meeting" : "meetings"}</span>}
-                {dayOff && <span className="chip">Day off</span>}
-                {mins > 0 && (
-                  <span className={data?.capacity.overcommitted && !dayOff ? "chip red" : "chip"}>
-                    {formatMinutes(mins)} planned{!dayOff && data ? ` / ${formatMinutes(data.capacity.capacity_minutes)}` : ""}
-                  </span>
-                )}
-              </span>
+      {week.map((w) => {
+        const bare = w.tasks.length === 0 && w.dueHere.length === 0;
+        const card = (t: Task, deadline: boolean, showSchedule?: boolean) => {
+          const inner = <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} showSchedule={showSchedule} />;
+          return deadline ? (
+            <div key={t.id} className="upcoming-due">
+              <span className="due-flag"><AlarmClock /> Due</span>
+              {inner}
             </div>
-            <div className="list" style={{ marginBottom: 8 }}>
-              {tasks.map((t) =>
-                t.due_date === d && t.status !== "done" ? (
-                  <div key={t.id} className="upcoming-due">
-                    <span className="due-flag"><AlarmClock /> Due</span>
-                    <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} />
-                  </div>
-                ) : (
-                  <TaskCard key={t.id} task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} />
-                ),
+          ) : (
+            inner
+          );
+        };
+        return (
+          <DayDrop key={w.d} day={w.d} bare={bare}>
+            <div className="day-side">
+              <h3>{w.weekday}</h3>
+              <span className="faint">{w.date}</span>
+              {!bare && (
+                <>
+                  {w.meetings > 0 && <span className="faint">{w.meetings} {w.meetings === 1 ? "meeting" : "meetings"}</span>}
+                  {w.planned > 0 && (
+                    <span className={w.over ? "day-over" : "faint"}>
+                      {formatMinutes(w.planned)} planned{!w.dayOff && w.capacity > 0 ? ` of ${formatMinutes(w.capacity)}` : ""}
+                    </span>
+                  )}
+                  {w.due > 0 && <span className="day-due">{w.due} due</span>}
+                  {w.dayOff && <span className="faint">Day off</span>}
+                </>
               )}
-              {dueHere.map((t) => (
-                <div key={t.id} className="upcoming-due">
-                  <span className="due-flag"><AlarmClock /> Due</span>
-                  <TaskCard task={t} project={t.project_id ? projectById.get(t.project_id) : undefined} onOpen={ui.openTask} onToggleDone={toggleDone} onPlan={planTaskFor} showSchedule />
+            </div>
+            <div className="day-main">
+              {!bare && (
+                <div className="card day-tasks">
+                  {w.tasks.map((t) => card(t, t.due_date === w.d && t.status !== "done"))}
+                  {w.dueHere.map((t) => card(t, true, true))}
                 </div>
-              ))}
-              <AddRow placeholder={`Add to ${weekday}`} defaults={{ scheduled_date: d }} />
+              )}
+              <AddRow placeholder={`Add to ${w.weekday}`} defaults={{ scheduled_date: w.d }} />
             </div>
           </DayDrop>
         );
@@ -447,10 +556,10 @@ export function UpcomingView() {
   );
 }
 
-function DayDrop({ day, children }: { day: string; children: React.ReactNode }) {
+function DayDrop({ day, bare, children }: { day: string; bare: boolean; children: React.ReactNode }) {
   const [over, setOver] = useState(false);
   return (
-    <section className={over ? "upcoming-day drop-over-zone" : "upcoming-day"} {...dropProps(`day:${day}`, setOver)}>
+    <section id={`day-${day}`} tabIndex={-1} className={cx("upcoming-day", bare && "bare", over && "drop-over-zone")} {...dropProps(`day:${day}`, setOver)}>
       {children}
     </section>
   );

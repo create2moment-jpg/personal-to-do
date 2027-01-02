@@ -30,6 +30,8 @@ import "./styles/look.css";
 import "./styles/scratch.css";
 import "./styles/vault.css";
 import "./styles/renewals.css";
+import "./styles/backlog.css";
+import "./styles/upcoming.css";
 import "./styles/mandala.css";
 import "./styles/blanks.css";
 

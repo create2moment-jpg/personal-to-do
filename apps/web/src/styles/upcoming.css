@@ -1,0 +1,43 @@
+/* Upcoming: seven tiles that say how full each day is, then the days themselves. */
+.upcoming-page { container-type: inline-size; }
+.week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.7143rem; margin-bottom: 1.7143rem; }
+.day-tile { --tone: var(--green); display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 0.8571rem 0.8571rem 0.7143rem; border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--tone) 9%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.day-tile.high { --tone: var(--orange); }
+.day-tile.over { --tone: var(--red); }
+.day-tile.off { --tone: var(--text-3); }
+.day-tile:hover { border-color: color-mix(in srgb, var(--tone) 60%, var(--border)); }
+.day-short { font-size: 0.9286rem; font-weight: 550; color: var(--text-2); }
+.day-number { font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.05; margin-bottom: 0.4286rem; font-variant-numeric: tabular-nums; }
+.day-facts { display: flex; flex-wrap: wrap; column-gap: 0.4286rem; max-width: 100%; font-size: 0.8214rem; color: var(--text-2); }
+.day-facts b { color: var(--orange-text); font-weight: 650; }
+.day-load { align-self: stretch; height: 0.5714rem; margin-top: auto; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--tone) 18%, var(--bg-sunken)); }
+.day-facts + .day-load { margin-top: 0.5714rem; }
+.day-load i { display: block; height: 100%; background: var(--tone); }
+.day-tile.off .day-load { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-3) 55%, transparent) 0 2px, transparent 2px 6px); }
+.day-tile.off .day-load i { background: color-mix(in srgb, var(--text-2) 60%, transparent); }
+
+.upcoming-day { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 1.1429rem; padding: 1.1429rem 0; border-top: 1px solid var(--border); scroll-margin-top: 1rem; outline: none; }
+.upcoming-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.upcoming-day.bare { padding: 0.4286rem 0; align-items: center; }
+.day-side { display: flex; flex-direction: column; gap: 0.1429rem; font-size: 0.8929rem; }
+.day-side h3 { margin: 0; font-family: var(--display); font-weight: 600; font-size: 1.7143rem; line-height: 1.1; }
+.upcoming-day.bare .day-side { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 0.4286rem; }
+.upcoming-day.bare .day-side h3 { font-size: 1.2857rem; color: var(--text-2); }
+.day-over { color: var(--red-text); font-weight: 600; }
+.day-due { color: var(--orange-text); font-weight: 600; }
+.day-main { display: flex; flex-direction: column; gap: 0.2857rem; min-width: 0; }
+.day-tasks { padding: 0.2857rem 0; overflow: clip; }
+.day-tasks > * + * { border-top: 1px solid var(--border); }
+.page .day-tasks .task-card:not(.overlay) { background: transparent; border-color: transparent; border-radius: 0; box-shadow: none; }
+.page .day-tasks > .task-card:hover, .page .day-tasks > .upcoming-due:hover { background: color-mix(in srgb, var(--text) 4%, transparent); }
+.day-tasks .upcoming-due { padding-left: 0.8571rem; }
+
+@container (max-width: 46rem) {
+  .week-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@container (max-width: 30rem) {
+  .week-strip { gap: 0.4286rem; }
+  .day-tile { padding: 0.5714rem; }
+  .upcoming-day, .upcoming-day.bare { grid-template-columns: minmax(0, 1fr); gap: 0.4286rem; }
+  .upcoming-day:not(.bare) .day-side { flex-direction: row; flex-wrap: wrap; align-items: baseline; column-gap: 0.5714rem; }
+}

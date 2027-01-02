@@ -82,7 +82,9 @@ export function RoadmapView() {
 
   // ---- the column widths, as one CSS variable the header and every row share
   const widthOf = (id: ColId) => prefs.widths[id] ?? COLUMNS.find((c) => c.id === id)!.defaultRem;
-  const template = `minmax(24rem, 1fr) ${cols.map((c) => `${widthOf(c)}rem`).join(" ")}`;
+  // a column nobody has sized gives way before the item names do; a dragged width is kept as it is
+  const track = (c: ColId) => (prefs.widths[c] === undefined ? `minmax(${COLUMNS.find((x) => x.id === c)!.minRem}rem, ${widthOf(c)}rem)` : `${widthOf(c)}rem`);
+  const template = `minmax(min(28rem, 85cqw), 1fr) ${cols.map(track).join(" ")}`;
 
   // ---- composer ----------------------------------------------------------------------------
   const open = (id: string, on = true) => setPrefs({ toggled: { ...prefs.toggled, [id]: on } });
@@ -365,7 +367,7 @@ export function RoadmapView() {
               <input type="checkbox" checked={prefs.hideDone} onChange={(e) => setPrefs({ hideDone: e.target.checked })} /> Hide done
             </label>
             <label className="rm-check">
-              <input type="checkbox" checked={prefs.onlyOpen} onChange={(e) => setPrefs({ onlyOpen: e.target.checked })} /> Only items with open work
+              <input type="checkbox" aria-label="Only items with open work" checked={prefs.onlyOpen} onChange={(e) => setPrefs({ onlyOpen: e.target.checked })} /> Only open work
             </label>
             <label className="rm-check" title="Also list open tasks that sit under no epic or story, so you can drag them into one">
               <input type="checkbox" checked={prefs.loose} onChange={(e) => setPrefs({ loose: e.target.checked })} /> Unfiled tasks

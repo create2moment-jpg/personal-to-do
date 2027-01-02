@@ -5,14 +5,14 @@ import type { TaskKind } from "./types";
 /** Per-viewer conveniences of the Roadmap view (how far it is opened, which columns show). localStorage only; every access is guarded. */
 export type ColId = "status" | "progress" | "count" | "estimate" | "dates" | "project" | "priority";
 
-export const COLUMNS: { id: ColId; label: string; defaultRem: number }[] = [
-  { id: "status", label: "Status", defaultRem: 8.5 },
-  { id: "progress", label: "Progress", defaultRem: 9.5 },
-  { id: "count", label: "Done", defaultRem: 6 },
-  { id: "estimate", label: "Estimate", defaultRem: 6.5 },
-  { id: "dates", label: "Dates", defaultRem: 14 },
-  { id: "project", label: "Project", defaultRem: 10 },
-  { id: "priority", label: "Priority", defaultRem: 5.5 },
+export const COLUMNS: { id: ColId; label: string; defaultRem: number; minRem: number }[] = [
+  { id: "status", label: "Status", defaultRem: 8.5, minRem: 8 },
+  { id: "progress", label: "Progress", defaultRem: 13.5, minRem: 8 },
+  { id: "count", label: "Done", defaultRem: 6, minRem: 3.8 },
+  { id: "estimate", label: "Estimate", defaultRem: 6.5, minRem: 4.4 },
+  { id: "dates", label: "Dates", defaultRem: 14, minRem: 8.8 },
+  { id: "project", label: "Project", defaultRem: 10, minRem: 7.5 },
+  { id: "priority", label: "Priority", defaultRem: 5.5, minRem: 3.5 },
 ];
 
 export const MIN_COL_REM = 3.5;

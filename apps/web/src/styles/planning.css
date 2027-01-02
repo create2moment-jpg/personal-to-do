@@ -42,9 +42,6 @@
 .trash-foot { display: flex; justify-content: flex-end; padding-top: 0.5714rem; border-top: 1px solid var(--border); margin-top: 0.4286rem; }
 .list-row .row-actions { align-items: center; }
 
-/* Upcoming day headers */
-.day-chips { margin-left: auto; display: inline-flex; gap: 0.4286rem; }
-
 /* Today: day off */
 .day-off-chip { margin-left: 0.5714rem; vertical-align: middle; }
 

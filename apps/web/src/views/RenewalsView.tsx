@@ -48,6 +48,8 @@ export function RenewalsView() {
   const used = KINDS.filter((k) => all.some((r) => r.kind === k));
   const filter = kind && used.includes(kind) ? kind : null;
   const shown = filter ? all.filter((r) => r.kind === filter) : all;
+  // the one that needs a look first gets the large tile at the top of its group
+  const nearest = shown.reduce<RenewalOut | null>((a, r) => (!a || r.days_left < a.days_left ? r : a), null);
 
   const edit = (next: Draft) => {
     const key = next.id ?? "";
@@ -119,7 +121,15 @@ export function RenewalsView() {
 
       {isError && <p role="alert">The list could not be read. Is the app still running?</p>}
       {!isLoading && !isError && all.length === 0 && (
-        <EmptyState icon={CalendarClock} title="Nothing to keep an eye on yet">
+        <EmptyState
+          icon={CalendarClock}
+          title="Nothing to keep an eye on yet"
+          action={
+            <button className="btn" onClick={() => edit(blank())}>
+              Add the first one
+            </button>
+          }
+        >
           Add a subscription, a password you have to change now and then, a licence or your passport.
         </EmptyState>
       )}
@@ -127,43 +137,57 @@ export function RenewalsView() {
       {GROUPS.map(([state, title]) => {
         const rows = shown.filter((r) => r.state === state);
         if (!rows.length) return null;
+        const first = rows.find((r) => r.id === nearest?.id);
+        const rest = first ? rows.filter((r) => r !== first) : rows;
+        const row = (r: RenewalOut, hero: boolean) => {
+          const Icon = KIND_ICON[r.kind];
+          const done = r.every_months ? (r.kind === "password" ? "Changed" : "Renewed") : "New date";
+          return (
+            <li key={r.id} className={cx("renew-row", r.state)}>
+              <div className="renew-when">
+                <strong>
+                  {leftLabel(r.days_left)
+                    .split(/(\d+)/)
+                    .map((part, i) => (i % 2 ? <b key={i}>{part}</b> : part))}
+                </strong>
+                <span>{friendlyDate(r.due_on)}</span>
+              </div>
+              <div className="renew-what">
+                <div className="renew-name">{r.name}</div>
+                <div className="renew-sub">
+                  <Icon className="renew-icon" aria-label={KIND_LABEL[r.kind]} role="img" />
+                  {[everyLabel(r.every_months), r.cost, r.note].filter(Boolean).join(", ")}
+                </div>
+              </div>
+              <div className={cx("renew-actions", !hero && "quiet-actions")}>
+                <button className={cx("btn", hero ? "primary" : "sm ghost")} disabled={busy !== null} onClick={() => (r.every_months ? void renew(r) : edit(draftOf(r)))} aria-label={`${done}: ${r.name}`}>
+                  {r.every_months ? <Check /> : <CalendarClock />} {done}
+                </button>
+                {r.kind === "password" && (
+                  <button className="btn sm ghost" onClick={() => ui.navigate("vault")} aria-label={`Open the vault for ${r.name}`}>
+                    Vault
+                  </button>
+                )}
+                <button className="btn icon sm ghost" onClick={() => edit(draftOf(r))} aria-label={`Edit ${r.name}`}>
+                  <Pencil />
+                </button>
+                <button className="btn icon sm ghost" disabled={busy !== null} onClick={() => void remove(r)} aria-label={`Remove ${r.name}`}>
+                  <Trash2 />
+                </button>
+              </div>
+            </li>
+          );
+        };
         return (
           <section key={state} className="renew-group" aria-label={title}>
             <h2 className="section-label">{title}</h2>
-            <ul className="card renew-list">
-              {rows.map((r) => {
-                const Icon = KIND_ICON[r.kind];
-                return (
-                  <li key={r.id} className={cx("renew-row", r.state)}>
-                    <Icon className="renew-icon" aria-label={KIND_LABEL[r.kind]} role="img" />
-                    <div className="renew-what">
-                      <div className="renew-name">{r.name}</div>
-                      <div className="renew-sub">{[everyLabel(r.every_months), r.cost, r.note].filter(Boolean).join(" · ")}</div>
-                    </div>
-                    <div className="renew-when">
-                      <strong>{leftLabel(r.days_left)}</strong>
-                      <span>{friendlyDate(r.due_on)}</span>
-                    </div>
-                    <div className="renew-actions">
-                      {r.kind === "password" && (
-                        <button className="btn sm ghost" onClick={() => ui.navigate("vault")} aria-label={`Open the vault for ${r.name}`}>
-                          Vault
-                        </button>
-                      )}
-                      <button className="btn sm" disabled={busy !== null} onClick={() => (r.every_months ? void renew(r) : edit(draftOf(r)))} aria-label={`${r.every_months ? (r.kind === "password" ? "Changed" : "Renewed") : "New date"}: ${r.name}`}>
-                        {r.every_months ? <Check /> : <CalendarClock />} {r.every_months ? (r.kind === "password" ? "Changed" : "Renewed") : "New date"}
-                      </button>
-                      <button className="btn icon sm ghost" onClick={() => edit(draftOf(r))} aria-label={`Edit ${r.name}`}>
-                        <Pencil />
-                      </button>
-                      <button className="btn icon sm ghost" disabled={busy !== null} onClick={() => void remove(r)} aria-label={`Remove ${r.name}`}>
-                        <Trash2 />
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+            {first && (
+              <div className="renew-top">
+                <ul className={cx("card renew-hero", first.state)}>{row(first, true)}</ul>
+                <YearStrip rows={shown} onOpen={(r) => edit(draftOf(r))} />
+              </div>
+            )}
+            {rest.length > 0 && <ul className="card renew-list">{rest.map((r) => row(r, false))}</ul>}
           </section>
         );
       })}
@@ -181,6 +205,40 @@ export function RenewalsView() {
           />
         )}
       </Dialog>
+    </div>
+  );
+}
+
+/** The next twelve months, with a dot for everything that runs out in them. What already ran out waits in this month. */
+function YearStrip({ rows, onOpen }: { rows: RenewalOut[]; onOpen: (r: RenewalOut) => void }) {
+  const [year, month] = isoDay().split("-").map(Number) as [number, number];
+  const monthsOn = (r: RenewalOut) => {
+    const [y, m] = r.due_on.split("-").map(Number) as [number, number];
+    return Math.max(0, (y - year) * 12 + m - month);
+  };
+  const later = rows.filter((r) => monthsOn(r) > 11).length;
+  return (
+    <div className="card renew-year" role="group" aria-label="The next twelve months">
+      {Array.from({ length: 12 }, (_, i) => {
+        const at = new Date(year, month - 1 + i, 1, 12);
+        return (
+          <div key={i} className="renew-month">
+            {rows
+              .filter((r) => monthsOn(r) === i)
+              .sort((a, b) => b.days_left - a.days_left)
+              .map((r) => {
+                const label = `${r.name}: ${leftLabel(r.days_left)}, ${friendlyDate(r.due_on)}`;
+                return (
+                  <button key={r.id} className={cx("renew-dot", r.state)} aria-label={label} title={label} onClick={() => onOpen(r)}>
+                    {Number(r.due_on.slice(8))}
+                  </button>
+                );
+              })}
+            <span>{at.toLocaleDateString(undefined, { month: "short" })}</span>
+          </div>
+        );
+      })}
+      {later > 0 && <p>{later} more after that</p>}
     </div>
   );
 }
