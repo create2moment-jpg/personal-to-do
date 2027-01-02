@@ -48,6 +48,16 @@ test("career view: framework levels, coverage as hypothesis, confirm a suggestio
   await expect(page.getByRole("region", { name: "Level L5" }).locator(".level-head")).toContainText("0 of 2 with evidence");
 });
 
+test("career: a level tile brings its level into view, and the keyboard goes with it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await open(page, "career");
+  const level = page.getByRole("region", { name: "Level L6" });
+  await expect(level).not.toBeInViewport();
+  await page.getByRole("button", { name: /^Show L6/ }).press("Enter");
+  await expect(level).toBeInViewport();
+  await expect(level).toBeFocused();
+});
+
 test("career: add an expectation by hand and remove it", async ({ page }) => {
   await open(page, "career");
   await page.getByRole("button", { name: "Add expectation" }).click();

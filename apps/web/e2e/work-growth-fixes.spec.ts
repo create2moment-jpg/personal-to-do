@@ -423,9 +423,8 @@ test("a draft with a flagged number gets a warning toast, and the doubt stays af
     }),
   );
   await open(page, "reviews");
-  const draft = page.getByRole("button", { name: /Draft with AI/ }).first();
-  if (!(await draft.isVisible().catch(() => false))) test.skip(true, "no review is open in this workspace");
-  await draft.click();
+  await page.locator(".review-tile").first().click();
+  await page.getByRole("button", { name: /Draft with AI/ }).first().click();
   const toast = page.locator("[data-sonner-toast]", { hasText: "Draft ready" });
   await expect(toast).toContainText("1 has a number not found in the source");
   await expect(toast.locator("svg.lucide-circle-check, svg.lucide-circle-check-big")).toHaveCount(0); // not a success toast

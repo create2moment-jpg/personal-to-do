@@ -21,7 +21,11 @@ test("workflows: plan my week proposes a checklist, apply only what you keep", a
   expect(latest.status).toBe("applied");
 
   // the Run button works from the page too
-  await page.getByRole("article", { name: "Plan my week" }).getByRole("button", { name: "Run" }).click();
+  const card = page.getByRole("article", { name: "Plan my week" });
+  await expect(card).toContainText("Last run: applied");
+  await card.getByText("What it does").click();
+  await expect(card).toContainText("nothing lands after its due date", { useInnerText: true });
+  await card.getByRole("button", { name: "Run" }).click();
   await expect(page.getByRole("region", { name: /^Proposal: Plan for the week/ })).toBeVisible();
 });
 

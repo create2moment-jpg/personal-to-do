@@ -1,7 +1,7 @@
 import { TimeField } from "../components/TimeField";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, CalendarCheck2, CheckCircle2, ClipboardCheck, Loader2, MinusCircle, Play, ShieldCheck, TrendingUp, XCircle } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { invalidateTasks } from "../lib/queries";
@@ -9,27 +9,31 @@ import type { WorkflowRun } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
 import "../styles/work-growth.css";
+import "../styles/workflows.css";
 
-const CARDS: { id: string; icon: typeof Play; title: string; what: string; when: string }[] = [
+const CARDS: { id: string; icon: typeof Play; title: string; lead: string; what: string; when: string }[] = [
   {
     id: "plan_week",
     icon: CalendarCheck2,
     title: "Plan my week",
-    what: "Fits overdue work, tasks due this week and unscheduled sprint work into each day's free capacity (on a weekend, next week's) — earliest day first, never after a due date — and suggests weekly objectives from your goals.",
+    lead: "Fits your open work into the free time of each day.",
+    what: "Takes overdue work, tasks due this week and unscheduled sprint work (on a weekend, next week's). The earliest day is filled first and nothing lands after its due date. It also suggests weekly objectives from your goals.",
     when: "Monday morning",
   },
   {
     id: "week_review",
     icon: ClipboardCheck,
     title: "Prepare my weekly review",
-    what: "Moves unfinished work to next Monday and fills the review: wins from what you finished, plus lessons, risks and focus drafted by your local AI with citations (if it is on).",
+    lead: "Fills in your review and carries unfinished work over.",
+    what: "Moves unfinished work to next Monday. Wins come from what you finished. Lessons, risks and focus are drafted by your local AI with citations, if it is on.",
     when: "Friday afternoon",
   },
   {
     id: "evidence_pack",
     icon: TrendingUp,
     title: "Build a promotion evidence pack",
-    what: "For the level you pick (or the first one not fully covered): links the best-matching accepted evidence to each uncovered expectation, turns real gaps into tasks, and writes the pack as a note with quotes.",
+    lead: "Gathers your evidence for one level into a note.",
+    what: "For the level you pick, or the first one not fully covered: links the best-matching accepted evidence to each uncovered expectation, turns real gaps into tasks, and writes the pack as a note with quotes.",
     when: "Before a 1:1 or review",
   },
 ];
@@ -38,7 +42,7 @@ const CARDS: { id: string; icon: typeof Play; title: string; what: string; when:
 export function WorkflowsView({ runId }: { runId?: string } = {}) {
   const qc = useQueryClient();
   const ui = useUi();
-  const { data: runs = [] } = useQuery({ queryKey: ["workflow-runs"], queryFn: api.workflowRuns });
+  const { data: runs = [], isSuccess: runsLoaded } = useQuery({ queryKey: ["workflow-runs"], queryFn: api.workflowRuns });
   const { data: schedules } = useQuery({ queryKey: ["workflow-schedules"], queryFn: api.workflowSchedules });
   const { data: career } = useQuery({ queryKey: ["career"], queryFn: api.career });
   const [level, setLevel] = useState("");
@@ -50,6 +54,11 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
     setCurrent(r);
     setKeep(new Set(r.actions.filter((a) => a.selected).map((a) => a.id)));
   };
+  const proposal = useRef<HTMLElement>(null);
+  // the tiles are tall: what was opened or just run must not stay below the fold
+  useEffect(() => {
+    proposal.current?.scrollIntoView({ block: "nearest" });
+  }, [current?.id]);
   useEffect(() => {
     if (runId) void api.workflowRun(runId).then(open).catch(() => undefined); // from a "ready to review" message
   }, [runId]);
@@ -93,39 +102,52 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
       </header>
 
       <div className="wf-cards">
-        {CARDS.map((c) => (
-          <article key={c.id} className="card wf-card" aria-label={c.title}>
-            <div className="wf-card-head">
-              <c.icon size={18} />
+        {CARDS.map((c) => {
+          const last = runs.find((r) => r.workflow === c.id);
+          return (
+            <article key={c.id} className="wf-card" data-workflow={c.id} aria-label={c.title}>
+              <div className="wf-when">
+                <c.icon size={18} /> {c.when}
+              </div>
               <h3>{c.title}</h3>
-              <span className="chip">{c.when}</span>
-            </div>
-            <p>{c.what}</p>
-            {c.id === "evidence_pack" && (
-              <label className="wf-card-opts">
-                Level
-                <select className="select wg-select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level for the evidence pack">
-                  <option value="">First level not fully covered (named in the result)</option>
-                  {career?.levels.map((l) => (
-                    <option key={l.level} value={l.level}>
-                      {l.level} — {l.covered} of {l.total} covered
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <div className="wf-card-foot">
-              <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)} aria-label={`Run ${c.title}`}>
-                {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run
-              </button>
-              {schedules?.[c.id] && <ScheduleControl workflow={c.id} value={schedules[c.id]!} onChange={() => void qc.invalidateQueries({ queryKey: ["workflow-schedules"] })} />}
-            </div>
-          </article>
-        ))}
+              <p className="wf-lead">{c.lead}</p>
+              <details className="wf-more">
+                <summary>What it does</summary>
+                <p>{c.what}</p>
+              </details>
+              <div className="wf-card-foot">
+                <button className="btn primary" disabled={busy !== null} onClick={() => void start(c.id)} aria-label={`Run ${c.title}`}>
+                  {busy === c.id ? <Loader2 className="spin" /> : <Play />} Run
+                </button>
+                {last && (
+                  <span className="wf-last">
+                    Last run: {last.status}, {relativeTime(last.applied_at ?? last.created_at)}
+                  </span>
+                )}
+              </div>
+              <div className="wf-opts">
+                {c.id === "evidence_pack" && (
+                  <label className="wf-card-opts">
+                    Level
+                    <select className="select wg-select" value={level} onChange={(e) => setLevel(e.target.value)} aria-label="Level for the evidence pack">
+                      <option value="">First level not fully covered (named in the result)</option>
+                      {career?.levels.map((l) => (
+                        <option key={l.level} value={l.level}>
+                          {l.level}: {l.covered} of {l.total} covered
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                {schedules?.[c.id] && <ScheduleControl workflow={c.id} value={schedules[c.id]!} onChange={() => void qc.invalidateQueries({ queryKey: ["workflow-schedules"] })} />}
+              </div>
+            </article>
+          );
+        })}
       </div>
 
       {current && (
-        <section className="card wf-run" aria-label={`Proposal: ${current.title}`}>
+        <section ref={proposal} className="card wf-run" aria-label={`Proposal: ${current.title}`}>
           <div className="wf-run-head">
             <div>
               <h3>{current.title}</h3>
@@ -203,18 +225,21 @@ export function WorkflowsView({ runId }: { runId?: string } = {}) {
         </section>
       )}
 
-      {runs.length > 0 && (
+      {runs.length > 0 ? (
         <section className="wf-history" aria-label="Recent runs">
-          <div className="section-label">Recent runs</div>
-          {runs.map((r) => (
-            <button key={r.id} className={cx("wf-hist", current?.id === r.id && "on")} onClick={() => open(r)}>
-              <span>{r.title}</span>
-              <span className="faint">
-                {r.status} · {relativeTime(r.applied_at ?? r.created_at)}
-              </span>
-            </button>
-          ))}
+          <h2>Recent runs</h2>
+          <div className="card wf-list">
+            {runs.map((r) => (
+              <button key={r.id} className={cx("wf-hist", current?.id === r.id && "on")} data-workflow={r.workflow} onClick={() => open(r)}>
+                <span className="wf-hist-title">{r.title}</span>
+                <span className="wf-hist-status">{r.status}</span>
+                <span className="wf-hist-time">{relativeTime(r.applied_at ?? r.created_at)}</span>
+              </button>
+            ))}
+          </div>
         </section>
+      ) : (
+        runsLoaded && !current && <p className="wf-none">Nothing run yet.</p>
       )}
     </div>
   );

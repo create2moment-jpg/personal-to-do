@@ -88,6 +88,17 @@ test("assistant: grounded answer with sources, search by meaning, plan my day wi
   await expect(page.locator("[data-sonner-toast]", { hasText: "top priorities set" })).toBeVisible();
 });
 
+test("reviews: with nothing opened, each period is a tile that opens its review", async ({ page }) => {
+  await open(page, "reviews");
+  const tile = page.locator(".review-tile", { hasText: "Quarterly" }).first();
+  const label = await tile.locator("strong").innerText();
+  await tile.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".review-doc .page-title")).toHaveText(label);
+  await page.getByRole("group", { name: "Show" }).getByRole("button", { name: "Reviews" }).click();
+  await expect(page.locator(".review-tile", { hasText: label })).toContainText(/Due|Draft|In progress|Final/);
+});
+
 test("weekly review: grounded AI draft fills Wins only when you press Use", async ({ page }) => {
   await open(page, "week/review");
   await page.getByRole("button", { name: "Draft with AI" }).click();

@@ -1,19 +1,19 @@
 import { useKeptField } from "../lib/useKeptField";
 import { saveInTurn, useGiveBack } from "../lib/saveInTurn";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, Brain, Check, ChevronDown, Info, Link2, Plus, Quote, Search, Sparkles, Sprout, Trash2, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Brain, Check, ChevronDown, Link2, Plus, Quote, Search, Sparkles, Sprout, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { MatchWhy, OwnEvidenceForm } from "../components/OwnEvidence";
-import { Dialog, EmptyState } from "../components/primitives";
+import { Dialog, EmptyState, Explain } from "../components/primitives";
 import { api } from "../lib/api";
 import { skippedNote } from "../lib/undoNote";
 import type { Fact, Skill, SkillMatrix, SkillRow } from "../lib/types";
 import { useUi } from "../lib/ui-store";
 import { cx, relativeTime } from "../lib/util";
-import { Kpi } from "./WeekView";
 import { tryUndo } from "../lib/tryUndo";
+import "../styles/work-growth.css";
 
 const EVIDENCE_KINDS = ["achievement", "responsibility", "competency", "strength"];
 
@@ -46,12 +46,27 @@ export function SkillsView() {
         </button>
       </header>
 
-      <div className="career-note">
-        <Info />
-        <span>
-          Self-assessment on a 1–5 scale: {Object.entries(levels).map(([n, [label]]) => `${n} ${label}`).join(" · ")}. Filled dots are where you are; the orange ring is your target. It’s your own view, backed by evidence you choose — not a rating by anyone else.
-        </span>
-      </div>
+      {rows.length > 0 && (
+        <div className="skills-summary">
+          <p className="skills-headline">{rated.length ? `${gaps.length} of ${rated.length} rated skills below target` : "Nothing rated yet"}</p>
+          <p>
+            {withEvidence.length} of {rows.length} backed by evidence
+            {unrated.length > 0 && `, ${unrated.length} not rated yet and not counted`}
+          </p>
+          <p className="skills-legend">
+            <span>
+              <i className="on" /> Today
+            </span>
+            <span>
+              <i className="target" /> Target
+            </span>
+          </p>
+        </div>
+      )}
+
+      <Explain>
+        Self-assessment on a 1 to 5 scale: {Object.entries(levels).map(([n, [label]]) => `${n} ${label}`).join(", ")}. Filled bars are where you are; the orange outline is your target. It is your own view, backed by evidence you choose, not a rating by anyone else.
+      </Explain>
 
       {adding && <AddSkill matrix={m} onDone={() => setAdding(false)} />}
 
@@ -83,16 +98,8 @@ export function SkillsView() {
         </section>
       )}
 
-      {rows.length > 0 && (
-        <div className="kpis">
-          <Kpi label="Skills" value={String(rows.length)} sub={`${rated.length} rated`} />
-          <Kpi label="Below your target" value={String(gaps.length)} sub={unrated.length ? `${unrated.length} not rated yet, not counted` : "gap between today and target"} />
-          <Kpi label="Backed by evidence" value={String(withEvidence.length)} sub={`of ${rows.length} skills`} />
-        </div>
-      )}
-
-      {m?.categories.map((cat) => (
-        <section key={cat.category} className="skill-group" aria-label={`Skills: ${cat.category}`}>
+      {m?.categories.map((cat, i) => (
+        <section key={cat.category} className="skill-group" data-tone={i % 5} aria-label={`Skills: ${cat.category}`}>
           <h2 className="level-head">
             <span className="level-badge">{cat.category}</span>
           </h2>
@@ -155,7 +162,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
   };
 
   return (
-    <div className={cx("skill-line", open && "open")}>
+    <div className={cx("skill-line quiet-row", open && "open")}>
       <div className="skill-main">
         <button className="btn icon sm ghost" aria-label={open ? `Collapse ${s.name}` : `Expand ${s.name}`} aria-expanded={open} onClick={() => setOpen(!open)}>
           <ChevronDown style={{ transform: open ? undefined : "rotate(-90deg)", transition: "transform .15s" }} />
@@ -177,7 +184,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
           ))}
           <span className="level-label">{row.level ? levels[row.level]?.[0] : "Not rated"}</span>
         </div>
-        <span className={cx("chip trend", trend > 0 && "green", trend < 0 && "orange")} title="Compared with your rating about three months ago">
+        <span className={cx("trend", trend > 0 && "chip green", trend < 0 && "chip orange")} title="Compared with your rating about three months ago">
           {trend > 0 ? <ArrowUpRight /> : trend < 0 ? <ArrowDownRight /> : null}
           {trend > 0 ? `+${trend}` : trend < 0 ? trend : row.history.length > 1 ? "steady" : row.history.length === 1 ? "1 rating" : "—"}
         </span>
@@ -189,7 +196,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
             </span>
           )}
         </button>
-        <div className="skill-goal">
+        <div className={cx("skill-goal", row.goal_ids.length === 0 && row.level !== null && (row.gap ?? 0) > 0 && "quiet-actions")}>
           {row.goal_ids.length > 0 ? (
             <button className="chip green" onClick={() => ui.navigate("goals")}>
               <Sprout /> growth goal
@@ -250,7 +257,7 @@ function SkillLine({ row, levels, categories, onLink }: { row: SkillRow; levels:
           <div className="skill-cols">
             <div>
               <div className="section-label">Rating history</div>
-              {row.history.length === 0 && <div className="faint">Click a dot above to rate yourself.</div>}
+              {row.history.length === 0 && <div className="faint">Click a bar above to rate yourself.</div>}
               <ul className="rating-history">
                 {row.history.map((h) => (
                   <li key={h.id}>
