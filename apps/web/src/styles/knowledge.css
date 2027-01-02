@@ -17,8 +17,8 @@
 
 /* the shelf: what is there, newest first */
 .kn-shelf { max-width: 80rem; }
-.kn-tiles { list-style: none; margin: 0 0 1.1429rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); gap: 1.1429rem; }
-.kn-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0.5714rem; width: 100%; height: 100%; min-height: 9rem; padding: 1.1429rem 1.2857rem; border: 0; border-top: 4px solid var(--kind); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--kind) 13%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.kn-tiles { list-style: none; margin: 0 0 1.1429rem; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: 1.1429rem; }
+.kn-tile { display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 0.5714rem; width: 100%; height: 100%; min-height: 11rem; padding: 1.1429rem 1.2857rem; border: 0; border-top: 4px solid var(--kind); border-radius: var(--radius-lg); background: color-mix(in srgb, var(--kind) 13%, var(--surface)); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .kn-tile:hover { background: color-mix(in srgb, var(--kind) 22%, var(--surface)); }
 .kn-tile strong { font-family: var(--display); font-size: 1.7143rem; font-weight: 600; line-height: 1.15; overflow-wrap: anywhere; }
 .kn-tile span:not(.chip) { margin-top: auto; color: var(--text-2); font-size: 0.9286rem; }

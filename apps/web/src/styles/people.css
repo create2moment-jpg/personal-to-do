@@ -28,7 +28,7 @@
 .person-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
 .person-tile .avatar { width: 3.4rem; height: 3.4rem; font-size: 1.1rem; margin-bottom: 0.5714rem; }
 .person-tile strong { font-family: var(--display); font-weight: 600; font-size: 1.9rem; line-height: 1.1; overflow-wrap: anywhere; }
-.person-tile[data-recent] { border-color: color-mix(in srgb, var(--orange) 55%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--orange) 24%, var(--surface)), color-mix(in srgb, var(--accent) 18%, var(--surface))); }
+.person-tile[data-recent] { border-color: color-mix(in srgb, var(--text) 12%, transparent); background: linear-gradient(160deg, color-mix(in srgb, var(--orange) 24%, var(--surface)), color-mix(in srgb, var(--accent) 18%, var(--surface))); }
 .person-tile .chip { margin-top: auto; }
 
 .person-page { padding: 1.6rem 2rem 4rem; max-width: 82rem; }

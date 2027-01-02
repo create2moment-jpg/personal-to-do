@@ -46,7 +46,7 @@
 .day-off-chip { margin-left: 0.5714rem; vertical-align: middle; }
 
 /* Sprint */
-.sprint-name { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 0.2857rem; border-radius: 0.2857rem; min-width: 4rem; }
+.sprint-name { border: 0; background: transparent; font: inherit; color: inherit; padding: 0 0.2857rem; border-radius: 0.2857rem; min-width: 4rem; field-sizing: content; }
 .sprint-name:hover, .sprint-name:focus { background: var(--surface-2); outline: none; box-shadow: 0 0 0 1px var(--border-strong); }
 
 /* Week: the sprint lane only takes drops when there is a sprint */
@@ -190,7 +190,7 @@
 .sp-done { display: flex; align-items: center; gap: 1.1429rem; flex: 1 1 22rem; min-width: 0; }
 .sp-done strong { font-family: var(--display); font-weight: 600; font-size: 4rem; line-height: 1; font-variant-numeric: tabular-nums; }
 .sp-done > div { flex: 1; min-width: 0; max-width: 34rem; font-size: 0.9286rem; color: var(--text-2); }
-.sp-track { height: 0.7143rem; margin-top: 0.5714rem; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--pace) 24%, var(--bg-sunken)); }
+.sp-track { height: 0.7143rem; margin-top: 0.5714rem; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--text) 16%, transparent); }
 .sp-track i { display: block; height: 100%; border-radius: 1rem; background: var(--green); }
 .sp-facts { display: flex; flex-wrap: wrap; gap: 0.7143rem 2rem; margin: 0; }
 .sp-facts dt { font-size: 0.8571rem; color: var(--text-2); }

@@ -68,10 +68,12 @@
 @media (hover: none) { .quiet-actions > * { opacity: 1; } }
 
 /* a task card: only what is urgent has colour */
+.task-card .t-meta .project-pill { min-width: 0; max-width: 100%; }
+.task-card .t-meta .p-name { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .task-card .t-meta .t-tag { color: var(--text-3); }
 /* in a narrow card the goal is its sign only; the words are in its title and for who listens */
 .task-card .t-main { container-type: inline-size; }
-@container (max-width: 15rem) { .task-card .t-meta .trail-chip { padding: 0 0.2857rem; } .task-card .t-meta .trail-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@container (max-width: 15rem) { .task-card .t-meta { column-gap: 0.5rem; } .task-card .t-meta .trail-chip { padding: 0 0.1429rem; background: none; } .task-card .t-meta .trail-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 
 /* ---------- goals: a card for each top goal, everything under it inside, one colour for all of it ---------- */
 .goal.root { --tone: #5b8def; padding: 0.5714rem 1.4286rem; margin-bottom: 1.1429rem; border-radius: var(--radius-xl); }

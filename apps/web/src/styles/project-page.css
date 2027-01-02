@@ -14,7 +14,6 @@
    (chips and buttons on a solid surface of their own), so it reads on any colour that can be picked, light or dark. */
 .pp-head { position: relative; isolation: isolate; overflow: hidden; display: flex; align-items: center; gap: 1rem; margin-bottom: 1.1429rem; flex-wrap: wrap; padding: 1.2857rem; border: 1px solid color-mix(in srgb, var(--project) 45%, transparent); border-radius: var(--radius-xl); background: color-mix(in srgb, var(--project) 14%, var(--surface)); color: var(--text); }
 .pp-head.archived { border-style: dashed; background: var(--surface); }
-.pp-fill { position: absolute; left: 0; right: 0; bottom: 0; z-index: -1; background: color-mix(in srgb, var(--project) 32%, var(--surface)); }
 :root .pp-head .pp-meta .chip.chip { background: var(--surface); color: var(--text); }
 :root .pp-head .btn.btn { background: var(--surface); }
 :root .pp-head .btn.btn:hover { background: var(--surface-hover); }

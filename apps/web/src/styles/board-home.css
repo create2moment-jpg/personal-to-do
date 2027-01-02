@@ -33,7 +33,7 @@ ul.board-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(m
 .bs-line, .bs-ink, .bs-grid { fill: none; stroke: #6b6b73; stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .bs-ink.plain { stroke: var(--text); }
 .bs-image { fill: #8a8a93; }
-:root[data-theme="dark"] .bs-box { fill: color-mix(in srgb, var(--fill) 55%, var(--surface-2)); stroke: rgb(255 255 255 / 0.22); }
+:root[data-theme="dark"] .bs-box { fill: color-mix(in srgb, var(--fill) 72%, var(--surface-2)); stroke: rgb(255 255 255 / 0.22); }
 :root[data-theme="dark"] .bs-box.frame { fill: color-mix(in srgb, var(--fill) 30%, var(--surface)); }
 :root[data-theme="dark"] .bs-word { fill: #fff; }
 :root[data-theme="dark"] .bs-line, :root[data-theme="dark"] .bs-grid { stroke: #a4a4ad; }

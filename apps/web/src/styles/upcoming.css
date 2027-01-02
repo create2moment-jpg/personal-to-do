@@ -10,13 +10,13 @@
 .day-number { font-family: var(--display); font-weight: 600; font-size: 2.4rem; line-height: 1.05; margin-bottom: 0.4286rem; font-variant-numeric: tabular-nums; }
 .day-facts { display: flex; flex-wrap: wrap; column-gap: 0.4286rem; max-width: 100%; font-size: 0.8214rem; color: var(--text-2); }
 .day-facts b { color: var(--orange-text); font-weight: 650; }
-.day-load { align-self: stretch; height: 0.5714rem; margin-top: auto; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--tone) 22%, transparent); }
+.day-load { align-self: stretch; height: 0.5714rem; margin-top: auto; border-radius: 1rem; overflow: hidden; background: color-mix(in srgb, var(--text) 14%, transparent); }
 .day-facts + .day-load { margin-top: 0.5714rem; }
 .day-load i { display: block; height: 100%; background: color-mix(in srgb, var(--tone) 75%, var(--text)); }
 .day-tile.off .day-load { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-3) 55%, transparent) 0 2px, transparent 2px 6px); }
 .day-tile.off .day-load i { background: color-mix(in srgb, var(--text-2) 60%, transparent); }
 
-.upcoming-day { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0 1.1429rem; padding: 1.1429rem 0; border-top: 1px solid var(--border); scroll-margin-top: 1rem; outline: none; }
+.upcoming-day { display: grid; grid-template-columns: 13rem minmax(0, 1fr); gap: 0 1.1429rem; padding: 1.1429rem 0; border-top: 1px solid var(--border); scroll-margin-top: 1rem; outline: none; }
 .upcoming-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .upcoming-day.bare { padding: 0.4286rem 0; align-items: center; }
 .day-side { display: flex; flex-direction: column; gap: 0.1429rem; font-size: 0.8929rem; }

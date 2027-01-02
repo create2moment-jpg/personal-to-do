@@ -169,7 +169,7 @@ export function TaskCard(props: TaskCardProps) {
           {project && (
             <span className="project-pill">
               {project.emoji ? <span aria-hidden>{project.emoji}</span> : <span className="dot" style={{ background: project.color ?? "var(--text-3)" }} />}
-              {project.name}
+              <span className="p-name">{project.name}</span>
             </span>
           )}
           {task.tags.slice(0, 3).map((t) => (
