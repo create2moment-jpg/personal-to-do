@@ -15,6 +15,7 @@
 .trail-chip svg { width: 0.8214rem; height: 0.8214rem; flex: none; }
 .trail-chip .trail-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .task-card .t-meta .trail-chip { display: inline-flex; }
+.task-card .t-meta .trail-text { display: block; } /* else it is cut in the middle of a letter, without the dots */
 
 /* ---------- page ---------- */
 .page.roadmap-page { max-width: none; padding: 1.4286rem 1.7143rem 3.5714rem; }
